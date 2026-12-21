@@ -14,6 +14,7 @@ programs are stored in a database. The requirements are unfinished.
 - [Implemented integer subset](Human-AI/IntegerSubset.md)
 - [Building and using libraries](Human-AI/Libraries.md)
 - [Distribution and standard libraries](Human-AI/Distribution.md)
+- [Text file I/O and exceptions](Human-AI/FileIO.md)
 - [Language knowledge graph](knowledge/language-graph.json)
 - [Agent skill](.github/skills/gubid/SKILL.md)
 
@@ -52,10 +53,14 @@ The program prints `9223372036854775807`. The build automatically prepares
 and links the referenced standard library. The local binding is explicit;
 see [Distribution](Human-AI/Distribution.md) for the cache and limitations.
 
+Text-file examples are available through `python3 -m gubid example-io`;
+see [Text file I/O](Human-AI/FileIO.md) for commands, error behavior, and
+safe create versus atomic replace.
+
 On Windows, use `python` or `py -3` instead of `python3`, and provide a C99
 compiler such as GCC with `--cc gcc`. The executable is
 `build\test-versions\test-001.exe`. To cross-compile from Linux using MinGW,
 use `--cc x86_64-w64-mingw32-gcc --windows`.
 
-Existing prototype version-1 through version-4 databases can be upgraded with
+Existing prototype version-1 through version-5 databases can be upgraded with
 `python3 -m gubid migrate example.sqlite`; back up valuable files first.

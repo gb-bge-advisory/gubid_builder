@@ -8,13 +8,15 @@ import tempfile
 import unittest
 
 from gubid.compiler import CompileError, compile_c
+from gubid.build import build
 from gubid.database import DEFAULT_LANGUAGE_VERSION, validate
-from gubid.example import create_example
+from gubid.example import create_example, create_io_example
 from gubid.interchange import export_json, import_json
 from gubid.spec import BUILTINS, NodeKind, REGISTRY, RESERVED_NODE_ID_MAX
 
 
 CC = shutil.which("cc") or shutil.which("gcc")
+AR = shutil.which("ar")
 
 
 def add_user_function(database):
@@ -72,6 +74,244 @@ class CompilerTests(unittest.TestCase):
             capture_output=True, text=True, check=True,
         )
         return subprocess.run([str(binary)], capture_output=True, text=True, check=False)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_user_function_receives_integer_argument(self):
+        create_example(self.database)
+        function, return_arg, caller_call = add_user_function(self.database)
+        base = RESERVED_NODE_ID_MAX + 1
+        parameter, value, caller_arg = base + 36, base + 37, base + 38
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+                (parameter, NodeKind.ARGUMENT_DEFINITION),
+                (value, NodeKind.ARGUMENT_VALUE),
+                (caller_arg, NodeKind.ARGUMENT),
+            ])
+            connection.execute(
+                "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                (value, return_arg),
+            )
+            connection.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                [(base + 24, parameter, 1, 0), (parameter, BUILTINS["int64_type"], 2, 0),
+                 (value, parameter, 2, 0), (base + 35, caller_arg, 1, 0),
+                 (caller_arg, parameter, 2, 0), (caller_arg, base + 14, 1, 1)],
+            )
+        source, binary = self.root / "arguments.c", self.root / "arguments"
+        source.write_text(compile_c(self.database), encoding="utf-8")
+        compiled = subprocess.run(
+            [CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+             str(source), "-o", str(binary)], capture_output=True, text=True,
+        )
+        self.assertEqual(compiled.returncode, 0, compiled.stderr)
+        result = subprocess.run([str(binary)], capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout, "42\n")
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute(
+                "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                (base + 18, return_arg),
+            )
+        source.write_text(compile_c(self.database), encoding="utf-8")
+        subprocess.run(
+            [CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+             str(source), "-o", str(binary)], capture_output=True, text=True, check=True,
+        )
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute(
+                "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                (value, return_arg),
+            )
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute(
+                "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 2",
+                (BUILTINS["add_left_argument"], value),
+            )
+        with self.assertRaisesRegex(CompileError, "out-of-scope definition"):
+            compile_c(self.database)
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute(
+                "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 2",
+                (parameter, value),
+            )
+            connection.execute(
+                "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 2",
+                (BUILTINS["add_left_argument"], caller_arg),
+            )
+        with self.assertRaisesRegex(CompileError, "wrong definition"):
+            compile_c(self.database)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_typed_exception_hierarchy_and_finally_replacement(self):
+        create_example(self.database)
+        base = RESERVED_NODE_ID_MAX + 1
+        attempt, catches, clause, throwing, parent, child, final_throw = range(base + 40, base + 47)
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+                (BUILTINS["exception"], NodeKind.EXCEPTION_TYPE),
+                (BUILTINS["overflow_exception"], NodeKind.EXCEPTION_TYPE),
+                (attempt, NodeKind.TRY_CATCH_FINALLY), (catches, NodeKind.CATCH_LIST),
+                (clause, NodeKind.CATCH), (throwing, NodeKind.THROW),
+                (parent, NodeKind.EXCEPTION_TYPE), (child, NodeKind.EXCEPTION_TYPE),
+                (final_throw, NodeKind.THROW),
+            ])
+            connection.execute(
+                "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                (attempt, base + 13),
+            )
+            connection.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                [(attempt, throwing, 1, 0), (attempt, catches, 1, 1),
+                 (attempt, base + 19, 1, 2), (catches, clause, 1, 0),
+                 (clause, parent, 2, 0), (clause, base + 18, 1, 1),
+                 (throwing, child, 2, 0), (throwing, BUILTINS["int64_type"], 2, 1),
+                 (parent, BUILTINS["exception"], 2, 0), (child, parent, 2, 0),
+                 (final_throw, parent, 2, 0), (final_throw, BUILTINS["int64_type"], 2, 1)],
+            )
+        source, binary = self.root / "exceptions.c", self.root / "exceptions"
+        def run():
+            source.write_text(compile_c(self.database), encoding="utf-8")
+            compiled = subprocess.run(
+                [CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                 str(source), "-o", str(binary)], capture_output=True, text=True,
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            return subprocess.run([str(binary)], capture_output=True, text=True, check=False)
+        result = run()
+        self.assertEqual((result.returncode, result.stdout), (0, "20\n"))
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute(
+                "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 2",
+                (BUILTINS["overflow_exception"], clause),
+            )
+        result = run()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"exception {child}", result.stderr)
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute(
+                "UPDATE edges SET target_id = ? WHERE source_id = ? AND position = 2",
+                (final_throw, attempt),
+            )
+        result = run()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"exception {parent}", result.stderr)
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute(
+                "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 2",
+                (child, parent),
+            )
+        with self.assertRaisesRegex(CompileError, "Cyclic exception type hierarchy"):
+            compile_c(self.database)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_overflow_is_catchable_as_its_parent_type(self):
+        create_example(self.database, 2**63 - 1, 1)
+        base = RESERVED_NODE_ID_MAX + 1
+        attempt, catches, clause = range(base + 50, base + 53)
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+                (BUILTINS["exception"], NodeKind.EXCEPTION_TYPE),
+                (attempt, NodeKind.TRY_CATCH_FINALLY), (catches, NodeKind.CATCH_LIST),
+                (clause, NodeKind.CATCH),
+            ])
+            connection.execute(
+                "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                (attempt, base + 13),
+            )
+            connection.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                [(attempt, base + 14, 1, 0), (attempt, catches, 1, 1),
+                 (attempt, base + 19, 1, 2), (catches, clause, 1, 0),
+                 (clause, BUILTINS["exception"], 2, 0), (clause, base + 19, 1, 1)],
+            )
+        source, binary = self.root / "overflow-catch.c", self.root / "overflow-catch"
+        source.write_text(compile_c(self.database), encoding="utf-8")
+        subprocess.run(
+            [CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+             str(source), "-o", str(binary)], capture_output=True, text=True, check=True,
+        )
+        result = subprocess.run([str(binary)], capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout, "1\n")
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_typed_exception_propagates_through_user_function(self):
+        create_example(self.database)
+        _, return_arg, caller_call = add_user_function(self.database)
+        base = RESERVED_NODE_ID_MAX + 1
+        attempt, catches, clause, throwing, error_type = range(base + 45, base + 50)
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+                (BUILTINS["exception"], NodeKind.EXCEPTION_TYPE),
+                (attempt, NodeKind.TRY_CATCH_FINALLY), (catches, NodeKind.CATCH_LIST),
+                (clause, NodeKind.CATCH), (throwing, NodeKind.THROW),
+                (error_type, NodeKind.EXCEPTION_TYPE),
+            ])
+            for source, target in ((base + 13, attempt), (return_arg, throwing)):
+                connection.execute(
+                    "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                    (target, source),
+                )
+            connection.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                [(attempt, caller_call, 1, 0), (attempt, catches, 1, 1),
+                 (attempt, base + 19, 1, 2), (catches, clause, 1, 0),
+                 (clause, BUILTINS["exception"], 2, 0), (clause, base + 18, 1, 1),
+                 (throwing, error_type, 2, 0), (throwing, BUILTINS["int64_type"], 2, 1)],
+            )
+        source, binary = self.root / "propagation.c", self.root / "propagation"
+        source.write_text(compile_c(self.database), encoding="utf-8")
+        subprocess.run(
+            [CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+             str(source), "-o", str(binary)], capture_output=True, text=True, check=True,
+        )
+        result = subprocess.run([str(binary)], capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout, "20\n")
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_text_passes_through_user_function_to_file_library(self):
+        target = self.root / "text-result"
+        create_io_example(self.database, str(target), text="é\0🌍")
+        _, return_arg, caller_call = add_user_function(self.database)
+        base = RESERVED_NODE_ID_MAX + 1
+        parameter, value, caller_arg = base + 36, base + 37, base + 38
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            writer_call = connection.execute(
+                "SELECT source_id FROM edges WHERE target_id = ? AND kind = 2",
+                (base + 150,),
+            ).fetchone()[0]
+            call_args = connection.execute(
+                "SELECT target_id FROM edges WHERE source_id = ? AND kind = 1", (writer_call,)
+            ).fetchone()[0]
+            content_arg = connection.execute(
+                "SELECT target_id FROM edges WHERE source_id = ? AND position = 1", (call_args,)
+            ).fetchone()[0]
+            content = connection.execute(
+                "SELECT target_id FROM edges WHERE source_id = ? AND kind = 1", (content_arg,)
+            ).fetchone()[0]
+            connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+                (parameter, NodeKind.ARGUMENT_DEFINITION), (value, NodeKind.ARGUMENT_VALUE),
+                (caller_arg, NodeKind.ARGUMENT),
+            ])
+            for definition in (base + 23, base + 30):
+                connection.execute(
+                    "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 2",
+                    (BUILTINS["text_type"], definition),
+                )
+            for source, target_id in ((return_arg, value), (content_arg, caller_call)):
+                connection.execute(
+                    "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                    (target_id, source),
+                )
+            connection.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                [(base + 24, parameter, 1, 0), (parameter, BUILTINS["text_type"], 2, 0),
+                 (value, parameter, 2, 0), (base + 35, caller_arg, 1, 0),
+                 (caller_arg, parameter, 2, 0), (caller_arg, content, 1, 1)],
+            )
+        _, binary = build(self.database, "text-call", cc=CC, ar=AR,
+                          output_root=self.root / "build")
+        result = subprocess.run([str(binary)], capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout, "0\n")
+        self.assertEqual(target.read_bytes(), "é\0🌍".encode("utf-8"))
 
     @unittest.skipUnless(CC, "C compiler required")
     def test_example_produces_native_result(self):

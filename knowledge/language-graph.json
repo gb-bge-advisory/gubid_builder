@@ -27,14 +27,14 @@
     {"id": "intention", "label": "Node intention", "status": "requirement", "source": "Requirements/MainRequirement.md#raw-code-ct"},
     {"id": "helper", "label": "Coding helper", "status": "requirement", "source": "Requirements/MainRequirement.md#mandatory-requirements"},
     {"id": "compiler", "label": "Compiler and optimizer", "status": "requirement", "source": "Requirements/MainRequirement.md#general-context"},
-    {"id": "sqlite-prototype", "label": "SQLite structural prototype", "status": "prototype", "source": "Human-AI/Architecture.md#prototype-database-version-5"},
-    {"id": "question-references", "label": "What are the exact edge roles and sharing rules?", "status": "open-question", "source": "Human-AI/Architecture.md#prototype-database-version-5"},
+    {"id": "sqlite-prototype", "label": "SQLite structural prototype", "status": "prototype", "source": "Human-AI/Architecture.md#prototype-database-version-6"},
+    {"id": "question-references", "label": "What are the exact edge roles and sharing rules?", "status": "open-question", "source": "Human-AI/Architecture.md#prototype-database-version-6"},
     {"id": "question-semantics", "label": "What are the language execution semantics?", "status": "open-question", "source": "Human-AI/FirstProgram.md"},
     {"id": "memory-model", "label": "Specialized numeric and object memory families", "status": "open-question", "source": "Human-AI/MemoryArchitecture.md"},
     {"id": "error-model", "label": "Typed exceptions and unwinding", "status": "requirement", "source": "Human-AI/ErrorHandling.md"},
     {"id": "first-program", "label": "Initial integer program", "status": "requirement", "source": "Human-AI/Questions.md#1-product-and-first-milestone"},
-    {"id": "text-io", "label": "Text file read and write", "status": "requirement", "source": "Human-AI/Questions.md#1-product-and-first-milestone"},
-    {"id": "interchange", "label": "Deterministic JSON interchange", "status": "prototype", "source": "Human-AI/Architecture.md#prototype-database-version-5"},
+    {"id": "text-io", "label": "Text file read and write", "status": "requirement", "source": "Human-AI/FileIO.md"},
+    {"id": "interchange", "label": "Deterministic JSON interchange", "status": "prototype", "source": "Human-AI/Architecture.md#prototype-database-version-6"},
     {"id": "kind-registry", "label": "Provisional versioned node-kind registry", "status": "prototype", "source": "gubid/data/node-kinds.json"},
     {"id": "c-backend", "label": "Portable C99 integer backend and user calls", "status": "prototype", "source": "Human-AI/IntegerSubset.md"},
     {"id": "checked-add", "label": "Signed int64 Add with overflow error", "status": "requirement", "source": "Human-AI/FirstProgram.md#initial-behavior"},
@@ -44,7 +44,9 @@
     {"id": "external-id", "label": "Public external function ID", "status": "requirement", "source": "Human-AI/Libraries.md#identity-and-bindings"},
     {"id": "local-binding", "label": "Local node ID bound to external function", "status": "requirement", "source": "Human-AI/Libraries.md#identity-and-bindings"},
     {"id": "standard-library", "label": "Bundled version-pinned standard library", "status": "prototype", "source": "Human-AI/Distribution.md"},
-    {"id": "compiler-distribution", "label": "Installable compiler and system C toolchain", "status": "prototype", "source": "Human-AI/Distribution.md"}
+    {"id": "compiler-distribution", "label": "Installable compiler and system C toolchain", "status": "prototype", "source": "Human-AI/Distribution.md"},
+    {"id": "text-file-library", "label": "Bundled UTF-8 text file library", "status": "prototype", "source": "Human-AI/FileIO.md"},
+    {"id": "typed-catch", "label": "Hierarchical typed catches and finally expressions", "status": "prototype", "source": "Human-AI/ErrorHandling.md#implemented-expression-grammar"}
   ],
   "edges": [
     {"from": "language", "relation": "represented_by", "to": "code-tables"},
@@ -91,6 +93,10 @@
     {"from": "c-backend", "relation": "supports", "to": "gubid-library"},
     {"from": "standard-library", "relation": "is_kind_of", "to": "gubid-library"},
     {"from": "compiler-distribution", "relation": "bundles", "to": "standard-library"},
-    {"from": "local-binding", "relation": "may_pin", "to": "standard-library"}
+    {"from": "local-binding", "relation": "may_pin", "to": "standard-library"},
+    {"from": "standard-library", "relation": "includes", "to": "text-file-library"},
+    {"from": "text-file-library", "relation": "implements", "to": "text-io"},
+    {"from": "text-file-library", "relation": "raises", "to": "typed-catch"},
+    {"from": "c-backend", "relation": "supports", "to": "typed-catch"}
   ]
 }

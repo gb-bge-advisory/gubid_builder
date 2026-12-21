@@ -222,7 +222,7 @@ class LibraryTests(unittest.TestCase):
             connection.execute("UPDATE metadata SET language_version = 1")
         self.assertIn("int main(void)", compile_c(path))
         bind_function(path, RESERVED_NODE_ID_MAX + 100, 1234, 77)
-        self.assertEqual(library_info(path)["language_version"], 2)
+        self.assertEqual(library_info(path)["language_version"], 3)
 
     def test_version4_database_migration_preserves_external_origin(self):
         with closing(sqlite3.connect(self.consumer)) as connection, connection:
@@ -236,6 +236,7 @@ class LibraryTests(unittest.TestCase):
                 "external_id FROM library_imports_v5"
             )
             connection.execute("DROP TABLE library_imports_v5")
+            connection.execute("DROP TABLE text_constants")
             connection.execute("PRAGMA user_version = 4")
         from gubid.database import migrate
         self.assertTrue(migrate(self.consumer))
@@ -246,6 +247,7 @@ class LibraryTests(unittest.TestCase):
     def test_version4_json_import_preserves_external_origin(self):
         document = json.loads(export_json(self.consumer))
         document["schema_version"] = 4
+        del document["text_constants"]
         for binding in document["library_imports"]:
             del binding["source"]
             del binding["bundle_version"]

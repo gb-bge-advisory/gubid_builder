@@ -1,10 +1,10 @@
 # GUBID libraries: initial implementation
 
-This is a working static-library prototype for the currently supported subset:
+This describes the user-built static-library prototype for the currently supported subset:
 non-recursive functions taking no arguments and returning one signed 64-bit
 integer. Other signatures, library-to-library dependencies, dynamic loading,
-package management, external ABI integration, and typed exception catching
-are not implemented.
+package management, external ABI integration, and general typed exception
+propagation from user-built libraries are not implemented.
 
 ## Identity and bindings
 
@@ -26,11 +26,11 @@ are not implemented.
   can break consumers. There is no registry, dependency solver, automatic
   version selection, or library-to-library linking yet.
 
-Schema 5 stores `library_id`, export external IDs, import bindings, and their
-origins. Schema 1-4 databases can be migrated; schema-4 imports remain
+Schema 6 stores `library_id`, export external IDs, import bindings, and their
+origins. Schema 1-5 databases can be migrated; schema-4 imports remain
 external, and old exports retain their local IDs but have
 `NULL` external IDs until explicitly assigned. Existing language-version-1
-programs remain supported. Binding a new import upgrades version 1 to 2;
+programs remain supported. Binding a new import upgrades versions 1 or 2 to 3;
 databases with unknown versions must be reviewed first.
 
 ## Manage a library
@@ -56,7 +56,9 @@ This creates or uses an unbound local external-function node and adds the
 binding transactionally; it does not create a call expression. An existing
 binding is not overwritten. A call node refers to that local ID and
 contains an empty argument list as described in `IntegerSubset.md`.
-For a bundled function add `--standard`; its catalog entry must exist.
+For a bundled function add `--standard`; its catalog entry must exist. Bundled
+text-file functions support typed arguments and returns; binding them also
+creates their local prototypes. See `FileIO.md`.
 `library-info` shows a database's imports and exports. The current helper does
 not yet provide a general graph-editing CLI.
 
@@ -83,7 +85,7 @@ The manifest refers to its archive using a relative path, so keep the
 The manifest is not a security or authenticity mechanism. Only link and run
 libraries and generated programs from trusted sources.
 
-Overflow propagates from a library function to the caller's current unhandled
-error boundary. Catching typed exceptions remains future work. An executable
+Overflow propagates from a library function and may be caught by the caller.
+General typed exceptions from user-built libraries remain unsupported. An executable
 database with declared exports is currently rejected by `build`; build that
 database as a library separately rather than silently dropping its exports.

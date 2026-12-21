@@ -86,6 +86,31 @@ class DatabaseTests(unittest.TestCase):
             connection.execute("INSERT INTO integer_constants VALUES (55, -123)")
         self.assertEqual(validate(self.path), ["Integer constant references missing node 55"])
 
+    def test_text_constants_round_trip_and_missing_node(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", (10, 18))
+            connection.execute("INSERT INTO text_constants VALUES (?, ?)", (10, "é\0🌍"))
+            connection.execute("INSERT INTO text_constants VALUES (?, ?)", (11, "draft"))
+        self.assertEqual(validate(self.path), ["Text constant references missing node 11"])
+        snapshot = export_json(self.path)
+        copy = self.path.parent / "text-copy.sqlite"
+        import_json(copy, snapshot)
+        self.assertEqual(export_json(copy), snapshot)
+
+    def test_schema_five_migration_preserves_import_origin(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute(
+                "INSERT INTO library_imports VALUES (1000000, 1, 2, 1, 1)"
+            )
+            connection.execute("DROP TABLE text_constants")
+            connection.execute("PRAGMA user_version = 5")
+        self.assertTrue(migrate(self.path))
+        with closing(sqlite3.connect(self.path)) as connection:
+            self.assertEqual(connection.execute(
+                "SELECT source, bundle_version FROM library_imports"
+            ).fetchone(), (1, 1))
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM text_constants").fetchone()[0], 0)
+
     def test_long_containment_graph_does_not_recurse(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.executemany(
@@ -105,7 +130,7 @@ class DatabaseTests(unittest.TestCase):
         self.assertTrue(migrate(path))
         self.assertFalse(migrate(path))
         with closing(sqlite3.connect(path)) as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 5)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 6)
             self.assertEqual(
                 connection.execute("SELECT * FROM raw_nodes ORDER BY id").fetchall(),
                 [(1, 10, "root", 1), (2, 20, "child", 0), (3, 30, "orphan", 1)],
@@ -163,6 +188,7 @@ class DatabaseTests(unittest.TestCase):
                 "INSERT INTO metadata SELECT singleton, entry_function_id FROM metadata_v3"
             )
             connection.execute("DROP TABLE metadata_v3")
+            connection.execute("DROP TABLE text_constants")
             connection.execute("PRAGMA user_version = 2")
         self.assertTrue(migrate(self.path))
         self.assertEqual(validate(self.path), [])
@@ -190,6 +216,7 @@ class DatabaseTests(unittest.TestCase):
                 "language_version FROM metadata_v4"
             )
             connection.execute("DROP TABLE metadata_v4")
+            connection.execute("DROP TABLE text_constants")
             connection.execute("PRAGMA user_version = 3")
         self.assertTrue(migrate(self.path))
         document = json.loads(export_json(self.path))
@@ -212,8 +239,8 @@ class DatabaseTests(unittest.TestCase):
             connection.execute("DELETE FROM metadata")
         self.assertEqual(validate(self.path), ["Missing metadata row"])
         with closing(sqlite3.connect(self.path)) as connection, connection:
-            connection.execute("PRAGMA user_version = 6")
-        self.assertEqual(validate(self.path), ["Unsupported database schema version: 6"])
+            connection.execute("PRAGMA user_version = 7")
+        self.assertEqual(validate(self.path), ["Unsupported database schema version: 7"])
 
     def test_cli_profiles_and_edges(self):
         for args, code, output in (
@@ -268,6 +295,7 @@ class DatabaseTests(unittest.TestCase):
             connection.execute("INSERT INTO edges (source_id, target_id, kind) VALUES (0, 10, 1)")
         document = json.loads(export_json(self.path))
         document["schema_version"] = 2
+        del document["text_constants"]
         del document["integer_constants"]
         del document["library_imports"]
         for row in document["metadata"]:
@@ -288,6 +316,7 @@ class DatabaseTests(unittest.TestCase):
             connection.execute("UPDATE metadata SET language_version = 1")
         document = json.loads(export_json(self.path))
         document["schema_version"] = 3
+        del document["text_constants"]
         del document["library_imports"]
         for row in document["metadata"]:
             del row["library_id"]

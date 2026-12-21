@@ -1,13 +1,34 @@
 {
   "format_version": 1,
-  "language_version": 2,
+  "language_version": 3,
   "status": "provisional",
   "reserved_node_id_max": 999999,
   "builtins": {
     "int64_type": 1,
     "add_int64": 2,
     "add_left_argument": 3,
-    "add_right_argument": 4
+    "add_right_argument": 4,
+    "text_type": 5,
+    "exception": 6,
+    "overflow_exception": 7,
+    "io_exception": 8,
+    "invalid_utf8_exception": 9,
+    "not_found_exception": 10,
+    "already_exists_exception": 11,
+    "other_io_exception": 12,
+    "allocation_exception": 13,
+    "invalid_path_exception": 14
+  },
+  "exception_parents": {
+    "exception": null,
+    "overflow_exception": "exception",
+    "io_exception": "exception",
+    "invalid_utf8_exception": "io_exception",
+    "not_found_exception": "io_exception",
+    "already_exists_exception": "io_exception",
+    "other_io_exception": "io_exception",
+    "invalid_path_exception": "io_exception",
+    "allocation_exception": "exception"
   },
   "kinds": [
     {"id": 1, "name": "BUILTIN_TYPE"},
@@ -25,6 +46,13 @@
     {"id": 13, "name": "FUNCTION_DEFINITION"},
     {"id": 14, "name": "FUNCTION_CALL"},
     {"id": 15, "name": "INTEGER_CONSTANT"},
-    {"id": 16, "name": "EXTERNAL_FUNCTION"}
+    {"id": 16, "name": "EXTERNAL_FUNCTION"},
+    {"id": 17, "name": "ARGUMENT_VALUE"},
+    {"id": 18, "name": "TEXT_CONSTANT"},
+    {"id": 19, "name": "EXCEPTION_TYPE"},
+    {"id": 20, "name": "THROW"},
+    {"id": 21, "name": "TRY_CATCH_FINALLY"},
+    {"id": 22, "name": "CATCH_LIST"},
+    {"id": 23, "name": "CATCH"}
   ]
 }

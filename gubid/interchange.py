@@ -16,6 +16,7 @@ TABLES = {
     "raw_nodes": ("id", "kind", "intention", "activated"),
     "edges": ("id", "source_id", "target_id", "kind", "position"),
     "integer_constants": ("node_id", "value"),
+    "text_constants": ("node_id", "value"),
     "library_imports": ("local_node_id", "library_id", "external_id", "source", "bundle_version"),
 }
 ORDER = {
@@ -24,6 +25,7 @@ ORDER = {
     "raw_nodes": "id",
     "edges": "id",
     "integer_constants": "node_id",
+    "text_constants": "node_id",
     "library_imports": "local_node_id",
 }
 
@@ -53,17 +55,18 @@ def import_json(path, text):
         raise ValueError("Invalid interchange document fields")
     keys = {"format", "format_version", "schema_version", *TABLES}
     old_version = document.get("schema_version")
-    if type(old_version) is int and old_version in (2, 3, 4):
+    if type(old_version) is int and old_version in (2, 3, 4, 5):
         missing = ({"library_imports"} if old_version in (2, 3) else set()) | (
             {"integer_constants"} if old_version == 2 else set()
-        )
+        ) | {"text_constants"}
         if set(document) != keys - missing:
             raise ValueError("Invalid interchange document fields")
         if old_version == 2:
             document["integer_constants"] = []
+        document["text_constants"] = []
         if old_version in (2, 3):
             document["library_imports"] = []
-        else:
+        elif old_version == 4:
             if not isinstance(document["library_imports"], list):
                 raise ValueError("library_imports must be a list")
             for row in document["library_imports"]:
@@ -115,7 +118,7 @@ def import_json(path, text):
                     raise ValueError(f"Invalid {table} row")
                 for column in columns:
                     value = row[column]
-                    if column == "intention":
+                    if column == "intention" or (table == "text_constants" and column == "value"):
                         valid = isinstance(value, str)
                     elif value is None and (
                         (table == "metadata" and column in (

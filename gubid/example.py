@@ -115,3 +115,97 @@ def create_consumer_example(path, library_id=100, external_id=7, standard=False)
             "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
             [(call, local_function, R, 0), (call, argument_list, C, 1)],
         )
+
+
+def create_io_example(path, output_path, text=None, input_path=None, replace=False,
+                      catch_errors=True):
+    """Create a file-writing or file-copying program with optional I/O catch."""
+    if (text is None) == (input_path is None):
+        raise ValueError("Provide exactly one of text or input_path")
+    create_example(path)
+    base = RESERVED_NODE_ID_MAX + 1
+    reader, writer = base + 100, base + 150
+    if input_path is not None:
+        bind_function(path, reader, 2, 1, standard=True)
+    bind_function(path, writer, 2, 3 if replace else 2, standard=True)
+    nodes = []
+    if catch_errors:
+        nodes.append((BUILTINS["io_exception"], K.EXCEPTION_TYPE))
+    edges, texts, integers = [], [], []
+    next_id = base + 200
+
+    def node(kind):
+        nonlocal next_id
+        current = next_id
+        next_id += 1
+        nodes.append((current, kind))
+        return current
+
+    def text_constant(value):
+        current = node(K.TEXT_CONSTANT)
+        texts.append((current, value))
+        return current
+
+    def integer(value):
+        current = node(K.INTEGER_CONSTANT)
+        integers.append((current, value))
+        return current
+
+    def call(function, result_type, arguments):
+        with closing(sqlite3.connect(path)) as connection:
+            proto = connection.execute(
+                "SELECT target_id FROM edges WHERE source_id = ? AND kind = ?",
+                (function, C),
+            ).fetchone()[0]
+            definitions = connection.execute(
+                "SELECT target_id FROM edges WHERE source_id = ? AND kind = ? AND position = 1",
+                (proto, C),
+            ).fetchone()[0]
+            definition_ids = [row[0] for row in connection.execute(
+                "SELECT target_id FROM edges WHERE source_id = ? AND kind = ? ORDER BY position",
+                (definitions, C),
+            )]
+        call_id, arguments_id = node(K.FUNCTION_CALL), node(K.ARGUMENT_LIST)
+        edges.extend([
+            (call_id, function, R, 0), (call_id, arguments_id, C, 1),
+        ])
+        for position, ((argument_type, value), definition) in enumerate(
+            zip(arguments, definition_ids)
+        ):
+            argument = node(K.ARGUMENT)
+            edges.extend([
+                (arguments_id, argument, C, position), (argument, definition, R, 0),
+                (argument, value, C, 1),
+            ])
+        return call_id
+
+    target = text_constant(output_path)
+    if input_path is None:
+        contents = text_constant(text)
+    else:
+        contents = call(reader, BUILTINS["text_type"], [
+            (BUILTINS["text_type"], text_constant(input_path)),
+        ])
+    writing = call(writer, BUILTINS["int64_type"], [
+        (BUILTINS["text_type"], target), (BUILTINS["text_type"], contents),
+    ])
+    expression = writing
+    if catch_errors:
+        attempt, catches, clause = node(K.TRY_CATCH_FINALLY), node(K.CATCH_LIST), node(K.CATCH)
+        expression = attempt
+        edges.extend([
+            (attempt, writing, C, 0), (attempt, catches, C, 1), (attempt, integer(0), C, 2),
+            (catches, clause, C, 0), (clause, BUILTINS["io_exception"], R, 0),
+            (clause, integer(-1), C, 1),
+        ])
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", nodes)
+        connection.execute(
+            "UPDATE edges SET target_id = ? WHERE source_id = ? AND target_id = ?",
+            (expression, base + 13, base + 14),
+        )
+        connection.executemany(
+            "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)", edges,
+        )
+        connection.executemany("INSERT INTO text_constants VALUES (?, ?)", texts)
+        connection.executemany("INSERT INTO integer_constants VALUES (?, ?)", integers)

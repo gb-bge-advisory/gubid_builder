@@ -21,12 +21,13 @@ def _target(cc):
     return result.stdout.strip()
 
 
-def _libraries(manifests, required, cc):
+def _libraries(manifests, required, cc, expected_abis=None):
     if not manifests and not required:
         return []
     target = _target(cc)
     available = {}
     archives = []
+    expected_abis = expected_abis or {}
     for path in manifests:
         manifest_path = Path(path)
         document = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -37,10 +38,10 @@ def _libraries(manifests, required, cc):
             or document["format"] != "gubid-static-library"
             or type(document["format_version"]) is not int
             or document["format_version"] != 1
-            or document["abi"] != ABI
-            or document["target"] != target
             or type(document["library_id"]) is not int
             or not 0 < document["library_id"] < 2**63
+            or document["abi"] != expected_abis.get(document["library_id"], ABI)
+            or document["target"] != target
             or not isinstance(document["exports"], list)
             or any(type(item) is not int or not 0 < item < 2**63
                    for item in document["exports"])
@@ -81,9 +82,15 @@ def build(database, name, cc="cc", windows=False, output_root=None, libraries=()
         identities[library_id] = identity
     from .stdlib import resolve
     automatic = resolve(imports, root, cc, ar)
+    expected_abis = {
+        library_id: "gubid-text-io-v1"
+        for library_id, _, source_kind, bundle_version in imports
+        if source_kind == 1 and bundle_version == 2 and library_id == 2
+    }
     archives = _libraries(
         [*libraries, *automatic],
-        [(library_id, external_id) for library_id, external_id, _, _ in imports], cc,
+        [(library_id, external_id) for library_id, external_id, _, _ in imports],
+        cc, expected_abis,
     )
     source.parent.mkdir(parents=True, exist_ok=True)
     executable.parent.mkdir(parents=True, exist_ok=True)

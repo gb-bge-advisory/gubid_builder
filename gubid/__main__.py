@@ -8,7 +8,7 @@ import sys
 from .database import PROFILES, SCHEMA_VERSION, initialize, migrate, outgoing_edges, validate
 from .build import build, build_library
 from .compiler import compile_c
-from .example import create_consumer_example, create_example, create_library_example
+from .example import create_consumer_example, create_example, create_io_example, create_library_example
 from .interchange import export_json, import_json
 from .library import bind_function, export_function, library_info, set_library_id
 from .stdlib import catalog
@@ -20,7 +20,8 @@ def main(argv=None):
     commands.add_parser("stdlib-list", help="List bundled standard libraries")
     for name in ("init", "migrate", "validate", "edges", "export", "import", "example",
                  "compile-c", "build", "library-id", "library-export", "library-bind",
-                 "library-info", "library-build", "example-library", "example-consumer"):
+                 "library-info", "library-build", "example-library", "example-consumer",
+                 "example-io"):
         command = commands.add_parser(name)
         command.add_argument("path", help="Path to the SQLite code database")
         if name == "validate":
@@ -54,6 +55,12 @@ def main(argv=None):
             command.add_argument("--external-id", type=int, default=7)
             if name == "example-consumer":
                 command.add_argument("--standard", action="store_true")
+        elif name == "example-io":
+            command.add_argument("--output", required=True, help="Destination file path")
+            content = command.add_mutually_exclusive_group(required=True)
+            content.add_argument("--text", help="UTF-8 text to write")
+            content.add_argument("--input", help="UTF-8 file to copy")
+            command.add_argument("--replace", action="store_true", help="Atomically replace destination")
         elif name == "example":
             command.add_argument(
                 "--user-function", action="store_true",
@@ -72,6 +79,10 @@ def main(argv=None):
         if args.command == "example":
             create_example(args.path, user_function=args.user_function)
             print(f"Created example database: {args.path}")
+            return 0
+        if args.command == "example-io":
+            create_io_example(args.path, args.output, args.text, args.input, args.replace)
+            print(f"Created I/O example database: {args.path}")
             return 0
         if args.command == "compile-c":
             print(compile_c(args.path), end="")

@@ -18,17 +18,17 @@ and a library package manager are future work.
 
 ## Discovery and use
 
-`gubid stdlib-list` displays the bundled catalog. The initial provisional bundle
-version is 1, with library ID 1 (`int64`):
+`gubid stdlib-list` displays the current bundled catalog. Bundle 2 contains
+library ID 1 (`int64`):
 
 | External ID | Function | Signature |
 | --- | --- | --- |
 | 1 | minimum | `() -> int64` |
 | 2 | maximum | `() -> int64` |
 
-These are demonstration functions, not a complete standard library. IDs and
-signatures are provisional. Text-file I/O and functions taking arguments are
-not yet implemented.
+Bundle 2 also contains text-file library ID 2; see [FileIO.md](FileIO.md)
+for its three functions and signatures. These are not a complete standard
+library; IDs and signatures remain provisional.
 
 To generate and build a program using the maximum:
 
@@ -59,5 +59,5 @@ The generated program C is in `build/compiled-data/` and its executable in
 cannot overwrite previous versions. The linker selects libraries, not
 necessarily individual functions. Artifacts and cache are trusted local data;
 the manifest is not an authenticity check. Rebuild the cache if it is damaged.
-Changing bundled library contents requires a new bundle version; earlier
-versions are not yet shipped side by side or upgraded automatically.
+Changing bundled library contents requires a new bundle version. Bundle 1
+remains available alongside bundle 2; imports are not automatically upgraded.

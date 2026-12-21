@@ -6,8 +6,8 @@ import re
 import sqlite3
 
 
-SCHEMA_VERSION = 5
-DEFAULT_LANGUAGE_VERSION = 2
+SCHEMA_VERSION = 6
+DEFAULT_LANGUAGE_VERSION = 3
 CONTAINMENT = 1
 REFERENCE = 2
 PROFILES = ("draft", "executable", "library")
@@ -34,6 +34,12 @@ INTEGER_CONSTANT_TABLE = """
 CREATE TABLE integer_constants (
     node_id INTEGER PRIMARY KEY,
     value INTEGER NOT NULL CHECK (typeof(value) = 'integer')
+)
+"""
+TEXT_CONSTANT_TABLE = """
+CREATE TABLE text_constants (
+    node_id INTEGER PRIMARY KEY,
+    value TEXT NOT NULL CHECK (typeof(value) = 'text')
 )
 """
 IMPORT_TABLE = """
@@ -74,6 +80,7 @@ CREATE UNIQUE INDEX public_external_id ON public_functions (external_id);
 {NODE_TABLE};
 {EDGE_TABLE};
 {INTEGER_CONSTANT_TABLE};
+{TEXT_CONSTANT_TABLE};
 {IMPORT_TABLE};
 CREATE INDEX edges_source ON edges (source_id, kind, position, id);
 CREATE INDEX edges_target ON edges (target_id);
@@ -95,7 +102,7 @@ def initialize(path):
 
 
 def migrate(path):
-    """Atomically upgrade version 1 through 4 to the current prototype schema."""
+    """Atomically upgrade version 1 through 5 to the current prototype schema."""
     with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as connection:
         connection.execute("BEGIN IMMEDIATE")
         try:
@@ -103,7 +110,7 @@ def migrate(path):
             if version == SCHEMA_VERSION:
                 connection.rollback()
                 return False
-            if version not in (1, 2, 3, 4):
+            if version not in (1, 2, 3, 4, 5):
                 raise ValueError(f"Unsupported database schema version: {version}")
             if version == 1:
                 _migrate_v1(connection)
@@ -126,7 +133,7 @@ def migrate(path):
                     "CREATE UNIQUE INDEX public_external_id ON public_functions (external_id)"
                 )
                 connection.execute(IMPORT_TABLE)
-            else:
+            elif version == 4:
                 connection.execute(
                     "ALTER TABLE library_imports ADD COLUMN source INTEGER NOT NULL DEFAULT 0 "
                     "CHECK (source IN (0, 1))"
@@ -136,6 +143,7 @@ def migrate(path):
                     "((source = 0 AND bundle_version IS NULL) OR "
                     "(source = 1 AND typeof(bundle_version) = 'integer' AND bundle_version > 0))"
                 )
+            connection.execute(TEXT_CONSTANT_TABLE)
             connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             connection.commit()
         except Exception:
@@ -223,6 +231,9 @@ def _validate_connection(connection, profile):
     for (node_id,) in connection.execute("SELECT node_id FROM integer_constants ORDER BY node_id"):
         if node_id not in nodes:
             issues.append(f"Integer constant references missing node {node_id}")
+    for (node_id,) in connection.execute("SELECT node_id FROM text_constants ORDER BY node_id"):
+        if node_id not in nodes:
+            issues.append(f"Text constant references missing node {node_id}")
     for (node_id,) in connection.execute(
         "SELECT local_node_id FROM library_imports ORDER BY local_node_id"
     ):

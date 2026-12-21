@@ -4,17 +4,22 @@ import json
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import tempfile
 
 from .interchange import import_json
+from .spec import BUILTINS, REGISTRY
 
 
 ROOT = Path(__file__).resolve().parent / "data" / "stdlib"
 
 
-def catalog():
+def catalog(version=None):
     """Return the versioned standard-library catalog."""
-    data = json.loads((ROOT / "catalog.json").read_text(encoding="utf-8"))
+    if version is not None and version not in (1, 2):
+        raise ValueError(f"Unsupported standard-library bundle version: {version}")
+    filename = "catalog-v1.json" if version == 1 else "catalog.json"
+    data = json.loads((ROOT / filename).read_text(encoding="utf-8"))
     if (
         not isinstance(data, dict)
         or type(data.get("format_version")) is not int
@@ -47,10 +52,18 @@ def catalog():
             external_id = function.get("external_id")
             if (
                 type(external_id) is not int or not 0 < external_id < 2**63
-                or external_id in ids or function.get("parameters") != []
-                or function.get("result") != "int64"
+                or external_id in ids
+                or not isinstance(function.get("parameters"), list)
+                or any(item not in ("int64", "text") for item in function["parameters"])
+                or function.get("result") not in ("int64", "text")
             ):
                 raise ValueError("Invalid standard-library function")
+            throws = function.get("throws", [])
+            known = {BUILTINS[name] for name in REGISTRY["exception_parents"]}
+            if (not isinstance(throws, list) or
+                    any(type(item) is not int or item not in known for item in throws) or
+                    len(throws) != len(set(throws))):
+                raise ValueError("Invalid standard-library exception metadata")
             ids.add(external_id)
     return data
 
@@ -63,26 +76,27 @@ def resolve(required, root, cc, ar):
                 for library_id, external_id, source, version in required if source == 1]
     if not standard:
         return []
-    data = catalog()
-    by_id = {entry["library_id"]: entry for entry in data["libraries"]}
-    needed = {library_id for library_id, _, _ in standard}
+    needed = {}
     for library_id, external_id, version in standard:
-        if version != data["bundle_version"]:
+        data = catalog(version)
+        if data["bundle_version"] != version:
             raise ValueError(f"Unsupported standard-library bundle version: {version}")
+        by_id = {entry["library_id"]: entry for entry in data["libraries"]}
         if library_id not in by_id or external_id not in {
             entry["external_id"] for entry in by_id[library_id]["functions"]
         }:
             raise ValueError(f"Missing library {library_id} external function {external_id}")
+        needed[(version, library_id)] = by_id[library_id]
     target = _target(cc)
     if not re.fullmatch(r"[A-Za-z0-9_.+-]+", target):
         raise ValueError("Unsupported compiler target identifier")
     manifests = []
-    for library_id in sorted(needed):
-        entry = by_id[library_id]
+    for (version, library_id), entry in sorted(needed.items()):
         source_name = entry["source"]
+        abi = entry.get("abi", ABI)
         destination = (
             Path(root) / "compiled-data" / "stdlib" / target
-            / f"bundle-{data['bundle_version']}" / f"library-{library_id}"
+            / f"bundle-{version}" / f"library-{library_id}"
         )
         manifest = destination / "manifest.json"
         if destination.is_symlink():
@@ -94,20 +108,41 @@ def resolve(required, root, cc, ar):
             destination.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(prefix=".gubid-stdlib-", dir=destination.parent) as temp:
                 work = Path(temp)
-                database = work / "source.sqlite"
-                import_json(database, (ROOT / source_name).read_text(encoding="utf-8"))
-                source, obj, archive, generated_manifest = build_library(
-                    database, f"stdlib-{library_id}", cc=cc, ar=ar, output_root=work / "build"
-                )
-                document = json.loads(generated_manifest.read_text(encoding="utf-8"))
                 expected = sorted(item["external_id"] for item in entry["functions"])
-                if document["library_id"] != library_id or document["exports"] != expected:
-                    raise ValueError(f"Standard-library catalog mismatch for {library_id}")
                 stage = work / "install"
                 stage.mkdir()
-                for item in (database, source, obj, archive):
-                    shutil.copyfile(item, stage / item.name)
-                document["archive"] = archive.name
+                if abi == ABI:
+                    database = work / "source.sqlite"
+                    import_json(database, (ROOT / source_name).read_text(encoding="utf-8"))
+                    source, obj, archive, generated_manifest = build_library(
+                        database, f"stdlib-{library_id}", cc=cc, ar=ar, output_root=work / "build"
+                    )
+                    document = json.loads(generated_manifest.read_text(encoding="utf-8"))
+                    if document["library_id"] != library_id or document["exports"] != expected:
+                        raise ValueError(f"Standard-library catalog mismatch for {library_id}")
+                    for item in (database, source, obj, archive):
+                        shutil.copyfile(item, stage / item.name)
+                    document["archive"] = archive.name
+                elif abi == "gubid-text-io-v1" and library_id == 2:
+                    source = ROOT / source_name
+                    obj = stage / f"stdlib-{library_id}.o"
+                    archive = stage / f"libstdlib-{library_id}.a"
+                    for command in (
+                        [cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                         "-c", str(source), "-o", str(obj)],
+                        [ar, "rcs", str(archive), str(obj)],
+                    ):
+                        result = subprocess.run(command, capture_output=True, text=True, check=False)
+                        if result.returncode:
+                            raise ValueError(f"Library tool failed:\n{result.stderr or result.stdout}")
+                    shutil.copyfile(source, stage / source.name)
+                    document = {
+                        "format": "gubid-static-library", "format_version": 1,
+                        "abi": abi, "target": target, "library_id": library_id,
+                        "exports": expected, "archive": archive.name,
+                    }
+                else:
+                    raise ValueError(f"Unsupported standard-library ABI: {abi}")
                 (stage / "manifest.json").write_text(
                     json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8"
                 )
@@ -117,7 +152,7 @@ def resolve(required, root, cc, ar):
         if document != {
             "format": "gubid-static-library",
             "format_version": 1,
-            "abi": ABI,
+            "abi": abi,
             "target": target,
             "library_id": library_id,
             "exports": expected,
