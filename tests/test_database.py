@@ -7,7 +7,25 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gubid.database import initialize, validate
+from gubid.database import initialize, migrate, outgoing_edges, validate
+from gubid.interchange import export_json, import_json
+
+
+V1_SCHEMA = """
+CREATE TABLE metadata (singleton INTEGER PRIMARY KEY, entry_function_id INTEGER);
+CREATE TABLE public_functions (node_id INTEGER PRIMARY KEY);
+CREATE TABLE raw_nodes (
+    id INTEGER PRIMARY KEY, kind INTEGER NOT NULL,
+    parent_id INTEGER NOT NULL DEFAULT 0, sibling_order INTEGER NOT NULL DEFAULT 0,
+    intention TEXT NOT NULL DEFAULT '', activated INTEGER NOT NULL DEFAULT 1
+);
+INSERT INTO metadata VALUES (1, 1);
+INSERT INTO public_functions VALUES (1);
+INSERT INTO raw_nodes VALUES (1, 10, 0, 7, 'root', 1);
+INSERT INTO raw_nodes VALUES (2, 20, 1, -3, 'child', 0);
+INSERT INTO raw_nodes VALUES (3, 30, 42, 4, 'orphan', 1);
+PRAGMA user_version = 1;
+"""
 
 
 class DatabaseTests(unittest.TestCase):
@@ -17,44 +35,141 @@ class DatabaseTests(unittest.TestCase):
         self.path = Path(self.directory.name) / "code database.sqlite"
         initialize(self.path)
 
-    def test_draft_with_out_of_order_nodes_and_metadata(self):
+    def test_graph_supports_shared_children_ordered_edges_and_reference_cycles(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:
-            connection.execute(
-                "INSERT INTO raw_nodes (id, kind, parent_id) VALUES (2, 10, 1)"
+            connection.executemany(
+                "INSERT INTO raw_nodes (id, kind) VALUES (?, 10)",
+                [(1,), (2,), (3,), (4,)],
             )
-            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (1, 10)")
+            connection.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                [(0, 1, 1, 0), (1, 2, 1, 5), (1, 3, 1, 1),
+                 (2, 4, 1, 10), (3, 4, 1, -5), (4, 1, 2, 2)],
+            )
             connection.execute("UPDATE metadata SET entry_function_id = 1")
             connection.execute("INSERT INTO public_functions VALUES (1)")
         self.assertEqual(validate(self.path), [])
-
-    def test_missing_references_and_cycles_are_reported(self):
-        with closing(sqlite3.connect(self.path)) as connection, connection:
-            connection.executemany(
-                "INSERT INTO raw_nodes (id, kind, parent_id) VALUES (?, 1, ?)",
-                [(1, 2), (2, 1), (3, 99), (4, 4), (5, 1)],
-            )
-            connection.execute("UPDATE metadata SET entry_function_id = 88")
-            connection.execute("INSERT INTO public_functions VALUES (77)")
         self.assertEqual(
-            validate(self.path),
-            [
-                "Entry function 88 does not exist",
-                "Public function 77 does not exist",
-                "Node 3 has missing parent 99",
-                "Containment cycle involving nodes: 1, 2",
-                "Containment cycle involving nodes: 4",
-            ],
+            [(edge["target_id"], edge["position"]) for edge in outgoing_edges(self.path, 1)],
+            [(3, 1), (2, 5)],
         )
 
-    def test_init_refuses_existing_file(self):
-        with self.assertRaises(FileExistsError):
-            initialize(self.path)
+    def test_dangling_edges_and_containment_cycles(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.executemany(
+                "INSERT INTO raw_nodes (id, kind) VALUES (?, 1)", [(1,), (2,), (3,)]
+            )
+            connection.executemany(
+                "INSERT INTO edges (id, source_id, target_id, kind) VALUES (?, ?, ?, ?)",
+                [(1, 1, 2, 1), (2, 2, 1, 1), (3, 3, 3, 1),
+                 (4, 99, 1, 1), (5, 1, 88, 2)],
+            )
+            connection.execute("UPDATE metadata SET entry_function_id = 77")
+            connection.execute("INSERT INTO public_functions VALUES (66)")
+        self.assertEqual(
+            validate(self.path),
+            ["Entry function 77 does not exist", "Public function 66 does not exist",
+             "Edge 4 has missing source 99", "Edge 5 has missing target 88",
+             "Containment cycle involving nodes: 1, 2",
+             "Containment cycle involving nodes: 3"],
+        )
+
+    def test_profiles_only_require_entry_for_executables(self):
+        self.assertEqual(validate(self.path, "draft"), [])
+        self.assertEqual(validate(self.path, "library"), [])
+        self.assertEqual(validate(self.path, "executable"), ["Executable requires an entry function"])
+        with self.assertRaises(ValueError):
+            validate(self.path, "unknown")
+
+    def test_constant_must_reference_an_existing_node(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT INTO integer_constants VALUES (55, -123)")
+        self.assertEqual(validate(self.path), ["Integer constant references missing node 55"])
+
+    def test_long_containment_graph_does_not_recurse(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.executemany(
+                "INSERT INTO raw_nodes (id, kind) VALUES (?, 1)",
+                [(i,) for i in range(1, 1501)],
+            )
+            connection.executemany(
+                "INSERT INTO edges (source_id, target_id, kind) VALUES (?, ?, 1)",
+                [(i, i + 1) for i in range(1, 1500)],
+            )
         self.assertEqual(validate(self.path), [])
 
-    def test_validate_does_not_create_missing_database(self):
+    def test_migration_preserves_nodes_order_metadata_and_invalid_links(self):
+        path = self.path.parent / "version1.sqlite"
+        with closing(sqlite3.connect(path)) as connection, connection:
+            connection.executescript(V1_SCHEMA)
+        self.assertTrue(migrate(path))
+        self.assertFalse(migrate(path))
+        with closing(sqlite3.connect(path)) as connection:
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 3)
+            self.assertEqual(
+                connection.execute("SELECT * FROM raw_nodes ORDER BY id").fetchall(),
+                [(1, 10, "root", 1), (2, 20, "child", 0), (3, 30, "orphan", 1)],
+            )
+            self.assertEqual(connection.execute("SELECT * FROM metadata").fetchall(), [(1, 1, None)])
+            self.assertEqual(connection.execute("SELECT * FROM public_functions").fetchall(), [(1,)])
+        self.assertEqual(outgoing_edges(path, 0)[0]["position"], 7)
+        self.assertEqual(outgoing_edges(path, 1)[0]["position"], -3)
+        self.assertEqual(validate(path), ["Edge 3 has missing source 42"])
+
+    def test_migration_rejects_custom_schema_without_modifying_database(self):
+        path = self.path.parent / "custom.sqlite"
+        with closing(sqlite3.connect(path)) as connection, connection:
+            connection.executescript(V1_SCHEMA)
+            connection.execute("CREATE VIEW custom_view AS SELECT id FROM raw_nodes")
+        with self.assertRaisesRegex(ValueError, "custom_view"):
+            migrate(path)
+        with closing(sqlite3.connect(path)) as connection:
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM custom_view").fetchone()[0], 3)
+
+    def test_migration_rolls_back_after_data_constraint_failure(self):
+        path = self.path.parent / "invalid-v1.sqlite"
+        with closing(sqlite3.connect(path)) as connection, connection:
+            connection.executescript(V1_SCHEMA)
+            connection.execute("UPDATE raw_nodes SET activated = 9 WHERE id = 2")
+        with self.assertRaises(sqlite3.IntegrityError):
+            migrate(path)
+        with closing(sqlite3.connect(path)) as connection:
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertEqual(
+                connection.execute("SELECT parent_id, activated FROM raw_nodes WHERE id = 2").fetchone(),
+                (1, 9),
+            )
+            self.assertIsNone(connection.execute(
+                "SELECT name FROM sqlite_master WHERE name = 'edges'"
+            ).fetchone())
+
+    def test_migration_from_v2_preserves_existing_graph(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (10, 4)")
+            connection.execute("INSERT INTO edges (source_id, target_id, kind) VALUES (0, 10, 1)")
+            connection.execute("DROP TABLE integer_constants")
+            connection.execute("ALTER TABLE metadata RENAME TO metadata_v3")
+            connection.execute(
+                "CREATE TABLE metadata (singleton INTEGER PRIMARY KEY, entry_function_id INTEGER)"
+            )
+            connection.execute(
+                "INSERT INTO metadata SELECT singleton, entry_function_id FROM metadata_v3"
+            )
+            connection.execute("DROP TABLE metadata_v3")
+            connection.execute("PRAGMA user_version = 2")
+        self.assertTrue(migrate(self.path))
+        self.assertEqual(validate(self.path), [])
+        self.assertEqual(outgoing_edges(self.path, 0)[0]["target_id"], 10)
+        self.assertEqual(json.loads(export_json(self.path))["integer_constants"], [])
+
+    def test_init_refuses_existing_file_and_reading_missing_file_does_not_create_it(self):
+        with self.assertRaises(FileExistsError):
+            initialize(self.path)
         missing = self.path.parent / "missing.sqlite"
-        with self.assertRaises(sqlite3.OperationalError):
-            validate(missing)
+        for operation in (validate, migrate):
+            with self.assertRaises(sqlite3.OperationalError):
+                operation(missing)
         self.assertFalse(missing.exists())
 
     def test_version_and_missing_metadata(self):
@@ -62,34 +177,87 @@ class DatabaseTests(unittest.TestCase):
             connection.execute("DELETE FROM metadata")
         self.assertEqual(validate(self.path), ["Missing metadata row"])
         with closing(sqlite3.connect(self.path)) as connection, connection:
-            connection.execute("PRAGMA user_version = 2")
-        self.assertEqual(validate(self.path), ["Unsupported database schema version: 2"])
+            connection.execute("PRAGMA user_version = 4")
+        self.assertEqual(validate(self.path), ["Unsupported database schema version: 4"])
 
-    def test_cli_returns_failure_for_structural_problem(self):
+    def test_cli_profiles_and_edges(self):
+        for args, code, output in (
+            (["validate", "--profile", "executable"], 1, "requires an entry"),
+            (["validate", "--profile", "library"], 0, "not semantic validation"),
+            (["edges", "0"], 0, "[]"),
+        ):
+            result = subprocess.run(
+                [sys.executable, "-m", "gubid", args[0], str(self.path), *args[1:]],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, code, result.stderr)
+            self.assertIn(output, result.stdout + result.stderr)
+
+    def test_interchange_round_trip_is_deterministic_and_preserves_invalid_drafts(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute(
-                "INSERT INTO raw_nodes (id, kind, parent_id) VALUES (1, 1, 42)"
+                "INSERT INTO raw_nodes (id, kind, intention, activated) VALUES (10, 2, ?, 0)",
+                ("é\nintent",),
             )
-        result = subprocess.run(
-            [sys.executable, "-m", "gubid", "validate", str(self.path)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("missing parent 42", result.stderr)
+            connection.execute(
+                "INSERT INTO edges (id, source_id, target_id, kind, position) "
+                "VALUES (7, 0, 10, 1, -3)"
+            )
+            connection.execute("UPDATE metadata SET entry_function_id = 99")
+        snapshot = export_json(self.path)
+        self.assertEqual(export_json(self.path), snapshot)
+        copy = self.path.parent / "copy.sqlite"
+        import_json(copy, snapshot)
+        self.assertEqual(export_json(copy), snapshot)
+        self.assertEqual(validate(copy), ["Entry function 99 does not exist"])
+        with self.assertRaises(FileExistsError):
+            import_json(copy, snapshot)
+        self.assertEqual(export_json(copy), snapshot)
 
-    def test_cli_creates_and_validates_database(self):
-        path = self.path.parent / "other #1.sqlite"
-        for command in ("init", "validate"):
-            result = subprocess.run(
-                [sys.executable, "-m", "gubid", command, str(path)],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("not semantic validation", result.stdout)
+    def test_interchange_rejects_bad_rows_without_creating_file(self):
+        document = json.loads(export_json(self.path))
+        document["raw_nodes"] = [{"id": True, "kind": 1, "intention": "", "activated": 1}]
+        target = self.path.parent / "bad.sqlite"
+        with self.assertRaises(ValueError):
+            import_json(target, json.dumps(document))
+        self.assertFalse(target.exists())
+        document["raw_nodes"][0]["id"] = 1
+        document["raw_nodes"][0]["activated"] = 5
+        with self.assertRaises(sqlite3.IntegrityError):
+            import_json(target, json.dumps(document))
+        self.assertFalse(target.exists())
+
+    def test_import_version2_json_upgrades_without_losing_graph(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (10, 4)")
+            connection.execute("INSERT INTO edges (source_id, target_id, kind) VALUES (0, 10, 1)")
+        document = json.loads(export_json(self.path))
+        document["schema_version"] = 2
+        del document["integer_constants"]
+        for row in document["metadata"]:
+            del row["language_version"]
+        copy = self.path.parent / "version2-copy.sqlite"
+        import_json(copy, json.dumps(document))
+        self.assertEqual(validate(copy), [])
+        self.assertEqual(outgoing_edges(copy, 0)[0]["target_id"], 10)
+        exported = json.loads(export_json(copy))
+        self.assertEqual(exported["integer_constants"], [])
+        self.assertIsNone(exported["metadata"][0]["language_version"])
+
+    def test_cli_export_and_import(self):
+        snapshot = subprocess.run(
+            [sys.executable, "-m", "gubid", "export", str(self.path)],
+            capture_output=True, text=True, check=True,
+        ).stdout
+        json_path = self.path.parent / "snapshot.json"
+        json_path.write_text(snapshot, encoding="utf-8")
+        copy = self.path.parent / "imported.sqlite"
+        result = subprocess.run(
+            [sys.executable, "-m", "gubid", "import", str(copy), str(json_path)],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(export_json(copy), snapshot)
 
 
 class KnowledgeGraphTests(unittest.TestCase):

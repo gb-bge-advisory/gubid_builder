@@ -1,31 +1,66 @@
-"""Create and structurally inspect the experimental code database."""
+"""Create, migrate and structurally inspect experimental code databases."""
 
 from contextlib import closing
-import sqlite3
 from pathlib import Path
+import re
+import sqlite3
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
+DEFAULT_LANGUAGE_VERSION = 1
+CONTAINMENT = 1
+REFERENCE = 2
+PROFILES = ("draft", "executable", "library")
 
-SCHEMA = """
-CREATE TABLE metadata (
-    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-    entry_function_id INTEGER
-);
-INSERT INTO metadata (singleton, entry_function_id) VALUES (1, NULL);
-CREATE TABLE public_functions (
-    node_id INTEGER PRIMARY KEY
-);
+NODE_TABLE = """
 CREATE TABLE raw_nodes (
     id INTEGER PRIMARY KEY CHECK (id > 0),
-    kind INTEGER NOT NULL,
-    parent_id INTEGER NOT NULL DEFAULT 0 CHECK (parent_id >= 0),
-    sibling_order INTEGER NOT NULL DEFAULT 0,
-    intention TEXT NOT NULL DEFAULT '',
+    kind INTEGER NOT NULL CHECK (typeof(kind) = 'integer'),
+    intention TEXT NOT NULL DEFAULT '' CHECK (typeof(intention) = 'text'),
     activated INTEGER NOT NULL DEFAULT 1 CHECK (activated IN (0, 1))
-);
-PRAGMA user_version = 1;
+)
 """
+EDGE_TABLE = """
+CREATE TABLE edges (
+    id INTEGER PRIMARY KEY,
+    source_id INTEGER NOT NULL CHECK (typeof(source_id) = 'integer' AND source_id >= 0),
+    target_id INTEGER NOT NULL CHECK (typeof(target_id) = 'integer' AND target_id > 0),
+    kind INTEGER NOT NULL CHECK (kind IN (1, 2)),
+    position INTEGER NOT NULL DEFAULT 0 CHECK (typeof(position) = 'integer'),
+    CHECK (source_id != 0 OR kind = 1)
+)
+"""
+INTEGER_CONSTANT_TABLE = """
+CREATE TABLE integer_constants (
+    node_id INTEGER PRIMARY KEY,
+    value INTEGER NOT NULL CHECK (typeof(value) = 'integer')
+)
+"""
+
+SCHEMA = f"""
+CREATE TABLE metadata (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    entry_function_id INTEGER CHECK (
+        entry_function_id IS NULL OR typeof(entry_function_id) = 'integer'
+    ),
+    language_version INTEGER CHECK (
+        language_version IS NULL OR typeof(language_version) = 'integer'
+    )
+);
+INSERT INTO metadata (singleton, entry_function_id, language_version)
+VALUES (1, NULL, {DEFAULT_LANGUAGE_VERSION});
+CREATE TABLE public_functions (node_id INTEGER PRIMARY KEY);
+{NODE_TABLE};
+{EDGE_TABLE};
+{INTEGER_CONSTANT_TABLE};
+CREATE INDEX edges_source ON edges (source_id, kind, position, id);
+CREATE INDEX edges_target ON edges (target_id);
+PRAGMA user_version = {SCHEMA_VERSION};
+"""
+
+
+def _uri(path, mode):
+    return Path(path).resolve().as_uri() + f"?mode={mode}"
 
 
 def initialize(path):
@@ -37,49 +72,159 @@ def initialize(path):
         connection.executescript(SCHEMA)
 
 
-def validate(path):
-    """Return structural diagnostics, not a semantic validity verdict."""
-    uri = Path(path).resolve().as_uri() + "?mode=ro"
-    with closing(sqlite3.connect(uri, uri=True)) as connection, connection:
+def migrate(path):
+    """Atomically upgrade version 1 or 2 to the current prototype schema."""
+    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+            if version == SCHEMA_VERSION:
+                connection.rollback()
+                return False
+            if version not in (1, 2):
+                raise ValueError(f"Unsupported database schema version: {version}")
+            if version == 1:
+                _migrate_v1(connection)
+            connection.execute(
+                "ALTER TABLE metadata ADD COLUMN language_version INTEGER "
+                "CHECK (language_version IS NULL OR typeof(language_version) = 'integer')"
+            )
+            connection.execute(INTEGER_CONSTANT_TABLE)
+            connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+    return True
+
+
+def _migrate_v1(connection):
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(raw_nodes)")}
+    if columns != {"id", "kind", "parent_id", "sibling_order", "intention", "activated"}:
+        raise ValueError("Cannot migrate a modified version-1 raw_nodes table")
+    extras = connection.execute(
+        "SELECT name FROM sqlite_master WHERE tbl_name = 'raw_nodes' "
+        "AND type IN ('index', 'trigger') AND sql IS NOT NULL"
+    ).fetchall()
+    if extras:
+        raise ValueError("Cannot migrate raw_nodes with custom indexes or triggers")
+    for name, sql in connection.execute(
+        "SELECT name, sql FROM sqlite_master WHERE name != 'raw_nodes' AND sql IS NOT NULL"
+    ):
+        if re.search(r"\braw_nodes\b", sql, re.IGNORECASE):
+            raise ValueError(f"Cannot migrate custom schema object: {name}")
+    connection.execute("ALTER TABLE raw_nodes RENAME TO raw_nodes_v1")
+    connection.execute(NODE_TABLE)
+    connection.execute(EDGE_TABLE)
+    connection.execute(
+        "INSERT INTO raw_nodes (id, kind, intention, activated) "
+        "SELECT id, kind, intention, activated FROM raw_nodes_v1"
+    )
+    connection.execute(
+        "INSERT INTO edges (source_id, target_id, kind, position) "
+        "SELECT parent_id, id, ?, sibling_order FROM raw_nodes_v1 ORDER BY id",
+        (CONTAINMENT,),
+    )
+    connection.execute("DROP TABLE raw_nodes_v1")
+    connection.execute("CREATE INDEX edges_source ON edges (source_id, kind, position, id)")
+    connection.execute("CREATE INDEX edges_target ON edges (target_id)")
+
+
+def _check_version(connection):
+    version = connection.execute("PRAGMA user_version").fetchone()[0]
+    if version != SCHEMA_VERSION:
+        raise ValueError(f"Unsupported database schema version: {version}")
+
+
+def outgoing_edges(path, source_id):
+    """Return one node's ordered outgoing edges from a read-only snapshot."""
+    with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
         connection.execute("BEGIN")
-        version = connection.execute("PRAGMA user_version").fetchone()[0]
-        if version != SCHEMA_VERSION:
-            return [f"Unsupported database schema version: {version}"]
-        nodes = dict(connection.execute("SELECT id, parent_id FROM raw_nodes"))
-        metadata = connection.execute(
-            "SELECT entry_function_id FROM metadata WHERE singleton = 1"
-        ).fetchone()
-        exports = [
-            row[0] for row in connection.execute("SELECT node_id FROM public_functions")
+        _check_version(connection)
+        if source_id != 0 and not connection.execute(
+            "SELECT 1 FROM raw_nodes WHERE id = ?", (source_id,)
+        ).fetchone():
+            raise ValueError(f"Node {source_id} does not exist")
+        return [
+            {"id": edge_id, "target_id": target, "kind": kind, "position": position}
+            for edge_id, target, kind, position in connection.execute(
+                "SELECT id, target_id, kind, position FROM edges "
+                "WHERE source_id = ? ORDER BY position, id",
+                (source_id,),
+            )
         ]
 
+
+def _validate_connection(connection, profile):
+    nodes = {row[0] for row in connection.execute("SELECT id FROM raw_nodes")}
+    metadata = connection.execute(
+        "SELECT entry_function_id FROM metadata WHERE singleton = 1"
+    ).fetchone()
+    exports = [row[0] for row in connection.execute("SELECT node_id FROM public_functions")]
+    edges = list(connection.execute(
+        "SELECT id, source_id, target_id, kind FROM edges ORDER BY id"
+    ))
     issues = []
     if metadata is None:
         issues.append("Missing metadata row")
+    elif metadata[0] is None and profile == "executable":
+        issues.append("Executable requires an entry function")
     elif metadata[0] is not None and metadata[0] not in nodes:
         issues.append(f"Entry function {metadata[0]} does not exist")
     for node_id in sorted(exports):
         if node_id not in nodes:
             issues.append(f"Public function {node_id} does not exist")
-    for node_id, parent_id in sorted(nodes.items()):
-        if parent_id != 0 and parent_id not in nodes:
-            issues.append(f"Node {node_id} has missing parent {parent_id}")
+    for (node_id,) in connection.execute("SELECT node_id FROM integer_constants ORDER BY node_id"):
+        if node_id not in nodes:
+            issues.append(f"Integer constant references missing node {node_id}")
 
-    visited = set()
-    for node_id in sorted(nodes):
-        path_nodes = []
-        positions = {}
-        current = node_id
-        while current in nodes and current not in visited:
-            if current in positions:
-                cycle = sorted(path_nodes[positions[current]:])
-                issues.append(
-                    "Containment cycle involving nodes: "
-                    + ", ".join(str(item) for item in cycle)
-                )
-                break
-            positions[current] = len(path_nodes)
-            path_nodes.append(current)
-            current = nodes[current]
-        visited.update(path_nodes)
+    adjacency = {node: [] for node in nodes}
+    for edge_id, source, target, kind in edges:
+        if source != 0 and source not in nodes:
+            issues.append(f"Edge {edge_id} has missing source {source}")
+        if target not in nodes:
+            issues.append(f"Edge {edge_id} has missing target {target}")
+        if kind == CONTAINMENT and source in nodes and target in nodes:
+            adjacency[source].append(target)
+
+    # Iterative depth-first traversal avoids recursion limits for large graphs.
+    state = {}
+    cycles = set()
+    for start in sorted(nodes):
+        if start in state:
+            continue
+        path_nodes = [start]
+        positions = {start: 0}
+        state[start] = 1
+        stack = [(start, iter(sorted(adjacency[start])))]
+        while stack:
+            node, children = stack[-1]
+            child = next(children, None)
+            if child is None:
+                stack.pop()
+                state[node] = 2
+                positions.pop(node)
+                path_nodes.pop()
+            elif state.get(child) == 1:
+                cycles.add(tuple(sorted(path_nodes[positions[child]:])))
+            elif child not in state:
+                state[child] = 1
+                positions[child] = len(path_nodes)
+                path_nodes.append(child)
+                stack.append((child, iter(sorted(adjacency[child]))))
+    for cycle in sorted(cycles):
+        issues.append("Containment cycle involving nodes: " + ", ".join(map(str, cycle)))
     return issues
+
+
+def validate(path, profile="draft"):
+    """Return structural diagnostics, not a semantic validity verdict."""
+    if profile not in PROFILES:
+        raise ValueError(f"Unknown validation profile: {profile}")
+    with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
+        connection.execute("BEGIN")
+        try:
+            _check_version(connection)
+        except ValueError as error:
+            return [str(error)]
+        return _validate_connection(connection, profile)

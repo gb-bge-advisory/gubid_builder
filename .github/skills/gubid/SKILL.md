@@ -6,9 +6,12 @@ description: Work on the GUBID machine-authored language and its code database, 
 # GUBID development
 
 Read `Requirements/MainRequirement.md`, `Human-AI/Questions.md`,
-`Human-AI/Architecture.md`, and `Human-AI/ImplementationPlan.md` before
-changing the language. Requirements are unfinished; questions and
-architecture proposals are not approved decisions.
+`Human-AI/FirstProgram.md`, `Human-AI/ErrorHandling.md`,
+`Human-AI/MemoryModels.md`, `Human-AI/Architecture.md`, and
+`Human-AI/ImplementationPlan.md` before changing the language. User answers
+record approved directions and supersede conflicting earlier proposals.
+Requirements remain unfinished; unanswered questions and new proposals are
+not approved decisions.
 
 ## Language requirements currently stated
 
@@ -16,30 +19,36 @@ architecture proposals are not approved decisions.
   Program entities have IDs rather than string names. The database and tooling
   can have descriptive column names and documentation.
 - Metadata records an entry function ID and externally visible function IDs.
-  The detailed distinction between executable, library and draft is open.
-- The raw code table contains an ID, numeric node kind, parent, sibling order,
-  intention text and activation flag. A raw node is one table row.
-- A node's parent defines containment; children within a block execute in
-  ascending order. How ties and inactive descendants behave is open.
+  Drafts and libraries may omit an entry; executables require one.
+- A raw node has an ID, numeric node kind, intention text and activation flag.
+  The original draft puts parent and order on nodes; the user approved typed
+  reference edges and suggested replacing parents with edges ordered per
+  relationship. The version-3 prototype explores that representation.
+- Children within a block execute in ascending order. How ordering ties,
+  shared containment, scopes and inactive descendants behave is open.
 - Intention is a description attached to a node, distinct from deactivation.
   A requested early helper feature is shifting sibling order values to make
   room for insertions; its exact behavior is open.
 - Constants are to be stored in type-specific tables keyed by raw node ID.
-- Built-in types and functions have toolchain-known IDs with large protected
-  ranges; the actual IDs and ranges and whether built-ins are stored are not
-  decided.
+- Built-in types and functions have toolchain-known IDs and protected ranges.
+  `knowledge/node-kinds.json` assigns provisional node-kind and built-in IDs;
+  long-term identity and registry evolution remain open.
 - Operations are functions, not operators. Proposed built-ins include
   evaluation, conditional and loop control, exception handling, Boolean
   operations, comparisons and arithmetic. Their precise semantics are open.
+- Signed 64-bit addition raises on overflow. The chosen error direction is
+  typed exceptions; the initial C backend only reports uncaught overflow.
+  At least two specialized memory/pointer families are intended: numeric
+  buffers and complex objects. Their precise semantics remain open.
 - Preserve portability across major desktop operating systems, aim for
   WebAssembly later, and use technologies compatible with free and commercial
   use. Object-oriented programming is out of scope for now.
 
 ## Described node shapes
 
-The following captures the current draft, not a complete or internally
-consistent grammar. Shared definitions cannot be represented simply by
-reparenting a single node; the reference model remains an open question.
+The following captures the current draft, not a complete grammar. Typed
+references are approved in principle; edge roles and exact semantics remain
+open.
 
 - A unioned type has one or more type children. A block has ordered children.
 - A variable has a type child. A variable definition contains a variable;
@@ -55,23 +64,28 @@ reparenting a single node; the reference model remains an open question.
   definitions list. A ghost function contains a prototype and is implemented
   by the toolchain. A function definition contains a prototype, an execution
   block and a return ghost function.
-- A function call is described as containing a function definition and an
-  argument list, while another passage also mentions a return list on every
-  call; resolve this discrepancy rather than assuming either interpretation.
-  Structures are suggested, but not specified.
+- A function call has exactly two children: a function and an argument list,
+  and produces a value. A return ghost terminates its function and returns
+  its supplied value. The user also requested a separate multi-return function
+  type with a yield ghost; its details remain open. The user
+  describes structures as fixed-size, typed indexed elements with built-in
+  get/set operations; their detailed representation is not specified.
 - The draft describes `EvaluateBool`, `IfThenElse`, `For`, `While`, and
   `TryCatchFinaly` as functions. Conditions, lazy blocks, return/break/continue
   ghost functions, exception behavior, evaluation order and types still need
   precise semantics. Arithmetic and comparison are also functions.
-- The document's final top-level `External` item is incomplete. Do not infer
-  a complete set of allowed root kinds from it.
+- External functions are to be bound to local IDs; linkage and ABI semantics
+  remain open. Do not infer a complete set of allowed root kinds.
 
 ## Current implementation
 
-The Python/SQLite prototype is only a structural experiment. It does not
-compile or execute GUBID and does not implement references, constant tables,
-built-in IDs, semantic validation or a full editing helper. See
-`Human-AI/Architecture.md` for its precise validation scope. Run
+The Python/SQLite prototype supports version-3 edges, int64 constants,
+structural profiles, migration, JSON interchange, and C99 generation for a
+narrow int64/Add/return subset. Overflow is an unhandled error; typed exception
+handling, user-defined calls, pointers, text-file I/O and a full editing helper
+are not implemented. See `Human-AI/IntegerSubset.md` for the supported grammar,
+`Human-AI/MemoryArchitecture.md` for proposed numeric and object pointer
+families, and `Human-AI/Architecture.md` for validation scope. Run
 `python -m unittest discover -s tests` for its tests.
 
 When changing a feature or decision, update the requirements/decision record,

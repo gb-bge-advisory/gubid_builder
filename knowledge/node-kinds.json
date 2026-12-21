@@ -1,0 +1,29 @@
+{
+  "format_version": 1,
+  "language_version": 1,
+  "status": "provisional",
+  "reserved_node_id_max": 999999,
+  "builtins": {
+    "int64_type": 1,
+    "add_int64": 2,
+    "add_left_argument": 3,
+    "add_right_argument": 4
+  },
+  "kinds": [
+    {"id": 1, "name": "BUILTIN_TYPE"},
+    {"id": 2, "name": "BUILTIN_FUNCTION"},
+    {"id": 3, "name": "UNION_TYPE"},
+    {"id": 4, "name": "BLOCK"},
+    {"id": 5, "name": "ARGUMENT_DEFINITION"},
+    {"id": 6, "name": "ARGUMENT"},
+    {"id": 7, "name": "ARGUMENT_DEFINITIONS_LIST"},
+    {"id": 8, "name": "ARGUMENT_LIST"},
+    {"id": 9, "name": "RETURN_DEFINITION"},
+    {"id": 10, "name": "RETURN_DEFINITIONS_LIST"},
+    {"id": 11, "name": "FUNCTION_PROTOTYPE"},
+    {"id": 12, "name": "GHOST_FUNCTION"},
+    {"id": 13, "name": "FUNCTION_DEFINITION"},
+    {"id": 14, "name": "FUNCTION_CALL"},
+    {"id": 15, "name": "INTEGER_CONSTANT"}
+  ]
+}

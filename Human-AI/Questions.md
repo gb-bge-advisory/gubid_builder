@@ -13,7 +13,7 @@ the first deliverable execute code or only create and inspect code databases?
 the structural model and references are agreed. Keep the current database
 prototype explicitly non-executing.
 
-**Answer:**
+**Answer:** OK, then we will do function to manage read and write text files.
 
 ## 2. Database and interchange
 
@@ -25,7 +25,7 @@ and requires no database server. Define a deterministic export/import format
 and conflict-aware merge later; do not treat a binary database as an adequate
 merge strategy.
 
-**Answer:**
+**Answer:** OK with your proposal. Don't loose time for conflict management.
 
 ## 3. IDs and built-ins
 
@@ -37,7 +37,7 @@ imports, and versions? Are built-ins stored in each database?
 sentinel in the prototype. Defer allocation, protected ranges, and built-in
 number assignments until a versioned registry is specified.
 
-**Answer:**
+**Answer:** OK wit proposal
 
 ## 4. Containment versus references
 
@@ -50,7 +50,7 @@ reference edges between IDs. This would make the full program a graph while
 its containment remains a tree or forest. The precise representation and
 whether built-ins need stored nodes require agreement.
 
-**Answer:**
+**Answer:** OK with proposal. I think the parent may have no more usage as the edges will do all the work. And the order should be in the edge as it will depend also on which "sub tree" we are.
 
 ## 5. Node kinds and schema evolution
 
@@ -60,7 +60,7 @@ allowed children, arity, ordering, and version changes specified?
 **Proposal:** Maintain a versioned machine-readable kind registry and
 validation rules. Do not assign kind IDs before the model is agreed.
 
-**Answer:**
+**Answer:** ok with proposal
 
 ## 6. Roots, entry point, and libraries
 
@@ -72,7 +72,7 @@ entry points or exported data?
 building an executable, and keep exported functions explicit. Define separate
 validation profiles for drafts, executables, and libraries.
 
-**Answer:**
+**Answer:** ok with proposal
 
 ## 7. Ordering and activation
 
@@ -84,7 +84,7 @@ references to them? Can inactive nodes have invalid structure?
 renumbering helper once tie and concurrency behavior are settled. Do not infer
 activation semantics in the structural prototype.
 
-**Answer:**
+**Answer:** ok with proposal
 
 ## 8. Constants and basic types
 
@@ -95,7 +95,7 @@ representation, and treatment of null?
 **Proposal:** Specify a small portable core first, with typed constant tables
 keyed by raw node ID and explicit encoding and arithmetic rules.
 
-**Answer:**
+**Answer:** ok with proposal
 
 ## 9. Variables, assignment, and scope
 
@@ -106,7 +106,7 @@ assignment target arguments and structure fields?
 **Proposal:** Distinguish declaration/definition from references and validate
 scope and definite initialization before compilation.
 
-**Answer:**
+**Answer:** ok with proposal
 
 ## 10. Arguments, returns, and function calls
 
@@ -117,7 +117,7 @@ only a function and argument list? How are multiple returns consumed?
 **Proposal:** Use reference edges to definitions and specify an unambiguous
 call/result model before building a compiler.
 
-**Answer:**
+**Answer:** ok with proposal. A "function call" raw node has only 2 children, the function and the argument list
 
 ## 11. Ghost functions and control flow
 
@@ -128,7 +128,7 @@ finally blocks, and are control-flow built-ins lazy?
 **Proposal:** Model control-flow effects explicitly, enforce lexical scope,
 and define lazy block/condition evaluation in the language specification.
 
-**Answer:**
+**Answer:** ok with proposal
 
 ## 12. Errors and exceptions
 
@@ -138,7 +138,7 @@ what happens when a catch or finally block itself fails?
 **Proposal:** Specify typed errors and unwinding semantics before implementing
 `TryCatchFinally`.
 
-**Answer:**
+**Answer:** ok with proposal, you can propose some type for raw node to define errors
 
 ## 13. Pointers and memory
 
@@ -149,7 +149,7 @@ WebAssembly?
 **Proposal:** Defer pointer execution until an explicit, portable memory model
 is decided; the structural design can still represent pointer-related nodes.
 
-**Answer:**
+**Answer:** ok with proposal. You can start drafting several solutions for the memort model with pros and cons
 
 ## 14. Union and structure types
 
@@ -160,7 +160,7 @@ accessed without names?
 **Proposal:** Separate type-system alternatives from runtime representation
 and define field identity and layout explicitly.
 
-**Answer:**
+**Answer:** ok with proposal. For structure, you can see them as determined size lists with each element having a specific type. You call them by their "index" and create some built-in function that set and get values from structure....If it's not clear lets put it asside for now.
 
 ## 15. External integration
 
@@ -171,7 +171,7 @@ GUBID entities have no names?
 **Proposal:** Use IDs internally and explicitly defined external linkage
 metadata only at boundaries, subject to your approval.
 
-**Answer:**
+**Answer:** ok with proposal. The eternal part will be to use a library and link some functions to a "local" variable with its ID wihtin the code and not using the ID of the etenal ref
 
 ## 16. Helper, knowledge graph, and agent workflow
 
@@ -183,7 +183,7 @@ permissions and audit history should agents have?
 separate program graph from database snapshots. Start with read-only
 inspection and validation, then add transactional edits and provenance.
 
-**Answer:**
+**Answer:** ok with proposal
 
 ## 17. Portability, optimization, and licensing
 
@@ -195,7 +195,7 @@ runtime dependencies may be distributed commercially?
 representation; evaluate backends and every dependency's license before
 adoption. Treat WebAssembly as a later target.
 
-**Answer:**
+**Answer:** ok with proposal
 
 ## 18. Concurrency and trust
 
@@ -206,4 +206,4 @@ resource limits are required?
 **Proposal:** Use atomic transactions and validation; design explicit
 concurrency and sandboxing policies before executing generated programs.
 
-**Answer:**
+**Answer:** ok with proposal but don't loose time and don't ad complexity for concurrency management if it's complicated.
