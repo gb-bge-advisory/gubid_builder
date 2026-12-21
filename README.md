@@ -12,6 +12,8 @@ programs are stored in a database. The requirements are unfinished.
 - [Specialized memory design](Human-AI/MemoryArchitecture.md)
 - [Error-handling options](Human-AI/ErrorHandling.md)
 - [Implemented integer subset](Human-AI/IntegerSubset.md)
+- [Building and using libraries](Human-AI/Libraries.md)
+- [Distribution and standard libraries](Human-AI/Distribution.md)
 - [Language knowledge graph](knowledge/language-graph.json)
 - [Agent skill](.github/skills/gubid/SKILL.md)
 
@@ -20,14 +22,40 @@ database, and emits C99 for a narrow integer subset. It is not a full language
 compiler or validator. With Python 3 and a C99 compiler installed:
 
 ```sh
-python3 -m gubid example example.sqlite
+python3 -m gubid example example.sqlite --user-function
 python3 -m gubid validate example.sqlite --profile executable
-python3 -m gubid compile-c example.sqlite > example.c
-cc -std=c99 -O2 example.c -o example
-./example
+python3 -m gubid build example.sqlite --name test-001
+./build/test-versions/test-001
 python3 -m unittest discover -s tests
 ```
 
-On Windows, use `python` or the `py -3` launcher instead of `python3` if needed.
-The example prints `42`. Existing prototype version-1 and version-2 databases can be upgraded with
+The example prints `42`. Generated C is stored in `build/compiled-data/` and
+test executables in `build/test-versions/`. Each build name must be new; build
+outputs are not tracked by Git. A failed build may leave its generated C for
+inspection.
+
+To install the experimental compiler and its bundled standard-library data,
+run `python3 -m pip install .` from this directory. The `gubid` command is
+then available outside the repository. It still needs Python, a system C
+compiler and `ar`; generated executables do not need Python.
+
+For example, discover and use the provisional int64 library:
+
+```sh
+gubid stdlib-list
+gubid example-consumer standard-example.sqlite --library-id 1 --external-id 2 --standard
+gubid build standard-example.sqlite --name standard-001
+./build/test-versions/standard-001
+```
+
+The program prints `9223372036854775807`. The build automatically prepares
+and links the referenced standard library. The local binding is explicit;
+see [Distribution](Human-AI/Distribution.md) for the cache and limitations.
+
+On Windows, use `python` or `py -3` instead of `python3`, and provide a C99
+compiler such as GCC with `--cc gcc`. The executable is
+`build\test-versions\test-001.exe`. To cross-compile from Linux using MinGW,
+use `--cc x86_64-w64-mingw32-gcc --windows`.
+
+Existing prototype version-1 through version-4 databases can be upgraded with
 `python3 -m gubid migrate example.sqlite`; back up valuable files first.

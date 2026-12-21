@@ -1,0 +1,490 @@
+{
+  "edges": [
+    {
+      "id": 1,
+      "kind": 1,
+      "position": 1,
+      "source_id": 0,
+      "target_id": 1000000
+    },
+    {
+      "id": 2,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1000000,
+      "target_id": 1000001
+    },
+    {
+      "id": 3,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1000000,
+      "target_id": 1000005
+    },
+    {
+      "id": 4,
+      "kind": 1,
+      "position": 2,
+      "source_id": 1000000,
+      "target_id": 1000006
+    },
+    {
+      "id": 5,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1000001,
+      "target_id": 1000002
+    },
+    {
+      "id": 6,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1000001,
+      "target_id": 1000004
+    },
+    {
+      "id": 7,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1000002,
+      "target_id": 1000003
+    },
+    {
+      "id": 8,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1000003,
+      "target_id": 1
+    },
+    {
+      "id": 9,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1000006,
+      "target_id": 1000007
+    },
+    {
+      "id": 10,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1000007,
+      "target_id": 1000008
+    },
+    {
+      "id": 11,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1000007,
+      "target_id": 1000009
+    },
+    {
+      "id": 12,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1000009,
+      "target_id": 1000010
+    },
+    {
+      "id": 13,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1000010,
+      "target_id": 1
+    },
+    {
+      "id": 14,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1000005,
+      "target_id": 1000011
+    },
+    {
+      "id": 15,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1000011,
+      "target_id": 1000006
+    },
+    {
+      "id": 16,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1000011,
+      "target_id": 1000012
+    },
+    {
+      "id": 17,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1000012,
+      "target_id": 1000013
+    },
+    {
+      "id": 18,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1000013,
+      "target_id": 1000010
+    },
+    {
+      "id": 19,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1000013,
+      "target_id": 1000014
+    },
+    {
+      "id": 20,
+      "kind": 1,
+      "position": 2,
+      "source_id": 0,
+      "target_id": 1000100
+    },
+    {
+      "id": 21,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1000100,
+      "target_id": 1000101
+    },
+    {
+      "id": 22,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1000100,
+      "target_id": 1000105
+    },
+    {
+      "id": 23,
+      "kind": 1,
+      "position": 2,
+      "source_id": 1000100,
+      "target_id": 1000106
+    },
+    {
+      "id": 24,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1000101,
+      "target_id": 1000102
+    },
+    {
+      "id": 25,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1000101,
+      "target_id": 1000104
+    },
+    {
+      "id": 26,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1000102,
+      "target_id": 1000103
+    },
+    {
+      "id": 27,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1000103,
+      "target_id": 1
+    },
+    {
+      "id": 28,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1000106,
+      "target_id": 1000107
+    },
+    {
+      "id": 29,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1000107,
+      "target_id": 1000108
+    },
+    {
+      "id": 30,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1000107,
+      "target_id": 1000109
+    },
+    {
+      "id": 31,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1000109,
+      "target_id": 1000110
+    },
+    {
+      "id": 32,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1000110,
+      "target_id": 1
+    },
+    {
+      "id": 33,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1000105,
+      "target_id": 1000111
+    },
+    {
+      "id": 34,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1000111,
+      "target_id": 1000106
+    },
+    {
+      "id": 35,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1000111,
+      "target_id": 1000112
+    },
+    {
+      "id": 36,
+      "kind": 1,
+      "position": 0,
+      "source_id": 1000112,
+      "target_id": 1000113
+    },
+    {
+      "id": 37,
+      "kind": 2,
+      "position": 0,
+      "source_id": 1000113,
+      "target_id": 1000110
+    },
+    {
+      "id": 38,
+      "kind": 1,
+      "position": 1,
+      "source_id": 1000113,
+      "target_id": 1000114
+    }
+  ],
+  "format": "gubid-code-database",
+  "format_version": 1,
+  "integer_constants": [
+    {
+      "node_id": 1000014,
+      "value": -9223372036854775808
+    },
+    {
+      "node_id": 1000114,
+      "value": 9223372036854775807
+    }
+  ],
+  "library_imports": [],
+  "metadata": [
+    {
+      "entry_function_id": null,
+      "language_version": 2,
+      "library_id": 1,
+      "singleton": 1
+    }
+  ],
+  "public_functions": [
+    {
+      "external_id": 1,
+      "node_id": 1000000
+    },
+    {
+      "external_id": 2,
+      "node_id": 1000100
+    }
+  ],
+  "raw_nodes": [
+    {
+      "activated": 1,
+      "id": 1,
+      "intention": "",
+      "kind": 1
+    },
+    {
+      "activated": 1,
+      "id": 1000000,
+      "intention": "",
+      "kind": 13
+    },
+    {
+      "activated": 1,
+      "id": 1000001,
+      "intention": "",
+      "kind": 11
+    },
+    {
+      "activated": 1,
+      "id": 1000002,
+      "intention": "",
+      "kind": 10
+    },
+    {
+      "activated": 1,
+      "id": 1000003,
+      "intention": "",
+      "kind": 9
+    },
+    {
+      "activated": 1,
+      "id": 1000004,
+      "intention": "",
+      "kind": 7
+    },
+    {
+      "activated": 1,
+      "id": 1000005,
+      "intention": "",
+      "kind": 4
+    },
+    {
+      "activated": 1,
+      "id": 1000006,
+      "intention": "",
+      "kind": 12
+    },
+    {
+      "activated": 1,
+      "id": 1000007,
+      "intention": "",
+      "kind": 11
+    },
+    {
+      "activated": 1,
+      "id": 1000008,
+      "intention": "",
+      "kind": 10
+    },
+    {
+      "activated": 1,
+      "id": 1000009,
+      "intention": "",
+      "kind": 7
+    },
+    {
+      "activated": 1,
+      "id": 1000010,
+      "intention": "",
+      "kind": 5
+    },
+    {
+      "activated": 1,
+      "id": 1000011,
+      "intention": "",
+      "kind": 14
+    },
+    {
+      "activated": 1,
+      "id": 1000012,
+      "intention": "",
+      "kind": 8
+    },
+    {
+      "activated": 1,
+      "id": 1000013,
+      "intention": "",
+      "kind": 6
+    },
+    {
+      "activated": 1,
+      "id": 1000014,
+      "intention": "",
+      "kind": 15
+    },
+    {
+      "activated": 1,
+      "id": 1000100,
+      "intention": "",
+      "kind": 13
+    },
+    {
+      "activated": 1,
+      "id": 1000101,
+      "intention": "",
+      "kind": 11
+    },
+    {
+      "activated": 1,
+      "id": 1000102,
+      "intention": "",
+      "kind": 10
+    },
+    {
+      "activated": 1,
+      "id": 1000103,
+      "intention": "",
+      "kind": 9
+    },
+    {
+      "activated": 1,
+      "id": 1000104,
+      "intention": "",
+      "kind": 7
+    },
+    {
+      "activated": 1,
+      "id": 1000105,
+      "intention": "",
+      "kind": 4
+    },
+    {
+      "activated": 1,
+      "id": 1000106,
+      "intention": "",
+      "kind": 12
+    },
+    {
+      "activated": 1,
+      "id": 1000107,
+      "intention": "",
+      "kind": 11
+    },
+    {
+      "activated": 1,
+      "id": 1000108,
+      "intention": "",
+      "kind": 10
+    },
+    {
+      "activated": 1,
+      "id": 1000109,
+      "intention": "",
+      "kind": 7
+    },
+    {
+      "activated": 1,
+      "id": 1000110,
+      "intention": "",
+      "kind": 5
+    },
+    {
+      "activated": 1,
+      "id": 1000111,
+      "intention": "",
+      "kind": 14
+    },
+    {
+      "activated": 1,
+      "id": 1000112,
+      "intention": "",
+      "kind": 8
+    },
+    {
+      "activated": 1,
+      "id": 1000113,
+      "intention": "",
+      "kind": 6
+    },
+    {
+      "activated": 1,
+      "id": 1000114,
+      "intention": "",
+      "kind": 15
+    }
+  ],
+  "schema_version": 4
+}

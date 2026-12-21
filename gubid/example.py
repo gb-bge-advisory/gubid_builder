@@ -4,11 +4,12 @@ from contextlib import closing
 import sqlite3
 
 from .database import CONTAINMENT as C, REFERENCE as R, initialize
+from .library import bind_function, export_function, set_library_id
 from .spec import BUILTINS, NodeKind as K, RESERVED_NODE_ID_MAX
 
 
-def create_example(path, left=20, right=22):
-    """Create a new database whose entry returns Add(left, right)."""
+def create_example(path, left=20, right=22, user_function=False):
+    """Create a new database returning Add(left, right), optionally through a function."""
     initialize(path)
     base = RESERVED_NODE_ID_MAX + 1
     (entry, proto, returns, return_def, args_def, block, ghost, ghost_proto,
@@ -49,6 +50,35 @@ def create_example(path, left=20, right=22):
         (BUILTINS["add_left_argument"], BUILTINS["int64_type"], R, 0),
         (BUILTINS["add_right_argument"], BUILTINS["int64_type"], R, 0),
     ]
+    if user_function:
+        (function, proto2, returns2, return_def2, args_def2, block2, ghost2,
+         ghost_proto2, ghost_returns2, ghost_args2, ghost_arg2, return_call2,
+         return_args2, return_arg2, caller_call, caller_args) = range(base + 20, base + 36)
+        nodes.extend([
+            (function, K.FUNCTION_DEFINITION), (proto2, K.FUNCTION_PROTOTYPE),
+            (returns2, K.RETURN_DEFINITIONS_LIST), (return_def2, K.RETURN_DEFINITION),
+            (args_def2, K.ARGUMENT_DEFINITIONS_LIST), (block2, K.BLOCK),
+            (ghost2, K.GHOST_FUNCTION), (ghost_proto2, K.FUNCTION_PROTOTYPE),
+            (ghost_returns2, K.RETURN_DEFINITIONS_LIST),
+            (ghost_args2, K.ARGUMENT_DEFINITIONS_LIST), (ghost_arg2, K.ARGUMENT_DEFINITION),
+            (return_call2, K.FUNCTION_CALL), (return_args2, K.ARGUMENT_LIST),
+            (return_arg2, K.ARGUMENT), (caller_call, K.FUNCTION_CALL),
+            (caller_args, K.ARGUMENT_LIST),
+        ])
+        edges.remove((return_arg, add_call, C, 1))
+        edges.extend([
+            (return_arg, caller_call, C, 1), (caller_call, function, R, 0),
+            (caller_call, caller_args, C, 1), (function, proto2, C, 0),
+            (function, block2, C, 1), (function, ghost2, C, 2),
+            (proto2, returns2, C, 0), (proto2, args_def2, C, 1),
+            (returns2, return_def2, C, 0), (return_def2, BUILTINS["int64_type"], R, 0),
+            (ghost2, ghost_proto2, C, 0), (ghost_proto2, ghost_returns2, C, 0),
+            (ghost_proto2, ghost_args2, C, 1), (ghost_args2, ghost_arg2, C, 0),
+            (ghost_arg2, BUILTINS["int64_type"], R, 0), (block2, return_call2, C, 0),
+            (return_call2, ghost2, R, 0), (return_call2, return_args2, C, 1),
+            (return_args2, return_arg2, C, 0), (return_arg2, ghost_arg2, R, 0),
+            (return_arg2, add_call, C, 1),
+        ])
     with closing(sqlite3.connect(path)) as connection, connection:
         connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", nodes)
         connection.executemany(
@@ -60,3 +90,28 @@ def create_example(path, left=20, right=22):
             [(left_const, left), (right_const, right)],
         )
         connection.execute("UPDATE metadata SET entry_function_id = ?", (entry,))
+
+
+def create_library_example(path, library_id=100, external_id=7):
+    create_example(path)
+    set_library_id(path, library_id)
+    export_function(path, RESERVED_NODE_ID_MAX + 1, external_id)
+
+
+def create_consumer_example(path, library_id=100, external_id=7, standard=False):
+    create_example(path)
+    base = RESERVED_NODE_ID_MAX + 1
+    local_function, call, argument_list = base + 20, base + 21, base + 22
+    bind_function(path, local_function, library_id, external_id, standard=standard)
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+            (call, K.FUNCTION_CALL), (argument_list, K.ARGUMENT_LIST),
+        ])
+        connection.execute(
+            "UPDATE edges SET target_id = ? WHERE source_id = ? AND target_id = ?",
+            (call, base + 13, base + 14),
+        )
+        connection.executemany(
+            "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+            [(call, local_function, R, 0), (call, argument_list, C, 1)],
+        )

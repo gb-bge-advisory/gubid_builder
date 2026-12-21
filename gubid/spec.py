@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 REGISTRY = json.loads(
-    (Path(__file__).resolve().parent.parent / "knowledge" / "node-kinds.json").read_text(
+    (Path(__file__).resolve().parent / "data" / "node-kinds.json").read_text(
         encoding="utf-8"
     )
 )

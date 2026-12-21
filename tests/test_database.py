@@ -47,7 +47,7 @@ class DatabaseTests(unittest.TestCase):
                  (2, 4, 1, 10), (3, 4, 1, -5), (4, 1, 2, 2)],
             )
             connection.execute("UPDATE metadata SET entry_function_id = 1")
-            connection.execute("INSERT INTO public_functions VALUES (1)")
+            connection.execute("INSERT INTO public_functions (node_id) VALUES (1)")
         self.assertEqual(validate(self.path), [])
         self.assertEqual(
             [(edge["target_id"], edge["position"]) for edge in outgoing_edges(self.path, 1)],
@@ -65,7 +65,7 @@ class DatabaseTests(unittest.TestCase):
                  (4, 99, 1, 1), (5, 1, 88, 2)],
             )
             connection.execute("UPDATE metadata SET entry_function_id = 77")
-            connection.execute("INSERT INTO public_functions VALUES (66)")
+            connection.execute("INSERT INTO public_functions (node_id) VALUES (66)")
         self.assertEqual(
             validate(self.path),
             ["Entry function 77 does not exist", "Public function 66 does not exist",
@@ -105,13 +105,13 @@ class DatabaseTests(unittest.TestCase):
         self.assertTrue(migrate(path))
         self.assertFalse(migrate(path))
         with closing(sqlite3.connect(path)) as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 3)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 5)
             self.assertEqual(
                 connection.execute("SELECT * FROM raw_nodes ORDER BY id").fetchall(),
                 [(1, 10, "root", 1), (2, 20, "child", 0), (3, 30, "orphan", 1)],
             )
-            self.assertEqual(connection.execute("SELECT * FROM metadata").fetchall(), [(1, 1, None)])
-            self.assertEqual(connection.execute("SELECT * FROM public_functions").fetchall(), [(1,)])
+            self.assertEqual(connection.execute("SELECT * FROM metadata").fetchall(), [(1, 1, None, None)])
+            self.assertEqual(connection.execute("SELECT * FROM public_functions").fetchall(), [(1, None)])
         self.assertEqual(outgoing_edges(path, 0)[0]["position"], 7)
         self.assertEqual(outgoing_edges(path, 1)[0]["position"], -3)
         self.assertEqual(validate(path), ["Edge 3 has missing source 42"])
@@ -149,6 +149,12 @@ class DatabaseTests(unittest.TestCase):
             connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (10, 4)")
             connection.execute("INSERT INTO edges (source_id, target_id, kind) VALUES (0, 10, 1)")
             connection.execute("DROP TABLE integer_constants")
+            connection.execute("DROP TABLE library_imports")
+            connection.execute("DROP INDEX public_external_id")
+            connection.execute("ALTER TABLE public_functions RENAME TO public_functions_v4")
+            connection.execute("CREATE TABLE public_functions (node_id INTEGER PRIMARY KEY)")
+            connection.execute("INSERT INTO public_functions SELECT node_id FROM public_functions_v4")
+            connection.execute("DROP TABLE public_functions_v4")
             connection.execute("ALTER TABLE metadata RENAME TO metadata_v3")
             connection.execute(
                 "CREATE TABLE metadata (singleton INTEGER PRIMARY KEY, entry_function_id INTEGER)"
@@ -162,6 +168,35 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(validate(self.path), [])
         self.assertEqual(outgoing_edges(self.path, 0)[0]["target_id"], 10)
         self.assertEqual(json.loads(export_json(self.path))["integer_constants"], [])
+
+    def test_migration_from_v3_preserves_exports_and_language_version(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (10, 4)")
+            connection.execute("INSERT INTO public_functions (node_id) VALUES (10)")
+            connection.execute("UPDATE metadata SET language_version = 1")
+            connection.execute("DROP TABLE library_imports")
+            connection.execute("DROP INDEX public_external_id")
+            connection.execute("ALTER TABLE public_functions RENAME TO public_functions_v4")
+            connection.execute("CREATE TABLE public_functions (node_id INTEGER PRIMARY KEY)")
+            connection.execute("INSERT INTO public_functions SELECT node_id FROM public_functions_v4")
+            connection.execute("DROP TABLE public_functions_v4")
+            connection.execute("ALTER TABLE metadata RENAME TO metadata_v4")
+            connection.execute(
+                "CREATE TABLE metadata (singleton INTEGER PRIMARY KEY, "
+                "entry_function_id INTEGER, language_version INTEGER)"
+            )
+            connection.execute(
+                "INSERT INTO metadata SELECT singleton, entry_function_id, "
+                "language_version FROM metadata_v4"
+            )
+            connection.execute("DROP TABLE metadata_v4")
+            connection.execute("PRAGMA user_version = 3")
+        self.assertTrue(migrate(self.path))
+        document = json.loads(export_json(self.path))
+        self.assertEqual(document["metadata"][0]["language_version"], 1)
+        self.assertIsNone(document["metadata"][0]["library_id"])
+        self.assertEqual(document["public_functions"], [{"node_id": 10, "external_id": None}])
+        self.assertEqual(document["library_imports"], [])
 
     def test_init_refuses_existing_file_and_reading_missing_file_does_not_create_it(self):
         with self.assertRaises(FileExistsError):
@@ -177,8 +212,8 @@ class DatabaseTests(unittest.TestCase):
             connection.execute("DELETE FROM metadata")
         self.assertEqual(validate(self.path), ["Missing metadata row"])
         with closing(sqlite3.connect(self.path)) as connection, connection:
-            connection.execute("PRAGMA user_version = 4")
-        self.assertEqual(validate(self.path), ["Unsupported database schema version: 4"])
+            connection.execute("PRAGMA user_version = 6")
+        self.assertEqual(validate(self.path), ["Unsupported database schema version: 6"])
 
     def test_cli_profiles_and_edges(self):
         for args, code, output in (
@@ -234,8 +269,10 @@ class DatabaseTests(unittest.TestCase):
         document = json.loads(export_json(self.path))
         document["schema_version"] = 2
         del document["integer_constants"]
+        del document["library_imports"]
         for row in document["metadata"]:
             del row["language_version"]
+            del row["library_id"]
         copy = self.path.parent / "version2-copy.sqlite"
         import_json(copy, json.dumps(document))
         self.assertEqual(validate(copy), [])
@@ -243,6 +280,24 @@ class DatabaseTests(unittest.TestCase):
         exported = json.loads(export_json(copy))
         self.assertEqual(exported["integer_constants"], [])
         self.assertIsNone(exported["metadata"][0]["language_version"])
+
+    def test_import_version3_json_preserves_language_and_unmapped_exports(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (10, 4)")
+            connection.execute("INSERT INTO public_functions (node_id) VALUES (10)")
+            connection.execute("UPDATE metadata SET language_version = 1")
+        document = json.loads(export_json(self.path))
+        document["schema_version"] = 3
+        del document["library_imports"]
+        for row in document["metadata"]:
+            del row["library_id"]
+        for row in document["public_functions"]:
+            del row["external_id"]
+        copy = self.path.parent / "version3-copy.sqlite"
+        import_json(copy, json.dumps(document))
+        upgraded = json.loads(export_json(copy))
+        self.assertEqual(upgraded["metadata"][0]["language_version"], 1)
+        self.assertEqual(upgraded["public_functions"], [{"node_id": 10, "external_id": None}])
 
     def test_cli_export_and_import(self):
         snapshot = subprocess.run(

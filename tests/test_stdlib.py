@@ -1,0 +1,151 @@
+import json
+from pathlib import Path
+import shutil
+import sqlite3
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from contextlib import closing
+
+from gubid.build import build, build_library
+from gubid.example import create_consumer_example, create_library_example
+from gubid.library import bind_function, library_info
+from gubid.spec import NodeKind, RESERVED_NODE_ID_MAX
+from gubid.stdlib import catalog
+
+
+CC = shutil.which("cc") or shutil.which("gcc")
+AR = shutil.which("ar")
+MINGW = shutil.which("x86_64-w64-mingw32-gcc")
+MINGW_AR = shutil.which("x86_64-w64-mingw32-ar")
+
+
+class StandardLibraryTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        self.output = self.root / "build"
+
+    def consumer(self, external_id=1):
+        path = self.root / f"consumer-{external_id}.sqlite"
+        create_consumer_example(path, library_id=1, external_id=external_id, standard=True)
+        return path
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_auto_resolves_both_functions_and_reuses_cache(self):
+        minimum, maximum = self.consumer(1), self.consumer(2)
+        self.assertEqual(library_info(minimum)["imports"][0]["source"], "standard")
+        _, binary = build(minimum, "minimum", cc=CC, ar=AR, output_root=self.output)
+        result = subprocess.run([str(binary)], capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout, f"{-(2**63)}\n")
+        with patch("gubid.build.build_library", side_effect=AssertionError("cache was rebuilt")):
+            _, binary = build(maximum, "maximum", cc=CC, ar=AR, output_root=self.output)
+        result = subprocess.run([str(binary)], capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout, f"{2**63 - 1}\n")
+        self.assertEqual(len(list((self.output / "compiled-data" / "stdlib").rglob("manifest.json"))), 1)
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_explicit_external_library_id_does_not_resolve_to_standard_library(self):
+        library, consumer = self.root / "own.sqlite", self.root / "caller.sqlite"
+        create_library_example(library, library_id=1, external_id=1)
+        create_consumer_example(consumer, library_id=1, external_id=1)
+        with self.assertRaisesRegex(ValueError, "Missing library 1 external function 1"):
+            build(consumer, "missing", cc=CC, ar=AR, output_root=self.output)
+        _, _, _, manifest = build_library(library, "own", cc=CC, ar=AR, output_root=self.output)
+        _, binary = build(consumer, "own-caller", cc=CC, ar=AR, output_root=self.output,
+                          libraries=[manifest])
+        result = subprocess.run([str(binary)], capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout, "42\n")
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_unknown_pinned_bundle_is_not_silently_substituted(self):
+        database = self.consumer()
+        with closing(sqlite3.connect(database)) as connection, connection:
+            connection.execute("UPDATE library_imports SET bundle_version = 999")
+        with self.assertRaisesRegex(ValueError, "Unsupported standard-library bundle version: 999"):
+            build(database, "wrong-version", cc=CC, ar=AR, output_root=self.output)
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_used_imports_with_conflicting_origins_are_rejected(self):
+        database = self.consumer()
+        base = RESERVED_NODE_ID_MAX + 1
+        local_id, call_id, arguments = base + 23, base + 24, base + 25
+        bind_function(database, local_id, 1, 2)
+        with closing(sqlite3.connect(database)) as connection, connection:
+            connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+                (call_id, NodeKind.FUNCTION_CALL), (arguments, NodeKind.ARGUMENT_LIST),
+            ])
+            for source, target in (
+                (base + 13, base + 14), (base + 16, base + 21), (base + 17, call_id)
+            ):
+                connection.execute(
+                    "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                    (target, source),
+                )
+            connection.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                [(call_id, local_id, 2, 0), (call_id, arguments, 1, 1)],
+            )
+        with self.assertRaisesRegex(ValueError, "Conflicting library sources for ID 1"):
+            build(database, "conflict", cc=CC, ar=AR, output_root=self.output)
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_incomplete_or_mismatched_cache_is_rejected(self):
+        database = self.consumer()
+        build(database, "first", cc=CC, ar=AR, output_root=self.output)
+        manifest = next((self.output / "compiled-data" / "stdlib").rglob("manifest.json"))
+        document = json.loads(manifest.read_text())
+        document["exports"] = [1]
+        manifest.write_text(json.dumps(document))
+        with self.assertRaisesRegex(ValueError, "Invalid standard-library cache"):
+            build(database, "bad-exports", cc=CC, ar=AR, output_root=self.output)
+        document["exports"] = [1, 2]
+        manifest.write_text(json.dumps(document))
+        (manifest.parent / document["archive"]).unlink()
+        with self.assertRaisesRegex(ValueError, "Invalid standard-library cache"):
+            build(database, "missing-archive", cc=CC, ar=AR, output_root=self.output)
+
+    def test_catalog_rejects_duplicate_library_ids(self):
+        document = catalog()
+        document["libraries"].append(document["libraries"][0])
+        (self.root / "catalog.json").write_text(json.dumps(document))
+        with patch("gubid.stdlib.ROOT", self.root):
+            with self.assertRaisesRegex(ValueError, "Invalid standard-library catalog entry"):
+                catalog()
+
+    def test_unknown_standard_function_is_rejected_without_creating_a_node(self):
+        database = self.consumer()
+        local_id = RESERVED_NODE_ID_MAX + 100
+        with self.assertRaisesRegex(ValueError, "Unknown standard library function"):
+            bind_function(database, local_id, 1, 999, standard=True)
+        with closing(sqlite3.connect(database)) as connection:
+            self.assertIsNone(connection.execute(
+                "SELECT id FROM raw_nodes WHERE id = ?", (local_id,)
+            ).fetchone())
+
+    @unittest.skipUnless(CC and AR and MINGW and MINGW_AR, "Native and Windows toolchains required")
+    def test_windows_standard_library_build(self):
+        database = self.consumer(2)
+        build(database, "native", cc=CC, ar=AR, output_root=self.output)
+        _, executable = build(database, "windows", cc=MINGW, ar=MINGW_AR, windows=True,
+                              output_root=self.output)
+        data = executable.read_bytes()
+        offset = struct.unpack_from("<I", data, 0x3C)[0]
+        self.assertEqual(data[offset:offset + 4], b"PE\0\0")
+        self.assertEqual(struct.unpack_from("<H", data, offset + 4)[0], 0x8664)
+        self.assertEqual(len(list((self.output / "compiled-data" / "stdlib").rglob("manifest.json"))), 2)
+
+    def test_catalog_cli_reports_bundled_ids(self):
+        result = subprocess.run(
+            [sys.executable, "-m", "gubid", "stdlib-list"],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertEqual(json.loads(result.stdout), catalog())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -17,6 +17,42 @@ from gubid.spec import BUILTINS, NodeKind, REGISTRY, RESERVED_NODE_ID_MAX
 CC = shutil.which("cc") or shutil.which("gcc")
 
 
+def add_user_function(database):
+    base = RESERVED_NODE_ID_MAX + 1
+    (function, proto, returns, return_def, args, block, ghost, ghost_proto,
+     ghost_returns, ghost_args, ghost_arg, return_call, return_args, return_arg,
+     caller_call, caller_args) = range(base + 20, base + 36)
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+            (function, NodeKind.FUNCTION_DEFINITION), (proto, NodeKind.FUNCTION_PROTOTYPE),
+            (returns, NodeKind.RETURN_DEFINITIONS_LIST), (return_def, NodeKind.RETURN_DEFINITION),
+            (args, NodeKind.ARGUMENT_DEFINITIONS_LIST), (block, NodeKind.BLOCK),
+            (ghost, NodeKind.GHOST_FUNCTION), (ghost_proto, NodeKind.FUNCTION_PROTOTYPE),
+            (ghost_returns, NodeKind.RETURN_DEFINITIONS_LIST),
+            (ghost_args, NodeKind.ARGUMENT_DEFINITIONS_LIST),
+            (ghost_arg, NodeKind.ARGUMENT_DEFINITION), (return_call, NodeKind.FUNCTION_CALL),
+            (return_args, NodeKind.ARGUMENT_LIST), (return_arg, NodeKind.ARGUMENT),
+            (caller_call, NodeKind.FUNCTION_CALL), (caller_args, NodeKind.ARGUMENT_LIST),
+        ])
+        connection.execute(
+            "UPDATE edges SET target_id = ? WHERE source_id = ? AND target_id = ?",
+            (caller_call, base + 13, base + 14),
+        )
+        connection.executemany(
+            "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+            [(function, proto, 1, 0), (function, block, 1, 1), (function, ghost, 1, 2),
+             (proto, returns, 1, 0), (proto, args, 1, 1), (returns, return_def, 1, 0),
+             (return_def, BUILTINS["int64_type"], 2, 0), (ghost, ghost_proto, 1, 0),
+             (ghost_proto, ghost_returns, 1, 0), (ghost_proto, ghost_args, 1, 1),
+             (ghost_args, ghost_arg, 1, 0), (ghost_arg, BUILTINS["int64_type"], 2, 0),
+             (block, return_call, 1, 0), (return_call, ghost, 2, 0),
+             (return_call, return_args, 1, 1), (return_args, return_arg, 1, 0),
+             (return_arg, ghost_arg, 2, 0), (return_arg, base + 14, 1, 1),
+             (caller_call, function, 2, 0), (caller_call, caller_args, 1, 1)],
+        )
+    return function, return_arg, caller_call
+
+
 class CompilerTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -116,7 +152,7 @@ class CompilerTests(unittest.TestCase):
         create_example(self.database)
         with closing(sqlite3.connect(self.database)) as connection, connection:
             connection.execute(
-                "INSERT INTO public_functions VALUES (?)", (RESERVED_NODE_ID_MAX + 1,)
+                "INSERT INTO public_functions (node_id) VALUES (?)", (RESERVED_NODE_ID_MAX + 1,)
             )
         with self.assertRaisesRegex(CompileError, "Exported functions"):
             compile_c(self.database)
@@ -159,13 +195,81 @@ class CompilerTests(unittest.TestCase):
         self.assertEqual(result.stdout, "43\n")
 
     def test_cli_example_and_compile(self):
-        for args in (["example", str(self.database)], ["compile-c", str(self.database)]):
+        for args in (
+            ["example", str(self.database), "--user-function"],
+            ["compile-c", str(self.database)],
+        ):
             result = subprocess.run(
                 [sys.executable, "-m", "gubid", *args],
                 capture_output=True, text=True, check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("int main(void)", result.stdout)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_user_defined_function_and_overflow_propagation(self):
+        create_example(self.database)
+        add_user_function(self.database)
+        source, binary = self.root / "function.c", self.root / "function"
+        for value, expected_code, expected_output in (
+            (20, 0, "42\n"), (2**63 - 1, 1, ""),
+        ):
+            with closing(sqlite3.connect(self.database)) as connection, connection:
+                connection.execute(
+                    "UPDATE integer_constants SET value = ? WHERE node_id = ?",
+                    (value, RESERVED_NODE_ID_MAX + 19),
+                )
+            source.write_text(compile_c(self.database), encoding="utf-8")
+            subprocess.run(
+                [CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                 str(source), "-o", str(binary)], capture_output=True, text=True, check=True,
+            )
+            result = subprocess.run([str(binary)], capture_output=True, text=True, check=False)
+            self.assertEqual((result.returncode, result.stdout), (expected_code, expected_output))
+            if expected_code:
+                self.assertIn("int64 overflow", result.stderr)
+
+    def test_recursive_user_functions_are_rejected(self):
+        create_example(self.database)
+        function, return_arg, caller_call = add_user_function(self.database)
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute(
+                "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                (caller_call, return_arg),
+            )
+        with self.assertRaisesRegex(CompileError, f"Recursive function call involving node {function}"):
+            compile_c(self.database)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_user_function_can_be_called_twice_inside_add(self):
+        create_example(self.database)
+        function, return_arg, caller_call = add_user_function(self.database)
+        base = RESERVED_NODE_ID_MAX + 1
+        second_call, second_args = base + 36, base + 37
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+                (second_call, NodeKind.FUNCTION_CALL), (second_args, NodeKind.ARGUMENT_LIST),
+            ])
+            for source, target in (
+                (base + 13, base + 14), (return_arg, base + 18),
+                (base + 16, caller_call), (base + 17, second_call),
+            ):
+                connection.execute(
+                    "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                    (target, source),
+                )
+            connection.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                [(second_call, function, 2, 0), (second_call, second_args, 1, 1)],
+            )
+        source, binary = self.root / "twice.c", self.root / "twice"
+        source.write_text(compile_c(self.database), encoding="utf-8")
+        subprocess.run(
+            [CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+             str(source), "-o", str(binary)], capture_output=True, text=True, check=True,
+        )
+        result = subprocess.run([str(binary)], capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout, "40\n")
 
 
 if __name__ == "__main__":

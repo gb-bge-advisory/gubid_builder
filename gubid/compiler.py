@@ -13,12 +13,24 @@ class CompileError(ValueError):
 
 
 class _Compiler:
-    def __init__(self, connection):
-        issues = _validate_connection(connection, "executable")
+    def __init__(self, connection, profile="executable"):
+        issues = _validate_connection(connection, profile)
         if issues:
             raise CompileError("; ".join(issues))
-        if connection.execute("SELECT 1 FROM public_functions LIMIT 1").fetchone():
+        self.exports = list(connection.execute(
+            "SELECT node_id, external_id FROM public_functions ORDER BY node_id"
+        ))
+        self.imports = {
+            node: (library_id, external_id, source, bundle_version)
+            for node, library_id, external_id, source, bundle_version in connection.execute(
+                "SELECT local_node_id, library_id, external_id, source, bundle_version "
+                "FROM library_imports"
+            )
+        }
+        if profile == "executable" and self.exports:
             raise CompileError("Exported functions are not supported by the C backend")
+        if profile == "library" and self.imports:
+            raise CompileError("Libraries depending on other libraries are not yet supported")
         self.nodes = {
             node_id: (kind, active)
             for node_id, kind, active in connection.execute(
@@ -31,17 +43,23 @@ class _Compiler:
         ):
             self.edges[source].append((target, kind, position))
         self.constants = dict(connection.execute("SELECT node_id, value FROM integer_constants"))
-        self.entry = connection.execute(
-            "SELECT entry_function_id FROM metadata WHERE singleton = 1"
-        ).fetchone()[0]
-        language_version = connection.execute(
-            "SELECT language_version FROM metadata WHERE singleton = 1"
-        ).fetchone()[0]
-        if language_version != REGISTRY["language_version"]:
-            raise CompileError(f"Unsupported language registry version: {language_version}")
+        self.entry, self.language_version, self.library_id = connection.execute(
+            "SELECT entry_function_id, language_version, library_id "
+            "FROM metadata WHERE singleton = 1"
+        ).fetchone()
+        if self.language_version not in (1, REGISTRY["language_version"]):
+            raise CompileError(f"Unsupported language registry version: {self.language_version}")
+        if self.imports and self.language_version < 2:
+            raise CompileError("External functions require language registry version 2")
+        for node_id in self.imports:
+            if self.nodes[node_id][0] != K.EXTERNAL_FUNCTION:
+                raise CompileError(f"Library binding {node_id} is not an external-function node")
+        self.imports_used = set()
         self.lines = []
         self.next_temp = 0
         self.uses_add = False
+        self.functions = {}
+        self.compiling = set()
 
     def node(self, node_id, expected):
         kind, active = self.nodes[node_id]
@@ -125,29 +143,47 @@ class _Compiler:
             return f"INT64_C({value})"
         self.node(node_id, K.FUNCTION_CALL)
         function_id, argument_list = self.children(node_id, (REFERENCE, CONTAINMENT))
-        if function_id != BUILTINS["add_int64"]:
-            raise CompileError(f"Call {node_id} is not the supported int64 Add")
-        self.leaf(function_id, K.BUILTIN_FUNCTION)
-        definitions = [BUILTINS["add_left_argument"], BUILTINS["add_right_argument"]]
-        for definition in definitions:
-            self.typed_definition(definition, K.ARGUMENT_DEFINITION)
-        left, right = self.arguments(argument_list, definitions, depth)
+        if function_id == BUILTINS["add_int64"]:
+            self.leaf(function_id, K.BUILTIN_FUNCTION)
+            definitions = [BUILTINS["add_left_argument"], BUILTINS["add_right_argument"]]
+            for definition in definitions:
+                self.typed_definition(definition, K.ARGUMENT_DEFINITION)
+            left, right = self.arguments(argument_list, definitions, depth)
+            self.uses_add = True
+            call = f"gubid_add({left}, {right}, &{{}})"
+        elif self.nodes[function_id][0] == K.EXTERNAL_FUNCTION:
+            if self.language_version < 2:
+                raise CompileError("External functions require language registry version 2")
+            self.leaf(function_id, K.EXTERNAL_FUNCTION)
+            if function_id not in self.imports:
+                raise CompileError(f"External function {function_id} has no library binding")
+            library_id, external_id, source, bundle_version = self.imports[function_id]
+            self.imports_used.add((library_id, external_id, source, bundle_version))
+            self.arguments(argument_list, [], depth)
+            call = f"gubid_lib_{library_id}_fn_{external_id}(&{{}})"
+        else:
+            self.function(function_id)
+            self.arguments(argument_list, [], depth)
+            call = f"gubid_fn_{function_id}(&{{}})"
         temporary = f"v{self.next_temp}"
         self.next_temp += 1
-        self.uses_add = True
         self.lines.extend([
             f"    int64_t {temporary};",
-            f"    if (gubid_add({left}, {right}, &{temporary})) {{",
-            '        fputs("GUBID error: int64 overflow\\n", stderr);',
-            "        return 1;",
-            "    }",
+            f"    if ({call.format(temporary)}) return 1;",
         ])
         return temporary
 
-    def compile(self):
-        self.node(self.entry, K.FUNCTION_DEFINITION)
+    def function(self, function_id):
+        if function_id in self.functions:
+            return
+        if function_id in self.compiling:
+            raise CompileError(f"Recursive function call involving node {function_id} is unsupported")
+        if len(self.compiling) >= 100:
+            raise CompileError("Function call nesting exceeds the prototype limit of 100")
+        self.node(function_id, K.FUNCTION_DEFINITION)
+        self.compiling.add(function_id)
         prototype, block, ghost = self.children(
-            self.entry, (CONTAINMENT, CONTAINMENT, CONTAINMENT)
+            function_id, (CONTAINMENT, CONTAINMENT, CONTAINMENT)
         )
         self.prototype(prototype, 1, 0)
         self.node(ghost, K.GHOST_FUNCTION)
@@ -158,10 +194,24 @@ class _Compiler:
         self.node(block, K.BLOCK)
         return_call, = self.children(block, (CONTAINMENT,))
         self.node(return_call, K.FUNCTION_CALL)
-        function_id, argument_list = self.children(return_call, (REFERENCE, CONTAINMENT))
-        if function_id != ghost:
+        target_id, argument_list = self.children(return_call, (REFERENCE, CONTAINMENT))
+        if target_id != ghost:
             raise CompileError(f"Block {block} must call its function's return ghost")
+        saved_lines, self.lines = self.lines, []
         result, = self.arguments(argument_list, ghost_arguments, 0)
+        statements = "\n".join(self.lines)
+        self.lines = saved_lines
+        if statements:
+            statements += "\n"
+        self.functions[function_id] = (
+            f"static int gubid_fn_{function_id}(int64_t *result) {{\n"
+            + statements
+            + f"    *result = {result};\n"
+            + "    return 0;\n}\n"
+        )
+        self.compiling.remove(function_id)
+
+    def render(self):
         helper = ""
         if self.uses_add:
             helper = """
@@ -171,21 +221,70 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
     return 0;
 }
 """
-        statements = "\n".join(self.lines)
-        if statements:
-            statements += "\n"
+        prototypes = "".join(
+            f"static int gubid_fn_{node_id}(int64_t *result);\n"
+            for node_id in sorted(self.functions)
+        )
+        external_prototypes = "".join(
+            f"extern int gubid_lib_{library_id}_fn_{external_id}(int64_t *result);\n"
+            for library_id, external_id in sorted({
+                (library_id, external_id) for library_id, external_id, _, _ in self.imports_used
+            })
+        )
+        functions = "\n".join(self.functions[node_id] for node_id in sorted(self.functions))
         return (
             "#include <stdint.h>\n#include <inttypes.h>\n#include <stdio.h>\n"
-            + helper + "\nint main(void) {\n"
-            + statements
-            + f'    printf("%" PRId64 "\\n", (int64_t)({result}));\n'
+            + helper + "\n" + external_prototypes + prototypes + "\n" + functions
+        )
+
+    def compile(self):
+        self.function(self.entry)
+        return (
+            self.render() + "\nint main(void) {\n"
+            + "    int64_t result;\n"
+            + f"    if (gubid_fn_{self.entry}(&result)) {{\n"
+            + '        fputs("GUBID error: int64 overflow\\n", stderr);\n'
+            + "        return 1;\n"
+            + "    }\n"
+            + '    printf("%" PRId64 "\\n", result);\n'
             + "    return 0;\n}\n"
         )
+
+    def compile_library(self):
+        if self.library_id is None:
+            raise CompileError("Library ID is required")
+        if not self.exports:
+            raise CompileError("At least one public function is required")
+        for node_id, external_id in self.exports:
+            if external_id is None:
+                raise CompileError(f"Public function {node_id} has no external ID")
+            self.function(node_id)
+        wrappers = "".join(
+            f"\nint gubid_lib_{self.library_id}_fn_{external_id}(int64_t *result) {{\n"
+            f"    return gubid_fn_{node_id}(result);\n}}\n"
+            for node_id, external_id in self.exports
+        )
+        return self.render() + wrappers
 
 
 def compile_c(path):
     """Compile one consistent database snapshot to portable C source."""
+    return compile_executable(path)[0]
+
+
+def compile_executable(path):
     with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
         connection.execute("BEGIN")
         _check_version(connection)
-        return _Compiler(connection).compile()
+        compiler = _Compiler(connection)
+        source = compiler.compile()
+        return source, sorted(compiler.imports_used)
+
+
+def compile_library(path):
+    with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
+        connection.execute("BEGIN")
+        _check_version(connection)
+        compiler = _Compiler(connection, "library")
+        source = compiler.compile_library()
+        return source, compiler.library_id, sorted(external_id for _, external_id in compiler.exports)

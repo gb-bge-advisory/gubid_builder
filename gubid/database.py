@@ -6,8 +6,8 @@ import re
 import sqlite3
 
 
-SCHEMA_VERSION = 3
-DEFAULT_LANGUAGE_VERSION = 1
+SCHEMA_VERSION = 5
+DEFAULT_LANGUAGE_VERSION = 2
 CONTAINMENT = 1
 REFERENCE = 2
 PROFILES = ("draft", "executable", "library")
@@ -36,6 +36,18 @@ CREATE TABLE integer_constants (
     value INTEGER NOT NULL CHECK (typeof(value) = 'integer')
 )
 """
+IMPORT_TABLE = """
+CREATE TABLE library_imports (
+    local_node_id INTEGER PRIMARY KEY,
+    library_id INTEGER NOT NULL CHECK (typeof(library_id) = 'integer' AND library_id > 0),
+    external_id INTEGER NOT NULL CHECK (typeof(external_id) = 'integer' AND external_id > 0),
+    source INTEGER NOT NULL DEFAULT 0 CHECK (source IN (0, 1)),
+    bundle_version INTEGER CHECK (
+        (source = 0 AND bundle_version IS NULL) OR
+        (source = 1 AND typeof(bundle_version) = 'integer' AND bundle_version > 0)
+    )
+)
+"""
 
 SCHEMA = f"""
 CREATE TABLE metadata (
@@ -45,14 +57,24 @@ CREATE TABLE metadata (
     ),
     language_version INTEGER CHECK (
         language_version IS NULL OR typeof(language_version) = 'integer'
+    ),
+    library_id INTEGER CHECK (
+        library_id IS NULL OR (typeof(library_id) = 'integer' AND library_id > 0)
     )
 );
 INSERT INTO metadata (singleton, entry_function_id, language_version)
 VALUES (1, NULL, {DEFAULT_LANGUAGE_VERSION});
-CREATE TABLE public_functions (node_id INTEGER PRIMARY KEY);
+CREATE TABLE public_functions (
+    node_id INTEGER PRIMARY KEY,
+    external_id INTEGER CHECK (
+        external_id IS NULL OR (typeof(external_id) = 'integer' AND external_id > 0)
+    )
+);
+CREATE UNIQUE INDEX public_external_id ON public_functions (external_id);
 {NODE_TABLE};
 {EDGE_TABLE};
 {INTEGER_CONSTANT_TABLE};
+{IMPORT_TABLE};
 CREATE INDEX edges_source ON edges (source_id, kind, position, id);
 CREATE INDEX edges_target ON edges (target_id);
 PRAGMA user_version = {SCHEMA_VERSION};
@@ -73,7 +95,7 @@ def initialize(path):
 
 
 def migrate(path):
-    """Atomically upgrade version 1 or 2 to the current prototype schema."""
+    """Atomically upgrade version 1 through 4 to the current prototype schema."""
     with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as connection:
         connection.execute("BEGIN IMMEDIATE")
         try:
@@ -81,15 +103,39 @@ def migrate(path):
             if version == SCHEMA_VERSION:
                 connection.rollback()
                 return False
-            if version not in (1, 2):
+            if version not in (1, 2, 3, 4):
                 raise ValueError(f"Unsupported database schema version: {version}")
             if version == 1:
                 _migrate_v1(connection)
-            connection.execute(
-                "ALTER TABLE metadata ADD COLUMN language_version INTEGER "
-                "CHECK (language_version IS NULL OR typeof(language_version) = 'integer')"
-            )
-            connection.execute(INTEGER_CONSTANT_TABLE)
+            if version in (1, 2):
+                connection.execute(
+                    "ALTER TABLE metadata ADD COLUMN language_version INTEGER "
+                    "CHECK (language_version IS NULL OR typeof(language_version) = 'integer')"
+                )
+                connection.execute(INTEGER_CONSTANT_TABLE)
+            if version in (1, 2, 3):
+                connection.execute(
+                    "ALTER TABLE metadata ADD COLUMN library_id INTEGER CHECK "
+                    "(library_id IS NULL OR (typeof(library_id) = 'integer' AND library_id > 0))"
+                )
+                connection.execute(
+                    "ALTER TABLE public_functions ADD COLUMN external_id INTEGER CHECK "
+                    "(external_id IS NULL OR (typeof(external_id) = 'integer' AND external_id > 0))"
+                )
+                connection.execute(
+                    "CREATE UNIQUE INDEX public_external_id ON public_functions (external_id)"
+                )
+                connection.execute(IMPORT_TABLE)
+            else:
+                connection.execute(
+                    "ALTER TABLE library_imports ADD COLUMN source INTEGER NOT NULL DEFAULT 0 "
+                    "CHECK (source IN (0, 1))"
+                )
+                connection.execute(
+                    "ALTER TABLE library_imports ADD COLUMN bundle_version INTEGER CHECK "
+                    "((source = 0 AND bundle_version IS NULL) OR "
+                    "(source = 1 AND typeof(bundle_version) = 'integer' AND bundle_version > 0))"
+                )
             connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             connection.commit()
         except Exception:
@@ -177,6 +223,11 @@ def _validate_connection(connection, profile):
     for (node_id,) in connection.execute("SELECT node_id FROM integer_constants ORDER BY node_id"):
         if node_id not in nodes:
             issues.append(f"Integer constant references missing node {node_id}")
+    for (node_id,) in connection.execute(
+        "SELECT local_node_id FROM library_imports ORDER BY local_node_id"
+    ):
+        if node_id not in nodes:
+            issues.append(f"Library import references missing node {node_id}")
 
     adjacency = {node: [] for node in nodes}
     for edge_id, source, target, kind in edges:

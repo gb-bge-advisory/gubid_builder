@@ -27,19 +27,24 @@
     {"id": "intention", "label": "Node intention", "status": "requirement", "source": "Requirements/MainRequirement.md#raw-code-ct"},
     {"id": "helper", "label": "Coding helper", "status": "requirement", "source": "Requirements/MainRequirement.md#mandatory-requirements"},
     {"id": "compiler", "label": "Compiler and optimizer", "status": "requirement", "source": "Requirements/MainRequirement.md#general-context"},
-    {"id": "sqlite-prototype", "label": "SQLite structural prototype", "status": "prototype", "source": "Human-AI/Architecture.md#prototype-database-version-3"},
-    {"id": "question-references", "label": "What are the exact edge roles and sharing rules?", "status": "open-question", "source": "Human-AI/Architecture.md#prototype-database-version-3"},
+    {"id": "sqlite-prototype", "label": "SQLite structural prototype", "status": "prototype", "source": "Human-AI/Architecture.md#prototype-database-version-5"},
+    {"id": "question-references", "label": "What are the exact edge roles and sharing rules?", "status": "open-question", "source": "Human-AI/Architecture.md#prototype-database-version-5"},
     {"id": "question-semantics", "label": "What are the language execution semantics?", "status": "open-question", "source": "Human-AI/FirstProgram.md"},
     {"id": "memory-model", "label": "Specialized numeric and object memory families", "status": "open-question", "source": "Human-AI/MemoryArchitecture.md"},
     {"id": "error-model", "label": "Typed exceptions and unwinding", "status": "requirement", "source": "Human-AI/ErrorHandling.md"},
     {"id": "first-program", "label": "Initial integer program", "status": "requirement", "source": "Human-AI/Questions.md#1-product-and-first-milestone"},
     {"id": "text-io", "label": "Text file read and write", "status": "requirement", "source": "Human-AI/Questions.md#1-product-and-first-milestone"},
-    {"id": "interchange", "label": "Deterministic JSON interchange", "status": "prototype", "source": "Human-AI/Architecture.md#prototype-database-version-3"},
-    {"id": "kind-registry", "label": "Provisional versioned node-kind registry", "status": "prototype", "source": "knowledge/node-kinds.json"},
-    {"id": "c-backend", "label": "Portable C99 integer backend", "status": "prototype", "source": "Human-AI/IntegerSubset.md"},
+    {"id": "interchange", "label": "Deterministic JSON interchange", "status": "prototype", "source": "Human-AI/Architecture.md#prototype-database-version-5"},
+    {"id": "kind-registry", "label": "Provisional versioned node-kind registry", "status": "prototype", "source": "gubid/data/node-kinds.json"},
+    {"id": "c-backend", "label": "Portable C99 integer backend and user calls", "status": "prototype", "source": "Human-AI/IntegerSubset.md"},
     {"id": "checked-add", "label": "Signed int64 Add with overflow error", "status": "requirement", "source": "Human-AI/FirstProgram.md#initial-behavior"},
     {"id": "return-ghost", "label": "Return ghost exits its function", "status": "requirement", "source": "Human-AI/FirstProgram.md#function-result-and-node-graph"},
-    {"id": "yield-ghost", "label": "Yield ghost for multi-return function", "status": "requirement", "source": "Human-AI/FirstProgram.md#function-result-and-node-graph"}
+    {"id": "yield-ghost", "label": "Yield ghost for multi-return function", "status": "requirement", "source": "Human-AI/FirstProgram.md#function-result-and-node-graph"},
+    {"id": "gubid-library", "label": "Static GUBID library", "status": "prototype", "source": "Human-AI/Libraries.md"},
+    {"id": "external-id", "label": "Public external function ID", "status": "requirement", "source": "Human-AI/Libraries.md#identity-and-bindings"},
+    {"id": "local-binding", "label": "Local node ID bound to external function", "status": "requirement", "source": "Human-AI/Libraries.md#identity-and-bindings"},
+    {"id": "standard-library", "label": "Bundled version-pinned standard library", "status": "prototype", "source": "Human-AI/Distribution.md"},
+    {"id": "compiler-distribution", "label": "Installable compiler and system C toolchain", "status": "prototype", "source": "Human-AI/Distribution.md"}
   ],
   "edges": [
     {"from": "language", "relation": "represented_by", "to": "code-tables"},
@@ -80,6 +85,12 @@
     {"from": "c-backend", "relation": "implements", "to": "checked-add"},
     {"from": "c-backend", "relation": "implements", "to": "return-ghost"},
     {"from": "node-ghost", "relation": "includes", "to": "return-ghost"},
-    {"from": "node-ghost", "relation": "includes", "to": "yield-ghost"}
+    {"from": "node-ghost", "relation": "includes", "to": "yield-ghost"},
+    {"from": "gubid-library", "relation": "exposes", "to": "external-id"},
+    {"from": "local-binding", "relation": "references", "to": "external-id"},
+    {"from": "c-backend", "relation": "supports", "to": "gubid-library"},
+    {"from": "standard-library", "relation": "is_kind_of", "to": "gubid-library"},
+    {"from": "compiler-distribution", "relation": "bundles", "to": "standard-library"},
+    {"from": "local-binding", "relation": "may_pin", "to": "standard-library"}
   ]
 }

@@ -1,4 +1,4 @@
-"""Deterministic JSON interchange for version-3 prototype databases."""
+"""Deterministic JSON interchange for prototype databases."""
 
 from contextlib import closing
 import json
@@ -11,11 +11,12 @@ from .database import SCHEMA, SCHEMA_VERSION, _check_version, _uri
 FORMAT = "gubid-code-database"
 FORMAT_VERSION = 1
 TABLES = {
-    "metadata": ("singleton", "entry_function_id", "language_version"),
-    "public_functions": ("node_id",),
+    "metadata": ("singleton", "entry_function_id", "language_version", "library_id"),
+    "public_functions": ("node_id", "external_id"),
     "raw_nodes": ("id", "kind", "intention", "activated"),
     "edges": ("id", "source_id", "target_id", "kind", "position"),
     "integer_constants": ("node_id", "value"),
+    "library_imports": ("local_node_id", "library_id", "external_id", "source", "bundle_version"),
 }
 ORDER = {
     "metadata": "singleton",
@@ -23,6 +24,7 @@ ORDER = {
     "raw_nodes": "id",
     "edges": "id",
     "integer_constants": "node_id",
+    "library_imports": "local_node_id",
 }
 
 
@@ -50,17 +52,46 @@ def import_json(path, text):
     if not isinstance(document, dict):
         raise ValueError("Invalid interchange document fields")
     keys = {"format", "format_version", "schema_version", *TABLES}
-    if type(document.get("schema_version")) is int and document["schema_version"] == 2:
-        if set(document) != keys - {"integer_constants"}:
+    old_version = document.get("schema_version")
+    if type(old_version) is int and old_version in (2, 3, 4):
+        missing = ({"library_imports"} if old_version in (2, 3) else set()) | (
+            {"integer_constants"} if old_version == 2 else set()
+        )
+        if set(document) != keys - missing:
             raise ValueError("Invalid interchange document fields")
-        document["integer_constants"] = []
+        if old_version == 2:
+            document["integer_constants"] = []
+        if old_version in (2, 3):
+            document["library_imports"] = []
+        else:
+            if not isinstance(document["library_imports"], list):
+                raise ValueError("library_imports must be a list")
+            for row in document["library_imports"]:
+                if not isinstance(row, dict) or set(row) != {
+                    "local_node_id", "library_id", "external_id"
+                }:
+                    raise ValueError("Invalid library_imports row")
+                row["source"] = 0
+                row["bundle_version"] = None
         document["schema_version"] = SCHEMA_VERSION
-        if not isinstance(document["metadata"], list):
-            raise ValueError("metadata must be a list")
-        for row in document["metadata"]:
-            if not isinstance(row, dict) or set(row) != {"singleton", "entry_function_id"}:
-                raise ValueError("Invalid metadata row")
-            row["language_version"] = None
+        if old_version in (2, 3):
+            if not isinstance(document["metadata"], list):
+                raise ValueError("metadata must be a list")
+            for row in document["metadata"]:
+                old_columns = {"singleton", "entry_function_id"}
+                if old_version == 3:
+                    old_columns.add("language_version")
+                if not isinstance(row, dict) or set(row) != old_columns:
+                    raise ValueError("Invalid metadata row")
+                if old_version == 2:
+                    row["language_version"] = None
+                row["library_id"] = None
+            if not isinstance(document["public_functions"], list):
+                raise ValueError("public_functions must be a list")
+            for row in document["public_functions"]:
+                if not isinstance(row, dict) or set(row) != {"node_id"}:
+                    raise ValueError("Invalid public_functions row")
+                row["external_id"] = None
     elif set(document) != keys:
         raise ValueError("Invalid interchange document fields")
     if (
@@ -86,9 +117,13 @@ def import_json(path, text):
                     value = row[column]
                     if column == "intention":
                         valid = isinstance(value, str)
-                    elif table == "metadata" and column in (
-                        "entry_function_id", "language_version"
-                    ) and value is None:
+                    elif value is None and (
+                        (table == "metadata" and column in (
+                            "entry_function_id", "language_version", "library_id"
+                        ))
+                        or (table == "public_functions" and column == "external_id")
+                        or (table == "library_imports" and column == "bundle_version")
+                    ):
                         valid = True
                     else:
                         valid = type(value) is int and -(2**63) <= value < 2**63

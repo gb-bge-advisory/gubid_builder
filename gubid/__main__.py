@@ -6,15 +6,21 @@ import sqlite3
 import sys
 
 from .database import PROFILES, SCHEMA_VERSION, initialize, migrate, outgoing_edges, validate
+from .build import build, build_library
 from .compiler import compile_c
-from .example import create_example
+from .example import create_consumer_example, create_example, create_library_example
 from .interchange import export_json, import_json
+from .library import bind_function, export_function, library_info, set_library_id
+from .stdlib import catalog
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Experimental GUBID database helper")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("init", "migrate", "validate", "edges", "export", "import", "example", "compile-c"):
+    commands.add_parser("stdlib-list", help="List bundled standard libraries")
+    for name in ("init", "migrate", "validate", "edges", "export", "import", "example",
+                 "compile-c", "build", "library-id", "library-export", "library-bind",
+                 "library-info", "library-build", "example-library", "example-consumer"):
         command = commands.add_parser(name)
         command.add_argument("path", help="Path to the SQLite code database")
         if name == "validate":
@@ -23,19 +29,86 @@ def main(argv=None):
             command.add_argument("source_id", type=int, help="Node ID (0 for roots)")
         elif name == "import":
             command.add_argument("json_path", help="Path to interchange JSON")
+        elif name == "build":
+            command.add_argument("--name", required=True, help="Unique test version name")
+            command.add_argument("--cc", default="cc", help="C compiler executable")
+            command.add_argument("--windows", action="store_true", help="Require a Windows .exe")
+            command.add_argument("--library", action="append", default=[], help="Library manifest")
+            command.add_argument("--ar", default="ar", help="Archiver for standard libraries")
+        elif name == "library-build":
+            command.add_argument("--name", required=True, help="Unique library build name")
+            command.add_argument("--cc", default="cc", help="C compiler executable")
+            command.add_argument("--ar", default="ar", help="Static archiver executable")
+        elif name == "library-id":
+            command.add_argument("library_id", type=int)
+        elif name == "library-export":
+            command.add_argument("node_id", type=int, help="Local function node ID")
+            command.add_argument("external_id", type=int, help="Public function ID")
+        elif name == "library-bind":
+            command.add_argument("local_node_id", type=int, help="New local function node ID")
+            command.add_argument("library_id", type=int)
+            command.add_argument("external_id", type=int)
+            command.add_argument("--standard", action="store_true", help="Bind a bundled standard function")
+        elif name in ("example-library", "example-consumer"):
+            command.add_argument("--library-id", type=int, default=100)
+            command.add_argument("--external-id", type=int, default=7)
+            if name == "example-consumer":
+                command.add_argument("--standard", action="store_true")
+        elif name == "example":
+            command.add_argument(
+                "--user-function", action="store_true",
+                help="Route the calculation through a user-defined function",
+            )
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "stdlib-list":
+            print(json.dumps(catalog(), indent=2))
+            return 0
         if args.command == "init":
             initialize(args.path)
             print(f"Created experimental database: {args.path}")
             return 0
         if args.command == "example":
-            create_example(args.path)
+            create_example(args.path, user_function=args.user_function)
             print(f"Created example database: {args.path}")
             return 0
         if args.command == "compile-c":
             print(compile_c(args.path), end="")
+            return 0
+        if args.command == "build":
+            source, executable = build(
+                args.path, args.name, args.cc, args.windows, libraries=args.library, ar=args.ar
+            )
+            print(f"Generated data: {source}\nTest executable: {executable}")
+            return 0
+        if args.command == "library-build":
+            source, obj, archive, manifest = build_library(args.path, args.name, args.cc, args.ar)
+            print(f"Generated data: {source}, {obj}, {manifest}\nLibrary: {archive}")
+            return 0
+        if args.command == "library-id":
+            set_library_id(args.path, args.library_id)
+            print(f"Library ID: {args.library_id}")
+            return 0
+        if args.command == "library-export":
+            export_function(args.path, args.node_id, args.external_id)
+            print(f"Exported node {args.node_id} as external ID {args.external_id}")
+            return 0
+        if args.command == "library-bind":
+            bind_function(
+                args.path, args.local_node_id, args.library_id, args.external_id, args.standard
+            )
+            print(f"Bound local node {args.local_node_id} to {args.library_id}:{args.external_id}")
+            return 0
+        if args.command == "library-info":
+            print(json.dumps(library_info(args.path), indent=2))
+            return 0
+        if args.command in ("example-library", "example-consumer"):
+            if args.command == "example-library":
+                create_library_example(args.path, args.library_id, args.external_id)
+            else:
+                create_consumer_example(args.path, args.library_id, args.external_id, args.standard)
+            print(f"Created example database: {args.path}")
             return 0
         if args.command == "migrate":
             changed = migrate(args.path)

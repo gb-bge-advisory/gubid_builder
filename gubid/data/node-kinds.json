@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "language_version": 1,
+  "language_version": 2,
   "status": "provisional",
   "reserved_node_id_max": 999999,
   "builtins": {
@@ -24,6 +24,7 @@
     {"id": 12, "name": "GHOST_FUNCTION"},
     {"id": 13, "name": "FUNCTION_DEFINITION"},
     {"id": 14, "name": "FUNCTION_CALL"},
-    {"id": 15, "name": "INTEGER_CONSTANT"}
+    {"id": 15, "name": "INTEGER_CONSTANT"},
+    {"id": 16, "name": "EXTERNAL_FUNCTION"}
   ]
 }

@@ -23,7 +23,7 @@ not approved decisions.
 - A raw node has an ID, numeric node kind, intention text and activation flag.
   The original draft puts parent and order on nodes; the user approved typed
   reference edges and suggested replacing parents with edges ordered per
-  relationship. The version-3 prototype explores that representation.
+  relationship. The version-5 prototype explores that representation.
 - Children within a block execute in ascending order. How ordering ties,
   shared containment, scopes and inactive descendants behave is open.
 - Intention is a description attached to a node, distinct from deactivation.
@@ -31,7 +31,7 @@ not approved decisions.
   room for insertions; its exact behavior is open.
 - Constants are to be stored in type-specific tables keyed by raw node ID.
 - Built-in types and functions have toolchain-known IDs and protected ranges.
-  `knowledge/node-kinds.json` assigns provisional node-kind and built-in IDs;
+  `gubid/data/node-kinds.json` assigns provisional node-kind and built-in IDs;
   long-term identity and registry evolution remain open.
 - Operations are functions, not operators. Proposed built-ins include
   evaluation, conditional and loop control, exception handling, Boolean
@@ -74,16 +74,26 @@ open.
   `TryCatchFinaly` as functions. Conditions, lazy blocks, return/break/continue
   ghost functions, exception behavior, evaluation order and types still need
   precise semantics. Arithmetic and comparison are also functions.
-- External functions are to be bound to local IDs; linkage and ABI semantics
-  remain open. Do not infer a complete set of allowed root kinds.
+- GUBID libraries declare a numeric library ID and public external function
+  IDs; callers bind each `(library ID, external ID)` to a local node ID.
+  The current static-library ABI supports only no-argument int64 functions.
+  Foreign-library linkage and general ABI semantics remain open. Do not infer
+  a complete set of allowed root kinds.
 
 ## Current implementation
 
-The Python/SQLite prototype supports version-3 edges, int64 constants,
+The Python/SQLite prototype supports version-5 edges, int64 constants,
 structural profiles, migration, JSON interchange, and C99 generation for a
-narrow int64/Add/return subset. Overflow is an unhandled error; typed exception
-handling, user-defined calls, pointers, text-file I/O and a full editing helper
-are not implemented. See `Human-AI/IntegerSubset.md` for the supported grammar,
+narrow int64/Add/return subset with non-recursive, zero-argument user calls.
+Build data belongs in `build/compiled-data/` and uniquely named test
+executables in `build/test-versions/`; use `python -m gubid build` and do not
+overwrite earlier versions. Overflow is an unhandled error; typed exception
+handling, user-function arguments, pointers, text-file I/O and a full editing
+helper are not implemented. Static GUBID libraries and local bindings are
+implemented for this subset; see `Human-AI/Libraries.md`. See
+`Human-AI/Distribution.md` for the installed CLI, bundled standard library,
+and pinned standard import origins. See
+`Human-AI/IntegerSubset.md` for the supported grammar,
 `Human-AI/MemoryArchitecture.md` for proposed numeric and object pointer
 families, and `Human-AI/Architecture.md` for validation scope. Run
 `python -m unittest discover -s tests` for its tests.
