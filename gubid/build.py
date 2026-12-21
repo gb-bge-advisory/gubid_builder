@@ -80,12 +80,15 @@ def build(database, name, cc="cc", windows=False, output_root=None, libraries=()
         if library_id in identities and identities[library_id] != identity:
             raise ValueError(f"Conflicting library sources for ID {library_id}")
         identities[library_id] = identity
-    from .stdlib import resolve
+    from .stdlib import catalog, resolve
     automatic = resolve(imports, root, cc, ar)
     expected_abis = {
-        library_id: "gubid-text-io-v1"
+        library_id: next(
+            item.get("abi", ABI)
+            for item in catalog(bundle_version)["libraries"] if item["library_id"] == library_id
+        )
         for library_id, _, source_kind, bundle_version in imports
-        if source_kind == 1 and bundle_version == 2 and library_id == 2
+        if source_kind == 1
     }
     archives = _libraries(
         [*libraries, *automatic],

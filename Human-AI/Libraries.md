@@ -30,7 +30,7 @@ Schema 6 stores `library_id`, export external IDs, import bindings, and their
 origins. Schema 1-5 databases can be migrated; schema-4 imports remain
 external, and old exports retain their local IDs but have
 `NULL` external IDs until explicitly assigned. Existing language-version-1
-programs remain supported. Binding a new import upgrades versions 1 or 2 to 3;
+programs remain supported. Binding a new import upgrades versions 1, 2 or 3 to 4;
 databases with unknown versions must be reviewed first.
 
 ## Manage a library

@@ -18,7 +18,7 @@ and a library package manager are future work.
 
 ## Discovery and use
 
-`gubid stdlib-list` displays the current bundled catalog. Bundle 2 contains
+`gubid stdlib-list` displays the current bundled catalog. Bundle 3 contains
 library ID 1 (`int64`):
 
 | External ID | Function | Signature |
@@ -26,8 +26,9 @@ library ID 1 (`int64`):
 | 1 | minimum | `() -> int64` |
 | 2 | maximum | `() -> int64` |
 
-Bundle 2 also contains text-file library ID 2; see [FileIO.md](FileIO.md)
-for its three functions and signatures. These are not a complete standard
+Bundle 3 also contains text-file library ID 2; see [FileIO.md](FileIO.md)
+for its three functions and signatures. Byte library ID 3 and binary-file
+library ID 4 are described in [BinaryData.md](BinaryData.md). These are not a complete standard
 library; IDs and signatures remain provisional.
 
 To generate and build a program using the maximum:
@@ -59,5 +60,5 @@ The generated program C is in `build/compiled-data/` and its executable in
 cannot overwrite previous versions. The linker selects libraries, not
 necessarily individual functions. Artifacts and cache are trusted local data;
 the manifest is not an authenticity check. Rebuild the cache if it is damaged.
-Changing bundled library contents requires a new bundle version. Bundle 1
-remains available alongside bundle 2; imports are not automatically upgraded.
+Changing bundled library contents requires a new bundle version. Bundles 1
+and 2 remain available alongside bundle 3; imports are not automatically upgraded.

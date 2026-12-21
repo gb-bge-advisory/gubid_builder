@@ -2,7 +2,7 @@
 
 This is the currently implemented subset, not the complete GUBID language.
 The user approved a signed 64-bit first program, overflow errors, return-ghost
-semantics, provisional IDs, and direct C generation. Registry versions 1 to 3
+semantics, provisional IDs, and direct C generation. Registry versions 1 to 4
 and their IDs are **provisional**. The schema records the registry version in metadata;
 the compiler rejects unknown or mismatched versions. Schema 1/2 migrations are
 marked unknown until reviewed; schema 3 retains its language version.
@@ -15,6 +15,8 @@ the source of node-kind and built-in IDs used by the prototype.
   values. A value's node has kind `INTEGER_CONSTANT` and no outgoing edges.
 - Schema 6 adds `text_constants(node_id, value)`. Text values are UTF-8;
   built-in text type node 5 and text constants require registry version 3.
+- Registry version 4 adds immutable byte values (built-in type node 15);
+  byte literals do not yet have a constant table.
 - Node IDs 1-999999 are provisionally reserved. Built-in node 1 is the int64
   type, 2 is int64 Add, and 3 and 4 are the left and right Add argument
   definitions. All four must be present in a database that calls Add. The
@@ -34,22 +36,22 @@ Each list below is in increasing edge-position order:
 | Node | Required outgoing edges |
 | --- | --- |
 | Function definition | C prototype, C execution block, C return ghost |
-| Function prototype | C return definitions list with one int64/text definition, C int64/text argument definitions list |
+| Function prototype | C return definitions list with one int64/text/bytes definition, C int64/text/bytes argument definitions list |
 | Return ghost | C prototype |
 | Return ghost prototype | C empty return definitions list, C argument definitions list with one definition matching the function result |
-| Return/argument definition | R int64 or text type |
+| Return/argument definition | R int64, text or bytes type |
 | Execution block | C call to this function's return ghost |
 | Function call | R function, C argument list |
 | Argument list | C arguments in signature order |
 | Argument | R corresponding argument definition, C value expression |
 | Argument value | R argument definition of the current function (registry version 3) |
-| Value expression | int64/text constant, argument value, call, throw, or try/catch/finally expression |
+| Value expression | int64/text constant, argument value, call, throw, or try/catch/finally expression; byte values come from calls |
 
 Add has two int64 arguments identified by built-in definitions 3 and 4. A
 return ghost call takes one argument referencing its own definition.
 The entry result is the value of that expression. Calls are expressions;
 return exits the function rather than yielding. User-defined functions can take
-int64/text arguments and return one int64/text; their argument values refer only to their
+int64/text/bytes arguments and return one int64/text/bytes; their argument values refer only to their
 own definitions. The entry and user library exports still take no arguments;
 the bundled file library has typed arguments. Recursive calls, additional statements,
 multiple returns/yields, other types, branching and loops are not implemented.

@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "language_version": 3,
+  "language_version": 4,
   "status": "provisional",
   "reserved_node_id_max": 999999,
   "builtins": {
@@ -17,7 +17,11 @@
     "already_exists_exception": 11,
     "other_io_exception": 12,
     "allocation_exception": 13,
-    "invalid_path_exception": 14
+    "invalid_path_exception": 14,
+    "bytes_type": 15,
+    "bounds_exception": 16,
+    "binary_format_exception": 17,
+    "numeric_range_exception": 18
   },
   "exception_parents": {
     "exception": null,
@@ -28,7 +32,10 @@
     "already_exists_exception": "io_exception",
     "other_io_exception": "io_exception",
     "invalid_path_exception": "io_exception",
-    "allocation_exception": "exception"
+    "allocation_exception": "exception",
+    "bounds_exception": "exception",
+    "binary_format_exception": "exception",
+    "numeric_range_exception": "exception"
   },
   "kinds": [
     {"id": 1, "name": "BUILTIN_TYPE"},

@@ -8,7 +8,8 @@ description: Work on the GUBID machine-authored language and its code database, 
 Read `Requirements/MainRequirement.md`, `Human-AI/Questions.md`,
 `Human-AI/FirstProgram.md`, `Human-AI/ErrorHandling.md`,
 `Human-AI/MemoryModels.md`, `Human-AI/Architecture.md`, and
-`Human-AI/ImplementationPlan.md` before changing the language. User answers
+`Human-AI/ImplementationPlan.md`, and `Human-AI/DatabaseArchitecture.md`
+before changing the language. User answers
 record approved directions and supersede conflicting earlier proposals.
 Requirements remain unfinished; unanswered questions and new proposals are
 not approved decisions.
@@ -43,6 +44,12 @@ not approved decisions.
 - Preserve portability across major desktop operating systems, aim for
   WebAssembly later, and use technologies compatible with free and commercial
   use. Object-oriented programming is out of scope for now.
+- When building or enhancing a standard library, pursue classic useful
+  operations broadly, not just immediate database needs. Continue incremental
+  implementation unless a genuine user decision is needed.
+- The database goal is a GUBID engine with its own format, SQLite import/export,
+  and both SQL and numeric-ID/graph APIs. Do not replace the existing SQLite
+  code database until the migration is validated and explicitly approved.
 
 ## Described node shapes
 
@@ -85,9 +92,10 @@ open.
 
 The Python/SQLite prototype supports version-6 edges, int64/text constants,
 structural profiles, migration, JSON interchange, and C99 generation for a
-narrow int64/text subset with non-recursive user calls, typed catches and
+narrow int64/text/bytes subset with non-recursive user calls, typed catches and
 finally expressions. Bundled text-file operations support UTF-8, create-only
-and atomic replacement.
+and atomic replacement; bundled byte and binary-file operations are described
+in `Human-AI/BinaryData.md`. The database engine and durability remain future work.
 Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not
 overwrite earlier versions. Exceptions have types and hierarchies but no payloads;

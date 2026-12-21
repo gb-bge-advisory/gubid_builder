@@ -101,12 +101,13 @@ An external C compiler builds the executable;
 it prints the result or reports an unhandled error. See
 [IntegerSubset.md](IntegerSubset.md) for precise semantics and limitations.
 Node-kind and built-in IDs in `gubid/data/node-kinds.json` are provisional;
-new databases record registry version 3. Schema 1/2 migrations and version-2 JSON
+new databases record registry version 4. Schema 1/2 migrations and version-2 JSON
 imports have an unknown (`NULL`) registry version and cannot compile until
 their node IDs and meanings are reviewed and the version is explicitly set.
 Version-3 migration retains its recorded language version. Language versions
-1 to 3 are supported; imported library functions require version 2 and
-user-function arguments require version 3.
+1 to 4 are supported; imported library functions require version 2,
+user-function arguments require version 3, and byte values and their errors
+require version 4.
 Full semantic rules, program graph indexes and editing APIs remain future work.
 
 ## Decisions and open topics
@@ -114,13 +115,14 @@ Full semantic rules, program graph indexes and editing APIs remain future work.
 | Topic | Status |
 | --- | --- |
 | Identity | Positive prototype IDs, virtual root 0, and a provisional reserved range; long-term allocation remains open. |
-| Calls | A call has a function and argument list and produces a value; return exits the function. User calls and bundled file functions support int64/text; entry and user library exports remain no-argument. |
+| Calls | A call has a function and argument list and produces a value; return exits the function. User calls and bundled functions support int64/text/bytes; entry and user library exports remain no-argument. |
 | Structures | Fixed-size typed indexed elements proposed by the user; representation and access semantics open. |
 | GUBID libraries | Static libraries export external IDs; consumers bind them to local IDs. See [Libraries.md](Libraries.md) for the supported signature and limits. |
 | Distribution | Installable Python CLI, system C compiler and archiver, and automatically built bundled libraries. See [Distribution.md](Distribution.md). |
 | Errors and memory | Type-only hierarchical catches and finally expressions are implemented. Two specialized memory families are proposed in [MemoryArchitecture.md](MemoryArchitecture.md); pointer execution remains open. |
 | Security/concurrency | No execution sandbox; use ordinary transactions without building complex concurrency management. |
 | Portability | Python/SQLite APIs are portable; cross-platform CI has not yet run. |
+| Database direction | Native format, SQL and structured graph APIs, incrementally implemented in GUBID; [DatabaseArchitecture.md](DatabaseArchitecture.md) distinguishes foundations from future work. |
 
 When a decision or feature changes, update the relevant decision record, agent
 skill, knowledge graph, architecture and tests together. Do not present an

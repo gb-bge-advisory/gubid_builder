@@ -15,6 +15,8 @@ programs are stored in a database. The requirements are unfinished.
 - [Building and using libraries](Human-AI/Libraries.md)
 - [Distribution and standard libraries](Human-AI/Distribution.md)
 - [Text file I/O and exceptions](Human-AI/FileIO.md)
+- [Binary data and file libraries](Human-AI/BinaryData.md)
+- [Database architecture and roadmap](Human-AI/DatabaseArchitecture.md)
 - [Language knowledge graph](knowledge/language-graph.json)
 - [Agent skill](.github/skills/gubid/SKILL.md)
 

@@ -202,6 +202,34 @@ class CompilerTests(unittest.TestCase):
         with self.assertRaisesRegex(CompileError, "Cyclic exception type hierarchy"):
             compile_c(self.database)
 
+    def test_byte_types_and_errors_require_registry_v4_in_throw(self):
+        create_example(self.database)
+        base = RESERVED_NODE_ID_MAX + 1
+        throwing = base + 50
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 3")
+            connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+                (throwing, NodeKind.THROW), (BUILTINS["bytes_type"], NodeKind.BUILTIN_TYPE),
+                (BUILTINS["exception"], NodeKind.EXCEPTION_TYPE),
+                (BUILTINS["bounds_exception"], NodeKind.EXCEPTION_TYPE),
+            ])
+            connection.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                               (throwing, base + 13))
+            connection.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                [(throwing, BUILTINS["exception"], 2, 0),
+                 (throwing, BUILTINS["bytes_type"], 2, 1)],
+            )
+        with self.assertRaisesRegex(CompileError, "registry version 4"):
+            compile_c(self.database)
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND position = 0",
+                               (BUILTINS["bounds_exception"], throwing))
+            connection.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND position = 1",
+                               (BUILTINS["int64_type"], throwing))
+        with self.assertRaisesRegex(CompileError, "registry version 4"):
+            compile_c(self.database)
+
     @unittest.skipUnless(CC, "C compiler required")
     def test_overflow_is_catchable_as_its_parent_type(self):
         create_example(self.database, 2**63 - 1, 1)

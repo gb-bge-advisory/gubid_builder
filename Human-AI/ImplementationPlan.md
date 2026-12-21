@@ -17,34 +17,45 @@
   memory. See `ErrorHandling.md` and `MemoryArchitecture.md`.
 - Static libraries can export zero-argument int64 functions; callers bind
   external IDs to local IDs. `Libraries.md` describes the manifest and limits.
-- The installable Python CLI bundles provisional int64 and text-file libraries;
+- The installable Python CLI bundles provisional int64, text-file, byte and
+  binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.
   `Distribution.md` describes toolchain requirements and version pinning.
+- Database foundations and a phased roadmap are in `DatabaseArchitecture.md`.
+  Bytes and whole-file/range I/O are implemented; the database engine itself,
+  SQL, transactions, durability and migration are not.
 
 ## Next steps
 
-1. **Broaden executable semantics.** Add library-function arguments and recursion,
+1. **Advance database foundations.** Follow the acceptance-gated milestones in
+   `DatabaseArchitecture.md`, starting with necessary language and portable
+   storage primitives. Keep SQLite as the code database until migration is
+   explicitly approved and proven.
+2. **Broaden executable semantics.** Add library-function arguments and recursion,
    more expressions and types, full semantic validation and portable C lowering incrementally.
    Define registry evolution and compatibility before treating provisional IDs
    as stable.
    Extend libraries to support the resulting signatures, compatibility/version
    management and library dependencies when those semantics are specified.
-2. **Extend typed exceptions.** Design payloads and general resource cleanup,
+3. **Extend typed exceptions.** Design payloads and general resource cleanup,
    future control-flow interactions, and user-library ABI propagation.
-3. **Implement the editing helper.** Add atomic node/edge updates, graph
+4. **Implement the editing helper.** Add atomic node/edge updates, graph
    queries, kind-aware diagnostics, and order shifting after tie and scope
    rules are decided. Keep concurrency simple; do not build merge/conflict
    management now.
-4. **Extend file I/O.** Add streaming and richer path/metadata support as
+5. **Extend file I/O.** Add streaming and richer path/metadata support as
    specified, and validate actual Windows and macOS execution. See `FileIO.md`.
-5. **Expand the language.** Specify and implement control flow, structures,
+6. **Expand the language.** Specify and implement control flow, structures,
    unions, a multi-return/yield function type, specialized pointer families
    and external bindings incrementally, with focused examples and tests. The
    memory model needs further decisions before pointer execution.
-6. **Productionize and optimize.** Develop versioned releases and a reliable
+7. **Productionize and optimize.** Develop versioned releases and a reliable
    upgrade policy; pursue a self-hosted compiler later. Evaluate portable backends and licenses,
    test Windows, macOS and Linux, measure optimizations, harden untrusted-input
    handling and later target WebAssembly.
 
 Maintain the skill, knowledge graph, architecture and tests with every change.
 Do not add complex concurrency or conflict management without a real need.
+Build broad, useful standard libraries rather than only the subset required by
+the current database milestone; continue incrementally unless user input is
+needed.

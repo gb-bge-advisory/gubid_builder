@@ -1,0 +1,55 @@
+# Binary data and file libraries
+
+Bundle 3 adds provisional `bytes` built-in type ID 15 and standard libraries
+3 (`bytes`) and 4 (`binary-file`). `gubid stdlib-list` lists every external
+ID, signature and possible exception; bind an external ID to a local node
+with `gubid library-bind DB LOCAL_ID LIBRARY_ID EXTERNAL_ID --standard`.
+Calls reference the local node. Older bundle 1 and 2 bindings remain pinned.
+
+For a complete example that decodes the first four bytes as big-endian u32:
+
+```sh
+python3 -m gubid example-binary binary.sqlite --hex 12345678
+python3 -m gubid build binary.sqlite --name binary-001
+./build/test-versions/binary-001
+```
+
+It prints `305419896`. On Windows run
+`build\test-versions\binary-001.exe`.
+
+Bytes are immutable length-delimited sequences, including NUL and non-UTF-8
+data. They can be constructed from hex or UTF-8 text, sliced, concatenated,
+compared, indexed, copied with a changed byte, and filled by repetition.
+Conversion to text validates UTF-8. Integer codecs cover unsigned 8/16/32-bit
+and signed 32/64-bit values with explicit endianness; inputs and reads are
+checked. Unsigned variable-length integers use canonical unsigned LEB128
+within `0..INT64_MAX`; signed integers use ZigZag followed by unsigned LEB128,
+covering all int64 values. The length function validates the encoding and
+returns the bytes consumed. Truncated encodings raise bounds exception 16,
+noncanonical or overflowed 64-bit encodings raise binary-format exception 17,
+and values outside a function's numeric range raise exception 18.
+
+Binary-file library operations:
+
+| ID | Signature | Behavior |
+| --- | --- | --- |
+| 1 | `read(text) -> bytes` | Read all bytes, preserving arbitrary binary data. |
+| 2 | `create(text, bytes) -> int64` | Exclusively create; never overwrite. |
+| 3 | `replace(text, bytes) -> int64` | Write a same-directory temporary file and rename over the destination. |
+| 4 | `read_at(text, int64 offset, int64 count) -> bytes` | Read exactly count bytes; negative or out-of-file ranges raise bounds exception 16. A zero-length read at EOF succeeds, beyond EOF fails. |
+| 5 | `size(text) -> int64` | Report file size in bytes. |
+
+Writes return 0 on success. A failed create may leave a partial new file;
+failed replacement attempts to remove its temporary file and does not
+intentionally modify the destination before rename. Rename atomicity depends
+on the filesystem; neither operation promises sync or crash durability. Range
+reads are not snapshots in the presence of concurrent modification. Paths use
+the same conventions and limitations as [FileIO.md](FileIO.md). Windows
+cross-compilation is tested; actual Windows and macOS execution is not yet
+verified.
+
+Byte-returning native calls currently retain allocations until executable exit;
+slices and UTF-8 views borrow existing data. This is a provisional,
+single-process lifetime strategy, not the intended mutable numeric-buffer
+memory model. No byte literal table, streaming, handles, writes at offsets,
+locks, transactions or durable sync are implemented.

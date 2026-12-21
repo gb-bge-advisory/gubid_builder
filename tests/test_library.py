@@ -222,7 +222,7 @@ class LibraryTests(unittest.TestCase):
             connection.execute("UPDATE metadata SET language_version = 1")
         self.assertIn("int main(void)", compile_c(path))
         bind_function(path, RESERVED_NODE_ID_MAX + 100, 1234, 77)
-        self.assertEqual(library_info(path)["language_version"], 3)
+        self.assertEqual(library_info(path)["language_version"], 4)
 
     def test_version4_database_migration_preserves_external_origin(self):
         with closing(sqlite3.connect(self.consumer)) as connection, connection:

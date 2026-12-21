@@ -1,0 +1,28 @@
+{
+  "format_version": 1,
+  "bundle_version": 2,
+  "libraries": [
+    {
+      "library_id": 1,
+      "label": "int64",
+      "version": 1,
+      "source": "int64.json",
+      "functions": [
+        {"external_id": 1, "label": "minimum", "parameters": [], "result": "int64"},
+        {"external_id": 2, "label": "maximum", "parameters": [], "result": "int64"}
+      ]
+    },
+    {
+      "library_id": 2,
+      "label": "text-file",
+      "version": 1,
+      "source": "text-file.c",
+      "abi": "gubid-text-io-v1",
+      "functions": [
+        {"external_id": 1, "label": "read", "parameters": ["text"], "result": "text", "throws": [9, 10, 11, 12, 13, 14]},
+        {"external_id": 2, "label": "create", "parameters": ["text", "text"], "result": "int64", "throws": [9, 10, 11, 12, 13, 14]},
+        {"external_id": 3, "label": "replace", "parameters": ["text", "text"], "result": "int64", "throws": [9, 10, 11, 12, 13, 14]}
+      ]
+    }
+  ]
+}

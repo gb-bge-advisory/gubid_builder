@@ -8,7 +8,8 @@ import sys
 from .database import PROFILES, SCHEMA_VERSION, initialize, migrate, outgoing_edges, validate
 from .build import build, build_library
 from .compiler import compile_c
-from .example import create_consumer_example, create_example, create_io_example, create_library_example
+from .example import (create_binary_example, create_consumer_example, create_example,
+                      create_io_example, create_library_example)
 from .interchange import export_json, import_json
 from .library import bind_function, export_function, library_info, set_library_id
 from .stdlib import catalog
@@ -21,7 +22,7 @@ def main(argv=None):
     for name in ("init", "migrate", "validate", "edges", "export", "import", "example",
                  "compile-c", "build", "library-id", "library-export", "library-bind",
                  "library-info", "library-build", "example-library", "example-consumer",
-                 "example-io"):
+                 "example-io", "example-binary"):
         command = commands.add_parser(name)
         command.add_argument("path", help="Path to the SQLite code database")
         if name == "validate":
@@ -61,6 +62,8 @@ def main(argv=None):
             content.add_argument("--text", help="UTF-8 text to write")
             content.add_argument("--input", help="UTF-8 file to copy")
             command.add_argument("--replace", action="store_true", help="Atomically replace destination")
+        elif name == "example-binary":
+            command.add_argument("--hex", default="12345678", help="Hex bytes to decode as u32 big-endian")
         elif name == "example":
             command.add_argument(
                 "--user-function", action="store_true",
@@ -83,6 +86,10 @@ def main(argv=None):
         if args.command == "example-io":
             create_io_example(args.path, args.output, args.text, args.input, args.replace)
             print(f"Created I/O example database: {args.path}")
+            return 0
+        if args.command == "example-binary":
+            create_binary_example(args.path, args.hex)
+            print(f"Created binary example database: {args.path}")
             return 0
         if args.command == "compile-c":
             print(compile_c(args.path), end="")

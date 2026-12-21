@@ -48,7 +48,7 @@ class _Compiler:
             "SELECT entry_function_id, language_version, library_id "
             "FROM metadata WHERE singleton = 1"
         ).fetchone()
-        if self.language_version not in (1, 2, REGISTRY["language_version"]):
+        if self.language_version not in (1, 2, 3, REGISTRY["language_version"]):
             raise CompileError(f"Unsupported language registry version: {self.language_version}")
         if self.imports and self.language_version < 2:
             raise CompileError("External functions require language registry version 2")
@@ -58,6 +58,8 @@ class _Compiler:
         self.imports_used = set()
         self.external_signatures = {}
         self.uses_io = False
+        self.uses_bytes = False
+        self.uses_binary_file = False
         self.lines = []
         self.next_temp = 0
         self.uses_add = False
@@ -78,12 +80,18 @@ class _Compiler:
 
     def node(self, node_id, expected):
         kind, active = self.nodes[node_id]
+        if self.language_version < 4 and node_id in {
+            BUILTINS["bytes_type"], BUILTINS["bounds_exception"],
+            BUILTINS["binary_format_exception"], BUILTINS["numeric_range_exception"],
+        }:
+            raise CompileError("Byte types and errors require language registry version 4")
         builtin_kinds = {
             BUILTINS["int64_type"]: K.BUILTIN_TYPE,
             BUILTINS["add_int64"]: K.BUILTIN_FUNCTION,
             BUILTINS["add_left_argument"]: K.ARGUMENT_DEFINITION,
             BUILTINS["add_right_argument"]: K.ARGUMENT_DEFINITION,
             BUILTINS["text_type"]: K.BUILTIN_TYPE,
+            BUILTINS["bytes_type"]: K.BUILTIN_TYPE,
         }
         builtin_kinds.update({node_id: K.EXCEPTION_TYPE for node_id in self.exception_parents
                               if node_id <= RESERVED_NODE_ID_MAX})
@@ -109,8 +117,10 @@ class _Compiler:
     def typed_definition(self, node_id, kind):
         self.node(node_id, kind)
         type_id, = self.children(node_id, (REFERENCE,))
-        if type_id not in (BUILTINS["int64_type"], BUILTINS["text_type"]):
+        if type_id not in (BUILTINS["int64_type"], BUILTINS["text_type"], BUILTINS["bytes_type"]):
             raise CompileError(f"Node {node_id} has an unsupported type")
+        if type_id == BUILTINS["bytes_type"] and self.language_version < 4:
+            raise CompileError("Byte values require language registry version 4")
         if type_id == BUILTINS["text_type"] and self.language_version < 3:
             raise CompileError("Text values require language registry version 3")
         self.leaf(type_id, K.BUILTIN_TYPE)
@@ -165,12 +175,12 @@ class _Compiler:
                 self.node(node_id, K.THROW)
                 exception_type, result_type = self.children(node_id, (REFERENCE, REFERENCE))
                 self.exception_type(exception_type)
-                if result_type not in (BUILTINS["int64_type"], BUILTINS["text_type"]):
+                if result_type not in (BUILTINS["int64_type"], BUILTINS["text_type"], BUILTINS["bytes_type"]):
                     raise CompileError("Throw expression has an unsupported result type")
                 self.leaf(result_type, K.BUILTIN_TYPE)
                 self.lines.append(f"    gubid_error = INT64_C({exception_type}); goto {self.error_label};")
                 return ("INT64_C(0)" if result_type == BUILTINS["int64_type"]
-                        else "((gubid_text){NULL, 0})"), result_type
+                        else f"(({self.c_type(result_type)}){{NULL, 0}})"), result_type
             return self.try_expression(node_id, depth)
         if kind == K.ARGUMENT_VALUE:
             if self.language_version < 3:
@@ -220,12 +230,16 @@ class _Compiler:
                 raise CompileError(f"External function {function_id} has no library binding")
             library_id, external_id, source, bundle_version = self.imports[function_id]
             self.imports_used.add((library_id, external_id, source, bundle_version))
-            if source == 1 and bundle_version == 2 and library_id == 2:
+            entry = None
+            if source == 1:
                 from .stdlib import catalog
                 entry = next((item for item in catalog(bundle_version)["libraries"]
                               if item["library_id"] == library_id), None)
                 if entry is None:
                     raise CompileError(f"Unknown standard library {library_id}")
+            if entry is not None and entry.get("abi") in (
+                "gubid-text-io-v1", "gubid-bytes-v1", "gubid-binary-file-v1"
+            ):
                 function = next((item for item in entry["functions"]
                                  if item["external_id"] == external_id), None)
                 if function is None:
@@ -233,7 +247,8 @@ class _Compiler:
                 self.node(function_id, K.EXTERNAL_FUNCTION)
                 prototype, = self.children(function_id, (CONTAINMENT,))
                 definitions = self.prototype(prototype, 1, None)
-                types = {"int64": BUILTINS["int64_type"], "text": BUILTINS["text_type"]}
+                types = {"int64": BUILTINS["int64_type"], "text": BUILTINS["text_type"],
+                         "bytes": BUILTINS["bytes_type"]}
                 expected = [types[item] for item in function["parameters"]]
                 result_type = types[function["result"]]
                 if (len(set(definitions)) != len(definitions)
@@ -244,7 +259,9 @@ class _Compiler:
                 prefix = ", ".join(values)
                 call = f"gubid_lib_{library_id}_fn_{external_id}({prefix}{', ' if prefix else ''}&{{}})"
                 self.external_signatures[(library_id, external_id)] = (expected, result_type)
-                self.uses_io = True
+                self.uses_io |= entry["abi"] == "gubid-text-io-v1"
+                self.uses_bytes |= entry["abi"] == "gubid-bytes-v1"
+                self.uses_binary_file |= entry["abi"] == "gubid-binary-file-v1"
             else:
                 self.leaf(function_id, K.EXTERNAL_FUNCTION)
                 self.arguments(argument_list, [], depth)
@@ -266,7 +283,8 @@ class _Compiler:
 
     @staticmethod
     def c_type(type_id):
-        return "int64_t" if type_id == BUILTINS["int64_type"] else "gubid_text"
+        return {BUILTINS["int64_type"]: "int64_t", BUILTINS["text_type"]: "gubid_text",
+                BUILTINS["bytes_type"]: "gubid_bytes"}[type_id]
 
     def exception_type(self, node_id, seen=None):
         seen = set() if seen is None else seen
@@ -434,6 +452,10 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
                 )
         if self.uses_io:
             external_prototypes += "extern void gubid_io_cleanup(void);\n"
+        if self.uses_bytes:
+            external_prototypes += "extern void gubid_bytes_cleanup(void);\n"
+        if self.uses_binary_file:
+            external_prototypes += "extern void gubid_binary_file_cleanup(void);\n"
         functions = "\n".join(self.functions[node_id] for node_id in sorted(self.functions))
         matcher = ""
         if self.uses_catch:
@@ -452,6 +474,7 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
         return (
             "#include <stdint.h>\n#include <stddef.h>\n#include <inttypes.h>\n#include <stdio.h>\n"
             + "typedef struct { const unsigned char *data; size_t length; } gubid_text;\n"
+            + "typedef struct { const unsigned char *data; size_t length; } gubid_bytes;\n"
             + helper + matcher + "\n" + external_prototypes + prototypes + "\n" + functions
         )
 
@@ -468,10 +491,14 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
             + '            fputs("GUBID error: int64 overflow\\n", stderr);\n'
             + '        else fprintf(stderr, "GUBID error: exception %" PRId64 "\\n", error);\n'
             + ("        gubid_io_cleanup();\n" if self.uses_io else "")
+            + ("        gubid_bytes_cleanup();\n" if self.uses_bytes else "")
+            + ("        gubid_binary_file_cleanup();\n" if self.uses_binary_file else "")
             + "        return 1;\n"
             + "    }\n"
             + '    printf("%" PRId64 "\\n", result);\n'
             + ("    gubid_io_cleanup();\n" if self.uses_io else "")
+            + ("    gubid_bytes_cleanup();\n" if self.uses_bytes else "")
+            + ("    gubid_binary_file_cleanup();\n" if self.uses_binary_file else "")
             + "    return 0;\n}\n"
         )
 

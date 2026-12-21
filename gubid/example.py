@@ -117,6 +117,55 @@ def create_consumer_example(path, library_id=100, external_id=7, standard=False)
         )
 
 
+def create_binary_example(path, hex_value="12345678"):
+    """Create a program decoding a big-endian 32-bit value from hex bytes."""
+    create_example(path)
+    base = RESERVED_NODE_ID_MAX + 1
+    decoder, reader = base + 100, base + 150
+    bind_function(path, decoder, 3, 1, standard=True)
+    bind_function(path, reader, 3, 15, standard=True)
+    nodes, edges = [], []
+    next_id = base + 200
+
+    def node(kind):
+        nonlocal next_id
+        current = next_id
+        next_id += 1
+        nodes.append((current, kind))
+        return current
+
+    def call(function, values):
+        with closing(sqlite3.connect(path)) as connection:
+            definitions = connection.execute(
+                "SELECT d.target_id FROM edges p JOIN edges a ON a.source_id = p.target_id "
+                "JOIN edges d ON d.source_id = a.target_id "
+                "WHERE p.source_id = ? AND p.kind = ? AND a.position = 1 "
+                "ORDER BY d.position", (function, C),
+            ).fetchall()
+        call_id, arguments = node(K.FUNCTION_CALL), node(K.ARGUMENT_LIST)
+        edges.extend([(call_id, function, R, 0), (call_id, arguments, C, 1)])
+        for position, (value, (definition,)) in enumerate(zip(values, definitions)):
+            argument = node(K.ARGUMENT)
+            edges.extend([(arguments, argument, C, position), (argument, definition, R, 0),
+                          (argument, value, C, 1)])
+        return call_id
+
+    text, offset = node(K.TEXT_CONSTANT), node(K.INTEGER_CONSTANT)
+    raw = call(decoder, [text])
+    expression = call(reader, [raw, offset])
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", nodes)
+        connection.execute("INSERT INTO text_constants VALUES (?, ?)", (text, hex_value))
+        connection.execute("INSERT INTO integer_constants VALUES (?, 0)", (offset,))
+        connection.execute(
+            "UPDATE edges SET target_id = ? WHERE source_id = ? AND target_id = ?",
+            (expression, base + 13, base + 14),
+        )
+        connection.executemany(
+            "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)", edges,
+        )
+
+
 def create_io_example(path, output_path, text=None, input_path=None, replace=False,
                       catch_errors=True):
     """Create a file-writing or file-copying program with optional I/O catch."""

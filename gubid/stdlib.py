@@ -16,9 +16,9 @@ ROOT = Path(__file__).resolve().parent / "data" / "stdlib"
 
 def catalog(version=None):
     """Return the versioned standard-library catalog."""
-    if version is not None and version not in (1, 2):
+    if version is not None and version not in (1, 2, 3):
         raise ValueError(f"Unsupported standard-library bundle version: {version}")
-    filename = "catalog-v1.json" if version == 1 else "catalog.json"
+    filename = f"catalog-v{version}.json" if version in (1, 2) else "catalog.json"
     data = json.loads((ROOT / filename).read_text(encoding="utf-8"))
     if (
         not isinstance(data, dict)
@@ -54,8 +54,8 @@ def catalog(version=None):
                 type(external_id) is not int or not 0 < external_id < 2**63
                 or external_id in ids
                 or not isinstance(function.get("parameters"), list)
-                or any(item not in ("int64", "text") for item in function["parameters"])
-                or function.get("result") not in ("int64", "text")
+                or any(item not in ("int64", "text", "bytes") for item in function["parameters"])
+                or function.get("result") not in ("int64", "text", "bytes")
             ):
                 raise ValueError("Invalid standard-library function")
             throws = function.get("throws", [])
@@ -123,7 +123,10 @@ def resolve(required, root, cc, ar):
                     for item in (database, source, obj, archive):
                         shutil.copyfile(item, stage / item.name)
                     document["archive"] = archive.name
-                elif abi == "gubid-text-io-v1" and library_id == 2:
+                elif (library_id, abi) in (
+                    (2, "gubid-text-io-v1"), (3, "gubid-bytes-v1"),
+                    (4, "gubid-binary-file-v1"),
+                ):
                     source = ROOT / source_name
                     obj = stage / f"stdlib-{library_id}.o"
                     archive = stage / f"libstdlib-{library_id}.a"
