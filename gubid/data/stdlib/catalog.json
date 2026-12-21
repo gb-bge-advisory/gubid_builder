@@ -1,12 +1,12 @@
 {
   "format_version": 1,
-  "bundle_version": 3,
+  "bundle_version": 4,
   "libraries": [
     {
       "library_id": 1,
       "label": "int64",
       "version": 1,
-      "source": "int64.json",
+      "source": "int64-v4.json",
       "functions": [
         {"external_id": 1, "label": "minimum", "parameters": [], "result": "int64"},
         {"external_id": 2, "label": "maximum", "parameters": [], "result": "int64"}

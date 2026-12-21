@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import sqlite3
 import sys
 
@@ -11,6 +12,7 @@ from .compiler import compile_c
 from .example import (create_binary_example, create_consumer_example, create_example,
                       create_io_example, create_library_example)
 from .interchange import export_json, import_json
+from .intention import describe_node, read_library, set_intention
 from .library import bind_function, export_function, library_info, set_library_id
 from .stdlib import catalog
 
@@ -22,9 +24,11 @@ def main(argv=None):
     for name in ("init", "migrate", "validate", "edges", "export", "import", "example",
                  "compile-c", "build", "library-id", "library-export", "library-bind",
                  "library-info", "library-build", "example-library", "example-consumer",
-                 "example-io", "example-binary"):
+                 "example-io", "example-binary", "intention-set", "intention-graph",
+                 "library-intentions"):
         command = commands.add_parser(name)
-        command.add_argument("path", help="Path to the SQLite code database")
+        command.add_argument("path", help=("Path to the compiled library" if name == "library-intentions"
+                                           else "Path to the SQLite code database"))
         if name == "validate":
             command.add_argument("--profile", choices=PROFILES, default="draft")
         elif name == "edges":
@@ -33,14 +37,20 @@ def main(argv=None):
             command.add_argument("json_path", help="Path to interchange JSON")
         elif name == "build":
             command.add_argument("--name", required=True, help="Unique test version name")
-            command.add_argument("--cc", default="cc", help="C compiler executable")
+            command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
+                                 help="C compiler executable")
             command.add_argument("--windows", action="store_true", help="Require a Windows .exe")
             command.add_argument("--library", action="append", default=[], help="Library manifest")
             command.add_argument("--ar", default="ar", help="Archiver for standard libraries")
+            command.add_argument("--link", choices=("shared", "static"), default="shared",
+                                 help="Standard-library linkage (default: shared)")
         elif name == "library-build":
             command.add_argument("--name", required=True, help="Unique library build name")
-            command.add_argument("--cc", default="cc", help="C compiler executable")
+            command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
+                                 help="C compiler executable")
             command.add_argument("--ar", default="ar", help="Static archiver executable")
+            command.add_argument("--link", choices=("shared", "static"), default="shared",
+                                 help="Library linkage (default: shared)")
         elif name == "library-id":
             command.add_argument("library_id", type=int)
         elif name == "library-export":
@@ -51,6 +61,13 @@ def main(argv=None):
             command.add_argument("library_id", type=int)
             command.add_argument("external_id", type=int)
             command.add_argument("--standard", action="store_true", help="Bind a bundled standard function")
+        elif name == "intention-set":
+            command.add_argument("node_id", type=int)
+            command.add_argument("intention", help="Human- or agent-authored intention")
+        elif name == "intention-graph":
+            command.add_argument("node_id", type=int)
+            command.add_argument("--library", action="append", default=[],
+                                 help="Shared library containing published intentions")
         elif name in ("example-library", "example-consumer"):
             command.add_argument("--library-id", type=int, default=100)
             command.add_argument("--external-id", type=int, default=7)
@@ -96,12 +113,15 @@ def main(argv=None):
             return 0
         if args.command == "build":
             source, executable = build(
-                args.path, args.name, args.cc, args.windows, libraries=args.library, ar=args.ar
+                args.path, args.name, args.cc, args.windows, libraries=args.library, ar=args.ar,
+                linkage=args.link
             )
             print(f"Generated data: {source}\nTest executable: {executable}")
             return 0
         if args.command == "library-build":
-            source, obj, archive, manifest = build_library(args.path, args.name, args.cc, args.ar)
+            source, obj, archive, manifest = build_library(
+                args.path, args.name, args.cc, args.ar, linkage=args.link
+            )
             print(f"Generated data: {source}, {obj}, {manifest}\nLibrary: {archive}")
             return 0
         if args.command == "library-id":
@@ -120,6 +140,17 @@ def main(argv=None):
             return 0
         if args.command == "library-info":
             print(json.dumps(library_info(args.path), indent=2))
+            return 0
+        if args.command == "intention-set":
+            set_intention(args.path, args.node_id, args.intention)
+            print(f"Updated intention for node {args.node_id}")
+            return 0
+        if args.command == "intention-graph":
+            print(json.dumps(describe_node(args.path, args.node_id, args.library),
+                             indent=2, ensure_ascii=False))
+            return 0
+        if args.command == "library-intentions":
+            print(json.dumps(read_library(args.path), indent=2, ensure_ascii=False))
             return 0
         if args.command in ("example-library", "example-consumer"):
             if args.command == "example-library":

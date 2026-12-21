@@ -1,0 +1,50 @@
+{
+  "2": {
+    "1": "Read an entire UTF-8 text file and reject invalid UTF-8.",
+    "2": "Create a new UTF-8 text file without overwriting an existing file.",
+    "3": "Replace a UTF-8 text file using a same-directory temporary file and rename."
+  },
+  "3": {
+    "1": "Decode a strictly formatted hexadecimal text into bytes.",
+    "2": "Encode bytes as lowercase hexadecimal text.",
+    "3": "Return the number of bytes, rejecting an unrepresentable length.",
+    "4": "Read one unsigned byte at a checked offset.",
+    "5": "Return a checked immutable view of a byte range.",
+    "6": "Concatenate two byte sequences into a new sequence.",
+    "7": "Return a copy with one byte replaced, without mutating the input.",
+    "8": "Compare byte sequences for equality.",
+    "9": "Compare byte sequences in unsigned lexicographic order.",
+    "10": "View UTF-8 text as its underlying bytes.",
+    "11": "Validate bytes as UTF-8 and view them as text.",
+    "12": "Read a checked unsigned 16-bit little-endian integer.",
+    "13": "Read a checked unsigned 16-bit big-endian integer.",
+    "14": "Read a checked unsigned 32-bit little-endian integer.",
+    "15": "Read a checked unsigned 32-bit big-endian integer.",
+    "16": "Read a checked signed 64-bit little-endian integer.",
+    "17": "Read a checked signed 64-bit big-endian integer.",
+    "18": "Encode an unsigned 16-bit integer in little-endian order.",
+    "19": "Encode an unsigned 16-bit integer in big-endian order.",
+    "20": "Encode an unsigned 32-bit integer in little-endian order.",
+    "21": "Encode an unsigned 32-bit integer in big-endian order.",
+    "22": "Encode a signed 64-bit integer in little-endian order.",
+    "23": "Encode a signed 64-bit integer in big-endian order.",
+    "24": "Encode a checked unsigned 8-bit integer.",
+    "25": "Read a checked signed 32-bit little-endian integer.",
+    "26": "Read a checked signed 32-bit big-endian integer.",
+    "27": "Encode a signed 32-bit integer in little-endian order.",
+    "28": "Encode a signed 32-bit integer in big-endian order.",
+    "29": "Create a byte sequence by repeating a checked byte value.",
+    "30": "Encode a nonnegative int64 as canonical unsigned LEB128.",
+    "31": "Decode canonical unsigned LEB128 into a nonnegative int64.",
+    "32": "Encode a signed int64 using ZigZag and canonical LEB128.",
+    "33": "Decode a ZigZag and canonical LEB128 encoded signed int64.",
+    "34": "Validate an LEB128 encoding and report the number of bytes consumed."
+  },
+  "4": {
+    "1": "Read an entire binary file without interpreting its bytes as text.",
+    "2": "Create a binary file without overwriting an existing file.",
+    "3": "Replace a binary file using a same-directory temporary file and rename.",
+    "4": "Read an exact, bounds-checked byte range at a file offset.",
+    "5": "Return the size of a binary file in bytes."
+  }
+}

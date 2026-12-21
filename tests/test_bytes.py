@@ -344,6 +344,12 @@ class ByteIntegrationTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), bytes.fromhex("00ff12345678"))
             self.assertNotEqual(subprocess.run([str(program)], capture_output=True).returncode, 0)
             self.assertEqual(target.read_bytes(), bytes.fromhex("00ff12345678"))
+            target.unlink()
+            _, shared_program = build(graph.path, "create-shared", cc=CC, ar=AR,
+                                      output_root=root / "build", linkage="shared")
+            self.assertEqual(subprocess.run([str(shared_program)], capture_output=True, text=True,
+                                            check=True).stdout, "0\n")
+            self.assertEqual(target.read_bytes(), bytes.fromhex("00ff12345678"))
             reader = GraphBuilder(root / "read.sqlite")
             path = reader.new(NodeKind.TEXT_CONSTANT, str(target))
             offset = reader.new(NodeKind.INTEGER_CONSTANT, 2)

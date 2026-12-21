@@ -89,6 +89,19 @@ def create_example(path, left=20, right=22, user_function=False):
             "INSERT INTO integer_constants (node_id, value) VALUES (?, ?)",
             [(left_const, left), (right_const, right)],
         )
+        intentions = [
+            (entry, "Demonstrate checked int64 addition and return the result."),
+            (block, "Return the result of the example calculation."),
+            (ghost, "Exit the function with its computed int64 result."),
+            (add_call, "Add the example operands, raising an error on overflow."),
+        ]
+        if user_function:
+            intentions.extend([
+                (function, "Compute the example sum in a separate function."),
+                (block2, "Return the checked sum to the calling function."),
+            ])
+        connection.executemany("UPDATE raw_nodes SET intention = ? WHERE id = ?",
+                               [(text, node_id) for node_id, text in intentions])
         connection.execute("UPDATE metadata SET entry_function_id = ?", (entry,))
 
 
@@ -115,6 +128,10 @@ def create_consumer_example(path, library_id=100, external_id=7, standard=False)
             "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
             [(call, local_function, R, 0), (call, argument_list, C, 1)],
         )
+        connection.execute("UPDATE raw_nodes SET intention = ? WHERE id = ?",
+                           ("Call the bound library function and return its result.", base))
+        connection.execute("UPDATE raw_nodes SET intention = ? WHERE id = ?",
+                           ("Invoke the locally bound external library function.", call))
 
 
 def create_binary_example(path, hex_value="12345678"):
@@ -164,6 +181,11 @@ def create_binary_example(path, hex_value="12345678"):
         connection.executemany(
             "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)", edges,
         )
+        connection.execute("UPDATE raw_nodes SET intention = ? WHERE id = ?",
+                           ("Decode hex bytes and return the first big-endian unsigned 32-bit value.",
+                            base))
+        connection.execute("UPDATE raw_nodes SET intention = ? WHERE id = ?",
+                           ("Read an unsigned 32-bit integer at offset zero.", expression))
 
 
 def create_io_example(path, output_path, text=None, input_path=None, replace=False,
@@ -258,3 +280,9 @@ def create_io_example(path, output_path, text=None, input_path=None, replace=Fal
         )
         connection.executemany("INSERT INTO text_constants VALUES (?, ?)", texts)
         connection.executemany("INSERT INTO integer_constants VALUES (?, ?)", integers)
+        operation = "replace" if replace else "create"
+        action = "Copy UTF-8 input to" if input_path is not None else "Write UTF-8 text to"
+        connection.execute("UPDATE raw_nodes SET intention = ? WHERE id = ?",
+                           (f"{action} a file using {operation} semantics.", base))
+        connection.execute("UPDATE raw_nodes SET intention = ? WHERE id = ?",
+                           (f"{operation.capitalize()} the destination with UTF-8 text.", writing))

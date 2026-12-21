@@ -535,10 +535,15 @@ def compile_executable(path):
         return source, sorted(compiler.imports_used)
 
 
-def compile_library(path):
+def compile_library(path, bundle_version=None):
     with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
         connection.execute("BEGIN")
         _check_version(connection)
         compiler = _Compiler(connection, "library")
         source = compiler.compile_library()
+        from .intention import library_document, metadata_source
+        source += metadata_source(library_document(
+            connection, compiler.library_id, compiler.language_version, compiler.exports,
+            bundle_version=bundle_version
+        ))
         return source, compiler.library_id, sorted(external_id for _, external_id in compiler.exports)

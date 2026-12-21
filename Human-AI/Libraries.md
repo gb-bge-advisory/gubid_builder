@@ -1,8 +1,8 @@
 # GUBID libraries: initial implementation
 
-This describes the user-built static-library prototype for the currently supported subset:
+This describes the user-built library prototype for the currently supported subset:
 non-recursive functions taking no arguments and returning one signed 64-bit
-integer. Other signatures, library-to-library dependencies, dynamic loading,
+integer. Other signatures, library-to-library dependencies, explicit runtime dynamic loading,
 package management, external ABI integration, and general typed exception
 propagation from user-built libraries are not implemented.
 
@@ -46,9 +46,10 @@ python3 -m gubid library-build library.sqlite --name library-001
 ```
 
 `library-build` validates the supported function grammar and emits C, an
-object file, and a JSON manifest to `build/compiled-data/`; its static
-archive goes to `build/test-versions/`. Only explicitly exported functions
+object file, and a JSON manifest to `build/compiled-data/`; its shared
+library goes to `build/test-versions/`. Only explicitly exported functions
 get public C symbols. Build names cannot overwrite earlier outputs.
+Pass `--link static` to generate a static archive instead.
 
 To bind an export in a caller, use
 `python3 -m gubid library-bind caller.sqlite LOCAL_ID LIBRARY_ID EXTERNAL_ID`.
@@ -80,10 +81,18 @@ on Linux, pass `--cc x86_64-w64-mingw32-gcc --ar x86_64-w64-mingw32-ar` to
 `library-build`, and `--cc x86_64-w64-mingw32-gcc --windows` to `build`.
 Use distinct names for native and Windows versions.
 
-The manifest refers to its archive using a relative path, so keep the
+The manifest refers to its library using a relative path, so keep the
 `compiled-data` and `test-versions` layout together when moving artifacts.
+The consumer build copies a shared library next to the executable if needed;
+include both when distributing the executable. Existing static manifests
+remain supported.
 The manifest is not a security or authenticity mechanism. Only link and run
 libraries and generated programs from trusted sources.
+
+Newly built GUBID libraries also publish their reachable intention graphs.
+Inspect them without loading the binary using `gubid library-intentions`.
+This includes reachable private helper intentions, so review them before
+distributing a library. See [Intentions.md](Intentions.md).
 
 Overflow propagates from a library function and may be caught by the caller.
 General typed exceptions from user-built libraries remain unsupported. An executable

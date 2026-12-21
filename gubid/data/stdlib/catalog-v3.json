@@ -1,0 +1,85 @@
+{
+  "format_version": 1,
+  "bundle_version": 3,
+  "libraries": [
+    {
+      "library_id": 1,
+      "label": "int64",
+      "version": 1,
+      "source": "int64.json",
+      "functions": [
+        {"external_id": 1, "label": "minimum", "parameters": [], "result": "int64"},
+        {"external_id": 2, "label": "maximum", "parameters": [], "result": "int64"}
+      ]
+    },
+    {
+      "library_id": 2,
+      "label": "text-file",
+      "version": 1,
+      "source": "text-file.c",
+      "abi": "gubid-text-io-v1",
+      "functions": [
+        {"external_id": 1, "label": "read", "parameters": ["text"], "result": "text", "throws": [9, 10, 11, 12, 13, 14]},
+        {"external_id": 2, "label": "create", "parameters": ["text", "text"], "result": "int64", "throws": [9, 10, 11, 12, 13, 14]},
+        {"external_id": 3, "label": "replace", "parameters": ["text", "text"], "result": "int64", "throws": [9, 10, 11, 12, 13, 14]}
+      ]
+    },
+    {
+      "library_id": 3,
+      "label": "bytes",
+      "version": 1,
+      "source": "bytes.c",
+      "abi": "gubid-bytes-v1",
+      "functions": [
+        {"external_id": 1, "label": "from_hex", "parameters": ["text"], "result": "bytes", "throws": [13, 17]},
+        {"external_id": 2, "label": "to_hex", "parameters": ["bytes"], "result": "text", "throws": [13]},
+        {"external_id": 3, "label": "length", "parameters": ["bytes"], "result": "int64", "throws": [18]},
+        {"external_id": 4, "label": "get", "parameters": ["bytes", "int64"], "result": "int64", "throws": [16]},
+        {"external_id": 5, "label": "slice", "parameters": ["bytes", "int64", "int64"], "result": "bytes", "throws": [16]},
+        {"external_id": 6, "label": "concat", "parameters": ["bytes", "bytes"], "result": "bytes", "throws": [13]},
+        {"external_id": 7, "label": "set", "parameters": ["bytes", "int64", "int64"], "result": "bytes", "throws": [13, 16, 18]},
+        {"external_id": 8, "label": "equals", "parameters": ["bytes", "bytes"], "result": "int64"},
+        {"external_id": 9, "label": "compare", "parameters": ["bytes", "bytes"], "result": "int64"},
+        {"external_id": 10, "label": "from_utf8", "parameters": ["text"], "result": "bytes"},
+        {"external_id": 11, "label": "to_utf8", "parameters": ["bytes"], "result": "text", "throws": [9]},
+        {"external_id": 12, "label": "read_u16_le", "parameters": ["bytes", "int64"], "result": "int64", "throws": [16]},
+        {"external_id": 13, "label": "read_u16_be", "parameters": ["bytes", "int64"], "result": "int64", "throws": [16]},
+        {"external_id": 14, "label": "read_u32_le", "parameters": ["bytes", "int64"], "result": "int64", "throws": [16]},
+        {"external_id": 15, "label": "read_u32_be", "parameters": ["bytes", "int64"], "result": "int64", "throws": [16]},
+        {"external_id": 16, "label": "read_i64_le", "parameters": ["bytes", "int64"], "result": "int64", "throws": [16]},
+        {"external_id": 17, "label": "read_i64_be", "parameters": ["bytes", "int64"], "result": "int64", "throws": [16]},
+        {"external_id": 18, "label": "encode_u16_le", "parameters": ["int64"], "result": "bytes", "throws": [13, 18]},
+        {"external_id": 19, "label": "encode_u16_be", "parameters": ["int64"], "result": "bytes", "throws": [13, 18]},
+        {"external_id": 20, "label": "encode_u32_le", "parameters": ["int64"], "result": "bytes", "throws": [13, 18]},
+        {"external_id": 21, "label": "encode_u32_be", "parameters": ["int64"], "result": "bytes", "throws": [13, 18]},
+        {"external_id": 22, "label": "encode_i64_le", "parameters": ["int64"], "result": "bytes", "throws": [13]},
+        {"external_id": 23, "label": "encode_i64_be", "parameters": ["int64"], "result": "bytes", "throws": [13]},
+        {"external_id": 24, "label": "encode_u8", "parameters": ["int64"], "result": "bytes", "throws": [13, 18]},
+        {"external_id": 25, "label": "read_i32_le", "parameters": ["bytes", "int64"], "result": "int64", "throws": [16]},
+        {"external_id": 26, "label": "read_i32_be", "parameters": ["bytes", "int64"], "result": "int64", "throws": [16]},
+        {"external_id": 27, "label": "encode_i32_le", "parameters": ["int64"], "result": "bytes", "throws": [13, 18]},
+        {"external_id": 28, "label": "encode_i32_be", "parameters": ["int64"], "result": "bytes", "throws": [13, 18]},
+        {"external_id": 29, "label": "repeat", "parameters": ["int64", "int64"], "result": "bytes", "throws": [13, 18]},
+        {"external_id": 30, "label": "encode_uvarint", "parameters": ["int64"], "result": "bytes", "throws": [13, 18]},
+        {"external_id": 31, "label": "decode_uvarint", "parameters": ["bytes", "int64"], "result": "int64", "throws": [16, 17, 18]},
+        {"external_id": 32, "label": "encode_svarint", "parameters": ["int64"], "result": "bytes", "throws": [13]},
+        {"external_id": 33, "label": "decode_svarint", "parameters": ["bytes", "int64"], "result": "int64", "throws": [16, 17]},
+        {"external_id": 34, "label": "varint_length", "parameters": ["bytes", "int64"], "result": "int64", "throws": [16, 17]}
+      ]
+    },
+    {
+      "library_id": 4,
+      "label": "binary-file",
+      "version": 1,
+      "source": "binary-file.c",
+      "abi": "gubid-binary-file-v1",
+      "functions": [
+        {"external_id": 1, "label": "read", "parameters": ["text"], "result": "bytes", "throws": [9, 10, 11, 12, 13, 14]},
+        {"external_id": 2, "label": "create", "parameters": ["text", "bytes"], "result": "int64", "throws": [9, 10, 11, 12, 13, 14]},
+        {"external_id": 3, "label": "replace", "parameters": ["text", "bytes"], "result": "int64", "throws": [9, 10, 11, 12, 13, 14]},
+        {"external_id": 4, "label": "read_at", "parameters": ["text", "int64", "int64"], "result": "bytes", "throws": [9, 10, 11, 12, 13, 14, 16]},
+        {"external_id": 5, "label": "size", "parameters": ["text"], "result": "int64", "throws": [9, 10, 11, 12, 13, 14]}
+      ]
+    }
+  ]
+}

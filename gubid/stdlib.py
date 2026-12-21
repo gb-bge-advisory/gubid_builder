@@ -16,9 +16,9 @@ ROOT = Path(__file__).resolve().parent / "data" / "stdlib"
 
 def catalog(version=None):
     """Return the versioned standard-library catalog."""
-    if version is not None and version not in (1, 2, 3):
+    if version is not None and version not in (1, 2, 3, 4):
         raise ValueError(f"Unsupported standard-library bundle version: {version}")
-    filename = f"catalog-v{version}.json" if version in (1, 2) else "catalog.json"
+    filename = f"catalog-v{version}.json" if version in (1, 2, 3) else "catalog.json"
     data = json.loads((ROOT / filename).read_text(encoding="utf-8"))
     if (
         not isinstance(data, dict)
@@ -68,9 +68,12 @@ def catalog(version=None):
     return data
 
 
-def resolve(required, root, cc, ar):
+def resolve(required, root, cc, ar, linkage="static"):
     """Prepare bundled libraries referenced by a program and return manifests."""
-    from .build import ABI, _target, build_library
+    from .build import ABI, _target, _tool_environment, build_library
+
+    if linkage not in ("static", "shared"):
+        raise ValueError("Linkage must be static or shared")
 
     standard = [(library_id, external_id, version)
                 for library_id, external_id, source, version in required if source == 1]
@@ -90,6 +93,8 @@ def resolve(required, root, cc, ar):
     target = _target(cc)
     if not re.fullmatch(r"[A-Za-z0-9_.+-]+", target):
         raise ValueError("Unsupported compiler target identifier")
+    if linkage == "shared":
+        return _resolve_shared(needed, root, cc, target)
     manifests = []
     for (version, library_id), entry in sorted(needed.items()):
         source_name = entry["source"]
@@ -115,7 +120,8 @@ def resolve(required, root, cc, ar):
                     database = work / "source.sqlite"
                     import_json(database, (ROOT / source_name).read_text(encoding="utf-8"))
                     source, obj, archive, generated_manifest = build_library(
-                        database, f"stdlib-{library_id}", cc=cc, ar=ar, output_root=work / "build"
+                        database, f"stdlib-{library_id}", cc=cc, ar=ar, output_root=work / "build",
+                        bundle_version=version
                     )
                     document = json.loads(generated_manifest.read_text(encoding="utf-8"))
                     if document["library_id"] != library_id or document["exports"] != expected:
@@ -135,7 +141,8 @@ def resolve(required, root, cc, ar):
                          "-c", str(source), "-o", str(obj)],
                         [ar, "rcs", str(archive), str(obj)],
                     ):
-                        result = subprocess.run(command, capture_output=True, text=True, check=False)
+                        result = subprocess.run(command, capture_output=True, text=True, check=False,
+                                                env=_tool_environment())
                         if result.returncode:
                             raise ValueError(f"Library tool failed:\n{result.stderr or result.stdout}")
                     shutil.copyfile(source, stage / source.name)
@@ -161,6 +168,88 @@ def resolve(required, root, cc, ar):
             "exports": expected,
             "archive": f"libstdlib-{library_id}.a",
         } or not (destination / f"libstdlib-{library_id}.a").is_file():
+            raise ValueError(f"Invalid standard-library cache: {destination}")
+        manifests.append(manifest)
+    return manifests
+
+
+def _resolve_shared(needed, root, cc, target):
+    from .build import ABI, _platform, _shared_link_flags, _shared_name, _tool_environment
+    from .compiler import compile_library
+    from .intention import metadata_source
+
+    manifests = []
+    for (version, library_id), entry in sorted(needed.items()):
+        abi = entry.get("abi", ABI)
+        if (library_id, abi) not in (
+            (1, ABI), (2, "gubid-text-io-v1"), (3, "gubid-bytes-v1"),
+            (4, "gubid-binary-file-v1"),
+        ):
+            raise ValueError(f"Unsupported standard-library ABI: {abi}")
+        name = _shared_name(f"gubid-stdlib-b{version}-l{library_id}", target)
+        destination = (Path(root) / "compiled-data" / "stdlib" / target /
+                       f"bundle-{version}" / f"shared-library-{library_id}")
+        manifest = destination / "manifest.json"
+        expected = sorted(item["external_id"] for item in entry["functions"])
+        document = {
+            "format": "gubid-shared-library", "format_version": 1, "abi": abi,
+            "target": target, "library_id": library_id, "exports": expected, "archive": name,
+        }
+        if destination.is_symlink():
+            raise ValueError("Standard-library cache cannot be a symbolic link")
+        if not destination.exists():
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix=".gubid-shared-", dir=destination.parent) as temp:
+                work = Path(temp)
+                stage = work / "install"
+                stage.mkdir()
+                if abi == ABI:
+                    database = work / "source.sqlite"
+                    import_json(database, (ROOT / entry["source"]).read_text(encoding="utf-8"))
+                    source_text, compiled_id, exports = compile_library(
+                        database, bundle_version=version
+                    )
+                    if compiled_id != library_id or exports != expected:
+                        raise ValueError(f"Standard-library catalog mismatch for {library_id}")
+                    source = work / "source.c"
+                    source.write_text(source_text, encoding="utf-8")
+                else:
+                    source = ROOT / entry["source"]
+                metadata = []
+                if abi != ABI and version >= 4:
+                    notes = json.loads((ROOT / "native-intentions.json").read_text(encoding="utf-8"))
+                    descriptions = notes[str(library_id)]
+                    if set(descriptions) != {str(item["external_id"]) for item in entry["functions"]}:
+                        raise ValueError(f"Missing native intentions for library {library_id}")
+                    native_document = {
+                        "format": "gubid-library-intentions", "version": 1,
+                        "library_id": library_id, "language_version": None,
+                        "bundle_version": version, "implementation": "native",
+                        "exports": [{**item, "local_node_id": None,
+                                     "intention": descriptions[str(item["external_id"])]}
+                                    for item in entry["functions"]],
+                        "nodes": [], "edges": [], "imports": [],
+                    }
+                    metadata_file = work / "intentions.c"
+                    metadata_file.write_text("#include <stddef.h>\n" + metadata_source(native_document),
+                                             encoding="utf-8")
+                    metadata.append(str(metadata_file))
+                pic = [] if _platform(target) == "windows" else ["-fPIC"]
+                result = subprocess.run(
+                    [cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", *pic,
+                     *_shared_link_flags(target, name), str(source), *metadata,
+                     "-o", str(stage / name)],
+                    capture_output=True, text=True, check=False, env=_tool_environment(),
+                )
+                if result.returncode:
+                    raise ValueError(f"Library tool failed:\n{result.stderr or result.stdout}")
+                (stage / "manifest.json").write_text(
+                    json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+                )
+                stage.rename(destination)
+        if not manifest.is_file():
+            raise ValueError(f"Incomplete standard-library cache: {destination}")
+        if json.loads(manifest.read_text(encoding="utf-8")) != document or not (destination / name).is_file():
             raise ValueError(f"Invalid standard-library cache: {destination}")
         manifests.append(manifest)
     return manifests

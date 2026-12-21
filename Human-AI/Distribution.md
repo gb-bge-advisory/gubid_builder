@@ -1,24 +1,61 @@
 # Compiler distribution and standard libraries
 
-## Current prototype
+## How it works
 
-GUBID's compiler is an installable Python CLI which accepts a SQLite code
-database, generates C99, and invokes a system C compiler to produce a native
-executable. Building libraries additionally needs a compatible `ar`. Install
-Python 3.9 or later and run `python -m pip install .` from the repository.
-This installs `gubid` and its registry and standard-library data; no checkout
-is needed at runtime. Python and the toolchain are needed for compilation,
-but not to run a generated executable. Normal OS and C runtime libraries may
-still be required. This is not yet a standalone compiler installer.
+GUBID's compiler reads a SQLite code database, checks the supported graph and
+generates C99. A system C compiler then turns that C into a native executable.
+Calls refer to local numeric IDs bound to `(library ID, external ID)`;
+standard-library imports also pin a bundle version. The linker resolves those
+IDs to exported native symbols.
 
-The user intends a self-hosting compiler later, while accepting a system C
-compiler for now. Target-specific builds require the corresponding C compiler
-and archiver. Platform releases, signed packages, a stable compatibility policy
-and a library package manager are future work.
+The CLI now defaults to **shared libraries**: Windows `.dll`, Linux `.so` or
+macOS `.dylib`. It builds the necessary bundled libraries on first use and
+places copies alongside the executable, without overwriting conflicting files.
+The generated program refers to these files at runtime; distribute the
+executable **and** its libraries together. Linux uses `$ORIGIN` and macOS
+`@loader_path`; Windows uses the application's directory. Normal OS loader
+search and environment settings still apply. Only run executables and
+libraries from trusted locations.
+
+The int64 library is authored as a GUBID code database. Text I/O, bytes and
+binary-file operations currently use native C implementations behind the same
+GUBID numeric-ID binding; they are not yet written in GUBID. They are
+provisional libraries, not a complete standard library.
+
+`--link static` selects embedded static standard libraries. Explicit user
+libraries follow their supplied manifest, whether static or shared. The Python
+`build` and `build_library` APIs retain their existing static defaults; pass
+`linkage="shared"` to select shared libraries.
+
+## Compiler installation and packaging
+
+The development CLI is Python 3.9+; install it with `python -m pip install .`
+and run `gubid`. No Python installation is needed for compiled GUBID programs.
+For an application-style compiler without an installed Python interpreter, on
+**each target OS** run:
+
+```sh
+python -m pip install ".[distribution]"
+python scripts/package_compiler.py
+```
+
+Keep the whole `build/distribution/gubid/` directory together. Its compiler
+is `gubid.exe` on Windows, `gubid` on Linux/macOS, with a bundled Python
+runtime and bundled standard-library source data. The compiler application
+still needs a compatible **system C compiler** on `PATH` (`gcc` and `ar` on
+Windows, or an explicitly selected `--cc`/`--ar`); it is not yet a
+self-hosted compiler or a complete bundled toolchain. Generated applications
+need no Python. A Windows package must be built on Windows; cross-compiling a
+GUBID application from Linux does not cross-build the Python compiler.
+`.github/workflows/compiler-package.yml` describes a Windows build and smoke
+test. A packaged Linux compiler has been smoke-tested; packaging and actual
+execution on Windows/macOS remain to be verified. Linux packages depend on a
+compatible OS and glibc. Review third-party dependency licenses and toolchain
+redistribution terms before publishing a release.
 
 ## Discovery and use
 
-`gubid stdlib-list` displays the current bundled catalog. Bundle 3 contains
+`gubid stdlib-list` displays the current bundled catalog. Bundle 4 contains
 library ID 1 (`int64`):
 
 | External ID | Function | Signature |
@@ -26,7 +63,7 @@ library ID 1 (`int64`):
 | 1 | minimum | `() -> int64` |
 | 2 | maximum | `() -> int64` |
 
-Bundle 3 also contains text-file library ID 2; see [FileIO.md](FileIO.md)
+Bundle 4 also contains text-file library ID 2; see [FileIO.md](FileIO.md)
 for its three functions and signatures. Byte library ID 3 and binary-file
 library ID 4 are described in [BinaryData.md](BinaryData.md). These are not a complete standard
 library; IDs and signatures remain provisional.
@@ -54,11 +91,16 @@ version is an error; no silent upgrade or fallback occurs.
 
 Builds automatically compile and link required bundled libraries on first use,
 then reuse them from
-`build/compiled-data/stdlib/<compiler-target>/bundle-<version>/library-<id>/`.
+`build/compiled-data/stdlib/<compiler-target>/bundle-<version>/shared-library-<id>/`
+(or `library-<id>/` for static builds).
 The generated program C is in `build/compiled-data/` and its executable in
 `build/test-versions/`, relative to the current working directory. Build names
 cannot overwrite previous versions. The linker selects libraries, not
 necessarily individual functions. Artifacts and cache are trusted local data;
 the manifest is not an authenticity check. Rebuild the cache if it is damaged.
-Changing bundled library contents requires a new bundle version. Bundles 1
-and 2 remain available alongside bundle 3; imports are not automatically upgraded.
+Changing bundled library contents requires a new bundle version. Bundles 1,
+2 and 3 remain available alongside bundle 4; imports are not automatically upgraded.
+Runtime filenames include the bundle and library IDs so pinned bundles can
+coexist. A different file already using a required runtime name is an error,
+not silently replaced. Cached and runtime libraries are provisional and have
+no established cross-release ABI compatibility policy.

@@ -15,7 +15,7 @@
 - The prototype implements type-only hierarchical exceptions, catches and
   finally expressions; the user requested specialized numeric and object
   memory. See `ErrorHandling.md` and `MemoryArchitecture.md`.
-- Static libraries can export zero-argument int64 functions; callers bind
+- Shared or static libraries can export zero-argument int64 functions; callers bind
   external IDs to local IDs. `Libraries.md` describes the manifest and limits.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
@@ -24,6 +24,9 @@
 - Database foundations and a phased roadmap are in `DatabaseArchitecture.md`.
   Bytes and whole-file/range I/O are implemented; the database engine itself,
   SQL, transactions, durability and migration are not.
+- The helper can inspect node intention graphs and resolve explicitly supplied
+  library metadata; GUBID-built libraries embed reachable public-function
+  graphs. See `Intentions.md` for disclosure, native-library and dependency limits.
 
 ## Next steps
 

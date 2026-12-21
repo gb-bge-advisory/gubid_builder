@@ -1,10 +1,11 @@
 # Binary data and file libraries
 
-Bundle 3 adds provisional `bytes` built-in type ID 15 and standard libraries
-3 (`bytes`) and 4 (`binary-file`). `gubid stdlib-list` lists every external
+Bundle 3 introduced provisional `bytes` built-in type ID 15 and standard libraries
+3 (`bytes`) and 4 (`binary-file`); bundle 4 adds published intention summaries.
+`gubid stdlib-list` lists every external
 ID, signature and possible exception; bind an external ID to a local node
 with `gubid library-bind DB LOCAL_ID LIBRARY_ID EXTERNAL_ID --standard`.
-Calls reference the local node. Older bundle 1 and 2 bindings remain pinned.
+Calls reference the local node. Older bundle 1, 2 and 3 bindings remain pinned.
 
 For a complete example that decodes the first four bytes as big-endian u32:
 

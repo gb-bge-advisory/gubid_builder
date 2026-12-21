@@ -13,6 +13,7 @@ programs are stored in a database. The requirements are unfinished.
 - [Error-handling options](Human-AI/ErrorHandling.md)
 - [Implemented integer subset](Human-AI/IntegerSubset.md)
 - [Building and using libraries](Human-AI/Libraries.md)
+- [Code intentions and published library graphs](Human-AI/Intentions.md)
 - [Distribution and standard libraries](Human-AI/Distribution.md)
 - [Text file I/O and exceptions](Human-AI/FileIO.md)
 - [Binary data and file libraries](Human-AI/BinaryData.md)
@@ -41,6 +42,11 @@ To install the experimental compiler and its bundled standard-library data,
 run `python3 -m pip install .` from this directory. The `gubid` command is
 then available outside the repository. It still needs Python, a system C
 compiler and `ar`; generated executables do not need Python.
+
+The CLI builds shared libraries by default and puts them next to the generated
+executable; distribute those files together. Use `--link static` for static
+standard libraries. See [Distribution](Human-AI/Distribution.md) for packaging the
+compiler as an application and the remaining system-toolchain requirements.
 
 For example, discover and use the provisional int64 library:
 

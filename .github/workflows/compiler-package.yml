@@ -1,0 +1,43 @@
+name: Package compiler
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "gubid/**"
+      - "scripts/**"
+      - "pyproject.toml"
+      - ".github/workflows/compiler-package.yml"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: msys2/setup-msys2@v2
+        with:
+          install: mingw-w64-x86_64-gcc
+      - name: Add GCC to path
+        shell: pwsh
+        run: '"C:\msys64\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append'
+      - name: Install packaging dependency
+        run: python -m pip install ".[distribution]"
+      - name: Package
+        run: python scripts/package_compiler.py
+      - name: Verify packaged CLI and executable
+        shell: pwsh
+        run: |
+          $compiler = "$pwd\build\distribution\gubid\gubid.exe"
+          & $compiler example-binary build\compiled-data\package-smoke.sqlite
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $compiler build build\compiled-data\package-smoke.sqlite --name package-smoke --cc gcc --ar ar
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $result = & .\build\test-versions\package-smoke.exe
+          if ($LASTEXITCODE -ne 0 -or $result -ne "305419896") { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gubid-compiler-windows-x64
+          path: build/distribution/gubid/

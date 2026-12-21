@@ -28,6 +28,9 @@ not approved decisions.
 - Children within a block execute in ascending order. How ordering ties,
   shared containment, scopes and inactive descendants behave is open.
 - Intention is a description attached to a node, distinct from deactivation.
+  Main parts should explain what, why and how when known; do not invent why
+  or overwrite authored text. Published libraries disclose reachable private
+  intentions as well as public ones: see `Human-AI/Intentions.md`.
   A requested early helper feature is shifting sibling order values to make
   room for insertions; its exact behavior is open.
 - Constants are to be stored in type-specific tables keyed by raw node ID.
@@ -100,7 +103,7 @@ Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not
 overwrite earlier versions. Exceptions have types and hierarchies but no payloads;
 general user-library arguments, pointer execution and a full editing helper
-are not implemented. Static GUBID libraries and local bindings are
+are not implemented. Shared and static GUBID libraries and local bindings are
 implemented for this subset; see `Human-AI/Libraries.md`. See
 `Human-AI/Distribution.md` for the installed CLI, bundled standard library,
 and pinned standard import origins; see `Human-AI/FileIO.md` for I/O behavior

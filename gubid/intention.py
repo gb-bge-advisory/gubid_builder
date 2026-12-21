@@ -1,0 +1,207 @@
+"""Inspect and publish intention graphs without executing library code."""
+
+from collections import defaultdict
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+
+from .database import _check_version, _uri
+
+
+MAGIC = b"\x00GUBID.INTENTIONS.V1\x00"
+MAX_METADATA = 16 * 1024 * 1024
+
+
+def graph(connection, roots):
+    nodes = {
+        node_id: {"id": node_id, "kind": kind, "intention": intention, "activated": active}
+        for node_id, kind, intention, active in connection.execute(
+            "SELECT id, kind, intention, activated FROM raw_nodes ORDER BY id"
+        )
+    }
+    outgoing = defaultdict(list)
+    for edge_id, source, target, kind, position in connection.execute(
+        "SELECT id, source_id, target_id, kind, position FROM edges ORDER BY source_id, position, id"
+    ):
+        outgoing[source].append({"id": edge_id, "source_id": source, "target_id": target,
+                                 "kind": kind, "position": position})
+    visited, pending = set(), list(roots)
+    while pending:
+        node_id = pending.pop()
+        if node_id in visited:
+            continue
+        if node_id not in nodes:
+            raise ValueError(f"Intention graph references missing node {node_id}")
+        visited.add(node_id)
+        pending.extend(edge["target_id"] for edge in outgoing[node_id])
+    imports = [
+        {"local_node_id": node, "library_id": library, "external_id": external,
+         "source": "standard" if source else "external", "bundle_version": version}
+        for node, library, external, source, version in connection.execute(
+            "SELECT local_node_id, library_id, external_id, source, bundle_version "
+            "FROM library_imports ORDER BY local_node_id"
+        ) if node in visited
+    ]
+    return {
+        "nodes": [nodes[node_id] for node_id in sorted(visited)],
+        "edges": [edge for node_id in sorted(visited) for edge in outgoing[node_id]],
+        "imports": imports,
+    }
+
+
+def describe_node(path, node_id, libraries=()):
+    with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
+        connection.execute("BEGIN")
+        _check_version(connection)
+        metadata = connection.execute(
+            "SELECT language_version, library_id FROM metadata WHERE singleton = 1"
+        ).fetchone()
+        if metadata is None:
+            raise ValueError("Missing metadata row")
+        language_version, library_id = metadata
+        result = {"format": "gubid-intention-graph", "version": 1,
+                  "library_id": library_id, "language_version": language_version,
+                  "root_node_id": node_id, **graph(connection, [node_id])}
+    available = {}
+    for library in libraries:
+        document = read_library(library)
+        key = (document["library_id"], document.get("bundle_version"))
+        if key in available:
+            raise ValueError(f"Duplicate intention metadata for library {key}")
+        available[key] = document
+    result["dependencies"] = []
+    for binding in result["imports"]:
+        version = binding["bundle_version"] if binding["source"] == "standard" else None
+        document = available.get((binding["library_id"], version))
+        dependency = {**binding, "status": "unresolved"}
+        if document is not None:
+            function = next((item for item in document["exports"]
+                             if item["external_id"] == binding["external_id"]), None)
+            if function is None:
+                raise ValueError(f"Library {binding['library_id']} does not publish "
+                                 f"function {binding['external_id']}")
+            dependency.update(status="resolved", function=function,
+                              implementation=document.get("implementation", "gubid"))
+            root = function.get("local_node_id")
+            if root is not None:
+                dependency.update(_published_graph(document, root))
+        result["dependencies"].append(dependency)
+    return result
+
+
+def _published_graph(document, root):
+    nodes = {item["id"]: item for item in document["nodes"]}
+    outgoing = defaultdict(list)
+    for edge in document["edges"]:
+        outgoing[edge["source_id"]].append(edge)
+    visited, pending = set(), [root]
+    while pending:
+        node = pending.pop()
+        if node in visited:
+            continue
+        if node not in nodes:
+            raise ValueError(f"Published intention graph references missing node {node}")
+        visited.add(node)
+        pending.extend(item["target_id"] for item in outgoing[node])
+    return {"nodes": [nodes[node] for node in sorted(visited)],
+            "edges": [edge for node in sorted(visited) for edge in outgoing[node]]}
+
+
+def set_intention(path, node_id, intention):
+    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as connection, connection:
+        _check_version(connection)
+        if not connection.execute("UPDATE raw_nodes SET intention = ? WHERE id = ?",
+                                  (intention, node_id)).rowcount:
+            raise ValueError(f"Node {node_id} does not exist")
+
+
+def library_document(connection, library_id, language_version, exports, bundle_version=None):
+    public = [{"local_node_id": node, "external_id": external}
+              for node, external in sorted(exports, key=lambda item: item[1])]
+    return {"format": "gubid-library-intentions", "version": 1,
+            "library_id": library_id, "language_version": language_version,
+            "bundle_version": bundle_version, "implementation": "gubid", "exports": public,
+            **graph(connection, [item["local_node_id"] for item in public])}
+
+
+def metadata_source(document):
+    payload = json.dumps(document, ensure_ascii=True, sort_keys=True,
+                         separators=(",", ":")).encode("ascii")
+    if len(payload) > MAX_METADATA:
+        raise ValueError("Library intention metadata exceeds 16 MiB")
+    data = MAGIC + len(payload).to_bytes(8, "little") + payload
+    rows = [",".join(str(byte) for byte in data[i:i + 32]) for i in range(0, len(data), 32)]
+    initializer = ",\n".join(rows)
+    return (f"\nstatic const unsigned char gubid_intention_metadata[] = {{\n{initializer}\n}};\n"
+            f"const unsigned char *gubid_lib_{document['library_id']}_intentions_v1"
+            "(size_t *length) {\n"
+            "    if (length) *length = sizeof(gubid_intention_metadata);\n"
+            "    return gubid_intention_metadata;\n}\n")
+
+
+def read_library(path):
+    with Path(path).open("rb") as binary:
+        previous = b""
+        while True:
+            chunk = binary.read(1024 * 1024)
+            if not chunk:
+                raise ValueError("Library has no published GUBID intention metadata")
+            data = previous + chunk
+            offset = data.find(MAGIC)
+            if offset >= 0:
+                binary.seek(binary.tell() - len(data) + offset + len(MAGIC))
+                break
+            previous = data[-(len(MAGIC) - 1):]
+        header = binary.read(8)
+        if len(header) != 8:
+            raise ValueError("Truncated library intention metadata")
+        length = int.from_bytes(header, "little")
+        if length > MAX_METADATA:
+            raise ValueError("Invalid library intention metadata length")
+        payload = binary.read(length)
+        if len(payload) != length:
+            raise ValueError("Invalid library intention metadata length")
+    try:
+        document = json.loads(payload.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError) as error:
+        raise ValueError("Invalid library intention metadata") from error
+    if not isinstance(document, dict) or document.get("format") != "gubid-library-intentions" \
+            or type(document.get("version")) is not int or document["version"] != 1 \
+            or type(document.get("library_id")) is not int or document["library_id"] <= 0 \
+            or document.get("implementation") not in ("gubid", "native") \
+            or not all(isinstance(document.get(key), list)
+                       for key in ("exports", "nodes", "edges", "imports")):
+        raise ValueError("Unsupported library intention metadata")
+    bundle = document.get("bundle_version")
+    if bundle is not None and (type(bundle) is not int or bundle <= 0):
+        raise ValueError("Invalid library intention bundle version")
+    node_ids = set()
+    for node in document["nodes"]:
+        if not isinstance(node, dict) or type(node.get("id")) is not int \
+                or node["id"] <= 0 or node["id"] in node_ids \
+                or type(node.get("kind")) is not int \
+                or not isinstance(node.get("intention"), str) \
+                or type(node.get("activated")) is not int or node["activated"] not in (0, 1):
+            raise ValueError("Invalid published intention node")
+        node_ids.add(node["id"])
+    external_ids = set()
+    for item in document["exports"]:
+        if not isinstance(item, dict) or type(item.get("external_id")) is not int \
+                or item["external_id"] <= 0 or item["external_id"] in external_ids:
+            raise ValueError("Invalid published intention export")
+        local = item.get("local_node_id")
+        if (document["implementation"] == "gubid" and
+            (type(local) is not int or local not in node_ids)) \
+                or (document["implementation"] == "native" and
+                    (local is not None or not isinstance(item.get("intention"), str))):
+            raise ValueError("Invalid published intention export")
+        external_ids.add(item["external_id"])
+    for edge in document["edges"]:
+        if not isinstance(edge, dict) or any(type(edge.get(key)) is not int
+                                            for key in ("id", "source_id", "target_id",
+                                                        "kind", "position")) \
+                or edge["source_id"] not in node_ids or edge["target_id"] not in node_ids \
+                or edge["kind"] not in (1, 2):
+            raise ValueError("Invalid published intention edge")
+    return document

@@ -115,10 +115,11 @@ Full semantic rules, program graph indexes and editing APIs remain future work.
 | Topic | Status |
 | --- | --- |
 | Identity | Positive prototype IDs, virtual root 0, and a provisional reserved range; long-term allocation remains open. |
+| Intentions | Author-supplied node comments; reachable intention graphs are published in GUBID libraries. See [Intentions.md](Intentions.md) for disclosure and limitations. |
 | Calls | A call has a function and argument list and produces a value; return exits the function. User calls and bundled functions support int64/text/bytes; entry and user library exports remain no-argument. |
 | Structures | Fixed-size typed indexed elements proposed by the user; representation and access semantics open. |
-| GUBID libraries | Static libraries export external IDs; consumers bind them to local IDs. See [Libraries.md](Libraries.md) for the supported signature and limits. |
-| Distribution | Installable Python CLI, system C compiler and archiver, and automatically built bundled libraries. See [Distribution.md](Distribution.md). |
+| GUBID libraries | Shared or static libraries export external IDs; consumers bind them to local IDs. See [Libraries.md](Libraries.md) for the supported signature and limits. |
+| Distribution | Installable Python CLI or packaged compiler application, system C compiler, and automatically built bundled libraries. See [Distribution.md](Distribution.md) for packaging status. |
 | Errors and memory | Type-only hierarchical catches and finally expressions are implemented. Two specialized memory families are proposed in [MemoryArchitecture.md](MemoryArchitecture.md); pointer execution remains open. |
 | Security/concurrency | No execution sandbox; use ordinary transactions without building complex concurrency management. |
 | Portability | Python/SQLite APIs are portable; cross-platform CI has not yet run. |
