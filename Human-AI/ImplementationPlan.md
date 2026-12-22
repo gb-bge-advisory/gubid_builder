@@ -134,7 +134,10 @@
   encodes individual Unicode scalar values.
 - Experimental source library 29 stores checked node records by positive ID
   in one dedicated bitmap-backed tree, with insert/read/delete, atomic
-  replacement, ordered ID lookups and overflow reclamation. Edges and graph transactions remain open.
+  replacement, ordered ID lookups and overflow reclamation.
+- Experimental source library 30 supports analogous positive-ID edge record
+  operations in a separate tree. Zero/negative edge IDs, referential integrity,
+  adjacency indexes and graph-wide transactions remain open.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.

@@ -5,7 +5,7 @@ import unittest
 
 from gubid.build import build_library
 from gubid.stdlib import import_source
-from scripts.generate_graph_records import NODE_HEADER
+from scripts.generate_graph_records import EDGE_SIZE, NODE_HEADER
 from scripts.generate_node_store import MAX_INLINE, build as generate
 from scripts.generate_page_io import PAGE_SIZE
 from tests.test_page_io import Value, value
@@ -29,7 +29,7 @@ class NodeStoreTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         tree.ValueTreeTests.setUpClass.__func__(cls)
-        for library, name in ((27, "graph-records"), (28, "utf8"), (29, "node-store")):
+        for library, name in ((27, "graph-records"), (28, "utf8"), (29, "node-store"), (30, "edge-store")):
             import_source(library, cls.root / f"{name}.sqlite")
         cls.node_manifests = {}
         for linkage in ("static", "shared"):
@@ -46,9 +46,16 @@ class NodeStoreTests(unittest.TestCase):
                 libraries=[manifests["map"], manifests["routing"], cls.write_manifests[linkage],
                            cls.envelope_manifests[linkage], cls.value_tree_manifests[linkage], records])
             cls.node_manifests[linkage] = manifest
+            _, _, edge_artifact, edge_manifest = build_library(
+                cls.root / "edge-store.sqlite", f"edge-store-{linkage}", cc=base.CC, ar=base.AR,
+                output_root=cls.root / "build", linkage=linkage,
+                libraries=[manifests["map"], manifests["routing"], cls.write_manifests[linkage],
+                           cls.envelope_manifests[linkage], cls.value_tree_manifests[linkage], records])
+            cls.node_manifests[f"edge-{linkage}"] = edge_manifest
             if linkage == "shared":
                 cls.loaded[27] = ctypes.CDLL(str(records_artifact))
                 cls.loaded[29] = ctypes.CDLL(str(artifact))
+                cls.loaded[30] = ctypes.CDLL(str(edge_artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -221,6 +228,81 @@ class NodeStoreTests(unittest.TestCase):
                 self.assertEqual(self.call(18, 2, write_set), (0, 0))
                 self.close_chain(database, cache)
 
+    def test_edge_store_checks_ids_and_stages_mutations(self):
+        source = json.loads((base.ROOT / "gubid/data/stdlib/edge-store.json").read_text(encoding="utf-8"))
+        self.assertEqual(source, generate(edge=True))
+        self.assertEqual(json.loads(self.node_manifests["edge-shared"].read_text())["exports"], list(range(1, 9)))
+        routing, leaf, bitmap, scratch = (self.buffer() for _ in range(4))
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 3), (0, 0))
+        self.assertEqual(self.call(25, 4, bitmap, 4), (0, 0))
+        database, cache = self.open_chain("edge-store", [self.contents(routing), self.contents(leaf),
+                                                        self.contents(bitmap), bytes(PAGE_SIZE)])
+        _, write_set = self.call(18, 1, cache, 4)
+        root, leaf, overflow, ownership, left, right, work, target, indexes, images = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(5), self.buffer(), self.buffer(),
+            self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
+        args = (root, leaf, overflow, ownership, left, right, scratch, 3, work, target, indexes, images)
+        scan = (root, leaf, overflow, ownership, 3, work)
+        first, second = self.buffer(EDGE_SIZE), self.buffer(EDGE_SIZE)
+        self.assertEqual(self.call(27, 6, 12, 0, 1, 1, -(2**63), first), (0, 0))
+        self.assertEqual(self.call(27, 6, 15, 1, 2, 2, 2**63 - 1, second), (0, 0))
+        self.assertEqual(self.call(30, 1, write_set, 12, first, *args), (0, 1))
+        self.assertEqual(self.call(30, 1, write_set, 15, second, *args), (0, 1))
+        self.assertEqual(self.call(30, 7, write_set, 12, *scan), (0, 15))
+        self.assertEqual(self.call(30, 8, write_set, 14, *scan), (0, 12))
+        self.assertEqual(self.call(30, 6, write_set, 12, *scan), (0, EDGE_SIZE))
+        output = self.buffer(EDGE_SIZE)
+        self.assertEqual(self.call(30, 2, write_set, 12, root, leaf, overflow, ownership, output, 3, work),
+                         (0, EDGE_SIZE))
+        self.assertEqual(self.contents(output, EDGE_SIZE), self.contents(first, EDGE_SIZE))
+        size = self.call(6, 11, write_set)[1]
+        before = self.contents(write_set, size)
+        self.assertNotEqual(self.call(30, 1, write_set, 13, second, *args)[0], 0)
+        self.assertNotEqual(self.call(30, 5, write_set, 12, second, *args)[0], 0)
+        self.assertNotEqual(self.call(30, 1, write_set, 0, first, *args)[0], 0)
+        self.assertEqual(self.contents(write_set, size), before)
+        self.assertEqual(self.call(27, 6, 12, 1, 3, 1, -3, first), (0, 0))
+        self.assertEqual(self.call(30, 5, write_set, 12, first, *args), (0, 1))
+        self.assertEqual(self.call(30, 2, write_set, 12, root, leaf, overflow, ownership, output, 3, work),
+                         (0, EDGE_SIZE))
+        self.assertEqual(self.call(27, 10, output), (0, 3))
+        self.assertEqual(self.call(30, 4, write_set, 12, root, leaf, right, overflow, ownership,
+                                   scratch, 3, work), (0, 1))
+        self.assertEqual(self.call(30, 4, write_set, 12, root, leaf, right, overflow, ownership,
+                                   scratch, 3, work), (0, 0))
+        self.assertEqual(self.call(30, 3, write_set, 15, *scan), (0, 1))
+        journal = self.open_journal("edge-store-temp")
+        commit = self.loaded[24].gubid_lib_24_fn_34
+        commit.argtypes = [ctypes.c_int64] * 12 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        count = self.call(18, 3, write_set)[1]
+        error = commit(write_set, journal, 3001, scratch, self.buffer(count * 8),
+                       self.buffer(count * PAGE_SIZE), root, leaf, overflow, ownership, 3, work,
+                       value(str(self.root).encode()), value(b"edge-store"),
+                       value(b"edge-store-temp"), value(b"edge-store-journal"), ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.close_chain(database, cache)
+        if not error:
+            handle = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(self.root / "edge-store").encode()), 1, ctypes.byref(handle)), 0)
+            database = handle.value
+            self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+            error, cache = self.call(11, 1, database, 1, 123, scratch)
+            self.assertEqual(error, 0)
+            _, write_set = self.call(18, 1, cache, 1)
+            self.assertEqual(self.call(30, 2, write_set, 15, root, leaf, overflow, ownership,
+                                       output, 3, work), (0, EDGE_SIZE))
+            self.assertEqual(self.contents(output, EDGE_SIZE), self.contents(second, EDGE_SIZE))
+            self.assertEqual(self.call(30, 3, write_set, 12, *scan), (0, 0))
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+            self.close_chain(database, cache)
+
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
     def test_cross_compiles_for_windows(self):
         manifests = {}
@@ -238,6 +320,7 @@ class NodeStoreTests(unittest.TestCase):
                  ("page", "cache", "map", "routing", "envelope", "writer", "bitmap", "bitmap-staging")),
                 ("utf8", "utf8", ()), ("graph-records", "graph-records", ("page", "utf8")),
                 ("node-store", "node-store", ("map", "routing", "write-set", "envelope", "value-tree", "graph-records")),
+                ("edge-store", "edge-store", ("map", "routing", "write-set", "envelope", "value-tree", "graph-records")),
         ):
             _, _, artifact, manifest = build_library(
                 self.root / f"{database}.sqlite", f"{name}-node-windows",

@@ -9,7 +9,7 @@ from scripts.generate_value_envelope import HEADER as VALUE_HEADER
 MAX_INLINE = PAGE_SIZE - RECORD_HEADER - SLOT - 8 - VALUE_HEADER
 
 
-def build():
+def build(edge=False):
     g = Graph()
     g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["scoped_cleanup"])
     for name in ("scoped_body_argument", "scoped_finally_argument"):
@@ -26,7 +26,7 @@ def build():
         (13, ((2, 2), (3, 2), (4, 4))), (14, ((3, 2),)), (18, ((4, 3), (9, 1))),
         (23, ((3, 1),)),
         (24, ((37, 8), (38, 8), (39, 8), (40, 10), (42, 9), (48, 18), (50, 10), (52, 18))),
-        (27, ((13, 1),)),
+        (27, ((7, 1), (8, 1)) if edge else ((13, 1),)),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -98,6 +98,13 @@ def build():
                              "Find the requested node ID.")
         return eq(v(next_key), a(args, 1))
 
+    def validate_record(s, args, record_index, state):
+        if edge:
+            s.edge(call(27, 7, a(args, record_index)))
+            s.require(eq(call(27, 8, a(args, record_index)), a(args, 1)), state, "binary_format_exception")
+        else:
+            s.edge(call(27, 13, a(args, record_index)))
+
     def exists(block, args):
         s = Steps(block)
         state = s.declare(c(0), "Check the node ID.")
@@ -110,7 +117,7 @@ def build():
         s = Steps(block)
         state = s.declare(c(0), "Validate the node and reject duplicate IDs.")
         isolate(s, args, (2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14), state)
-        s.edge(call(27, 13, a(args, 2)))
+        validate_record(s, args, 2, state)
         duplicate = present(s, args, (3, 4, 5, 6, 10, 11), state)
         s.require(eq(duplicate, c(0)), state, "bounds_exception")
         length = s.declare(g.native_call(6, 11, a(args, 2)), "Measure the checked node record.")
@@ -150,7 +157,7 @@ def build():
         exists.require(eq(g.native_call(6, 11, a(args, 6)), v(length)), state, "bounds_exception")
         exists.edge(call(24, 40, a(args, 0), a(args, 1), *(a(args, i) for i in (2, 3, 4, 5)),
                          a(args, 6), c(0), a(args, 7), a(args, 8)))
-        exists.edge(call(27, 13, a(args, 6)))
+        validate_record(exists, args, 6, state)
         exists.edge(g.assign(result, v(length)))
         return v(result), s.position
 
@@ -188,7 +195,7 @@ def build():
         s = Steps(block)
         state = s.declare(c(0), "Validate the replacement and all buffer identities.")
         isolate(s, args, (2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14), state)
-        s.edge(call(27, 13, a(args, 2)))
+        validate_record(s, args, 2, state)
         found = present(s, args, (3, 4, 5, 6, 10, 11), state)
         s.require(found, state, "bounds_exception")
         size = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the write set.")
@@ -234,7 +241,10 @@ def build():
     g.function(8, ("int64",) * 8, "int64", "Find the greatest node ID at or below a bound.",
                lambda block, args: bound(block, args, 38))
     document = g.document()
-    document["metadata"][0]["library_id"] = 29
+    document["metadata"][0]["library_id"] = 30 if edge else 29
+    if edge:
+        for node in document["raw_nodes"]:
+            node["intention"] = node["intention"].replace("node", "edge").replace("Node", "Edge")
     return document
 
 

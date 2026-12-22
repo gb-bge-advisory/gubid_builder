@@ -69,6 +69,8 @@ Library 27 encodes and validates provisional node and edge records; it does
 not yet provide a graph store, indexes or transactions.
 Library 29 provides restricted insert/read/delete operations for node records
 in a dedicated bitmap-backed tree, not a complete graph store.
+Library 30 offers analogous operations for positive-ID edge records in a
+separate dedicated tree; the two stores do not share graph transactions.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -140,11 +142,27 @@ read output can change before a malformed stored record is rejected. Node
 replacement requires an existing node and uses a private write-set copy to
 delete and insert atomically, allowing old overflow pages to be reused. The
 intermediate deletion and insertion must fit write-set capacity, and work
-buffers may change on failure. This prototype has no edge storage, referential integrity,
+buffers may change on failure. The node store does not maintain edges, referential integrity,
 transaction manager or graph indexes. Ordered lookups validate tree ownership
 and scan leaves; they do not validate every node record. Certain arrangements cannot be split into
 only two leaves even when free pages exist. It is not a migration-ready graph
 database, and SQLite remains authoritative.
+
+## Experimental edge store
+
+Source library 30 uses the same dependencies, signatures and result
+conventions as library 29, but stores library 27 edge records in a dedicated
+bitmap-backed tree. It requires a positive edge ID and checks that the ID
+inside every inserted, replaced or read record matches its tree key. Edge
+records are fixed-size and stored inline. Operations 1–8 respectively insert,
+read, check existence, delete, replace, measure, find next and find floor.
+All tree, buffer and transaction restrictions of library 29 apply.
+
+This store does not check whether source or target nodes exist and does not
+maintain adjacency indexes. It cannot represent zero or negative edge IDs as
+tree keys even though the SQLite prototype and record codec can represent
+them. Node and edge stores are not yet coordinated by one transaction and
+cannot replace SQLite or provide safe graph-wide edits or migration.
 
 ## Design and alternatives
 
