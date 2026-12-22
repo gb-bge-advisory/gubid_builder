@@ -1,13 +1,17 @@
 import ctypes
 import json
+import os
 import unittest
 
 from gubid.build import build_library
 from gubid.stdlib import import_source
 from scripts.generate_multi_tree import build as generate
+from scripts.generate_node_store import MAX_INLINE
 from scripts.generate_page_io import PAGE_SIZE
 from scripts.generate_value_envelope import HEADER
+from tests.test_page_io import Value, value
 import tests.test_overflow_reader as reader
+import tests.test_page_write_set as writes
 import tests.test_two_level as base
 import tests.test_value_tree as tree
 
@@ -22,6 +26,7 @@ class MultiTreeTests(unittest.TestCase):
     fragment = reader.OverflowReaderTests.fragment
     open_chain = reader.OverflowReaderTests.open_chain
     close_chain = reader.OverflowReaderTests.close_chain
+    open_journal = writes.PageWriteSetTests.open_journal
 
     @classmethod
     def setUpClass(cls):
@@ -97,10 +102,86 @@ class MultiTreeTests(unittest.TestCase):
         self.assertEqual(self.call(13, 5, first_leaf, 2, external, 0, HEADER, scratch), (0, 1))
         self.assertEqual(self.call(18, 5, write_set, 2, first_leaf), (0, 1))
         self.assertEqual(self.call(43, 1, *args), (0, 3))
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        self.assertNotEqual(self.call(43, 3, write_set, roots, 1, 2, root, leaf, overflow, ownership, 5, work)[0], 0)
+        self.assertNotEqual(self.call(43, 2, write_set, roots, 1, 2, raw, 0, 1,
+                                      root, leaf, overflow, ownership, 5, work, scratch)[0], 0)
+        self.assertEqual(self.contents(write_set, len(before)), before)
         self.assertEqual(self.call(13, 5, second_leaf, 2, external, 0, HEADER, scratch), (0, 1))
         self.assertEqual(self.call(18, 5, write_set, 4, second_leaf), (0, 1))
         before = self.contents(write_set, self.call(6, 11, write_set)[1])
         self.assertNotEqual(self.call(43, 1, *args)[0], 0)
         self.assertEqual(self.contents(write_set, len(before)), before)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_inline_changes_in_two_roots_commit_together(self):
+        first_root, first_leaf, second_root, second_leaf, bitmap, scratch = (self.buffer() for _ in range(6))
+        self.assertEqual(self.call(14, 1, first_root, 2), (0, 0))
+        self.assertEqual(self.call(14, 1, second_root, 4), (0, 0))
+        self.assertEqual(self.call(13, 10, first_leaf), (0, 0))
+        self.assertEqual(self.call(13, 10, second_leaf), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 4), (0, 0))
+        database, cache = self.open_chain(
+            "multi-root-commit", [self.contents(first_root), self.contents(first_leaf),
+                                  self.contents(second_root), self.contents(second_leaf), self.contents(bitmap)])
+        _, write_set = self.call(18, 1, cache, 2)
+        roots, root, leaf, overflow, ownership, work = (
+            self.buffer(16), self.buffer(), self.buffer(), self.buffer(), self.buffer(6), self.buffer())
+        self.assertEqual(self.call(9, 15, roots, 0, 1), (0, 0))
+        self.assertEqual(self.call(9, 15, roots, 8, 3), (0, 0))
+        first, second = self.buffer(3), self.buffer(3)
+        self.write(first, b"one")
+        self.write(second, b"two")
+        self.assertEqual(self.call(43, 2, write_set, roots, 1, 10, first, 0, 3,
+                                   root, leaf, overflow, ownership, 5, work, scratch), (0, 2))
+        self.assertEqual(self.call(43, 2, write_set, roots, 3, 20, second, 0, 3,
+                                   root, leaf, overflow, ownership, 5, work, scratch), (0, 4))
+        self.assertEqual(self.call(43, 1, write_set, roots, root, leaf, overflow, ownership, 5, work), (0, 2))
+        self.assertEqual(self.call(43, 3, write_set, roots, 1, 99, root, leaf, overflow, ownership, 5, work),
+                         (0, 0))
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        self.assertNotEqual(self.call(43, 2, write_set, roots, 2, 1, first, 0, 3,
+                                      root, leaf, overflow, ownership, 5, work, scratch)[0], 0)
+        self.assertNotEqual(self.call(43, 2, write_set, roots, 1, 10, first, 0, 4,
+                                      root, leaf, overflow, ownership, 5, work, scratch)[0], 0)
+        self.assertNotEqual(self.call(43, 2, write_set, roots, 1, 11, self.buffer(MAX_INLINE), 0, MAX_INLINE,
+                                      root, leaf, overflow, ownership, 5, work, scratch)[0], 0)
+        self.assertNotEqual(self.call(43, 2, write_set, roots, 1, 10, first, 0, 3,
+                                      root, leaf, overflow, ownership, 5, work, root)[0], 0)
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        journal = self.open_journal("multi-root-commit-temp")
+        commit = self.loaded[43].gubid_lib_43_fn_4
+        commit.argtypes = [ctypes.c_int64] * 13 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        outcome = ctypes.c_int64(-1)
+        error = commit(write_set, journal, 4301, scratch, self.buffer(16), self.buffer(2 * PAGE_SIZE),
+                       roots, root, leaf, overflow, ownership, 5, work, value(str(self.root).encode()),
+                       value(b"multi-root-commit"), value(b"multi-root-commit-temp"),
+                       value(b"multi-root-commit-journal"), ctypes.byref(outcome))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if not error:
+            self.assertEqual(outcome.value, 2)
+            self.close_chain(database, cache)
+            handle = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(self.root / "multi-root-commit").encode()), 1, ctypes.byref(handle)), 0)
+            database = handle.value
+            self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+            error, cache = self.call(11, 1, database, 1, 123, scratch)
+            self.assertEqual(error, 0)
+            _, write_set = self.call(18, 1, cache, 2)
+            self.assertEqual(self.call(43, 1, write_set, roots, root, leaf, overflow, ownership, 5, work), (0, 2))
+            for page, key, expected in ((2, 10, b"one"), (4, 20, b"two")):
+                self.assertEqual(self.call(18, 4, write_set, page, leaf), (0, 0))
+                envelope, output = self.buffer(HEADER + 3), self.buffer(3)
+                self.assertEqual(self.call(13, 4, leaf, key, envelope, 0), (0, HEADER + 3))
+                self.assertEqual(self.call(23, 6, envelope, 0, output, 0, 3), (0, 3))
+                self.assertEqual(self.contents(output, 3), expected)
+            self.assertEqual(self.call(43, 3, write_set, roots, 1, 10, root, leaf, overflow, ownership, 5, work),
+                             (0, 2))
+            self.assertEqual(self.call(43, 1, write_set, roots, root, leaf, overflow, ownership, 5, work), (0, 1))
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)

@@ -3,11 +3,14 @@
 from gubid.spec import BUILTINS, NodeKind as K
 from scripts.generate_allocation_bitmap import HEADER as BITMAP_HEADER
 from scripts.generate_page_io import Graph, PAGE_SIZE, print_document
+from scripts.generate_node_store import MAX_INLINE
 from scripts.generate_routing_page import ENTRY, HEADER as ROUTING_HEADER
+from scripts.generate_value_envelope import HEADER as VALUE_HEADER
 
 
 def build():
     g = Graph()
+    g.node(K.BUILTIN_TYPE, node_id=BUILTINS["text_type"])
     g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["scoped_cleanup"])
     for name in ("scoped_body_argument", "scoped_finally_argument"):
         g.node(K.ARGUMENT_DEFINITION, node_id=BUILTINS[name])
@@ -20,8 +23,10 @@ def build():
         g.native[(6, operation)] = function, definitions
     imports = {}
     for library, operations in (
-        (9, ((14, 2),)), (11, ((6, 1),)), (13, ((1, 1), (3, 2), (4, 4), (7, 2))),
-        (14, ((2, 1),)), (18, ((4, 3), (9, 1))), (23, ((3, 1), (10, 4))), (25, ((2, 1),)),
+        (9, ((14, 2),)), (11, ((6, 1),)), (13, ((1, 1), (2, 2), (3, 2), (4, 4),
+                                                    (5, 6), (6, 2), (7, 2), (8, 2))),
+        (14, ((2, 1), (3, 2))), (18, ((4, 3), (5, 3), (9, 1))),
+        (23, ((1, 4), (3, 1), (10, 4))), (25, ((2, 1),)),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -30,6 +35,12 @@ def build():
             g.imports.append({"local_node_id": function, "library_id": library,
                               "external_id": operation, "source": 0, "bundle_version": None})
             imports[(library, operation)] = function, definitions
+    function = g.node(K.EXTERNAL_FUNCTION, "Commit a fixed-size write set.")
+    prototype, definitions = g.prototype(("int64",) * 6 + ("text",) * 4, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 18,
+                      "external_id": 7, "source": 0, "bundle_version": None})
+    imports[(18, 7)] = function, definitions
 
     def c(number):
         return g.constant(number)
@@ -193,7 +204,97 @@ def build():
         owned.edge(g.assign(cursor, op("add", v(cursor), c(1))))
         return v(total), s.position
 
-    g.function(1, ("int64",) * 8, "int64", "Validate shared allocation across multiple staged trees.", verify)
+    verify_fn, verify_args = g.function(
+        1, ("int64",) * 8, "int64", "Validate shared allocation across multiple staged trees.", verify)
+
+    def select_root(s, args, positions, state):
+        s.edge(g.call(verify_fn, verify_args, tuple(a(args, index) for index in positions)))
+        count = s.declare(op("divide", g.native_call(6, 11, a(args, positions[1])), c(8)), "Count root IDs.")
+        cursor = s.declare(c(0), "Locate the requested root.")
+        found = s.declare(c(0), "Track membership in the checked root list.")
+        scan = s.loop(op("less", v(cursor), v(count)))
+        root = call(9, 14, a(args, positions[1]), op("multiply", v(cursor), c(8)))
+        matching, _ = scan.branch(eq(root, a(args, 2)))
+        matching.edge(g.assign(found, c(1)))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        s.require(eq(v(found), c(1)), state, "bounds_exception")
+        s.edge(call(18, 4, a(args, 0), a(args, 2), a(args, positions[2])))
+
+    def reject_overflow(s, leaf, key, state):
+        found = s.declare(call(13, 2, leaf, key), "Check the existing value.")
+        present, _ = s.branch(le(c(0), v(found)))
+        length = present.declare(call(13, 3, leaf, key), "Measure the existing envelope.")
+        envelope = present.declare(g.native_call(6, 10, v(length)), "Allocate the existing envelope.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(call(13, 4, leaf, key, v(envelope), c(0)))
+        body.require(eq(call(23, 3, v(envelope)), c(0)), state, "bounds_exception")
+        cleanup.edge(g.native_call(6, 17, v(envelope)))
+        present.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (body.block, cleanup.block)))
+
+    def put(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Keep the source and scratch isolated.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 4, 7, 8, 9, 10, 12, 13)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(eq(eq(first, second), c(0)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 13)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.require(le(c(0), a(args, 6)), state, "bounds_exception")
+        s.require(le(a(args, 6), c(MAX_INLINE)), state, "bounds_exception")
+        select_root(s, args, (0, 1, 7, 8, 9, 10, 11, 12), state)
+        child = s.declare(call(14, 3, a(args, 7), a(args, 3)), "Route to the target leaf.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 8)))
+        reject_overflow(s, a(args, 8), a(args, 3), state)
+        envelope = s.declare(g.native_call(6, 10, op("add", c(VALUE_HEADER), a(args, 6))),
+                             "Allocate the new inline envelope.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(call(23, 1, a(args, 4), a(args, 5), a(args, 6), v(envelope)))
+        body.edge(call(13, 6, a(args, 8), a(args, 3)))
+        body.edge(call(13, 8, a(args, 8), a(args, 13)))
+        body.edge(call(13, 5, a(args, 8), a(args, 3), v(envelope), c(0),
+                       op("add", c(VALUE_HEADER), a(args, 6)), a(args, 13)))
+        body.edge(call(18, 5, a(args, 0), v(child), a(args, 8)))
+        cleanup.edge(g.native_call(6, 17, v(envelope)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(child), s.position
+
+    g.function(2, ("int64",) * 14, "int64", "Stage an inline value in a shared tree.", put)
+
+    def delete(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Reject deletion of overflow values.")
+        select_root(s, args, (0, 1, 4, 5, 6, 7, 8, 9), state)
+        child = s.declare(call(14, 3, a(args, 4), a(args, 3)), "Route to the target leaf.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 5)))
+        reject_overflow(s, a(args, 5), a(args, 3), state)
+        removed = s.declare(call(13, 6, a(args, 5), a(args, 3)), "Delete the inline key if present.")
+        result = s.declare(c(0), "Return zero when absent.")
+        present, _ = s.branch(eq(v(removed), c(1)))
+        present.edge(call(18, 5, a(args, 0), v(child), a(args, 5)))
+        present.edge(g.assign(result, v(child)))
+        return v(result), s.position
+
+    g.function(3, ("int64",) * 10, "int64", "Stage an inline deletion in a shared tree.", delete)
+
+    def commit(block, args):
+        s = Steps(block)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        state = s.declare(c(0), "Keep commit and validation buffers isolated.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (3, 4, 5, 6, 7, 8, 9, 10, 12)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(eq(eq(first, second), c(0)), state, "bounds_exception")
+        s.edge(g.call(verify_fn, verify_args,
+                      (a(args, 0), *(a(args, i) for i in (6, 7, 8, 9, 10, 11, 12)))))
+        return call(18, 7, *(a(args, i) for i in (*range(6), *range(13, 17)))), s.position
+
+    g.function(4, ("int64",) * 13 + ("text",) * 4, "int64",
+               "Verify and journal a fixed-size shared tree write set.", commit)
     document = g.document()
     document["metadata"][0]["library_id"] = 43
     return document

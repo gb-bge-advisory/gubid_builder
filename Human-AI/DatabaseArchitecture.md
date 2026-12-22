@@ -85,14 +85,15 @@ Library 39 encodes public-export and library-import bindings.
 Libraries 40 and 41 store them in separate restricted trees.
 Library 42 checks binding references and export external-ID uniqueness across
 caller-locked stores.
-Library 43 checks shared page ownership across multiple staged trees.
+Library 43 checks shared page ownership across multiple staged trees and can
+stage restricted inline edits and journal them together.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
 replacement of the current code database. The layout and algorithms below are
 proposals, not an established file-format specification.
 
-## Experimental shared multi-tree verifier
+## Experimental shared multi-tree operations
 
 Source library 43 operation 1 validates several tagged-value trees in one
 write set with a shared allocation bitmap. Build it with libraries 9, 11,
@@ -107,13 +108,35 @@ the view stable. The result is the total number of checked keys.
 The verifier reserves the header, bitmap, free pages and all roots; claims
 all leaves across trees before following any overflow chains; validates
 routing bounds and value envelopes; rejects shared ownership and unowned
-pages; and verifies overflow-chain lengths. It does not derive or persist
-the root list, distinguish logical tables, check records or references,
-allocate pages, stage tree mutations, commit, or validate growth/shrink.
-Buffers may change on failure, but the write set does not. This is a
-foundation for shared transactions, not a transaction manager or migration
-path. It repeatedly scans bitmap bits and tree pages and has not been
-performance-qualified.
+pages; and verifies overflow-chain lengths.
+
+Operation 2 stages an inline put using `(write set, root list, selected root
+ID, positive key, source, source offset, length, root, leaf, overflow,
+ownership, bitmap ID, bitmap work, scratch)`. Operation 3 stages an inline
+delete using `(write set, root list, selected root ID, positive key, root,
+leaf, overflow, ownership, bitmap ID, bitmap work)`; it returns the affected
+leaf ID or zero when absent. Both first validate the entire shared view and
+require the selected root to be listed. Put uses a page-sized scratch buffer,
+accepts up to 4008 source bytes and returns the affected leaf ID. Edits are
+restricted to one existing leaf, do not split or allocate, and reject
+replacing or deleting an overflow value. Insufficient leaf space, invalid
+input, and write-set capacity failures leave the write set unchanged; work
+buffers can change.
+
+Operation 4 validates the shared view and delegates a fixed-size journal
+commit to library 18. Its arguments are `(write set, journal file,
+transaction ID, commit scratch, indexes, replacements, root list, root, leaf,
+overflow, ownership, bitmap ID, bitmap work, directory, database name,
+temporary name, published name)`. It inherits the journal's lock, trusted
+directory, recovery and uncertain-failure requirements; Windows publication
+still fails closed. It can commit staged inline edits to multiple trees in
+one database file, not transactions spanning the earlier dedicated files.
+
+These operations do not derive or persist the root list, distinguish logical
+tables, check records or references, split or allocate pages, or validate
+growth/shrink. They repeatedly scan bitmap bits and tree pages and are not
+performance-qualified. They are foundations for graph transactions, not a
+complete transaction manager or migration path.
 
 ## Experimental binding record codecs
 
