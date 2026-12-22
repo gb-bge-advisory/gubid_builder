@@ -16,7 +16,7 @@ def build():
         graph.node(K.ARGUMENT_DEFINITION, node_id=BUILTINS[name])
     page = {}
     for external, count in ((4, 1), (5, 3), (6, 3), (8, 1), (9, 1),
-                            (12, 1), (13, 2), (14, 2), (15, 3)):
+                            (11, 1), (12, 1), (13, 2), (14, 2), (15, 3)):
         function = graph.node(K.EXTERNAL_FUNCTION, f"Call page library operation {external}.")
         prototype, arguments = graph.prototype(("int64",) * count, "int64")
         graph.edge(function, prototype, 1, 0)
@@ -55,6 +55,7 @@ def build():
                               "external_id": external, "source": 1, "bundle_version": 7})
         graph.native[(6, external)] = function, definitions
     for external, parameters in ((1, ("text", "int64")), (2, ("int64",)),
+                                 (6, ("int64", "int64")),
                                  (8, ("int64", "int64")),
                                  (25, ("int64", "text", "text", "text"))):
         function = graph.node(K.EXTERNAL_FUNCTION, f"Manage a discovered journal: operation {external}.")
@@ -390,7 +391,7 @@ def build():
                    "Prepare and sync a validated single-page rollback journal without publishing it.",
                    prepare_single)
 
-    def prepare_many(block, args):
+    def prepare_many(block, args, include_header=False):
         state = graph.declare(block, 0, graph.constant(0), "Check inputs before writing a journal.")
         for index in (0, 1):
             mode = graph.native_call(6, 21, value(args, index))
@@ -417,10 +418,20 @@ def build():
         require(block, 13, positive(lambda: graph.local_value(count)), state, "bounds_exception")
         require(block, 14, at_most(lambda: graph.local_value(count), MAX_ENTRIES),
                 state, "bounds_exception")
-        require(block, 15, graph.binary("less", graph.local_value(count), graph.local_value(pages)),
-                state, "bounds_exception")
+        if include_header:
+            within_pages = graph.binary("equal", graph.binary("less", graph.local_value(pages),
+                                                              graph.local_value(count)), graph.constant(0))
+        else:
+            within_pages = graph.binary("less", graph.local_value(count), graph.local_value(pages))
+        require(block, 15, within_pages, state, "bounds_exception")
         cursor = graph.declare(block, 16, graph.constant(0), "Validate the entire list before writing.")
-        previous = graph.declare(block, 17, graph.constant(0), "Require strictly increasing non-header pages.")
+        previous = graph.declare(block, 17, graph.constant(-1 if include_header else 0),
+                                 "Require strictly increasing page indexes.")
+        shift = 0
+        if include_header:
+            first = call_page(14, value(args, 5), graph.constant(0))
+            require(block, 18, graph.binary("equal", first, graph.constant(0)), state, "bounds_exception")
+            shift = 1
         check = graph.node(K.BLOCK, "Check one encoded page index.")
         offset = graph.binary("multiply", graph.local_value(cursor), graph.constant(8))
         index = graph.declare(check, 0, call_page(14, value(args, 5), offset), "Read a page index.")
@@ -432,11 +443,11 @@ def build():
         graph.edge(check, graph.assign(cursor, graph.binary("add", graph.local_value(cursor),
                                                             graph.constant(1))), 1, 4)
         graph.edge(block, graph.loop(graph.binary("less", graph.local_value(cursor),
-                                                  graph.local_value(count)), check), 1, 18)
+                                                  graph.local_value(count)), check), 1, 18 + shift)
         graph.edge(block, call(header_fn, header_args, value(args, 2), graph.local_value(identity),
-                               graph.local_value(pages), value(args, 4), graph.local_value(count)), 1, 19)
-        graph.edge(block, call_page(6, value(args, 1), graph.constant(0), value(args, 2)), 1, 20)
-        graph.edge(block, graph.assign(cursor, graph.constant(0)), 1, 21)
+                               graph.local_value(pages), value(args, 4), graph.local_value(count)), 1, 19 + shift)
+        graph.edge(block, call_page(6, value(args, 1), graph.constant(0), value(args, 2)), 1, 20 + shift)
+        graph.edge(block, graph.assign(cursor, graph.constant(0)), 1, 21 + shift)
         body = graph.node(K.BLOCK, "Write one preimage and its descriptor.")
         offset = graph.binary("multiply", graph.local_value(cursor), graph.constant(8))
         index = graph.declare(body, 0, call_page(14, value(args, 5), offset), "Read the validated index.")
@@ -454,15 +465,15 @@ def build():
         graph.edge(body, graph.assign(cursor, graph.binary("add", graph.local_value(cursor),
                                                            graph.constant(1))), 1, 6)
         graph.edge(block, graph.loop(graph.binary("less", graph.local_value(cursor),
-                                                  graph.local_value(count)), body), 1, 22)
+                                                  graph.local_value(count)), body), 1, 22 + shift)
         graph.edge(block, call(footer_fn, footer_args, value(args, 2), graph.local_value(identity),
-                               graph.local_value(pages), value(args, 4), graph.local_value(count)), 1, 23)
+                               graph.local_value(pages), value(args, 4), graph.local_value(count)), 1, 23 + shift)
         footer = graph.binary("add", graph.constant(1),
                               graph.binary("multiply", graph.constant(2), graph.local_value(count)))
-        graph.edge(block, call_page(6, value(args, 1), footer, value(args, 2)), 1, 24)
+        graph.edge(block, call_page(6, value(args, 1), footer, value(args, 2)), 1, 24 + shift)
         graph.edge(block, call(validate_fn, validate_args, value(args, 1), value(args, 2),
-                               graph.local_value(identity)), 1, 25)
-        return graph.native_call(6, 7, value(args, 1)), 26
+                               graph.local_value(identity)), 1, 25 + shift)
+        return graph.native_call(6, 7, value(args, 1)), 26 + shift
 
     prepare_fn, prepare_args = graph.function(
         8, ("int64",) * 6, "int64",
@@ -477,16 +488,140 @@ def build():
         9, ("int64",) * 6 + ("text",) * 4, "int64",
         "Prepare, validate and publish a journal without changing database pages.", prepare_and_publish)
 
+    def validate_header_preimage(block, args):
+        state = graph.declare(block, 0, graph.constant(0), "Require an exclusively locked journal.")
+        mode = graph.native_call(6, 21, value(args, 0))
+        require(block, 1, graph.binary("equal", mode, graph.constant(2)), state, "other_io_exception")
+        graph.edge(block, call(validate_fn, validate_args, value(args, 0), value(args, 1), value(args, 2)), 1, 2)
+        graph.edge(block, call_page(5, value(args, 0), graph.constant(0), value(args, 1)), 1, 3)
+        graph.edge(block, call(validate_meta, validate_meta_args, value(args, 1), graph.constant(ord("J"))), 1, 4)
+        fields = []
+        for index in range(4):
+            fields.append(graph.declare(block, 5 + index,
+                                        call_page(14, value(args, 1), graph.constant(16 + 8 * index)),
+                                        "Retain a checked journal header field."))
+        get = lambda index: graph.local_value(fields[index])
+        position = header_checks(block, 9, state, get, "binary_format_exception")
+        require(block, position, graph.binary("equal", get(0), value(args, 2)), state, "binary_format_exception")
+        position += 1
+        first = graph.declare(block, position,
+                              call(read_record_fn, read_record_args, value(args, 0), value(args, 1),
+                                   graph.constant(0), get(0), get(2), get(1), graph.constant(-1)),
+                              "Load the mandatory original database header.")
+        position += 1
+        require(block, position, graph.binary("equal", graph.local_value(first), graph.constant(0)),
+                state, "binary_format_exception")
+        position += 1
+        pages = call_page(11, value(args, 1))
+        require(block, position, graph.binary("equal", pages, get(1)), state, "binary_format_exception")
+        position += 1
+        identity = call_page(12, value(args, 1))
+        require(block, position, graph.binary("equal", identity, get(0)), state, "binary_format_exception")
+        return get(1), position + 1
+
+    header_preimage_fn, header_preimage_args = graph.function(
+        14, ("int64",) * 3, "int64",
+        "Validate a complete locked journal and its original database header preimage.",
+        validate_header_preimage)
+
+    def replay_header_growth(block, args):
+        state = graph.declare(block, 0, graph.constant(0), "Require distinct exclusively locked handles.")
+        for position, index in enumerate((0, 1), 1):
+            mode = graph.native_call(6, 21, value(args, index))
+            require(block, position, graph.binary("equal", mode, graph.constant(2)), state, "other_io_exception")
+        distinct = graph.binary("equal", graph.binary("equal", value(args, 0), value(args, 1)),
+                                graph.constant(0))
+        require(block, 3, distinct, state, "other_io_exception")
+        pages = graph.declare(block, 4, call(header_preimage_fn, header_preimage_args, value(args, 1),
+                                             value(args, 2), value(args, 3)),
+                              "Validate the entire journal and its original database header.")
+        original_size = graph.declare(block, 5, graph.binary("multiply", graph.local_value(pages),
+                                                              graph.constant(PAGE_SIZE)),
+                                      "Compute the original database length.")
+        actual_size = graph.declare(block, 6, graph.native_call(6, 5, value(args, 0)),
+                                    "Measure any missing original tail.")
+        graph.edge(block, call_page(5, value(args, 1), graph.constant(0), value(args, 2)), 1, 7)
+        graph.edge(block, call(validate_meta, validate_meta_args, value(args, 2), graph.constant(ord("J"))), 1, 8)
+        fields = []
+        for index in range(4):
+            fields.append(graph.declare(block, 9 + index,
+                                        call_page(14, value(args, 2), graph.constant(16 + 8 * index)),
+                                        "Recheck the journal header before replay."))
+        get = lambda index: graph.local_value(fields[index])
+        position = header_checks(block, 13, state, get, "binary_format_exception")
+        for condition in (graph.binary("equal", get(0), value(args, 3)),
+                          graph.binary("equal", get(1), graph.local_value(pages))):
+            require(block, position, condition, state, "binary_format_exception")
+            position += 1
+        missing, intact = graph.node(K.BLOCK), graph.node(K.BLOCK)
+        first_missing = graph.declare(missing, 0,
+                                      graph.binary("divide", graph.local_value(actual_size),
+                                                   graph.constant(PAGE_SIZE)),
+                                      "Include a partially missing page in the required tail.")
+        expected = graph.declare(missing, 1, graph.local_value(first_missing),
+                                 "Require a preimage for every missing page.")
+        scan = graph.declare(missing, 2, graph.constant(0), "Inspect all journal indexes before mutation.")
+        prior = graph.declare(missing, 3, graph.constant(-1), "Verify increasing journal indexes.")
+        check = graph.node(K.BLOCK, "Check one original-page preimage.")
+        checked = graph.declare(check, 0, call(read_record_fn, read_record_args, value(args, 1), value(args, 2),
+                                                graph.local_value(scan), get(0), get(2), get(1),
+                                                graph.local_value(prior)), "Read a checked original page index.")
+        needed, earlier = graph.node(K.BLOCK), graph.node(K.BLOCK)
+        require(needed, 0, graph.binary("equal", graph.local_value(checked), graph.local_value(expected)),
+                state, "binary_format_exception")
+        graph.edge(needed, graph.assign(expected, graph.binary("add", graph.local_value(expected),
+                                                               graph.constant(1))), 1, 1)
+        in_tail = graph.binary("equal", graph.binary("less", graph.local_value(checked),
+                                                     graph.local_value(first_missing)), graph.constant(0))
+        graph.edge(check, graph.branch(in_tail, needed, earlier), 1, 1)
+        graph.edge(check, graph.assign(prior, graph.local_value(checked)), 1, 2)
+        graph.edge(check, graph.assign(scan, graph.binary("add", graph.local_value(scan),
+                                                          graph.constant(1))), 1, 3)
+        graph.edge(missing, graph.loop(graph.binary("less", graph.local_value(scan), get(3)), check), 1, 4)
+        require(missing, 5, graph.binary("equal", graph.local_value(expected), graph.local_value(pages)),
+                state, "binary_format_exception")
+        shorter = graph.binary("less", graph.local_value(actual_size), graph.local_value(original_size))
+        graph.edge(block, graph.branch(shorter, missing, intact), 1, position)
+        position += 1
+        cursor = graph.declare(block, position, graph.constant(0), "Replay original pages in order.")
+        previous = graph.declare(block, position + 1, graph.constant(-1), "Require ordered preimages.")
+        position += 2
+        body = graph.node(K.BLOCK, "Revalidate and restore one original page.")
+        index = graph.declare(body, 0, call(read_record_fn, read_record_args, value(args, 1), value(args, 2),
+                                            graph.local_value(cursor), get(0), get(2), get(1),
+                                            graph.local_value(previous)), "Identify the checked original page.")
+        offset = graph.binary("multiply", graph.local_value(index), graph.constant(PAGE_SIZE))
+        graph.edge(body, graph.native_call(6, 19, value(args, 0), offset, value(args, 2),
+                                           graph.constant(0), graph.constant(PAGE_SIZE)), 1, 1)
+        graph.edge(body, graph.assign(previous, graph.local_value(index)), 1, 2)
+        graph.edge(body, graph.assign(cursor, graph.binary("add", graph.local_value(cursor),
+                                                           graph.constant(1))), 1, 3)
+        graph.edge(block, graph.loop(graph.binary("less", graph.local_value(cursor), get(3)), body), 1, position)
+        graph.edge(block, graph.native_call(6, 6, value(args, 0), graph.local_value(original_size)), 1, position + 1)
+        return graph.native_call(6, 7, value(args, 0)), position + 2
+
+    growth_replay_fn, growth_replay_args = graph.function(
+        15, ("int64",) * 4, "int64",
+        "Replay original pages, restoring complete journaled missing tails and truncating growth.",
+        replay_header_growth)
+
     def recover(block, args):
         def paths():
             return (value(args, 0), value(args, 1), *(value(args, index) for index in range(4, 7)))
         graph.edge(block, graph.native_call(6, 23, *paths()), 1, 0)
-        graph.edge(block, call(replay_fn, replay_args, *(value(args, index) for index in range(4))), 1, 1)
-        return graph.native_call(6, 24, *paths()), 2
+        graph.edge(block, call(validate_fn, validate_args, value(args, 1), value(args, 2), value(args, 3)), 1, 1)
+        graph.edge(block, call_page(5, value(args, 1), graph.constant(1), value(args, 2)), 1, 2)
+        first = call_page(14, value(args, 2), graph.constant(32))
+        growth, fixed = graph.node(K.BLOCK), graph.node(K.BLOCK)
+        arguments = [value(args, index) for index in range(4)]
+        graph.edge(growth, call(growth_replay_fn, growth_replay_args, *arguments), 1, 0)
+        graph.edge(fixed, call(replay_fn, replay_args, *arguments), 1, 0)
+        graph.edge(block, graph.branch(graph.binary("equal", first, graph.constant(0)), growth, fixed), 1, 3)
+        return graph.native_call(6, 24, *paths()), 4
 
     recover_fn, recover_args = graph.function(
         10, ("int64",) * 4 + ("text",) * 3, "int64",
-        "Recover locked fixed-length pages and remove the checked journal after database sync.", recover)
+        "Recover locked fixed-page or header-resize journals and remove the checked journal after sync.", recover)
 
     def commit_pages(block, args):
         state = graph.declare(block, 0, graph.constant(0), "Check replacement buffers before publication.")
@@ -552,7 +687,7 @@ def build():
 
     open_recover_fn, open_recover_args = graph.function(
         12, ("int64",) * 3 + ("text",) * 3, "int64",
-        "Discover and recover a fixed-page journal under the database lock, then validate the header.",
+        "Discover and recover a journal under the database lock, then validate the header.",
         recover_on_open)
 
     def open_database(block, args):
@@ -575,7 +710,200 @@ def build():
         return graph.local_value(database), 3
 
     graph.function(13, ("text", "int64", "int64", "text", "text", "text"), "int64",
-                   "Open, exclusively lock and recover an existing fixed-page database.", open_database)
+                   "Open, exclusively lock and recover an existing database.", open_database)
+
+    prepare_growth_impl, prepare_growth_impl_args = graph.function(
+        None, ("int64",) * 6, "int64", "Prepare a journal including the original database header.",
+        lambda block, args: prepare_many(block, args, include_header=True))
+
+    def prepare_growth(block, args):
+        graph.edge(block, call(prepare_growth_impl, prepare_growth_impl_args,
+                               *(value(args, index) for index in range(6))), 1, 0)
+        graph.edge(block, call(header_preimage_fn, header_preimage_args, value(args, 1), value(args, 2),
+                               value(args, 3)), 1, 1)
+        return graph.constant(0), 2
+
+    prepare_growth_fn, prepare_growth_args = graph.function(
+        16, ("int64",) * 6, "int64",
+        "Prepare and sync an ordered journal containing the original database header.", prepare_growth)
+
+    def publish_growth(block, args):
+        graph.edge(block, call(prepare_growth_fn, prepare_growth_args,
+                               *(value(args, index) for index in range(6))), 1, 0)
+        return graph.native_call(6, 22, value(args, 0), value(args, 1),
+                                 *(value(args, index) for index in range(6, 10))), 1
+
+    publish_growth_fn, publish_growth_args = graph.function(
+        17, ("int64",) * 6 + ("text",) * 4, "int64",
+        "Prepare and publish a journal including the original header.", publish_growth)
+
+    def commit_growth(block, args):
+        state = graph.declare(block, 0, graph.constant(0), "Check locks, dimensions and the new header.")
+        for position, index in enumerate((0, 1), 1):
+            mode = graph.native_call(6, 21, value(args, index))
+            require(block, position, graph.binary("equal", mode, graph.constant(2)), state, "other_io_exception")
+        for position, left, right in ((3, 0, 1), (4, 2, 5), (5, 2, 6), (6, 5, 6)):
+            different = graph.binary("equal", graph.binary("equal", value(args, left), value(args, right)),
+                                     graph.constant(0))
+            require(block, position, different, state, "other_io_exception")
+        pages = graph.declare(block, 7, call_page(13, value(args, 0), value(args, 2)),
+                              "Validate the current database header and physical length.")
+        identity = call_page(12, value(args, 2))
+        require(block, 8, graph.binary("equal", identity, value(args, 3)), state, "binary_format_exception")
+        enough = graph.binary("equal", graph.binary("less", value(args, 7), graph.local_value(pages)),
+                              graph.constant(0))
+        require(block, 9, enough, state, "bounds_exception")
+        require(block, 10, at_most(lambda: value(args, 7), MAX_PAGES), state, "bounds_exception")
+        length = graph.declare(block, 11, graph.native_call(6, 11, value(args, 5)), "Count page indexes.")
+        aligned = graph.binary("remainder", graph.local_value(length), graph.constant(8))
+        require(block, 12, graph.binary("equal", aligned, graph.constant(0)), state, "bounds_exception")
+        count = graph.declare(block, 13, graph.binary("divide", graph.local_value(length), graph.constant(8)),
+                              "Count existing pages to replace.")
+        require(block, 14, positive(lambda: graph.local_value(count)), state, "bounds_exception")
+        require(block, 15, at_most(lambda: graph.local_value(count), MAX_ENTRIES), state, "bounds_exception")
+        within = graph.binary("equal", graph.binary("less", graph.local_value(pages), graph.local_value(count)),
+                              graph.constant(0))
+        require(block, 16, within, state, "bounds_exception")
+        growth = graph.declare(block, 17, graph.binary("subtract", value(args, 7), graph.local_value(pages)),
+                               "Count contiguous appended pages.")
+        total = graph.binary("add", graph.local_value(count), graph.local_value(growth))
+        expected = graph.binary("multiply", total, graph.constant(PAGE_SIZE))
+        replacement_length = graph.native_call(6, 11, value(args, 6))
+        require(block, 18, graph.binary("equal", replacement_length, expected), state, "bounds_exception")
+        graph.edge(block, graph.native_call(6, 15, value(args, 6), graph.constant(0), value(args, 2),
+                                           graph.constant(0), graph.constant(PAGE_SIZE)), 1, 19)
+        declared = call_page(11, value(args, 2))
+        require(block, 20, graph.binary("equal", declared, value(args, 7)), state, "binary_format_exception")
+        new_identity = call_page(12, value(args, 2))
+        require(block, 21, graph.binary("equal", new_identity, value(args, 3)), state, "binary_format_exception")
+        arguments = [value(args, index) for index in range(6)]
+        arguments.extend(value(args, index) for index in range(8, 12))
+        graph.edge(block, call(publish_growth_fn, publish_growth_args, *arguments), 1, 22)
+        cursor = graph.declare(block, 23, graph.constant(0), "Write only the journaled original pages.")
+        body = graph.node(K.BLOCK, "Write one replacement of an existing page.")
+        index_offset = graph.binary("multiply", graph.local_value(cursor), graph.constant(8))
+        index = graph.declare(body, 0, call_page(14, value(args, 5), index_offset), "Read the journaled index.")
+        source = graph.binary("multiply", graph.local_value(cursor), graph.constant(PAGE_SIZE))
+        graph.edge(body, graph.native_call(6, 15, value(args, 6), source, value(args, 2),
+                                           graph.constant(0), graph.constant(PAGE_SIZE)), 1, 1)
+        destination = graph.binary("multiply", graph.local_value(index), graph.constant(PAGE_SIZE))
+        graph.edge(body, graph.native_call(6, 19, value(args, 0), destination, value(args, 2),
+                                           graph.constant(0), graph.constant(PAGE_SIZE)), 1, 2)
+        graph.edge(body, graph.assign(cursor, graph.binary("add", graph.local_value(cursor),
+                                                           graph.constant(1))), 1, 3)
+        graph.edge(block, graph.loop(graph.binary("less", graph.local_value(cursor),
+                                                  graph.local_value(count)), body), 1, 24)
+        graph.edge(block, graph.assign(cursor, graph.constant(0)), 1, 25)
+        body = graph.node(K.BLOCK, "Append one complete new page.")
+        source_index = graph.binary("add", graph.local_value(count), graph.local_value(cursor))
+        source = graph.binary("multiply", source_index, graph.constant(PAGE_SIZE))
+        graph.edge(body, graph.native_call(6, 15, value(args, 6), source, value(args, 2),
+                                           graph.constant(0), graph.constant(PAGE_SIZE)), 1, 0)
+        destination_index = graph.binary("add", graph.local_value(pages), graph.local_value(cursor))
+        destination = graph.binary("multiply", destination_index, graph.constant(PAGE_SIZE))
+        graph.edge(body, graph.native_call(6, 19, value(args, 0), destination, value(args, 2),
+                                           graph.constant(0), graph.constant(PAGE_SIZE)), 1, 1)
+        graph.edge(body, graph.assign(cursor, graph.binary("add", graph.local_value(cursor),
+                                                           graph.constant(1))), 1, 2)
+        graph.edge(block, graph.loop(graph.binary("less", graph.local_value(cursor),
+                                                  graph.local_value(growth)), body), 1, 26)
+        graph.edge(block, graph.native_call(6, 7, value(args, 0)), 1, 27)
+        return graph.native_call(6, 24, value(args, 0), value(args, 1), value(args, 8),
+                                 value(args, 9), value(args, 11)), 28
+
+    graph.function(18, ("int64",) * 8 + ("text",) * 4, "int64",
+                   "Commit header and page replacements with contiguous file growth.", commit_growth)
+
+    def commit_shrink(block, args):
+        state = graph.declare(block, 0, graph.constant(0), "Check locks, dimensions and the missing tail.")
+        for position, index in enumerate((0, 1), 1):
+            mode = graph.native_call(6, 21, value(args, index))
+            require(block, position, graph.binary("equal", mode, graph.constant(2)), state, "other_io_exception")
+        for position, left, right in ((3, 0, 1), (4, 2, 5), (5, 2, 6), (6, 5, 6)):
+            different = graph.binary("equal", graph.binary("equal", value(args, left), value(args, right)),
+                                     graph.constant(0))
+            require(block, position, different, state, "other_io_exception")
+        pages = graph.declare(block, 7, call_page(13, value(args, 0), value(args, 2)),
+                              "Validate the current database header and physical length.")
+        identity = call_page(12, value(args, 2))
+        require(block, 8, graph.binary("equal", identity, value(args, 3)), state, "binary_format_exception")
+        require(block, 9, positive(lambda: value(args, 7)), state, "bounds_exception")
+        require(block, 10, graph.binary("less", value(args, 7), graph.local_value(pages)),
+                state, "bounds_exception")
+        length = graph.declare(block, 11, graph.native_call(6, 11, value(args, 5)), "Count page indexes.")
+        aligned = graph.binary("remainder", graph.local_value(length), graph.constant(8))
+        require(block, 12, graph.binary("equal", aligned, graph.constant(0)), state, "bounds_exception")
+        count = graph.declare(block, 13, graph.binary("divide", graph.local_value(length), graph.constant(8)),
+                              "Count all original preimages.")
+        require(block, 14, positive(lambda: graph.local_value(count)), state, "bounds_exception")
+        require(block, 15, at_most(lambda: graph.local_value(count), MAX_ENTRIES), state, "bounds_exception")
+        within = graph.binary("equal", graph.binary("less", graph.local_value(pages), graph.local_value(count)),
+                              graph.constant(0))
+        require(block, 16, within, state, "bounds_exception")
+        removed = graph.declare(block, 17, graph.binary("subtract", graph.local_value(pages), value(args, 7)),
+                                "Count original pages that will be truncated.")
+        require(block, 18, graph.binary("less", graph.local_value(removed), graph.local_value(count)),
+                state, "bounds_exception")
+        kept = graph.declare(block, 19, graph.binary("subtract", graph.local_value(count), graph.local_value(removed)),
+                             "Count retained pages to replace, including page zero.")
+        first = call_page(14, value(args, 5), graph.constant(0))
+        require(block, 20, graph.binary("equal", first, graph.constant(0)), state, "bounds_exception")
+        cursor = graph.declare(block, 21, graph.constant(0), "Check every index before publication.")
+        previous = graph.declare(block, 22, graph.constant(-1), "Require strictly increasing indexes.")
+        check = graph.node(K.BLOCK, "Validate one original-page index.")
+        offset = graph.binary("multiply", graph.local_value(cursor), graph.constant(8))
+        index = graph.declare(check, 0, call_page(14, value(args, 5), offset), "Read an original-page index.")
+        require(check, 1, graph.binary("less", graph.local_value(previous), graph.local_value(index)),
+                state, "bounds_exception")
+        require(check, 2, graph.binary("less", graph.local_value(index), graph.local_value(pages)),
+                state, "bounds_exception")
+        tail, retained = graph.node(K.BLOCK), graph.node(K.BLOCK)
+        relative = graph.binary("subtract", graph.local_value(cursor), graph.local_value(kept))
+        expected = graph.binary("add", value(args, 7), relative)
+        require(tail, 0, graph.binary("equal", graph.local_value(index), expected), state, "bounds_exception")
+        tail_position = graph.binary("equal", graph.binary("less", graph.local_value(cursor),
+                                                           graph.local_value(kept)), graph.constant(0))
+        graph.edge(check, graph.branch(tail_position, tail, retained), 1, 3)
+        graph.edge(check, graph.assign(previous, graph.local_value(index)), 1, 4)
+        graph.edge(check, graph.assign(cursor, graph.binary("add", graph.local_value(cursor),
+                                                            graph.constant(1))), 1, 5)
+        graph.edge(block, graph.loop(graph.binary("less", graph.local_value(cursor),
+                                                  graph.local_value(count)), check), 1, 23)
+        expected_length = graph.binary("multiply", graph.local_value(kept), graph.constant(PAGE_SIZE))
+        replacement_length = graph.native_call(6, 11, value(args, 6))
+        require(block, 24, graph.binary("equal", replacement_length, expected_length), state, "bounds_exception")
+        graph.edge(block, graph.native_call(6, 15, value(args, 6), graph.constant(0), value(args, 2),
+                                           graph.constant(0), graph.constant(PAGE_SIZE)), 1, 25)
+        declared = call_page(11, value(args, 2))
+        require(block, 26, graph.binary("equal", declared, value(args, 7)), state, "binary_format_exception")
+        new_identity = call_page(12, value(args, 2))
+        require(block, 27, graph.binary("equal", new_identity, value(args, 3)), state, "binary_format_exception")
+        arguments = [value(args, index) for index in range(6)]
+        arguments.extend(value(args, index) for index in range(8, 12))
+        graph.edge(block, call(publish_growth_fn, publish_growth_args, *arguments), 1, 28)
+        graph.edge(block, graph.assign(cursor, graph.constant(0)), 1, 29)
+        body = graph.node(K.BLOCK, "Replace one retained page after publication.")
+        offset = graph.binary("multiply", graph.local_value(cursor), graph.constant(8))
+        index = graph.declare(body, 0, call_page(14, value(args, 5), offset), "Read the journaled index.")
+        source = graph.binary("multiply", graph.local_value(cursor), graph.constant(PAGE_SIZE))
+        graph.edge(body, graph.native_call(6, 15, value(args, 6), source, value(args, 2),
+                                           graph.constant(0), graph.constant(PAGE_SIZE)), 1, 1)
+        destination = graph.binary("multiply", graph.local_value(index), graph.constant(PAGE_SIZE))
+        graph.edge(body, graph.native_call(6, 19, value(args, 0), destination, value(args, 2),
+                                           graph.constant(0), graph.constant(PAGE_SIZE)), 1, 2)
+        graph.edge(body, graph.assign(cursor, graph.binary("add", graph.local_value(cursor),
+                                                           graph.constant(1))), 1, 3)
+        graph.edge(block, graph.loop(graph.binary("less", graph.local_value(cursor),
+                                                  graph.local_value(kept)), body), 1, 30)
+        new_size = graph.binary("multiply", value(args, 7), graph.constant(PAGE_SIZE))
+        graph.edge(block, graph.native_call(6, 6, value(args, 0), new_size), 1, 31)
+        graph.edge(block, graph.native_call(6, 7, value(args, 0)), 1, 32)
+        return graph.native_call(6, 24, value(args, 0), value(args, 1), value(args, 8),
+                                 value(args, 9), value(args, 11)), 33
+
+    graph.function(19, ("int64",) * 8 + ("text",) * 4, "int64",
+                   "Commit header and retained-page replacements while journaling and truncating the tail.",
+                   commit_shrink)
     document = graph.document()
     document["metadata"][0]["library_id"] = 10
     return document

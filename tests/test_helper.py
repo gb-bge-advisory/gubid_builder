@@ -155,6 +155,52 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True).stdout, "100\n")
 
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_variable_reference_and_assignment_builders(self):
+        operations = [
+            {"op": "shift_edges", "source": self.base + 25, "start": 0, "delta": 2},
+            {"op": "remove_edge", "id": self.right_edge()},
+            {"op": "edge", "source": self.base + 17, "target": "answer", "kind": 1, "position": 1},
+            {"op": "assign", "as": "update", "variable": "local", "value": "sum",
+             "block": self.base + 25, "position": 1},
+            {"op": "local_ref", "as": "answer", "variable": "local"},
+            {"op": "call", "as": "sum", "function": BUILTINS["add_int64"],
+             "arguments": [
+                 {"definition": BUILTINS["add_left_argument"], "value": "initial_value"},
+                 {"definition": BUILTINS["add_right_argument"], "value": "increment"}]},
+            {"op": "local", "as": "local", "value_as": "initial_value", "type": BUILTINS["int64_type"],
+             "initial": "initial", "block": self.base + 25, "position": 0},
+            {"op": "node", "as": "initial", "kind": int(K.INTEGER_CONSTANT), "value": 10},
+            {"op": "node", "as": "increment", "kind": int(K.INTEGER_CONSTANT), "value": 70},
+        ]
+        before = export_json(self.path)
+        invalid = [dict(operation) for operation in operations]
+        invalid[4]["variable"] = "increment"
+        with self.assertRaisesRegex(ValueError, "not a variable"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        invalid = [dict(operation) for operation in operations]
+        invalid[3]["position"] = 0
+        with self.assertRaisesRegex(ValueError, "already has an edge"):
+            apply_batch(self.path, self.batch(invalid))
+        self.assertEqual(export_json(self.path), before)
+        invalid = [dict(operation) for operation in operations]
+        invalid[4]["variable"] = "missing"
+        with self.assertRaisesRegex(ValueError, "Unknown node alias"):
+            apply_batch(self.path, self.batch(invalid))
+        self.assertEqual(export_json(self.path), before)
+        invalid = [dict(operation) for operation in operations]
+        invalid[-1] = {"op": "node", "as": "increment", "kind": int(K.TEXT_CONSTANT), "value": "wrong"}
+        with self.assertRaisesRegex(ValueError, "incompatible"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        self.assertIn(result["aliases"]["answer"], result["nodes"])
+        self.assertIn(result["aliases"]["update"], result["nodes"])
+        _, executable = build(self.path, "variable-builders", cc=CC, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "100\n")
+
     def test_shift_edges_preserves_order_and_rolls_back_overflow(self):
         source = self.base + 15
         result = apply_batch(self.path, self.batch([

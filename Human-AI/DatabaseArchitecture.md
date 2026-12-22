@@ -35,8 +35,8 @@ Experimental GUBID-authored source library 9 provides checked fixed-page I/O
 and a provisional validated header over these foundations. Bundle 7 adds
 reusable mutable byte buffers and direct buffered I/O; see
 [FileIO.md](FileIO.md#experimental-gubid-page-io).
-Experimental source library 10 prepares and validates rollback-journal files
-and can replay an explicitly limited fixed-length subset, as described below.
+Experimental source library 10 implements limited rollback-journal commits
+and recovery, including file growth and shrinkage, as described below.
 
 **Not implemented:** a general transactional pager, complete database format, records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -137,7 +137,7 @@ Source library ID 10 is implemented in GUBID and depends explicitly on
 source library 9 and bundle 7. Import it with `gubid stdlib-source
 build/compiled-data/journal.sqlite 10`; build it with `gubid library-build`
 and `--library` pointing to the page-library manifest. Linkage must match
-the page library. This is a provisional journal format, not a commit protocol.
+the page library. The format and transaction operations remain provisional.
 
 The file is a header page, then one or more pairs of descriptor and original
 data pages, followed by a completion footer. Header, descriptor and footer
@@ -172,12 +172,19 @@ corruption; caller-supplied identities are not guaranteed unique.
 | 7 | prepare one preimage | database file, empty journal file, buffer, expected identity, transaction, page index | 0 after journal-file sync |
 | 8 | prepare ordered preimages | database file, empty journal file, page buffer, expected identity, transaction, index buffer | 0 after journal-file sync |
 | 9 | prepare and publish | operation 8 arguments, directory, database name, temporary name, published name | 0 after publication and directory sync |
-| 10 | recover fixed pages | database file, journal file, page buffer, expected identity, directory, database name, journal name | 0 after replay, database sync, removal and directory sync |
+| 10 | recover journal | database file, journal file, page buffer, expected identity, directory, database name, journal name | 0 after replay, database sync, removal and directory sync |
 | 11 | commit fixed pages | operation 8 arguments, replacement buffer, directory, database name, temporary name, published name | 0 after publication, page writes, database sync, removal and directory sync |
 | 12 | discover and recover | locked database file, page buffer, expected identity, directory, database name, journal name | 1 if recovered, 0 if absent |
+| 13 | open and recover | database path, page buffer, expected identity, directory, database name, journal name | open, exclusively locked database handle |
+| 14 | validate original header | locked journal file, page buffer, expected identity | original page count |
+| 15 | replay header and resize | locked database file, locked journal file, page buffer, expected identity | 0 after restoration, resizing and database sync |
+| 16 | prepare header journal | database file, empty journal file, page buffer, expected identity, transaction, index buffer | 0 after validation and journal sync |
+| 17 | publish header journal | operation 16 arguments, directory, database name, temporary name, published name | 0 after publication and directory sync |
+| 18 | commit header and growth | operation 16 arguments, replacement buffer, new page count, directory, database name, temporary name, published name | 0 after database sync, journal removal and directory sync |
+| 19 | commit header and shrink | operation 16 arguments, replacement buffer, new page count, directory, database name, temporary name, published name | 0 after database sync, journal removal and directory sync |
 
 The caller supplies a reusable 4096-byte buffer and must prevent concurrent
-changes to both files throughout validation and replay. Replay checks that
+changes to both files throughout validation and replay. Operation 6 checks that
 both handles record exclusive locks, validates the entire journal before
 writing, and revalidates each preimage as it is loaded. It requires an intact
 database header with the expected identity, the same actual and declared
@@ -193,8 +200,8 @@ syncs a directory, publishes a journal, or establishes a commit point.
 Locks are advisory on POSIX and runtime-recorded lock state does not protect
 against noncooperating processes or path substitution. Linux tests inject
 partial writes, an actual process exit during replay, and sync failure; they
-do not prove power-loss durability. Windows replay has only been
-cross-compiled, not executed natively.
+do not prove power-loss durability. Fixed-page replay has also passed native
+Windows tests, but publication and automatic recovery fail closed there.
 
 The preparation operation also requires exclusive locks on both handles, an
 intact database with the expected identity, a non-header page within its
@@ -234,15 +241,15 @@ fails closed before publication. Linux tests exercise partial writes,
 sync/link/unlink failures and process exits, but do not prove power-loss
 durability.
 
-Operation 10 checks both locked file names, replays the journal using the
-same fixed-length restrictions as operation 6, syncs the database, then
-rechecks the names, removes the journal and requests directory sync. If
+Operation 10 checks both locked file names and validates the journal before
+dispatching based on its first page index: non-header journals use operation 6,
+while page-zero journals use operation 15. It then rechecks the names,
+removes the journal and requests directory sync after replay's database sync. If
 replay fails, leave the journal intact and retry. If removal or directory
 sync fails, the journal may already be absent; the recovered database was
 synced before removal. A restart must inspect the designated journal name
 under the database lock and retry recovery when it exists. This operation
-does not itself discover or open files, handle file growth or header
-restoration, or clean orphaned temporary names.
+does not itself discover or open files or clean orphaned temporary names.
 
 Operation 11 implements an experimental, fixed-length transaction for
 existing non-header pages only. The index buffer has the format required by
@@ -266,8 +273,7 @@ inject short writes and sync/link/unlink failures, and terminate processes at
 publication, database-write, synchronization and removal boundaries.
 Interrupted commits are reopened and replayed when a journal remains.
 These tests do not model power loss or prove filesystem durability. Windows
-fails closed before publication, and this behavior has only been
-cross-compiled, not executed natively.
+fails closed before publication; this has passed native Windows tests.
 
 Operation 12 discovers the designated journal relative to the directory of
 an already opened and exclusively locked database, locks it if present,
@@ -276,8 +282,8 @@ then validates the database header and expected identity. A corrupt,
 unopenable or locked journal is an error, not absence. The return value
 distinguishes recovery from a missing journal. Call it before accessing
 pages after opening and locking the database. It cannot infer the correct
-journal name, create or lock the database, repair the header, recover growth,
-clean orphaned temporary names, or protect against an untrusted directory.
+journal name, create or lock the database, clean orphaned temporary names,
+or protect against an untrusted directory.
 It fails closed on Windows; Linux tests inject interruption and retry recovery.
 
 Operation 13 takes a database path, scratch buffer, expected database identity,
@@ -289,11 +295,75 @@ handle, including when locking or recovery fails. A cleanup error may replace
 the original error. Recovery can have changed persistent state before an error,
 so close, reopen and retry as appropriate. The directory/name must identify
 the opened database, and all operation 12 limitations and trusted-directory
-assumptions apply. Windows fails closed and closes the database; native Windows
-execution of this operation has not been validated.
+assumptions apply. Windows fails closed and closes the database; this
+fail-closed behavior has passed native Windows tests.
 
 These operations are not a general transaction manager, allocation scheme,
 or database engine.
+
+Operations 14 and 15 support experimental header-changing and resizing
+transactions. Operation 14 requires an
+exclusively locked journal, validates every record and its footer, and
+requires the first preimage to be page zero containing a valid database
+header with the same identity and original page count as the journal. It
+does not inspect or authenticate a database file. Operation 15 requires
+distinct, exclusively locked database and journal handles and performs that
+validation before writing. If the database is shorter than its original
+length, it also verifies that the journal contains **every** missing page,
+including any partially missing page, before modifying the database.
+It revalidates and restores each journaled original page, restores the
+original length, and requests database-file sync. A damaged current header
+is permitted; identity is checked against the journal and original header,
+not against the damaged current header.
+
+The caller must independently associate the journal with the correct database
+and keep both files stable; the handles alone do not prove that association.
+IDs are not guaranteed unique and checksums are not authentication. A failure
+can leave a partly restored database; retain the journal and retry under the
+same locks. Linux tests exercise short writes, process exits, truncation and
+sync failures, with repeat replay. Operation 15 itself neither publishes nor
+removes the journal or syncs its directory.
+
+Operations 16 and 17 prepare and publish journals like operations 8 and 9,
+but require the strictly increasing index list to begin with page zero and
+allow every original page to be included. Operation 16 also verifies the
+resulting original header preimage. A failed preparation can leave a partial
+temporary file that must not be published.
+
+Operation 18 commits a header-changing transaction with optional contiguous
+growth. The replacement buffer contains one full page per listed original
+index, followed by every appended page in order. The first replacement must
+be a valid database header with the expected identity and requested new page
+count. The new count may equal or exceed the original count; use operation 19
+for shrinking. Page, index and replacement buffers must be distinct and the
+caller must keep the inputs unchanged. It validates the header and buffer
+dimensions, prepares and publishes all original preimages, writes the
+replacements and appended pages, syncs the database, removes the checked
+journal and syncs the directory. All locking, trusted-directory and uncertain
+outcome requirements of operation 11 apply. Operation 13 detects and recovers
+either journal form on reopen. A published journal may still have an orphan
+temporary hard link, requiring separately coordinated cleanup.
+
+Operation 19 commits a strictly smaller positive page count. Its sorted index
+buffer begins with page zero and must include every page in the removed tail,
+as well as each retained page being changed. The replacement buffer contains
+only the retained selected pages, in index order; removed pages have preimages
+but no replacement. It validates complete tail coverage, input dimensions and
+the new header before publication; then it publishes the journal, writes the
+retained replacements, truncates the file, syncs it, removes the journal and
+syncs the directory. All operation 18 locking, stable-buffer, path and
+uncertain-outcome requirements apply. The journal-entry limit can prevent
+shrinking a very large tail in one operation.
+
+Linux tests compare randomized growth and shrink commits with reference images and inject
+partial writes, link/unlink, sync and truncation failures and process exits,
+including every short-write boundary in representative growth and shrink
+commits and repeated interruption during automatic recovery of a truncated
+file. They do not model power loss
+or establish durability. Native Windows tests cover header validation and
+direct resize replay, as well as fail-closed publication and discovery.
+Successful publication and automatic recovery remain unsupported on Windows.
+This is not a general transaction manager or pager.
 
 ## Milestones and acceptance gates
 

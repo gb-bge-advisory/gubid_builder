@@ -148,7 +148,7 @@ class JournalTests(unittest.TestCase):
         source = json.loads((ROOT / "gubid/data/stdlib/journal.json").read_text(encoding="utf-8"))
         self.assertEqual(source, generate())
         manifest = json.loads(self.manifests["shared"].read_text(encoding="utf-8"))
-        self.assertEqual(manifest["exports"], list(range(1, 14)))
+        self.assertEqual(manifest["exports"], list(range(1, 20)))
         intentions = read_library(Path(self.library._name))
         functions = {item["external_id"]: item for item in intentions["exports"]}
         nodes = {item["id"]: item for item in intentions["nodes"]}
@@ -730,6 +730,509 @@ class JournalTests(unittest.TestCase):
                 self.assertEqual(journal_path.read_bytes(), journal_bytes)
         self.assertEqual(self.call(6, 17, buffer)[0], 0)
 
+    def test_header_and_growth_replay_validates_before_restoring(self):
+        header = database_header(123, 3)
+        old_pages = [bytes([11]) * PAGE_SIZE, bytes([22]) * PAGE_SIZE]
+        original = header + b"".join(old_pages)
+        damaged = bytes(PAGE_SIZE) + bytes([77]) * PAGE_SIZE + old_pages[1] + b"partial-growth"
+        image = journal_image(123, 3, 456, [(0, header), (1, old_pages[0])])
+        complete = journal_image(123, 3, 456, [(0, header), (1, old_pages[0]), (2, old_pages[1])])
+        cases = (
+            ("growth", damaged, image, 123, 0),
+            ("no growth", damaged[:len(original)], image, 123, 0),
+            ("short database", damaged[:len(original) - 1], image, 123, 17),
+            ("missing last page", damaged[:PAGE_SIZE * 2], complete, 123, 0),
+            ("partial last page", damaged[:PAGE_SIZE * 2 + 23], complete, 123, 0),
+            ("missing multiple pages", damaged[:PAGE_SIZE + 17], complete, 123, 0),
+            ("empty file", b"", complete, 123, 0),
+            ("gap in missing tail", damaged[:PAGE_SIZE + 17],
+             journal_image(123, 3, 456, [(0, header), (2, old_pages[1])]), 123, 17),
+            ("corrupt missing preimage", damaged[:PAGE_SIZE * 2],
+             alter_page(complete, 6, {0: 0}, False), 123, 17),
+            ("missing header", damaged, journal_image(123, 3, 456, [(1, old_pages[0])]), 123, 17),
+            ("bad preimage checksum", damaged, alter_page(image, 2, {0: 0}, False), 123, 17),
+            ("bad header", damaged,
+             journal_image(123, 3, 456, [(0, bytes(PAGE_SIZE)), (1, old_pages[0])]), 123, 17),
+            ("wrong header identity", damaged,
+             journal_image(123, 3, 456, [(0, database_header(124, 3)), (1, old_pages[0])]), 123, 17),
+            ("wrong header length", damaged,
+             journal_image(123, 3, 456, [(0, database_header(123, 2)), (1, old_pages[0])]), 123, 17),
+            ("bad footer", damaged, alter_page(image, 5, {0: 0}, False), 123, 17),
+            ("wrong identity", damaged, image, 124, 17),
+        )
+        db_path, journal_path = self.root / "growth-replay-db", self.root / "growth-replay-journal"
+        _, buffer = self.call(6, 10, PAGE_SIZE)
+        for label, db_bytes, journal_bytes, identity, error in cases:
+            with self.subTest(case=label):
+                db_path.write_bytes(db_bytes)
+                journal_path.write_bytes(journal_bytes)
+                database, journal = self.open_file(db_path, 1), self.open_file(journal_path, 1)
+                self.assertEqual(self.call(10, 14, journal, buffer, identity)[0], 12)
+                self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+                self.assertEqual(self.call(6, 8, journal, 2)[0], 0)
+                self.assertEqual(self.call(10, 15, database, journal, buffer, identity)[0], error)
+                if not error:
+                    self.assertEqual(self.call(10, 14, journal, buffer, identity), (0, 3))
+                    self.assertEqual(self.call(10, 15, database, journal, buffer, identity), (0, 0))
+                self.assertEqual(self.call(6, 2, journal)[0], 0)
+                self.assertEqual(self.call(6, 2, database)[0], 0)
+                self.assertEqual(db_path.read_bytes(), original if not error else db_bytes)
+                self.assertEqual(journal_path.read_bytes(), journal_bytes)
+        db_path.write_bytes(original)
+        database = self.open_file(db_path, 1)
+        self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+        self.assertEqual(self.call(10, 15, database, database, buffer, 123)[0], 12)
+        self.assertEqual(self.call(6, 2, database)[0], 0)
+
+        rng = random.Random(143)
+        for case in range(10):
+            page_count = rng.randrange(2, 8)
+            original_pages = [rng.randbytes(PAGE_SIZE) for _ in range(page_count - 1)]
+            indexes = sorted(rng.sample(range(1, page_count), rng.randrange(page_count)))
+            header = database_header(123, page_count)
+            entries = [(0, header)] + [(index, original_pages[index - 1]) for index in indexes]
+            changed_pages = list(original_pages)
+            for index in indexes:
+                changed_pages[index - 1] = rng.randbytes(PAGE_SIZE)
+            db_path.write_bytes(rng.randbytes(PAGE_SIZE) + b"".join(changed_pages) +
+                                rng.randbytes(rng.randrange(PAGE_SIZE + 1)))
+            journal_path.write_bytes(journal_image(123, page_count, case + 1, entries))
+            database, journal = self.open_file(db_path, 1), self.open_file(journal_path, 1)
+            self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+            self.assertEqual(self.call(6, 8, journal, 2)[0], 0)
+            self.assertEqual(self.call(10, 15, database, journal, buffer, 123), (0, 0))
+            self.assertEqual(self.call(6, 2, journal)[0], 0)
+            self.assertEqual(self.call(6, 2, database)[0], 0)
+            self.assertEqual(db_path.read_bytes(), header + b"".join(original_pages))
+        self.assertEqual(self.call(6, 17, buffer)[0], 0)
+
+    def test_prepare_and_publish_header_journals(self):
+        header = database_header(123, 3)
+        pages = [header, bytes([11]) * PAGE_SIZE, bytes([22]) * PAGE_SIZE]
+        original = b"".join(pages)
+        db_path, temporary, published = (self.root / name for name in
+                                          ("growth-prepare-db", "growth-prepare-temp", "growth-prepare-journal"))
+        _, buffer = self.call(6, 10, PAGE_SIZE)
+        _, indexes = self.call(6, 10, 0)
+        publish = self.library.gubid_lib_10_fn_17
+        publish.argtypes = [ctypes.c_int64] * 6 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        publish.restype = ctypes.c_int64
+        cases = (
+            ("empty", [], 16), ("missing header", [1], 16), ("duplicate", [0, 0], 16),
+            ("unordered", [0, 2, 1], 16), ("outside database", [0, 3], 16),
+            ("too many", [0, 1, 2, 3], 16), ("header only", [0], 0),
+            ("all pages", [0, 1, 2], 0), ("publish", [0, 2], 0 if os.name != "nt" else 12),
+        )
+        for label, selected, expected in cases:
+            with self.subTest(case=label):
+                db_path.write_bytes(original)
+                temporary.write_bytes(b"")
+                if published.exists():
+                    published.unlink()
+                self.assertEqual(self.call(6, 16, indexes, len(selected) * 8)[0], 0)
+                for position, index in enumerate(selected):
+                    for offset, byte in enumerate(index.to_bytes(8, "little")):
+                        self.assertEqual(self.call(6, 13, indexes, position * 8 + offset, byte)[0], 0)
+                database, journal = self.open_file(db_path, 1), self.open_file(temporary, 1)
+                for handle in (database, journal):
+                    self.assertEqual(self.call(6, 8, handle, 2)[0], 0)
+                if label == "publish":
+                    result = ctypes.c_int64(-1)
+                    error = publish(database, journal, buffer, 123, 456, indexes,
+                                    value(str(self.root).encode()), value(db_path.name.encode()),
+                                    value(temporary.name.encode()), value(published.name.encode()),
+                                    ctypes.byref(result))
+                else:
+                    error, _ = self.call(10, 16, database, journal, buffer, 123, 456, indexes)
+                self.assertEqual(error, expected)
+                for handle in (journal, database):
+                    self.assertEqual(self.call(6, 2, handle)[0], 0)
+                self.assertEqual(db_path.read_bytes(), original)
+                if selected and label in ("header only", "all pages", "publish"):
+                    image = journal_image(123, 3, 456, [(index, pages[index]) for index in selected])
+                    self.assertEqual((published if label == "publish" and not error else temporary).read_bytes(),
+                                     image)
+                else:
+                    self.assertEqual(temporary.read_bytes(), b"")
+        for handle in (indexes, buffer):
+            self.assertEqual(self.call(6, 17, handle)[0], 0)
+
+    def test_open_recovers_header_journals_and_rejects_invalid_preimages(self):
+        header, page = database_header(123, 2), bytes([11]) * PAGE_SIZE
+        initial = bytes(PAGE_SIZE) + bytes([77]) * PAGE_SIZE + b"incomplete-growth"
+        image = journal_image(123, 2, 456, [(0, header), (1, page)])
+        cases = (
+            ("valid", image, 0),
+            ("invalid header", journal_image(123, 2, 456, [(0, bytes(PAGE_SIZE)), (1, page)]), 17),
+            ("truncated journal", image[:-1], 17),
+        )
+        db_path, journal_path = self.root / "growth-open-db", self.root / "growth-open-journal"
+        _, buffer = self.call(6, 10, PAGE_SIZE)
+        operation = self.library.gubid_lib_10_fn_13
+        operation.argtypes = [Value, ctypes.c_int64, ctypes.c_int64, Value, Value, Value,
+                              ctypes.POINTER(ctypes.c_int64)]
+        operation.restype = ctypes.c_int64
+        for label, journal_bytes, expected in cases:
+            with self.subTest(case=label):
+                db_path.write_bytes(initial)
+                journal_path.write_bytes(journal_bytes)
+                handle = ctypes.c_int64(-1)
+                error = operation(value(str(db_path).encode()), buffer, 123, value(str(self.root).encode()),
+                                  value(db_path.name.encode()), value(journal_path.name.encode()),
+                                  ctypes.byref(handle))
+                self.assertEqual(error, 12 if os.name == "nt" else expected)
+                if not error:
+                    self.assertEqual(self.call(6, 21, handle.value), (0, 2))
+                    self.assertEqual(self.call(6, 2, handle.value)[0], 0)
+                    self.assertEqual(db_path.read_bytes(), header + page)
+                    self.assertFalse(journal_path.exists())
+                else:
+                    self.assertEqual(db_path.read_bytes(), initial)
+                    self.assertEqual(journal_path.read_bytes(), journal_bytes)
+                    probe = self.open_file(db_path, 1)
+                    self.assertEqual(self.call(6, 8, probe, 2)[0], 0)
+                    self.assertEqual(self.call(6, 2, probe)[0], 0)
+        self.assertEqual(self.call(6, 17, buffer)[0], 0)
+
+    def test_open_rejects_short_database_with_missing_tail_preimage(self):
+        db_path, journal_path = self.root / "short-open-db", self.root / "short-open-journal"
+        header = database_header(123, 3)
+        original = bytes(PAGE_SIZE) + bytes([77]) * 17
+        image = journal_image(123, 3, 456, [(0, header), (2, bytes([22]) * PAGE_SIZE)])
+        db_path.write_bytes(original)
+        journal_path.write_bytes(image)
+        _, buffer = self.call(6, 10, PAGE_SIZE)
+        operation = self.library.gubid_lib_10_fn_13
+        operation.argtypes = [Value, ctypes.c_int64, ctypes.c_int64, Value, Value, Value,
+                              ctypes.POINTER(ctypes.c_int64)]
+        operation.restype = ctypes.c_int64
+        handle = ctypes.c_int64(-1)
+        arguments = (value(str(db_path).encode()), buffer, 123, value(str(self.root).encode()),
+                     value(db_path.name.encode()), value(journal_path.name.encode()), ctypes.byref(handle))
+        for _ in range(2):
+            self.assertEqual(operation(*arguments), 12 if os.name == "nt" else 17)
+            self.assertEqual(db_path.read_bytes(), original)
+            self.assertEqual(journal_path.read_bytes(), image)
+        probe = self.open_file(db_path, 1)
+        self.assertEqual(self.call(6, 8, probe, 2)[0], 0)
+        self.assertEqual(self.call(6, 2, probe)[0], 0)
+        self.assertEqual(self.call(6, 17, buffer)[0], 0)
+
+    def test_commit_header_and_growth_validates_and_writes_complete_image(self):
+        pages = [database_header(123, 3), bytes([11]) * PAGE_SIZE, bytes([22]) * PAGE_SIZE]
+        original = b"".join(pages)
+        new_pages = [database_header(123, 5), pages[1], bytes([77]) * PAGE_SIZE,
+                     bytes([88]) * PAGE_SIZE, bytes([99]) * PAGE_SIZE]
+        db_path, temporary, published = (self.root / name for name in
+                                          ("growth-commit-db", "growth-commit-temp", "growth-commit-journal"))
+        _, buffer = self.call(6, 10, PAGE_SIZE)
+        _, indexes = self.call(6, 10, 0)
+        _, replacement = self.call(6, 10, 0)
+        commit = self.library.gubid_lib_10_fn_18
+        commit.argtypes = [ctypes.c_int64] * 8 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        cases = (
+            ("wrong new length", [0, 2], b"".join((new_pages[0], new_pages[2], new_pages[3])), 5, 16),
+            ("decrease size", [0], new_pages[0], 2, 16),
+            ("excessive size", [0], new_pages[0], MAX_PAGES + 1, 16),
+            ("invalid header", [0], bytes(PAGE_SIZE), 3, 17),
+            ("wrong header identity", [0], database_header(124, 3), 3, 17),
+            ("wrong header count", [0], database_header(123, 4), 3, 17),
+            ("missing header index", [1], database_header(123, 3), 3, 16),
+            ("duplicate indexes", [0, 0], database_header(123, 3) * 2, 3, 16),
+            ("success", [0, 2], b"".join((new_pages[0], new_pages[2], *new_pages[3:])), 5,
+             12 if os.name == "nt" else 0),
+        )
+        for label, selected, new_bytes, size, expected in cases:
+            with self.subTest(case=label):
+                db_path.write_bytes(original)
+                temporary.write_bytes(b"")
+                if published.exists():
+                    published.unlink()
+                self.assertEqual(self.call(6, 16, indexes, len(selected) * 8)[0], 0)
+                for position, index in enumerate(selected):
+                    for offset, byte in enumerate(index.to_bytes(8, "little")):
+                        self.assertEqual(self.call(6, 13, indexes, position * 8 + offset, byte)[0], 0)
+                self.assertEqual(self.call(6, 16, replacement, len(new_bytes))[0], 0)
+                copy = self.runtimes[6].gubid_lib_6_fn_20
+                copy.argtypes = [ctypes.c_int64, ctypes.c_int64, Value, ctypes.POINTER(ctypes.c_int64)]
+                copy.restype = ctypes.c_int64
+                result = ctypes.c_int64(-1)
+                self.assertEqual(copy(replacement, 0, value(new_bytes), ctypes.byref(result)), 0)
+                database, journal = self.open_file(db_path, 1), self.open_file(temporary, 1)
+                for handle in (database, journal):
+                    self.assertEqual(self.call(6, 8, handle, 2)[0], 0)
+                error = commit(database, journal, buffer, 123, 456, indexes, replacement, size,
+                               value(str(self.root).encode()), value(db_path.name.encode()),
+                               value(temporary.name.encode()), value(published.name.encode()), ctypes.byref(result))
+                self.assertEqual(error, expected)
+                for handle in (journal, database):
+                    self.assertEqual(self.call(6, 2, handle)[0], 0)
+                self.assertEqual(db_path.read_bytes(), b"".join(new_pages) if not error else original)
+                self.assertFalse(published.exists())
+                if label != "success":
+                    self.assertEqual(temporary.read_bytes(), b"")
+        for handle in (replacement, indexes, buffer):
+            self.assertEqual(self.call(6, 17, handle)[0], 0)
+
+    @unittest.skipIf(os.name == "nt", "Journal publication is unsupported on Windows")
+    def test_growth_commit_matches_randomized_reference(self):
+        rng = random.Random(144)
+        db_path, temporary, published = (self.root / name for name in
+                                          ("growth-random-db", "growth-random-temp", "growth-random-journal"))
+        _, buffer = self.call(6, 10, PAGE_SIZE)
+        _, indexes = self.call(6, 10, 0)
+        _, replacement = self.call(6, 10, 0)
+        commit = self.library.gubid_lib_10_fn_18
+        commit.argtypes = [ctypes.c_int64] * 8 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        copy = self.runtimes[6].gubid_lib_6_fn_20
+        copy.argtypes = [ctypes.c_int64, ctypes.c_int64, Value, ctypes.POINTER(ctypes.c_int64)]
+        copy.restype = ctypes.c_int64
+        for case in range(12):
+            page_count = rng.randrange(1, 8)
+            growth = rng.randrange(4)
+            original_pages = [database_header(123, page_count)] + [
+                rng.randbytes(PAGE_SIZE) for _ in range(page_count - 1)]
+            selected = [0] + sorted(rng.sample(range(1, page_count), rng.randrange(page_count)))
+            expected_pages = list(original_pages) + [rng.randbytes(PAGE_SIZE) for _ in range(growth)]
+            expected_pages[0] = database_header(123, page_count + growth)
+            for index in selected[1:]:
+                expected_pages[index] = rng.randbytes(PAGE_SIZE)
+            new_bytes = b"".join(expected_pages[index] for index in selected) + b"".join(expected_pages[page_count:])
+            db_path.write_bytes(b"".join(original_pages))
+            temporary.write_bytes(b"")
+            self.assertEqual(self.call(6, 16, indexes, len(selected) * 8)[0], 0)
+            for position, index in enumerate(selected):
+                for offset, byte in enumerate(index.to_bytes(8, "little")):
+                    self.assertEqual(self.call(6, 13, indexes, position * 8 + offset, byte)[0], 0)
+            self.assertEqual(self.call(6, 16, replacement, len(new_bytes))[0], 0)
+            result = ctypes.c_int64(-1)
+            self.assertEqual(copy(replacement, 0, value(new_bytes), ctypes.byref(result)), 0)
+            database, journal = self.open_file(db_path, 1), self.open_file(temporary, 1)
+            for handle in (database, journal):
+                self.assertEqual(self.call(6, 8, handle, 2)[0], 0)
+            self.assertEqual(commit(database, journal, buffer, 123, case + 1, indexes, replacement,
+                                    page_count + growth, value(str(self.root).encode()), value(db_path.name.encode()),
+                                    value(temporary.name.encode()), value(published.name.encode()),
+                                    ctypes.byref(result)), 0)
+            for handle in (journal, database):
+                self.assertEqual(self.call(6, 2, handle)[0], 0)
+            self.assertEqual(db_path.read_bytes(), b"".join(expected_pages))
+            self.assertFalse(temporary.exists())
+            self.assertFalse(published.exists())
+        for handle in (replacement, indexes, buffer):
+            self.assertEqual(self.call(6, 17, handle)[0], 0)
+
+    def test_commit_shrink_requires_complete_tail_preimages(self):
+        pages = [database_header(123, 5)] + [bytes([index]) * PAGE_SIZE for index in (11, 22, 33, 44)]
+        original = b"".join(pages)
+        header = database_header(123, 3)
+        new_page = bytes([77]) * PAGE_SIZE
+        db_path, temporary, published = (self.root / name for name in
+                                          ("shrink-commit-db", "shrink-commit-temp", "shrink-commit-journal"))
+        _, buffer = self.call(6, 10, PAGE_SIZE)
+        _, indexes = self.call(6, 10, 0)
+        _, replacement = self.call(6, 10, 0)
+        commit = self.library.gubid_lib_10_fn_19
+        commit.argtypes = [ctypes.c_int64] * 8 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        copy = self.runtimes[6].gubid_lib_6_fn_20
+        copy.argtypes = [ctypes.c_int64, ctypes.c_int64, Value, ctypes.POINTER(ctypes.c_int64)]
+        copy.restype = ctypes.c_int64
+        cases = (
+            ("no shrink", [0], header, 5, 16),
+            ("zero pages", [0, 1, 2, 3, 4], header, 0, 16),
+            ("too few preimages", [0, 4], header, 3, 16),
+            ("missing tail page", [0, 2, 4], header, 3, 16),
+            ("duplicate", [0, 1, 3, 3], header * 2, 3, 16),
+            ("unordered", [0, 2, 1, 3, 4], header * 3, 3, 16),
+            ("missing header", [1, 3, 4], header, 3, 16),
+            ("outside", [0, 3, 5], header, 3, 16),
+            ("bad replacement length", [0, 2, 3, 4], header, 3, 16),
+            ("bad header", [0, 3, 4], bytes(PAGE_SIZE), 3, 17),
+            ("wrong identity", [0, 3, 4], database_header(124, 3), 3, 17),
+            ("wrong count", [0, 3, 4], database_header(123, 4), 3, 17),
+            ("success", [0, 2, 3, 4], header + new_page, 3, 12 if os.name == "nt" else 0),
+        )
+        for label, selected, new_bytes, size, expected in cases:
+            with self.subTest(case=label):
+                db_path.write_bytes(original)
+                temporary.write_bytes(b"")
+                if published.exists():
+                    published.unlink()
+                self.assertEqual(self.call(6, 16, indexes, len(selected) * 8)[0], 0)
+                for position, index in enumerate(selected):
+                    for offset, byte in enumerate(index.to_bytes(8, "little")):
+                        self.assertEqual(self.call(6, 13, indexes, position * 8 + offset, byte)[0], 0)
+                self.assertEqual(self.call(6, 16, replacement, len(new_bytes))[0], 0)
+                result = ctypes.c_int64(-1)
+                self.assertEqual(copy(replacement, 0, value(new_bytes), ctypes.byref(result)), 0)
+                database, journal = self.open_file(db_path, 1), self.open_file(temporary, 1)
+                for handle in (database, journal):
+                    self.assertEqual(self.call(6, 8, handle, 2)[0], 0)
+                error = commit(database, journal, buffer, 123, 456, indexes, replacement, size,
+                               value(str(self.root).encode()), value(db_path.name.encode()),
+                               value(temporary.name.encode()), value(published.name.encode()), ctypes.byref(result))
+                self.assertEqual(error, expected)
+                for handle in (journal, database):
+                    self.assertEqual(self.call(6, 2, handle)[0], 0)
+                self.assertEqual(db_path.read_bytes(), header + pages[1] + new_page if not error else original)
+                self.assertFalse(published.exists())
+                if label != "success":
+                    self.assertEqual(temporary.read_bytes(), b"")
+        for handle in (replacement, indexes, buffer):
+            self.assertEqual(self.call(6, 17, handle)[0], 0)
+
+    def test_shrink_commit_never_replaces_existing_journal(self):
+        pages = [database_header(123, 3), bytes([11]) * PAGE_SIZE, bytes([22]) * PAGE_SIZE]
+        original = b"".join(pages)
+        prior = journal_image(123, 3, 45, [(0, pages[0]), (2, pages[2])])
+        db_path, temporary, published = (self.root / name for name in
+                                          ("shrink-prior-db", "shrink-prior-temp", "shrink-prior-journal"))
+        db_path.write_bytes(original)
+        temporary.write_bytes(b"")
+        published.write_bytes(prior)
+        _, buffer = self.call(6, 10, PAGE_SIZE)
+        _, indexes = self.call(6, 10, 16)
+        _, replacement = self.call(6, 10, PAGE_SIZE)
+        self.assertEqual(self.call(6, 13, indexes, 8, 2)[0], 0)
+        copy = self.runtimes[6].gubid_lib_6_fn_20
+        copy.argtypes = [ctypes.c_int64, ctypes.c_int64, Value, ctypes.POINTER(ctypes.c_int64)]
+        copy.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        self.assertEqual(copy(replacement, 0, value(database_header(123, 2)), ctypes.byref(result)), 0)
+        database, journal = self.open_file(db_path, 1), self.open_file(temporary, 1)
+        for handle in (database, journal):
+            self.assertEqual(self.call(6, 8, handle, 2)[0], 0)
+        commit = self.library.gubid_lib_10_fn_19
+        commit.argtypes = [ctypes.c_int64] * 8 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        self.assertEqual(commit(database, journal, buffer, 123, 456, indexes, replacement, 2,
+                                value(str(self.root).encode()), value(db_path.name.encode()),
+                                value(temporary.name.encode()), value(published.name.encode()), ctypes.byref(result)),
+                         12 if os.name == "nt" else 11)
+        for handle in (journal, database):
+            self.assertEqual(self.call(6, 2, handle)[0], 0)
+        self.assertEqual(db_path.read_bytes(), original)
+        self.assertEqual(published.read_bytes(), prior)
+        self.assertEqual(temporary.read_bytes(), journal_image(123, 3, 456, [(0, pages[0]), (2, pages[2])]))
+        for handle in (replacement, indexes, buffer):
+            self.assertEqual(self.call(6, 17, handle)[0], 0)
+
+    @unittest.skipIf(os.name == "nt", "Journal publication is unsupported on Windows")
+    def test_shrink_commit_matches_randomized_reference(self):
+        rng = random.Random(145)
+        db_path, temporary, published = (self.root / name for name in
+                                          ("shrink-random-db", "shrink-random-temp", "shrink-random-journal"))
+        _, buffer = self.call(6, 10, PAGE_SIZE)
+        _, indexes = self.call(6, 10, 0)
+        _, replacement = self.call(6, 10, 0)
+        commit = self.library.gubid_lib_10_fn_19
+        commit.argtypes = [ctypes.c_int64] * 8 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        copy = self.runtimes[6].gubid_lib_6_fn_20
+        copy.argtypes = [ctypes.c_int64, ctypes.c_int64, Value, ctypes.POINTER(ctypes.c_int64)]
+        copy.restype = ctypes.c_int64
+        for case in range(12):
+            page_count = rng.randrange(2, 9)
+            new_count = rng.randrange(1, page_count)
+            original_pages = [database_header(123, page_count)] + [
+                rng.randbytes(PAGE_SIZE) for _ in range(page_count - 1)]
+            kept = [0] + sorted(rng.sample(range(1, new_count), rng.randrange(new_count)))
+            selected = kept + list(range(new_count, page_count))
+            expected_pages = list(original_pages[:new_count])
+            expected_pages[0] = database_header(123, new_count)
+            for index in kept[1:]:
+                expected_pages[index] = rng.randbytes(PAGE_SIZE)
+            new_bytes = b"".join(expected_pages[index] for index in kept)
+            db_path.write_bytes(b"".join(original_pages))
+            temporary.write_bytes(b"")
+            self.assertEqual(self.call(6, 16, indexes, len(selected) * 8)[0], 0)
+            for position, index in enumerate(selected):
+                for offset, byte in enumerate(index.to_bytes(8, "little")):
+                    self.assertEqual(self.call(6, 13, indexes, position * 8 + offset, byte)[0], 0)
+            self.assertEqual(self.call(6, 16, replacement, len(new_bytes))[0], 0)
+            result = ctypes.c_int64(-1)
+            self.assertEqual(copy(replacement, 0, value(new_bytes), ctypes.byref(result)), 0)
+            database, journal = self.open_file(db_path, 1), self.open_file(temporary, 1)
+            for handle in (database, journal):
+                self.assertEqual(self.call(6, 8, handle, 2)[0], 0)
+            self.assertEqual(commit(database, journal, buffer, 123, case + 1, indexes, replacement,
+                                    new_count, value(str(self.root).encode()), value(db_path.name.encode()),
+                                    value(temporary.name.encode()), value(published.name.encode()),
+                                    ctypes.byref(result)), 0)
+            for handle in (journal, database):
+                self.assertEqual(self.call(6, 2, handle)[0], 0)
+            self.assertEqual(db_path.read_bytes(), b"".join(expected_pages))
+            self.assertFalse(temporary.exists())
+            self.assertFalse(published.exists())
+        for handle in (replacement, indexes, buffer):
+            self.assertEqual(self.call(6, 17, handle)[0], 0)
+
+    @unittest.skipIf(os.name == "nt", "Journal publication is unsupported on Windows")
+    def test_resize_transaction_sequence_reopens_against_reference(self):
+        rng = random.Random(146)
+        db_path, temporary, published = (self.root / name for name in
+                                          ("resize-sequence-db", "resize-sequence-temp", "resize-sequence-journal"))
+        pages = [database_header(123, 3), rng.randbytes(PAGE_SIZE), rng.randbytes(PAGE_SIZE)]
+        db_path.write_bytes(b"".join(pages))
+        _, buffer = self.call(6, 10, PAGE_SIZE)
+        _, indexes = self.call(6, 10, 0)
+        _, replacement = self.call(6, 10, 0)
+        operations = [self.library.gubid_lib_10_fn_18, self.library.gubid_lib_10_fn_19]
+        for operation in operations:
+            operation.argtypes = [ctypes.c_int64] * 8 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+            operation.restype = ctypes.c_int64
+        open_recover = self.library.gubid_lib_10_fn_13
+        open_recover.argtypes = [Value, ctypes.c_int64, ctypes.c_int64, Value, Value, Value,
+                                 ctypes.POINTER(ctypes.c_int64)]
+        open_recover.restype = ctypes.c_int64
+        copy = self.runtimes[6].gubid_lib_6_fn_20
+        copy.argtypes = [ctypes.c_int64, ctypes.c_int64, Value, ctypes.POINTER(ctypes.c_int64)]
+        copy.restype = ctypes.c_int64
+        for case in range(30):
+            old_count = len(pages)
+            new_count = rng.randrange(1, 9)
+            kept_count = min(old_count, new_count)
+            kept = [0] + sorted(rng.sample(range(1, kept_count), rng.randrange(kept_count)))
+            selected = kept + list(range(new_count, old_count))
+            expected = list(pages[:new_count]) + [rng.randbytes(PAGE_SIZE)
+                                                  for _ in range(max(0, new_count - old_count))]
+            expected[0] = database_header(123, new_count)
+            for index in kept[1:]:
+                expected[index] = rng.randbytes(PAGE_SIZE)
+            new_bytes = b"".join(expected[index] for index in kept) + b"".join(expected[old_count:])
+            temporary.write_bytes(b"")
+            self.assertEqual(self.call(6, 16, indexes, len(selected) * 8)[0], 0)
+            for position, index in enumerate(selected):
+                for offset, byte in enumerate(index.to_bytes(8, "little")):
+                    self.assertEqual(self.call(6, 13, indexes, position * 8 + offset, byte)[0], 0)
+            self.assertEqual(self.call(6, 16, replacement, len(new_bytes))[0], 0)
+            result = ctypes.c_int64(-1)
+            self.assertEqual(copy(replacement, 0, value(new_bytes), ctypes.byref(result)), 0)
+            database, journal = self.open_file(db_path, 1), self.open_file(temporary, 1)
+            for handle in (database, journal):
+                self.assertEqual(self.call(6, 8, handle, 2)[0], 0)
+            operation = operations[1 if new_count < old_count else 0]
+            self.assertEqual(operation(database, journal, buffer, 123, case + 1, indexes, replacement, new_count,
+                                       value(str(self.root).encode()), value(db_path.name.encode()),
+                                       value(temporary.name.encode()), value(published.name.encode()),
+                                       ctypes.byref(result)), 0)
+            for handle in (journal, database):
+                self.assertEqual(self.call(6, 2, handle)[0], 0)
+            reopened = ctypes.c_int64(-1)
+            self.assertEqual(open_recover(value(str(db_path).encode()), buffer, 123,
+                                          value(str(self.root).encode()), value(db_path.name.encode()),
+                                          value(published.name.encode()), ctypes.byref(reopened)), 0)
+            self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+            self.assertEqual(db_path.read_bytes(), b"".join(expected))
+            self.assertFalse(temporary.exists())
+            self.assertFalse(published.exists())
+            pages = expected
+        for handle in (replacement, indexes, buffer):
+            self.assertEqual(self.call(6, 17, handle)[0], 0)
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux fault-injection test")
     def test_journal_preparation_and_replay_survive_injected_failures(self):
         fault_dir = self.root / "fault-runtime"
@@ -744,18 +1247,22 @@ class JournalTests(unittest.TestCase):
 #include <unistd.h>
 static ssize_t injected_pwrite(int, const void *, size_t, off_t);
 static int injected_fsync(int);
+static int injected_ftruncate(int, off_t);
 static int injected_linkat(int, const char *, int, const char *, int);
 static int injected_unlinkat(int, const char *, int);
 #define pwrite injected_pwrite
 #define fsync injected_fsync
+#define ftruncate injected_ftruncate
 #define linkat injected_linkat
 #define unlinkat injected_unlinkat
 #include "positioned-file.c"
 #undef pwrite
 #undef fsync
+#undef ftruncate
 #undef linkat
 #undef unlinkat
 int fail_after, crash_after, fail_sync, fail_link, fail_unlink, crash_link, crash_unlink, crash_sync;
+int fail_truncate, crash_truncate;
 static ssize_t injected_pwrite(int fd, const void *data, size_t count, off_t offset) {
     if (fail_after && --fail_after == 0) { errno = EIO; return -1; }
     ssize_t written = pwrite(fd, data, count > 1024 ? 1024 : count, offset);
@@ -766,6 +1273,12 @@ static int injected_fsync(int fd) {
     if (fail_sync && --fail_sync == 0) { errno = EIO; return -1; }
     int result = fsync(fd);
     if (!result && crash_sync && --crash_sync == 0) _exit(92);
+    return result;
+}
+static int injected_ftruncate(int fd, off_t length) {
+    if (fail_truncate && --fail_truncate == 0) { errno = EIO; return -1; }
+    int result = ftruncate(fd, length);
+    if (!result && crash_truncate && --crash_truncate == 0) _exit(92);
     return result;
 }
 static int injected_linkat(int a, const char *b, int c, const char *d, int flags) {
@@ -825,7 +1338,8 @@ assert error == 0
 flag = {'write': 'fail_after', 'crash': 'crash_after', 'sync': 'fail_sync',
         'link': 'fail_link', 'unlink': 'fail_unlink',
         'linkcrash': 'crash_link', 'unlinkcrash': 'crash_unlink',
-        'synccrash': 'crash_sync'}[fault]
+        'synccrash': 'crash_sync', 'trunc': 'fail_truncate',
+        'trunccrash': 'crash_truncate'}[fault]
 ctypes.c_int.in_dll(runtime, flag).value = int(parts[2]) if len(parts) == 3 else (2 if fault == 'write' else 1)
 if stage == 'prepare':
     error, _ = call(journal, 10, 7, handles[0], handles[1], buffer, 123, 456, 1)
@@ -886,6 +1400,39 @@ elif stage == 'openrecover':
     error = recover(text(database_path), buffer, 123, text(str(pathlib.Path(database_path).parent)),
                     text(pathlib.Path(database_path).name), text(pathlib.Path(journal_path).name),
                     ctypes.byref(result))
+elif stage == 'growth':
+    error, _ = call(journal, 10, 15, handles[0], handles[1], buffer, 123)
+elif stage in ('growthcommit', 'shrinkcommit'):
+    import zlib
+    error, indexes = call(runtime, 6, 10, 24)
+    assert error == 0
+    for offset, index in ((0, 0), (8, 1), (16, 2)):
+        assert call(runtime, 6, 13, indexes, offset, index)[0] == 0
+    new_count = 4 if stage == 'growthcommit' else 2
+    error, replacement = call(runtime, 6, 10, 16384 if stage == 'growthcommit' else 8192)
+    assert error == 0
+    header = bytearray(4096)
+    header[:8] = b'GUBIDPG1'
+    header[8:12] = (4096).to_bytes(4, 'little')
+    header[16:24] = (123).to_bytes(8, 'little')
+    header[24:32] = new_count.to_bytes(8, 'little')
+    header[-4:] = zlib.adler32(header[:-4]).to_bytes(4, 'little')
+    payload = bytes(header) + bytes([77]) * 4096
+    if stage == 'growthcommit':
+        payload += bytes([88]) * 4096 + bytes([99]) * 4096
+    storage = (ctypes.c_ubyte * len(payload)).from_buffer_copy(payload)
+    copy = runtime.gubid_lib_6_fn_20
+    copy.argtypes = [ctypes.c_int64, ctypes.c_int64, Text, ctypes.POINTER(ctypes.c_int64)]
+    copy.restype = ctypes.c_int64
+    copied = ctypes.c_int64()
+    assert copy(replacement, 0, Text(storage, len(payload)), ctypes.byref(copied)) == 0
+    commit = journal.gubid_lib_10_fn_18 if stage == 'growthcommit' else journal.gubid_lib_10_fn_19
+    commit.argtypes = [ctypes.c_int64] * 8 + [Text] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+    commit.restype = ctypes.c_int64
+    result = ctypes.c_int64()
+    error = commit(handles[0], handles[1], buffer, 123, 456, indexes, replacement, new_count,
+                   text(str(pathlib.Path(database_path).parent)), text(pathlib.Path(database_path).name),
+                   text(pathlib.Path(journal_path).name), text('published-journal'), ctypes.byref(result))
 else:
     error, _ = call(journal, 10, 6, handles[0], handles[1], buffer, 123)
 assert error == 12, error
@@ -903,6 +1450,179 @@ runtime.gubid_positioned_file_cleanup()
         modified = database_header(123, 3) + b"".join(changed_pages)
         journal_bytes = journal_image(123, 3, 456, [(1, old_pages[0]), (2, old_pages[1])])
         _, buffer = self.call(6, 10, PAGE_SIZE)
+        growth_journal = journal_image(123, 3, 456,
+                                       [(0, database_header(123, 3)), (1, old_pages[0]), (2, old_pages[1])])
+        for mode in ("write-2", "write-5", "write-9", "crash-1", "crash-4", "crash-9",
+                     "trunc", "trunccrash", "sync", "synccrash"):
+            with self.subTest(header_growth=mode):
+                db_path.write_bytes(bytes(PAGE_SIZE) + b"".join(changed_pages) + b"partial-growth")
+                journal_path.write_bytes(growth_journal)
+                result = subprocess.run(
+                    [sys.executable, "-c", child, str(fault_dir), runtime_name,
+                     Path(self.runtimes[3]._name).name, Path(self.page._name).name,
+                     Path(self.library._name).name, str(db_path), str(journal_path), f"growth-{mode}"],
+                    capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 92 if "crash" in mode else 0, result.stderr)
+                self.assertEqual(journal_path.read_bytes(), growth_journal)
+                database, source = self.open_file(db_path, 1), self.open_file(journal_path, 1)
+                self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+                self.assertEqual(self.call(6, 8, source, 2)[0], 0)
+                self.assertEqual(self.call(10, 15, database, source, buffer, 123), (0, 0))
+                self.assertEqual(self.call(6, 2, source)[0], 0)
+                self.assertEqual(self.call(6, 2, database)[0], 0)
+                self.assertEqual(db_path.read_bytes(), original)
+                self.assertEqual(journal_path.read_bytes(), growth_journal)
+        published = self.root / "published-journal"
+        committed_growth = database_header(123, 4) + b"".join(changed_pages) + bytes([99]) * PAGE_SIZE
+        open_recover = self.library.gubid_lib_10_fn_13
+        open_recover.argtypes = [Value, ctypes.c_int64, ctypes.c_int64, Value, Value, Value,
+                                 ctypes.POINTER(ctypes.c_int64)]
+        open_recover.restype = ctypes.c_int64
+        for mode, journal_exists, final in (
+            ("write-2", False, original), ("crash-4", False, original), ("sync-1", False, original),
+            ("link", False, original), ("linkcrash", True, original), ("unlink-1", True, original),
+            ("sync-2", False, original), ("sync-3", True, original),
+            ("write-33", True, original), ("write-36", True, original),
+            ("crash-37", True, original), ("crash-45", True, original),
+            ("sync-4", True, original), ("synccrash-4", True, original),
+            ("unlink-2", True, original), ("unlinkcrash-2", False, committed_growth),
+            ("sync-5", False, committed_growth), ("synccrash-5", False, committed_growth),
+        ):
+            with self.subTest(growth_commit=mode):
+                db_path.write_bytes(original)
+                journal_path.write_bytes(b"")
+                if published.exists():
+                    published.unlink()
+                result = subprocess.run(
+                    [sys.executable, "-c", child, str(fault_dir), runtime_name,
+                     Path(self.runtimes[3]._name).name, Path(self.page._name).name,
+                     Path(self.library._name).name, str(db_path), str(journal_path), f"growthcommit-{mode}"],
+                    capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 92 if "crash" in mode else 0, result.stderr)
+                self.assertEqual(published.exists(), journal_exists)
+                if journal_exists:
+                    self.assertEqual(published.read_bytes(), growth_journal)
+                    database = ctypes.c_int64(-1)
+                    self.assertEqual(open_recover(value(str(db_path).encode()), buffer, 123,
+                                                  value(str(self.root).encode()), value(db_path.name.encode()),
+                                                  value(published.name.encode()), ctypes.byref(database)), 0)
+                    self.assertEqual(self.call(6, 2, database.value)[0], 0)
+                self.assertEqual(db_path.read_bytes(), final)
+                self.assertFalse(published.exists())
+        for write_number in range(1, 49):
+            with self.subTest(growth_commit_crash_write=write_number):
+                db_path.write_bytes(original)
+                journal_path.write_bytes(b"")
+                result = subprocess.run(
+                    [sys.executable, "-c", child, str(fault_dir), runtime_name,
+                     Path(self.runtimes[3]._name).name, Path(self.page._name).name,
+                     Path(self.library._name).name, str(db_path), str(journal_path),
+                     f"growthcommit-crash-{write_number}"],
+                    capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 92, result.stderr)
+                self.assertEqual(published.exists(), write_number > 32)
+                if published.exists():
+                    self.assertEqual(published.read_bytes(), growth_journal)
+                    database = ctypes.c_int64(-1)
+                    self.assertEqual(open_recover(value(str(db_path).encode()), buffer, 123,
+                                                  value(str(self.root).encode()), value(db_path.name.encode()),
+                                                  value(published.name.encode()), ctypes.byref(database)), 0)
+                    self.assertEqual(self.call(6, 2, database.value)[0], 0)
+                self.assertEqual(db_path.read_bytes(), original)
+                self.assertFalse(published.exists())
+        db_path.write_bytes(original)
+        journal_path.write_bytes(b"")
+        for stage in ("growthcommit-crash-45", "autorecover-crash-1",
+                      "autorecover-trunccrash", "autorecover-synccrash-1", "autorecover-unlinkcrash"):
+            source = journal_path if stage.startswith("growthcommit") else published
+            result = subprocess.run(
+                [sys.executable, "-c", child, str(fault_dir), runtime_name,
+                 Path(self.runtimes[3]._name).name, Path(self.page._name).name,
+                 Path(self.library._name).name, str(db_path), str(source), stage],
+                capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 92, result.stderr)
+            if stage != "autorecover-unlinkcrash":
+                self.assertEqual(published.read_bytes(), growth_journal)
+        self.assertFalse(published.exists())
+        database = ctypes.c_int64(-1)
+        self.assertEqual(open_recover(value(str(db_path).encode()), buffer, 123,
+                                      value(str(self.root).encode()), value(db_path.name.encode()),
+                                      value(published.name.encode()), ctypes.byref(database)), 0)
+        self.assertEqual(self.call(6, 2, database.value)[0], 0)
+        self.assertEqual(db_path.read_bytes(), original)
+        committed_shrink = database_header(123, 2) + changed_pages[0]
+        for mode, journal_exists, final in (
+            ("write-2", False, original), ("sync-1", False, original), ("sync-2", False, original),
+            ("link", False, original), ("linkcrash", True, original), ("unlink-1", True, original),
+            ("sync-3", True, original), ("write-33", True, original), ("write-37", True, original),
+            ("trunc", True, original), ("trunccrash", True, original), ("sync-4", True, original),
+            ("synccrash-4", True, original), ("unlink-2", True, original),
+            ("unlinkcrash-2", False, committed_shrink), ("sync-5", False, committed_shrink),
+            ("synccrash-5", False, committed_shrink),
+        ):
+            with self.subTest(shrink_commit=mode):
+                db_path.write_bytes(original)
+                journal_path.write_bytes(b"")
+                if published.exists():
+                    published.unlink()
+                result = subprocess.run(
+                    [sys.executable, "-c", child, str(fault_dir), runtime_name,
+                     Path(self.runtimes[3]._name).name, Path(self.page._name).name,
+                     Path(self.library._name).name, str(db_path), str(journal_path), f"shrinkcommit-{mode}"],
+                    capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 92 if "crash" in mode else 0, result.stderr)
+                self.assertEqual(published.exists(), journal_exists)
+                if journal_exists:
+                    self.assertEqual(published.read_bytes(), growth_journal)
+                    database = ctypes.c_int64(-1)
+                    self.assertEqual(open_recover(value(str(db_path).encode()), buffer, 123,
+                                                  value(str(self.root).encode()), value(db_path.name.encode()),
+                                                  value(published.name.encode()), ctypes.byref(database)), 0)
+                    self.assertEqual(self.call(6, 2, database.value)[0], 0)
+                self.assertEqual(db_path.read_bytes(), final)
+                self.assertFalse(published.exists())
+        for write_number in range(1, 41):
+            with self.subTest(shrink_commit_crash_write=write_number):
+                db_path.write_bytes(original)
+                journal_path.write_bytes(b"")
+                result = subprocess.run(
+                    [sys.executable, "-c", child, str(fault_dir), runtime_name,
+                     Path(self.runtimes[3]._name).name, Path(self.page._name).name,
+                     Path(self.library._name).name, str(db_path), str(journal_path),
+                     f"shrinkcommit-crash-{write_number}"],
+                    capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 92, result.stderr)
+                self.assertEqual(published.exists(), write_number > 32)
+                if published.exists():
+                    self.assertEqual(published.read_bytes(), growth_journal)
+                    database = ctypes.c_int64(-1)
+                    self.assertEqual(open_recover(value(str(db_path).encode()), buffer, 123,
+                                                  value(str(self.root).encode()), value(db_path.name.encode()),
+                                                  value(published.name.encode()), ctypes.byref(database)), 0)
+                    self.assertEqual(self.call(6, 2, database.value)[0], 0)
+                self.assertEqual(db_path.read_bytes(), original)
+                self.assertFalse(published.exists())
+        db_path.write_bytes(original)
+        journal_path.write_bytes(b"")
+        for stage in ("shrinkcommit-trunccrash", "autorecover-crash-1", "autorecover-crash-5",
+                      "autorecover-crash-9", "autorecover-trunccrash", "autorecover-synccrash-1",
+                      "autorecover-unlinkcrash"):
+            source = journal_path if stage.startswith("shrinkcommit") else published
+            result = subprocess.run(
+                [sys.executable, "-c", child, str(fault_dir), runtime_name,
+                 Path(self.runtimes[3]._name).name, Path(self.page._name).name,
+                 Path(self.library._name).name, str(db_path), str(source), stage],
+                capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 92, result.stderr)
+            if stage != "autorecover-unlinkcrash":
+                self.assertEqual(published.read_bytes(), growth_journal)
+        self.assertFalse(published.exists())
+        database = ctypes.c_int64(-1)
+        self.assertEqual(open_recover(value(str(db_path).encode()), buffer, 123,
+                                      value(str(self.root).encode()), value(db_path.name.encode()),
+                                      value(published.name.encode()), ctypes.byref(database)), 0)
+        self.assertEqual(self.call(6, 2, database.value)[0], 0)
+        self.assertEqual(db_path.read_bytes(), original)
         for mode in ("write", "crash", "sync"):
             with self.subTest(mode=mode):
                 db_path.write_bytes(modified)
@@ -1283,6 +2003,154 @@ runtime.gubid_positioned_file_cleanup()
                     self.assertFalse(temporary.exists())
                     self.assertFalse(published.exists())
 
+    def test_gubid_growth_commit_static_and_shared(self):
+        graph = GraphBuilder(self.root / "growth-consumer.sqlite")
+        db_path, temporary, published = (self.root / name for name in
+                                          ("growth-consumer-db", "growth-consumer-temp", "growth-consumer-journal"))
+        original_page = bytes([31]) * PAGE_SIZE
+        original = database_header(123, 2) + original_page
+        edges, statements = [], []
+
+        def integer(number):
+            return graph.new(NodeKind.INTEGER_CONSTANT, number)
+
+        def text(string):
+            return graph.new(NodeKind.TEXT_CONSTANT, string)
+
+        def local(expression):
+            variable, declaration = graph.new(NodeKind.VARIABLE), graph.new(NodeKind.VARIABLE_DEFINITION)
+            edges.extend([(variable, BUILTINS["int64_type"], 2, 0), (declaration, variable, 1, 0),
+                          (declaration, expression, 1, 1)])
+            statements.append(declaration)
+            def reference():
+                node = graph.new(NodeKind.VARIABLE_VALUE)
+                edges.append((node, variable, 2, 0))
+                return node
+            return reference
+
+        dependency = json.loads(self.manifests["static"].read_text(encoding="utf-8"))["dependencies"]
+        page_manifest = next((self.manifests["static"].parent / path).resolve() for path in dependency
+                             if json.loads((self.manifests["static"].parent / path).read_text(
+                                 encoding="utf-8"))["library_id"] == 9)
+        db = local(graph.call(1, [text(str(db_path)), integer(1)], library_id=6))
+        journal = local(graph.call(1, [text(str(temporary)), integer(1)], library_id=6))
+        buffer = local(graph.call(10, [integer(PAGE_SIZE)], library_id=6))
+        indexes = local(graph.call(10, [integer(8)], library_id=6))
+        replacement = local(graph.call(10, [integer(PAGE_SIZE * 2)], library_id=6))
+        statements.extend([graph.call(8, [db(), integer(2)], library_id=6),
+                           graph.call(8, [journal(), integer(2)], library_id=6),
+                           graph.call(10, [buffer(), integer(123), integer(3)], library_id=9,
+                                      manifest=page_manifest),
+                           graph.call(15, [buffer(), integer(0), replacement(), integer(0), integer(PAGE_SIZE)],
+                                      library_id=6),
+                           graph.call(14, [replacement(), integer(PAGE_SIZE), integer(PAGE_SIZE), integer(77)],
+                                      library_id=6)])
+        operation = graph.call(18, [db(), journal(), buffer(), integer(123), integer(456), indexes(),
+                                    replacement(), integer(3), text(str(self.root)), text(db_path.name),
+                                    text(temporary.name), text(published.name)],
+                               library_id=10, manifest=self.manifests["static"])
+        graph.entry(operation)
+        base = RESERVED_NODE_ID_MAX + 1
+        with closing(sqlite3.connect(graph.path)) as connection, connection:
+            connection.execute("UPDATE edges SET position = ? WHERE source_id = ? AND target_id = ?",
+                               (len(statements), base + 5, base + 11))
+            edges.extend((base + 5, statement, 1, index) for index, statement in enumerate(statements))
+            connection.executemany("INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                                   edges)
+        for linkage in ("static", "shared"):
+            with self.subTest(linkage=linkage):
+                db_path.write_bytes(original)
+                temporary.write_bytes(b"")
+                if published.exists():
+                    published.unlink()
+                _, executable = build(graph.path, f"growth-consumer-{linkage}", cc=CC, ar=AR,
+                                      output_root=self.root / "growth-consumer-build",
+                                      libraries=[self.manifests[linkage]], linkage=linkage)
+                result = subprocess.run([str(executable)], capture_output=True, text=True)
+                if os.name == "nt":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(db_path.read_bytes(), original)
+                    self.assertTrue(temporary.exists())
+                else:
+                    self.assertEqual((result.returncode, result.stdout), (0, "0\n"), result.stderr)
+                    self.assertEqual(db_path.read_bytes(),
+                                     database_header(123, 3) + original_page + bytes([77]) * PAGE_SIZE)
+                    self.assertFalse(temporary.exists())
+                self.assertFalse(published.exists())
+
+    def test_gubid_shrink_commit_static_and_shared(self):
+        graph = GraphBuilder(self.root / "shrink-consumer.sqlite")
+        db_path, temporary, published = (self.root / name for name in
+                                          ("shrink-consumer-db", "shrink-consumer-temp", "shrink-consumer-journal"))
+        original_page, removed_page = bytes([31]) * PAGE_SIZE, bytes([42]) * PAGE_SIZE
+        original = database_header(123, 3) + original_page + removed_page
+        edges, statements = [], []
+
+        def integer(number):
+            return graph.new(NodeKind.INTEGER_CONSTANT, number)
+
+        def text(string):
+            return graph.new(NodeKind.TEXT_CONSTANT, string)
+
+        def local(expression):
+            variable, declaration = graph.new(NodeKind.VARIABLE), graph.new(NodeKind.VARIABLE_DEFINITION)
+            edges.extend([(variable, BUILTINS["int64_type"], 2, 0), (declaration, variable, 1, 0),
+                          (declaration, expression, 1, 1)])
+            statements.append(declaration)
+            def reference():
+                node = graph.new(NodeKind.VARIABLE_VALUE)
+                edges.append((node, variable, 2, 0))
+                return node
+            return reference
+
+        dependency = json.loads(self.manifests["static"].read_text(encoding="utf-8"))["dependencies"]
+        page_manifest = next((self.manifests["static"].parent / path).resolve() for path in dependency
+                             if json.loads((self.manifests["static"].parent / path).read_text(
+                                 encoding="utf-8"))["library_id"] == 9)
+        db = local(graph.call(1, [text(str(db_path)), integer(1)], library_id=6))
+        journal = local(graph.call(1, [text(str(temporary)), integer(1)], library_id=6))
+        buffer = local(graph.call(10, [integer(PAGE_SIZE)], library_id=6))
+        indexes = local(graph.call(10, [integer(16)], library_id=6))
+        replacement = local(graph.call(10, [integer(PAGE_SIZE)], library_id=6))
+        statements.extend([graph.call(8, [db(), integer(2)], library_id=6),
+                           graph.call(8, [journal(), integer(2)], library_id=6),
+                           graph.call(13, [indexes(), integer(8), integer(2)], library_id=6),
+                           graph.call(10, [buffer(), integer(123), integer(2)], library_id=9,
+                                      manifest=page_manifest),
+                           graph.call(15, [buffer(), integer(0), replacement(), integer(0), integer(PAGE_SIZE)],
+                                      library_id=6)])
+        operation = graph.call(19, [db(), journal(), buffer(), integer(123), integer(456), indexes(),
+                                    replacement(), integer(2), text(str(self.root)), text(db_path.name),
+                                    text(temporary.name), text(published.name)],
+                               library_id=10, manifest=self.manifests["static"])
+        graph.entry(operation)
+        base = RESERVED_NODE_ID_MAX + 1
+        with closing(sqlite3.connect(graph.path)) as connection, connection:
+            connection.execute("UPDATE edges SET position = ? WHERE source_id = ? AND target_id = ?",
+                               (len(statements), base + 5, base + 11))
+            edges.extend((base + 5, statement, 1, index) for index, statement in enumerate(statements))
+            connection.executemany("INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                                   edges)
+        for linkage in ("static", "shared"):
+            with self.subTest(linkage=linkage):
+                db_path.write_bytes(original)
+                temporary.write_bytes(b"")
+                if published.exists():
+                    published.unlink()
+                _, executable = build(graph.path, f"shrink-consumer-{linkage}", cc=CC, ar=AR,
+                                      output_root=self.root / "shrink-consumer-build",
+                                      libraries=[self.manifests[linkage]], linkage=linkage)
+                result = subprocess.run([str(executable)], capture_output=True, text=True)
+                if os.name == "nt":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(db_path.read_bytes(), original)
+                    self.assertTrue(temporary.exists())
+                else:
+                    self.assertEqual((result.returncode, result.stdout), (0, "0\n"), result.stderr)
+                    self.assertEqual(db_path.read_bytes(), database_header(123, 2) + original_page)
+                    self.assertFalse(temporary.exists())
+                self.assertFalse(published.exists())
+
     def test_gubid_recovery_on_open_static_and_shared(self):
         graph = GraphBuilder(self.root / "open-consumer.sqlite")
         db_path, journal_path = self.root / "open-consumer-db", self.root / "open-consumer-journal"
@@ -1356,6 +2224,40 @@ runtime.gubid_positioned_file_cleanup()
                     self.assertEqual((result.returncode, result.stdout), (0, "2\n"), result.stderr)
                     self.assertEqual(db_path.read_bytes(), header + original_page)
                     self.assertFalse(journal_path.exists())
+
+    def test_gubid_header_preimage_validation_static_and_shared(self):
+        graph = GraphBuilder(self.root / "header-preimage-consumer.sqlite")
+        journal_path = self.root / "header-preimage-consumer-journal"
+        image = journal_image(123, 3, 456, [(0, database_header(123, 3))])
+        journal_path.write_bytes(image)
+        path = graph.new(NodeKind.TEXT_CONSTANT, str(journal_path))
+        mode = graph.new(NodeKind.INTEGER_CONSTANT, 1)
+        opened = graph.call(1, [path, mode], library_id=6)
+        variable, declaration = graph.new(NodeKind.VARIABLE), graph.new(NodeKind.VARIABLE_DEFINITION)
+        lock_ref, validate_ref = graph.new(NodeKind.VARIABLE_VALUE), graph.new(NodeKind.VARIABLE_VALUE)
+        lock = graph.call(8, [lock_ref, graph.new(NodeKind.INTEGER_CONSTANT, 2)], library_id=6)
+        buffer = graph.call(10, [graph.new(NodeKind.INTEGER_CONSTANT, PAGE_SIZE)], library_id=6)
+        operation = graph.call(14, [validate_ref, buffer, graph.new(NodeKind.INTEGER_CONSTANT, 123)],
+                               library_id=10, manifest=self.manifests["static"])
+        graph.entry(operation)
+        base = RESERVED_NODE_ID_MAX + 1
+        with closing(sqlite3.connect(graph.path)) as connection, connection:
+            connection.execute("UPDATE edges SET position = 2 WHERE source_id = ? AND target_id = ?",
+                               (base + 5, base + 11))
+            connection.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                [(variable, BUILTINS["int64_type"], 2, 0), (declaration, variable, 1, 0),
+                 (declaration, opened, 1, 1), (lock_ref, variable, 2, 0), (validate_ref, variable, 2, 0),
+                 (base + 5, declaration, 1, 0), (base + 5, lock, 1, 1)],
+            )
+        for linkage in ("static", "shared"):
+            with self.subTest(linkage=linkage):
+                _, executable = build(graph.path, f"header-preimage-{linkage}", cc=CC, ar=AR,
+                                      output_root=self.root / "header-preimage-consumer-build",
+                                      libraries=[self.manifests[linkage]], linkage=linkage)
+                result = subprocess.run([str(executable)], capture_output=True, text=True)
+                self.assertEqual((result.returncode, result.stdout), (0, "3\n"), result.stderr)
+                self.assertEqual(journal_path.read_bytes(), image)
 
     @unittest.skipUnless(MINGW and MINGW_AR, "Windows cross-toolchain required")
     def test_journal_and_page_libraries_cross_compile(self):

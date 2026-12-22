@@ -67,8 +67,8 @@
     {"id": "int64-vector", "label": "GUBID-authored experimental int64 vectors", "status": "prototype", "source": "Human-AI/MemoryArchitecture.md#experimental-gubid-int64-vectors"},
     {"id": "page-io", "label": "GUBID-authored experimental fixed-page I/O", "status": "prototype", "source": "Human-AI/FileIO.md#experimental-gubid-page-io"},
     {"id": "page-header", "label": "Experimental checksummed page header", "status": "prototype", "source": "Human-AI/FileIO.md#experimental-gubid-page-io"},
-    {"id": "journal-replay", "label": "Experimental fixed-page commit and open-lock journal recovery", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-journal-preparation-validation-and-limited-replay"},
-    {"id": "graph-edit", "label": "Atomic ID-based graph editing and function inspection", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"}
+    {"id": "journal-replay", "label": "Experimental fixed-page and resize commits with open-lock recovery", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-journal-preparation-validation-and-limited-replay"},
+    {"id": "graph-edit", "label": "Atomic ID-based graph editing with variable builders and function inspection", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"}
   ],
   "edges": [
     {"from": "language", "relation": "represented_by", "to": "code-tables"},

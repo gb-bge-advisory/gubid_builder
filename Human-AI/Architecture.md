@@ -142,10 +142,10 @@ or a transaction-local `as` alias for an automatically allocated ID. Optional
 fields are `intention`, `activated` and `value` for a typed constant.
 `edge` operations require `source`, `target`, numeric `kind` (1 containment,
 2 reference), and signed int64 `position`; source 0 denotes the virtual root.
-Node references may use numeric IDs or aliases, even before their `node`,
-`call` or `local` operation. Aliases are temporary batch references, not program identifiers.
-`node`, `call` and `local` nodes are created before other operations, which then
-execute in order.
+Node references may use numeric IDs or aliases, even before their creating
+operation. Aliases are temporary batch references, not program identifiers.
+Nodes from `node`, `call`, `local`, `local_ref` and `assign` are created
+before other operations, which then execute in order.
 The response contains the allocated node and edge IDs.
 
 `{"op":"shift_edges","source":1000001,"start":5,"delta":10}`
@@ -184,6 +184,20 @@ Both are batch-local aliases. `type`, `initial` and `block` accept numeric
 IDs or aliases. The block position must be free; `shift_edges` can make room.
 This only builds graph structure; request semantic validation to check the
 initializer's type and lexical scope for the supported compiler subset.
+
+`local_ref` creates an additional variable-value node, and `assign` builds and
+attaches an assignment statement. Both accept forward aliases for `variable`;
+the target must be an existing or batch-created variable. Assignment values
+and blocks accept numeric IDs or aliases. For example:
+
+```json
+{"op":"local_ref", "as":"later_value", "variable":"buffer"}
+{"op":"assign", "as":"update", "variable":"buffer",
+ "value":"new_value", "block":"body", "position":1}
+```
+
+Each reference is a separate node. These operations validate structure, not
+types or scope; use `semantic: true` when the compiler subset supports them.
 
 Other operations are `remove_edge` with an edge `id`; `intention` and
 `constant` with `node` and `value`; and `entry` with a node or null. Reserved

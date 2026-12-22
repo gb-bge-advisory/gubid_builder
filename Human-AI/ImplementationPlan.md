@@ -43,9 +43,9 @@
   validates journal metadata, preimages and completion footers, and replays
   only locked, fixed-length non-header pages. It can publish a prepared
   journal alongside the checked locked database on POSIX. It also offers
-  experimental fixed-length non-header page commit and recovery, including
-  discovery and an open-lock-recover operation with failure cleanup; database
-  growth and general transactions remain future work.
+  experimental fixed-page commit, header replacement, contiguous growth and
+  shrinkage, with checked recovery, discovery and open-lock-recover failure cleanup.
+  This is not a general pager or transaction manager.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.
@@ -58,8 +58,9 @@
   library metadata; GUBID-built libraries embed reachable public-function
   graphs. See `Intentions.md` for disclosure, native-library and dependency limits.
 - `function-inspect` summarizes reachable local call graphs and `graph-apply`
-  applies structurally checked edits atomically, including a call builder,
-  and initialized-local builder, optionally checking the executable compiler subset. See `Architecture.md`;
+  applies structurally checked edits atomically, including call, initialized
+  local, variable-reference and assignment builders, optionally checking the
+  executable compiler subset. See `Architecture.md`;
   additional higher-level builders and complete semantic validation remain future work.
 
 ## Proposed next steps
