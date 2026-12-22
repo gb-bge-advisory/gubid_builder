@@ -109,8 +109,9 @@
   Inline and new overflow puts can automatically split by reusing a free leaf page, and
   adjacent leaves can be merged and reclaimed, including automatic
   fitting-neighbor selection after inline deletion. Caller-planned file
-  growth and shrinkage can be validated and journaled with one bitmap;
-  automatic file resizing remains open.
+  growth and shrinkage can be validated and journaled with one bitmap.
+  A bounded planner stages growth as free pages when the bitmap reaches the
+  old file end; automatic insert retry and general resizing remain open.
   General allocation, scalable reclamation
   and general overflow-value replacement remain open.
 - Experimental source library 25 implements validated single-page allocation

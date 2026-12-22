@@ -557,7 +557,18 @@ reference changes, provide the header and appended images, and maintain the
 lock. Appended free pages can be marked free in the staged bitmap; allocated
 pages must be owned by the resulting tree. Shrinkage rejects staged tail
 pages and references into the removed tail. These are bounded, caller-planned
-resizes, not automatic growth or general multi-bitmap allocation.
+resizes, not automatic growth on insert or general multi-bitmap allocation.
+Operation 57 prepares a restricted growth transaction. It takes a write set,
+new page count, replacement-images buffer, root, leaf, overflow, old-size
+ownership, new-size ownership, bitmap page ID and bitmap work buffer. The
+validated bitmap range must end at the old file end and be large enough for
+the proposed extension. It stages a resized bitmap with all appended pages
+free, initializes the new header and zero-filled appended images, validates
+the resulting tree, and returns the number of appended pages. The replacement
+buffer must hold one header, every resulting staged page and every appended
+page; commit it with operation 54. On error the write set is unchanged, but
+the replacement and work buffers may change. It does not automatically retry
+an insert, commit the transaction or extend beyond one bitmap's capacity.
 
 The original verifier and editing operations accept neither free pages nor other trees in the same file. They
 does not allocate from free pages, efficiently reclaim arbitrary chains or automatically integrate

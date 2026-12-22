@@ -24,13 +24,13 @@ def build():
         g.native[(6, operation)] = function, definitions
     imports = {}
     for library, operations in (
-        (9, ((11, 1), (12, 1), (14, 2), (15, 3))), (11, ((6, 1), (9, 1))),
+        (9, ((10, 3), (11, 1), (12, 1), (14, 2), (15, 3))), (11, ((6, 1), (9, 1))),
         (13, ((1, 1), (2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2), (9, 2), (11, 4), (12, 3))),
         (14, ((2, 1), (3, 2), (6, 4), (7, 2), (8, 3))),
         (18, ((3, 1), (4, 3), (5, 3), (6, 2), (8, 1), (9, 1), (12, 3), (13, 4))),
         (20, ((1, 5), (2, 1), (3, 1), (5, 2))), (21, ((5, 5),)), (22, ((2, 5),)),
         (23, ((1, 4), (2, 3), (3, 1), (4, 1), (5, 1), (6, 5), (10, 4), (11, 6))),
-        (25, ((2, 1),)),
+        (25, ((2, 1), (4, 2), (8, 2))),
         (26, ((1, 7), (2, 4))),
     ):
         for operation, count in operations:
@@ -2175,6 +2175,56 @@ def build():
     g.function(56, ("int64",) * 13 + ("text",) * 4, "int64",
                "Validate and commit shrinkage of a tagged tree with one allocation bitmap.",
                lambda block, args: commit_bitmap_resize(block, args, False))
+
+    def prepare_bitmap_growth(block, args):
+        s = Steps(block)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        state = s.declare(c(0), "Keep the write set and all work buffers isolated.")
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in (2, 3, 4, 5, 6, 7, 9)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        s.edge(g.call(bitmap_verify_fn, bitmap_verify_args,
+                      (a(args, 0), *(a(args, i) for i in (3, 4, 5, 6, 8, 9)))))
+        old_pages = s.declare(call(11, 6, v(cache)), "Count the existing pages.")
+        s.require(op("less", v(old_pages), a(args, 1)), state, "bounds_exception")
+        s.require(le(a(args, 1), c(MAX_PAGES)), state, "bounds_exception")
+        base = s.declare(call(9, 14, a(args, 9), c(8)), "Read the bitmap range start.")
+        count = s.declare(call(9, 14, a(args, 9), c(16)), "Read the bitmap range length.")
+        s.require(eq(op("add", v(base), v(count)), v(old_pages)), state, "bounds_exception")
+        staged = s.declare(call(18, 3, a(args, 0)), "Count staged existing pages.")
+        present = s.declare(call(18, 4, a(args, 0), a(args, 8), a(args, 9)),
+                            "Determine whether the bitmap is already staged.")
+        delta = s.declare(op("subtract", a(args, 1), v(old_pages)), "Count appended free pages.")
+        images = s.declare(op("add", op("add", v(staged), op("subtract", c(2), v(present))), v(delta)),
+                           "Count the header, staged and appended images.")
+        s.require(le(v(images), c(MAX_PAGES)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 2)), op("multiply", v(images), c(PAGE_SIZE))),
+                  state, "bounds_exception")
+        size = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the write set.")
+        backup = s.declare(g.native_call(6, 10, v(size)), "Allocate a private working copy.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(size)))
+        body.edge(call(25, 8, a(args, 9), op("subtract", a(args, 1), v(base))))
+        page = body.declare(v(old_pages), "Release every newly added bitmap entry.")
+        loop = body.loop(op("less", v(page), a(args, 1)))
+        loop.edge(call(25, 4, a(args, 9), v(page)))
+        loop.edge(g.assign(page, op("add", v(page), c(1))))
+        body.edge(call(18, 5, v(backup), a(args, 8), a(args, 9)))
+        body.edge(g.native_call(6, 14, a(args, 2), c(0), op("multiply", v(images), c(PAGE_SIZE)), c(0)))
+        body.edge(call(9, 10, a(args, 3), call(11, 9, v(cache)), a(args, 1)))
+        body.edge(g.native_call(6, 15, a(args, 3), c(0), a(args, 2), c(0), c(PAGE_SIZE)))
+        body.edge(g.call(bitmap_growth_fn, bitmap_growth_args,
+                         (v(backup), a(args, 1), a(args, 2), *(a(args, i) for i in (3, 4, 5, 7, 8, 9)))))
+        body.edge(g.native_call(6, 15, v(backup), c(0), a(args, 0), c(0), v(size)))
+        cleanup.edge(g.native_call(6, 17, v(backup)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(delta), s.position
+
+    g.function(57, ("int64",) * 10, "int64",
+               "Prepare staged bitmap growth and zero-filled appended free pages.", prepare_bitmap_growth)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document
