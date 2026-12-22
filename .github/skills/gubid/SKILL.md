@@ -188,7 +188,7 @@ Library 23 encodes tagged inline and overflow references and can validate
 their chain lengths and claim ownership. Existing map/tree APIs still treat
 values as raw bytes.
 Library 24 verifies a dedicated fixed-root tree whose values all use those
-envelopes, accounting for every page, and can stage inline edits and validate
+envelopes, accounting for every page, and can read both value kinds, stage inline edits and validate
 and commit fixed-size changes or growth. It cannot allocate, split, shrink,
 reclaim or edit overflow values; it does not replace library 19's raw-value
 interface.

@@ -88,7 +88,7 @@
   remains open.
 - Experimental source library 24 verifies a restricted fixed-root tree with
   tagged values and unique, fully accounted overflow ownership, including
-  validated journaled growth and fixed-leaf inline edits. Allocation,
+  validated journaled growth, value reads and fixed-leaf inline edits. Allocation,
   splitting, reclamation and overflow-value edits remain open.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;

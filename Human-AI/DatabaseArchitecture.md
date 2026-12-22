@@ -235,6 +235,11 @@ root/leaf/overflow/ownership buffers and the four journal path arguments; it
 validates the full tree before a fixed-size journal commit. All input and work
 buffers for these operations must be distinct. Work buffers can change on
 failure; failed inline edits leave the write set unchanged.
+Operation 6 takes the write set, key and four root/leaf/overflow/ownership
+buffers and returns the logical value length. Operation 7 additionally takes
+a distinct destination and offset and reads either inline bytes or the
+staged/original overflow chain. Both validate the whole tree first; an absent
+key fails. A later chain-read failure can partially modify the destination.
 
 This verifier accepts neither free pages nor other trees in the same file. It
 does not allocate, split, shrink, reclaim or automatically integrate

@@ -22,7 +22,7 @@ def build():
         (9, ((11, 1), (12, 1), (14, 2))), (11, ((6, 1), (9, 1))),
         (13, ((1, 1), (2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2))),
         (14, ((2, 1), (3, 2))), (18, ((3, 1), (4, 3), (5, 3), (9, 1))),
-        (23, ((1, 4), (3, 1), (10, 4), (11, 6))),
+        (21, ((5, 5),)), (23, ((1, 4), (3, 1), (4, 1), (5, 1), (6, 5), (10, 4), (11, 6))),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -263,6 +263,41 @@ def build():
 
     g.function(5, ("int64",) * 10 + ("text",) * 4, "int64",
                "Validate and commit a fixed-size tree with overflow values.", commit_fixed)
+
+    def get_value(block, args, copy):
+        s = Steps(block)
+        if copy:
+            cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+            state = s.declare(c(0), "Keep the destination isolated from all borrowed buffers.")
+            for other in (a(args, 0), v(cache), *(a(args, index) for index in range(2, 6))):
+                s.require(different(a(args, 6), other), state, "bounds_exception")
+        s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(2, 6)))))
+        child = s.declare(call(14, 3, a(args, 2), a(args, 1)), "Locate the target leaf.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 3)))
+        envelope_size = s.declare(call(13, 3, a(args, 3), a(args, 1)), "Measure the stored envelope.")
+        envelope = s.declare(g.native_call(6, 10, v(envelope_size)), "Allocate the exact envelope buffer.")
+        result = s.declare(c(0), "Return the decoded value length.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(call(13, 4, a(args, 3), a(args, 1), v(envelope), c(0)))
+        body.edge(g.assign(result, call(23, 4, v(envelope))))
+        if copy:
+            kind = body.declare(call(23, 3, v(envelope)), "Choose inline or overflow reading.")
+            inline, external = body.branch(eq(v(kind), c(0)))
+            inline.edge(call(23, 6, v(envelope), c(0), a(args, 6), a(args, 7), v(result)))
+            first = external.declare(call(23, 5, v(envelope)), "Read the first overflow page.")
+            actual = external.declare(call(21, 5, a(args, 0), v(first), a(args, 4), a(args, 6), a(args, 7)),
+                                      "Read the staged overflow chain.")
+            external.require(eq(v(actual), v(result)), result, "binary_format_exception")
+        cleanup.edge(g.native_call(6, 17, v(envelope)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(result), s.position
+
+    g.function(6, ("int64",) * 6, "int64", "Return the length of a tagged tree value.",
+               lambda block, args: get_value(block, args, False))
+    g.function(7, ("int64",) * 8, "int64", "Read an inline or overflow tree value.",
+               lambda block, args: get_value(block, args, True))
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document
