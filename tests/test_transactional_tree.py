@@ -500,6 +500,23 @@ class TransactionalTreeTests(unittest.TestCase):
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, database)[0], 0)
 
+    def test_automatic_delete_tries_left_when_right_does_not_fit(self):
+        database, cache, write_set, source, scratch, _ = self.setup_three_leaf_tree((2, 3, 4))
+        root, left, right, tail, merged = (self.buffer() for _ in range(5))
+        for key, size in ((1, 1000), (51, 1500), (99, 2800), (52, 0)):
+            self.write(source, b"x" * size)
+            self.assertEqual(self.call(19, 4, write_set, key, source, 0, size, root, left, scratch)[0], 0)
+        self.assertEqual(self.call(19, 17, write_set, 52, 52, root, left, right), (0, 0))
+        self.assertEqual(self.call(19, 17, write_set, 50, 52, root, left, right), (0, 1))
+        self.assertEqual(self.call(19, 21, write_set, 52, root, left, right, tail, merged), (0, 2))
+        _, count = self.call(18, 3, write_set)
+        replacements = self.buffer((count + 1) * PAGE_SIZE)
+        self.write(replacements, header(123, 4))
+        self.assertEqual(self.call(19, 10, write_set, 4, root, left, replacements), (0, 3))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, database)[0], 0)
+
     def test_commit_validated_split_and_merge(self):
         database, cache, write_set, root, leaf, destination, scratch, indexes, replacements = self.stage_split()
         original = self.read_locked(database)

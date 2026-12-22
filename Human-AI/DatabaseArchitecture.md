@@ -767,9 +767,8 @@ It allocates temporary batch buffers as well as the write-set copy used by
 library 18. The resulting staged tree describes a smaller file and must be
 completed using the resize verifier and shrink commit. All work buffers must
 be distinct; failures may modify them without changing the set.
-Operation 21 chooses the right neighbor if present, otherwise the left. It
-merges that pair only when it fits after deletion; it does not try the other
-neighbor if the chosen pair does not fit. A result of 2 requires the shrink
+Operation 21 tries the right neighbor first, then the left if necessary, and
+merges the first pair that fits after deletion. A result of 2 requires the shrink
 commit workflow; 0 or 1 requires no resize. Buffers not used on the selected
 path are not validated.
 

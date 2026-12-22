@@ -674,6 +674,13 @@ def build():
                                            (a(args, 0), v(range_key), a(args, 1), a(args, 2),
                                             a(args, 3), a(args, 4))),
                                     "Check the selected adjacent pair after deletion.")
+        too_large, _ = has_neighbor.branch(eq(v(fits), c(0)))
+        has_left, _ = too_large.branch(op("less", c(0), v(index)))
+        has_right, _ = has_left.branch(op("less", op("add", v(index), c(1)), v(count)))
+        has_right.edge(g.assign(range_key, field(a(args, 2), route_entry(op("subtract", v(index), c(1))))))
+        has_right.edge(g.assign(fits, g.call(
+            merge_fits_fn, merge_fits_args,
+            (a(args, 0), v(range_key), a(args, 1), a(args, 2), a(args, 3), a(args, 4)))))
         merge, separate = has_neighbor.branch(eq(v(fits), c(1)))
         merge.edge(g.call(stage_merge_fn, stage_merge_args,
                           (a(args, 0), v(range_key), *(a(args, index) for index in range(2, 7)),

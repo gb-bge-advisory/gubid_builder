@@ -170,7 +170,7 @@ read-your-writes and fixed-leaf batched mutations. It can choose a size-aware
 split pivot, plan split-and-put and validate/commit caller-staged resizes;
 it can atomically stage a split-and-put while returning the appended leaf, or
 stage a merge-and-delete with tail relocation. Automatic put chooses an
-in-place edit or split; automatic delete can merge a fitting neighbor. The
+in-place edit or split; automatic delete checks both neighbors for a fitting merge. The
 caller still commits. General balancing and
 allocation remain open.
 Its commit validates immediately before journal publication; raw write-set
