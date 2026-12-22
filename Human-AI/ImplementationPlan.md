@@ -78,6 +78,9 @@
   It can choose in-place put or split and choose deletion or a fitting
   adjacent merge, atomically stage resizes, and validate and commit them. General balancing
   and general allocation remain open.
+- Experimental source library 20 validates and manipulates checksummed
+  overflow-page fragments. Chain allocation, traversal, transactions and
+  large-value integration remain open.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.

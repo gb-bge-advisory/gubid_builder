@@ -77,6 +77,7 @@
     {"id": "single-tree-coordinator", "label": "Journaled single-tree coordinator with adjacent merge and tail relocation", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-journaled-single-tree-coordinator"},
     {"id": "page-write-set", "label": "Bounded journaled write set with atomic batch edits, growth and shrink", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-bounded-page-write-set"},
     {"id": "transactional-tree", "label": "Write-set-aware fixed-root tree with automatic edits and validated resize", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-write-set-aware-fixed-root-tree"},
+    {"id": "overflow-page", "label": "Checked overflow-page fragments", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-overflow-pages"},
     {"id": "journal-replay", "label": "Experimental fixed-page and resize commits with open-lock recovery", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-journal-preparation-validation-and-limited-replay"},
     {"id": "graph-edit", "label": "Atomic ID-based graph editing and call-argument inspection", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"}
   ],
@@ -186,6 +187,8 @@
     {"from": "transactional-tree", "relation": "depends_on", "to": "page-map"},
     {"from": "transactional-tree", "relation": "depends_on", "to": "routing-page"},
     {"from": "database-engine", "relation": "may_use", "to": "transactional-tree"},
+    {"from": "overflow-page", "relation": "depends_on", "to": "page-io"},
+    {"from": "database-engine", "relation": "may_use", "to": "overflow-page"},
     {"from": "journal-replay", "relation": "depends_on", "to": "page-io"},
     {"from": "database-engine", "relation": "may_use", "to": "journal-replay"},
     {"from": "database-engine", "relation": "may_use", "to": "page-io"},

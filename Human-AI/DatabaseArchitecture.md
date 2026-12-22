@@ -55,8 +55,10 @@ Library 18 stages a bounded set of existing page replacements and can commit
 them with caller-supplied contiguous growth or shrinkage through the journal.
 It is not a general allocator.
 Library 19 provides a validated fixed-root tree view over those staged pages.
+Library 20 defines checked overflow-page fragments; it is not yet connected to
+the tree or an allocator.
 
-**Not implemented:** a general transactional pager, complete database format, typed records, indexes, query
+**Not implemented:** overflow chains and large-value integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
 replacement of the current code database. The layout and algorithms below are
 proposals, not an established file-format specification.
@@ -103,6 +105,37 @@ overflow, checksum algorithm, collation, key encoding and format upgrades by
 prototype measurements and compatibility tests before stabilizing the format.
 The provided LEB128/ZigZag utilities are general-purpose; they do not choose
 the eventual database format.
+
+## Experimental overflow pages
+
+Source library 20 uses library 9 and bundle 7 positioned buffers. Import with
+`gubid stdlib-source DB 20` and build with the matching page-library manifest.
+Each provisional 4096-byte page contains magic `GUBIDO01`, an unsigned
+63-bit little-endian next-page index at byte 8 (zero terminates), payload
+length at byte 16, a zero reserved field at byte 24, up to 4060 payload
+bytes from byte 32, and the library 9 Adler-32 check in the final four bytes.
+The check detects some accidental corruption, not intentional modification.
+
+| ID | Operation | Parameters | Result |
+| --- | --- | --- | --- |
+| 1 | initialize | page, next index, source, source offset, length | 0 |
+| 2 | validate | page | payload length |
+| 3 | next | page | next index or 0 |
+| 4 | read | page, payload offset, destination, destination offset, length | bytes copied |
+| 5 | set next | page, next index | 0 |
+| 6 | capacity | none | 4060 |
+
+Page and source/destination buffers must be distinct; offsets and lengths are
+checked before copying. Initialization validates inputs before modification,
+zeros unused bytes and seals the page. Updating the next index validates and
+reseals it. Input validation failures do not modify the page; discard it after
+any later unexpected failure. Validation checks the checksum, format, length
+and index representation, but cannot establish page ownership, bounds against
+an actual file, termination, or absence of cycles. Empty fragments are allowed.
+This codec does not allocate, traverse or journal chains, and existing maps
+still cannot store overflow values. The format is experimental and may change.
+Linux tests cover boundaries, slices, corruption and Windows cross-compilation;
+native Windows execution remains pending.
 
 For durability, first prototype a rollback journal and single-writer locking;
 compare WAL later when concurrent readers justify its additional recovery and
