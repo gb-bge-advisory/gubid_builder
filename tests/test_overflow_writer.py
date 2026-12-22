@@ -35,19 +35,12 @@ class OverflowWriterTests(unittest.TestCase):
         import_source(22, cls.root / "overflow-writer.sqlite")
         cls.writer_manifests = {}
         for linkage in ("static", "shared"):
-            manifests = cls.all_manifests[linkage]
-            import_source(18, cls.root / f"writer-set-{linkage}.sqlite")
-            _, _, write_artifact, _ = build_library(
-                cls.root / f"writer-set-{linkage}.sqlite", f"writer-set-{linkage}", cc=base.CC, ar=base.AR,
-                output_root=cls.root / "build", linkage=linkage,
-                libraries=[manifests["cache"], manifests["journal"]])
             _, _, artifact, manifest = build_library(
                 cls.root / "overflow-writer.sqlite", f"overflow-writer-{linkage}", cc=base.CC, ar=base.AR,
                 output_root=cls.root / "build", linkage=linkage,
                 libraries=[cls.overflow_manifests[linkage]])
             cls.writer_manifests[linkage] = manifest
             if linkage == "shared":
-                cls.loaded[18] = ctypes.CDLL(str(write_artifact))
                 cls.loaded[22] = ctypes.CDLL(str(artifact))
 
     @classmethod

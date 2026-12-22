@@ -180,7 +180,8 @@ Windows journal publication remains unsupported. See
 Windows journal discovery can detect an absent journal and has native Windows
 tests. Existing journals still fail closed.
 Library 20 provides provisional checksummed overflow-page fragments; library
-21 validates, reads and checks ownership of existing chains under the caller's lock; library 22
+21 validates, reads and checks ownership of chains through a cache or write
+set under the caller's lock; library 22
 plans contiguous appended chains. None allocates pages or integrates large
 values into trees.
 Build data belongs in `build/compiled-data/` and uniquely named test

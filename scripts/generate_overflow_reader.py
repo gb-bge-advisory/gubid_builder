@@ -7,7 +7,8 @@ from scripts.generate_page_io import Graph, PAGE_SIZE, print_document
 def build():
     g = Graph()
     imports = {}
-    for library, operations in ((11, ((3, 3), (6, 1))), (20, ((2, 1), (3, 1), (4, 5)))):
+    for library, operations in ((11, ((3, 3), (6, 1))), (18, ((4, 3), (9, 1))),
+                                (20, ((2, 1), (3, 1), (4, 5)))):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
             prototype, definitions = g.prototype(("int64",) * count, "int64")
@@ -64,10 +65,12 @@ def build():
             self.edge(g.loop(condition, body.block))
             return body
 
-    def size(block, args):
+    def size(block, args, staged):
         s = Steps(block)
-        pages = s.declare(call(11, 6, a(args, 0)), "Validate the cache and count physical pages.")
+        cache = s.declare(call(18, 9, a(args, 0)) if staged else a(args, 0), "Borrow the active cache.")
+        pages = s.declare(call(11, 6, v(cache)), "Validate the cache and count physical pages.")
         s.require(different(a(args, 0), a(args, 2)), pages, "bounds_exception")
+        s.require(different(v(cache), a(args, 2)), pages, "bounds_exception")
         s.require(eq(g.native_call(6, 11, a(args, 2)), c(PAGE_SIZE)), pages, "bounds_exception")
         s.require(le(c(0), a(args, 1)), pages, "bounds_exception")
         s.require(op("less", a(args, 1), v(pages)), pages, "bounds_exception")
@@ -77,7 +80,7 @@ def build():
         loop = s.loop(op("less", c(0), v(current)))
         loop.require(op("less", v(current), v(pages)), pages, "binary_format_exception")
         loop.require(op("less", v(visited), op("subtract", v(pages), c(1))), pages, "binary_format_exception")
-        loop.edge(call(11, 3, a(args, 0), v(current), a(args, 2)))
+        loop.edge(call(18 if staged else 11, 4 if staged else 3, a(args, 0), v(current), a(args, 2)))
         length = loop.declare(call(20, 2, a(args, 2)), "Validate the fragment and count its payload.")
         loop.edge(g.assign(total, op("add", v(total), v(length))))
         loop.edge(g.assign(current, call(20, 3, a(args, 2))))
@@ -85,13 +88,20 @@ def build():
         return v(total), s.position
 
     size_fn, size_args = g.function(1, ("int64",) * 3, "int64",
-                                    "Validate an overflow chain and return its total length.", size)
+                                    "Validate an overflow chain and return its total length.",
+                                    lambda block, args: size(block, args, False))
+    staged_size_fn, staged_size_args = g.function(
+        4, ("int64",) * 3, "int64", "Validate an overflow chain through a write set.",
+        lambda block, args: size(block, args, True))
 
-    def read(block, args):
+    def read(block, args, staged):
         s = Steps(block)
-        total = s.declare(g.call(size_fn, size_args, (a(args, 0), a(args, 1), a(args, 2))),
+        function, definitions = (staged_size_fn, staged_size_args) if staged else (size_fn, size_args)
+        total = s.declare(g.call(function, definitions, (a(args, 0), a(args, 1), a(args, 2))),
                           "Validate the complete chain before modifying the destination.")
+        cache = s.declare(call(18, 9, a(args, 0)) if staged else a(args, 0), "Borrow the active cache.")
         s.require(different(a(args, 3), a(args, 0)), total, "bounds_exception")
+        s.require(different(a(args, 3), v(cache)), total, "bounds_exception")
         s.require(different(a(args, 3), a(args, 2)), total, "bounds_exception")
         destination_size = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the destination.")
         s.require(le(c(0), a(args, 4)), total, "bounds_exception")
@@ -99,12 +109,12 @@ def build():
         s.require(le(v(total), op("subtract", v(destination_size), a(args, 4))), total, "bounds_exception")
         current = s.declare(a(args, 1), "Read the previously checked chain in order.")
         offset = s.declare(a(args, 4), "Track the destination offset.")
-        pages = s.declare(call(11, 6, a(args, 0)), "Bound the copy pass as well.")
+        pages = s.declare(call(11, 6, v(cache)), "Bound the copy pass as well.")
         visited = s.declare(c(0), "Reject a changed or cyclic chain.")
         loop = s.loop(op("less", c(0), v(current)))
         loop.require(op("less", v(current), v(pages)), pages, "binary_format_exception")
         loop.require(op("less", v(visited), op("subtract", v(pages), c(1))), pages, "binary_format_exception")
-        loop.edge(call(11, 3, a(args, 0), v(current), a(args, 2)))
+        loop.edge(call(18 if staged else 11, 4 if staged else 3, a(args, 0), v(current), a(args, 2)))
         length = loop.declare(call(20, 2, a(args, 2)), "Read this fragment's checked length.")
         loop.require(le(v(length), op("subtract", v(total), op("subtract", v(offset), a(args, 4)))),
                      pages, "binary_format_exception")
@@ -115,12 +125,18 @@ def build():
         s.require(eq(op("subtract", v(offset), a(args, 4)), v(total)), pages, "binary_format_exception")
         return v(total), s.position
 
-    g.function(2, ("int64",) * 5, "int64", "Copy a complete checked overflow chain.", read)
+    g.function(2, ("int64",) * 5, "int64", "Copy a complete checked overflow chain.",
+               lambda block, args: read(block, args, False))
+    g.function(5, ("int64",) * 5, "int64", "Copy a complete overflow chain through a write set.",
+               lambda block, args: read(block, args, True))
 
-    def claim(block, args):
+    def claim(block, args, staged):
         s = Steps(block)
-        pages = s.declare(call(11, 6, a(args, 0)), "Validate the cache and count physical pages.")
-        handles = tuple(a(args, index) for index in (0, 2, 3))
+        cache = s.declare(call(18, 9, a(args, 0)) if staged else a(args, 0), "Borrow the active cache.")
+        pages = s.declare(call(11, 6, v(cache)), "Validate the cache and count physical pages.")
+        handles = (a(args, 0), a(args, 2), a(args, 3))
+        if staged:
+            handles += (v(cache),)
         for position, first in enumerate(handles):
             for second in handles[position + 1:]:
                 s.require(different(first, second), pages, "bounds_exception")
@@ -134,7 +150,7 @@ def build():
         loop.require(op("less", v(current), v(pages)), pages, "binary_format_exception")
         loop.require(eq(g.native_call(6, 12, a(args, 3), v(current)), c(0)),
                      pages, "binary_format_exception")
-        loop.edge(call(11, 3, a(args, 0), v(current), a(args, 2)))
+        loop.edge(call(18 if staged else 11, 4 if staged else 3, a(args, 0), v(current), a(args, 2)))
         length = loop.declare(call(20, 2, a(args, 2)), "Validate the unclaimed fragment.")
         loop.edge(g.native_call(6, 13, a(args, 3), v(current), c(1)))
         loop.edge(g.assign(total, op("add", v(total), v(length))))
@@ -142,7 +158,11 @@ def build():
         return v(total), s.position
 
     g.function(3, ("int64",) * 4, "int64",
-               "Validate and mark every uniquely owned page in an overflow chain.", claim)
+               "Validate and mark every uniquely owned page in an overflow chain.",
+               lambda block, args: claim(block, args, False))
+    g.function(6, ("int64",) * 4, "int64",
+               "Validate and mark every uniquely owned overflow page through a write set.",
+               lambda block, args: claim(block, args, True))
     document = g.document()
     document["metadata"][0]["library_id"] = 21
     return document

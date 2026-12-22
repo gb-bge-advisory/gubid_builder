@@ -25,14 +25,21 @@ class OverflowReaderTests(unittest.TestCase):
     def setUpClass(cls):
         overflow.OverflowPageTests.setUpClass.__func__(cls)
         import_source(21, cls.root / "overflow-reader.sqlite")
+        import_source(18, cls.root / "overflow-write-set.sqlite")
         cls.reader_manifests = {}
         for linkage in ("static", "shared"):
+            manifests = cls.all_manifests[linkage]
+            _, _, write_artifact, write_manifest = build_library(
+                cls.root / "overflow-write-set.sqlite", f"overflow-write-set-{linkage}", cc=base.CC, ar=base.AR,
+                output_root=cls.root / "build", linkage=linkage,
+                libraries=[manifests["cache"], manifests["journal"]])
             _, _, artifact, manifest = build_library(
                 cls.root / "overflow-reader.sqlite", f"overflow-reader-{linkage}", cc=base.CC, ar=base.AR,
                 output_root=cls.root / "build", linkage=linkage,
-                libraries=[cls.all_manifests[linkage]["cache"], cls.overflow_manifests[linkage]])
+                libraries=[manifests["cache"], cls.overflow_manifests[linkage], write_manifest])
             cls.reader_manifests[linkage] = manifest
             if linkage == "shared":
+                cls.loaded[18] = ctypes.CDLL(str(write_artifact))
                 cls.loaded[21] = ctypes.CDLL(str(artifact))
 
     @classmethod
@@ -66,7 +73,7 @@ class OverflowReaderTests(unittest.TestCase):
     def test_fragment_chain_and_empty_chain(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/overflow-reader.json").read_text(encoding="utf-8"))
         self.assertEqual(source, generate())
-        self.assertEqual(json.loads(self.reader_manifests["shared"].read_text())["exports"], [1, 2, 3])
+        self.assertEqual(json.loads(self.reader_manifests["shared"].read_text())["exports"], list(range(1, 7)))
         parts = (b"a" * CAPACITY, b"", b"last")
         pages = [bytes(PAGE_SIZE), self.fragment(4, parts[0]), self.fragment(0, parts[2]),
                  self.fragment(3, parts[1])]
@@ -115,11 +122,35 @@ class OverflowReaderTests(unittest.TestCase):
         self.assertEqual(self.call(21, 3, cache, 2, page, self.buffer(4))[0], 16)
         self.close_chain(database, cache)
 
+    def test_reads_and_claims_staged_fragments(self):
+        pages = [bytes(PAGE_SIZE), self.fragment(3, b"old"), self.fragment(0, b"end")]
+        database, cache = self.open_chain("staged-overflow", pages)
+        _, write_set = self.call(18, 1, cache, 2)
+        page, source, destination, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(4)
+        self.write(source, b"new")
+        self.assertEqual(self.call(20, 1, page, 3, source, 0, 3), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 2, page), (0, 1))
+        self.assertEqual(self.call(21, 2, cache, 2, page, destination, 0), (0, 6))
+        self.assertEqual(self.contents(destination, 6), b"oldend")
+        self.assertEqual(self.call(21, 4, write_set, 2, page), (0, 6))
+        self.assertEqual(self.call(21, 5, write_set, 2, page, destination, 0), (0, 6))
+        self.assertEqual(self.contents(destination, 6), b"newend")
+        self.assertEqual(self.call(21, 6, write_set, 2, page, ownership), (0, 6))
+        self.assertEqual(self.contents(ownership, 4), b"\x00\x00\x01\x01")
+        self.assertEqual(self.call(20, 1, page, 2, source, 0, 3), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 3, page), (0, 1))
+        self.assertEqual(self.call(21, 4, write_set, 2, page)[0], 17)
+        self.assertEqual(self.call(21, 1, cache, 2, page), (0, 6))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
     def test_cross_compiles_for_windows(self):
         manifests = {}
-        for name, dependencies in (("page", ()), ("cache", ("page",)), ("overflow", ("page",)),
-                                   ("overflow-reader", ("cache", "overflow"))):
+        import_source(18, self.root / "write-set.sqlite")
+        for name, dependencies in (("page", ()), ("journal", ("page",)), ("cache", ("page",)),
+                                   ("write-set", ("cache", "journal")), ("overflow", ("page",)),
+                                   ("overflow-reader", ("cache", "overflow", "write-set"))):
             _, _, artifact, manifest = build_library(
                 self.root / f"{name}.sqlite", f"{name}-reader-windows",
                 cc=base.MINGW, ar=base.MINGW_AR, output_root=self.root / "windows-build",

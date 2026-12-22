@@ -138,7 +138,7 @@ This codec does not allocate or journal chains, and existing maps still cannot
 store overflow values. The format is experimental and may change.
 
 Source library 21 reads existing overflow chains through library 11's cache;
-build with the cache and library 20 manifests. Operation 1 takes a cache, first
+build with the cache, library 18 and library 20 manifests. Operation 1 takes a cache, first
 page index and 4096-byte work buffer, returning the total payload length.
 Operation 2 additionally takes a distinct destination and offset, validates
 the whole chain, then copies it and returns its length. A first index of zero
@@ -156,6 +156,10 @@ reserved pages, and reuse the buffer across chains to reject sharing and
 cycles. On failure it can leave earlier claims in the buffer, so discard or
 rebuild that ownership view. It only checks chains passed to it; callers must
 separately account for every other page.
+Operations 4, 5 and 6 mirror operations 1, 2 and 3 but take a library 18
+write set in place of the cache and read staged existing pages first. They
+inherit the write set's binding and continuous-lock requirements. Appended
+pages cannot be read through the set before a growth commit.
 
 Source library 22 plans contiguous append-only chains, using library 20.
 Operation 1 takes a payload length and returns the number of pages required.

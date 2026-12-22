@@ -193,6 +193,7 @@
     {"from": "database-engine", "relation": "may_use", "to": "overflow-page"},
     {"from": "overflow-reader", "relation": "depends_on", "to": "overflow-page"},
     {"from": "overflow-reader", "relation": "depends_on", "to": "page-cache"},
+    {"from": "overflow-reader", "relation": "depends_on", "to": "page-write-set"},
     {"from": "database-engine", "relation": "may_use", "to": "overflow-reader"},
     {"from": "overflow-writer", "relation": "depends_on", "to": "overflow-page"},
     {"from": "database-engine", "relation": "may_use", "to": "overflow-writer"},
