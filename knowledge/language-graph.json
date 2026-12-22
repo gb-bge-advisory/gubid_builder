@@ -94,7 +94,7 @@
     {"id": "graph-catalog", "label": "Checked provisional shared code-table records", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-code-table-catalog"},
     {"id": "catalog-validation", "label": "Shared catalog validation and restricted validated commit", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-catalog-validation"},
     {"id": "signed-edge-graph", "label": "Full signed edge IDs and validated nine-tree graph", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-signed-edge-graph-catalog"},
-    {"id": "shared-tree-splits", "label": "Caller-directed shared tree leaf splits", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-tree-leaf-splits"},
+    {"id": "shared-tree-splits", "label": "Shared tree inline puts and bitmap-backed leaf splits", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-tree-leaf-splits"},
     {"id": "utf8-buffers", "label": "Checked UTF-8 scalar operations over byte buffers", "status": "prototype", "source": "Human-AI/BinaryData.md#experimental-utf-8-buffer-library"},
     {"id": "node-store", "label": "Restricted bitmap-backed node record store", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-node-store"},
     {"id": "edge-store", "label": "Restricted positive-ID bitmap-backed edge record store", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-edge-store"},

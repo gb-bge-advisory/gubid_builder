@@ -142,3 +142,46 @@ class SharedSplitsTests(unittest.TestCase):
                                            *work_buffers), (0, 1))
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
             self.close_chain(database, cache)
+
+    def test_automatic_inline_put_and_split(self):
+        directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
+        self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+        self.assertEqual(self.call(44, 3, directory, 1, 3), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 4), (0, 0))
+        self.assertEqual(self.call(25, 4, bitmap, 5), (0, 0))
+        self.assertEqual(self.call(14, 1, root, 4), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        database, cache = self.open_chain("shared-auto-split",
+                                          [self.contents(directory), self.contents(bitmap),
+                                           self.contents(root), self.contents(leaf), bytes(PAGE_SIZE)])
+        _, write_set = self.call(18, 1, cache, 4)
+        roots, root, leaf, overflow, ownership, work = (
+            self.buffer(8), self.buffer(), self.buffer(), self.buffer(), self.buffer(6), self.buffer())
+        left, right, scratch, source, envelope, page, indexes, images = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(1200), self.buffer(VALUE_HEADER + 1200),
+            self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
+        self.write(source, b"x" * 1200)
+
+        def put(key):
+            return self.call(50, 2, write_set, directory, roots, 1, key, source, 0, 1200,
+                             root, leaf, overflow, ownership, left, right, scratch, envelope,
+                             work, page, indexes, images)
+
+        for key in (1, 2, 3):
+            self.assertEqual(put(key), (0, 0))
+        self.assertEqual(put(4), (0, 5))
+        self.assertEqual(put(5), (0, 0))
+        self.write(source, b"y" * 1200)
+        self.assertEqual(put(2), (0, 0))
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        self.assertEqual(put(6), (0, -1))
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        work_buffers = (root, leaf, overflow, ownership, work)
+        self.assertEqual(self.call(45, 1, write_set, directory, roots, *work_buffers), (0, 5))
+        for key in range(1, 6):
+            output = self.buffer(1200)
+            self.assertEqual(self.call(45, 8, write_set, directory, roots, 1, key,
+                                       *work_buffers, output, 0), (0, 1200))
+            self.assertEqual(self.contents(output, 1200), (b"y" if key == 2 else b"x") * 1200)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)

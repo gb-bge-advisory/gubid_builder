@@ -93,7 +93,7 @@ Library 46 adds checked provisional code-table records over those trees.
 Library 47 checks their staged records and selected cross-table constraints.
 Libraries 48 and 49 add a separate full-signed-edge representation and
 validated commit over nine shared trees.
-Library 50 stages caller-directed shared-tree leaf splits using free pages.
+Library 50 stages shared-tree inline puts and leaf splits using free pages.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -369,10 +369,18 @@ lock the database and keep inputs stable. Existing library 45 or 49 journal
 operations can commit the resulting fixed-size write set.
 
 Linux tests split different trees, check no-free-page and capacity failures,
-and journal and reopen the result. Windows cross-compilation is not native
-runtime validation. The caller chooses the pivot and invokes this operation
-explicitly; automatic retries, splitting full routing pages, overflow
-mutation, growth, merge and general transactional allocation remain open.
+and journal and reopen the result. Operation 2 omits the pivot argument,
+checks whether the inline value fits, and otherwise chooses a size-aware
+pivot and invokes operation 1. It returns 0 for an in-place put, the newly
+allocated page ID after a split, or -1 if a split needs a free page and
+none exists; -1 leaves the write set unchanged. It has the same buffer,
+lock and overflow-replacement restrictions. Linux tests cover in-place puts,
+replacement, automatic splitting and free-page exhaustion.
+
+Windows cross-compilation is not native runtime validation. Higher-level
+typed catalog puts do not automatically invoke operation 2. Splitting full
+routing pages, overflow mutation, growth, merge and general transactional
+allocation remain open.
 
 ## Experimental binding record codecs
 

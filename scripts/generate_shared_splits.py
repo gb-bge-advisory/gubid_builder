@@ -3,6 +3,7 @@
 from gubid.spec import BUILTINS, NodeKind as K
 from scripts.generate_node_store import MAX_INLINE
 from scripts.generate_page_io import Graph, PAGE_SIZE, print_document
+from scripts.generate_record_page import HEADER as RECORD_HEADER, SLOT
 from scripts.generate_routing_page import ENTRY, HEADER, MAX_ENTRIES
 from scripts.generate_value_envelope import HEADER as VALUE_HEADER
 
@@ -21,10 +22,10 @@ def build():
         g.native[(6, operation)] = function, definitions
     imports = {}
     for library, operations in (
-        (9, ((14, 2),)), (13, ((2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (8, 2), (11, 4))),
+        (9, ((14, 2),)), (13, ((2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2), (11, 4))),
         (14, ((2, 1), (3, 2), (6, 4))), (18, ((4, 3), (5, 3), (9, 1))),
         (23, ((1, 4), (3, 1))), (26, ((1, 7),)), (43, ((5, 8),)),
-        (44, ((4, 2), (8, 1))), (45, ((1, 8),)),
+        (44, ((4, 2), (8, 1))), (45, ((1, 8), (2, 14))),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -165,7 +166,109 @@ def build():
                       (body.block, cleanup.block)))
         return v(result), s.position
 
-    g.function(1, ("int64",) * 21, "int64", "Split a shared tree leaf using a free page.", split)
+    split_fn, split_args = g.function(
+        1, ("int64",) * 21, "int64", "Split a shared tree leaf using a free page.", split)
+
+    def automatic_put(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Isolate the source and all work buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in (1, 2, 5, *range(8, 20))))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state, "bounds_exception")
+        for index, size in ((1, PAGE_SIZE), (8, PAGE_SIZE), (9, PAGE_SIZE), (10, PAGE_SIZE),
+                            (12, PAGE_SIZE), (13, PAGE_SIZE), (14, PAGE_SIZE), (16, PAGE_SIZE),
+                            (17, PAGE_SIZE), (18, 16), (19, 2 * PAGE_SIZE)):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state, "bounds_exception")
+        s.require(le(c(0), a(args, 7)), state, "bounds_exception")
+        s.require(le(a(args, 7), c(MAX_INLINE)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 15)), op("add", c(VALUE_HEADER), a(args, 7))),
+                  state, "bounds_exception")
+        s.edge(call(45, 1, a(args, 0), a(args, 1), a(args, 2), *(a(args, i) for i in range(8, 12)),
+                    a(args, 16)))
+        root_id = s.declare(call(44, 4, a(args, 1), a(args, 3)), "Find the selected table root.")
+        s.require(op("less", c(0), v(root_id)), state, "bounds_exception")
+        s.edge(call(18, 4, a(args, 0), v(root_id), a(args, 8)))
+        child = s.declare(call(14, 3, a(args, 8), a(args, 4)), "Find the target leaf.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 9)))
+        slots = s.declare(call(9, 14, a(args, 9), c(8)), "Count leaf slots.")
+        live = s.declare(call(9, 14, a(args, 9), c(16)), "Count live records.")
+        found = s.declare(call(13, 2, a(args, 9), a(args, 4)), "Find any existing key.")
+        total = s.declare(op("add", c(RECORD_HEADER), op("multiply", c(SLOT), v(slots))),
+                          "Measure the compacted leaf.")
+        s.edge(g.assign(total, op("add", v(total), op("add", c(8 + VALUE_HEADER), a(args, 7)))))
+        missing, _ = s.branch(op("less", v(found), c(0)))
+        no_vacancy, _ = missing.branch(eq(v(slots), v(live)))
+        no_vacancy.edge(g.assign(total, op("add", v(total), c(SLOT))))
+        key = s.declare(call(13, 7, a(args, 9), c(0)), "Visit retained records.")
+        records = s.loop(op("less", c(0), v(key)))
+        retained, _ = records.branch(eq(eq(v(key), a(args, 4)), c(0)))
+        retained.edge(g.assign(total, op("add", v(total),
+                                         op("add", c(8), call(13, 3, a(args, 9), v(key))))))
+        records.edge(g.assign(key, call(13, 7, a(args, 9), v(key))))
+        result = s.declare(c(0), "Return zero for an in-place put.")
+        inplace, split = s.branch(le(v(total), c(PAGE_SIZE)))
+        inplace.edge(call(45, 2, *(a(args, i) for i in range(8)), *(a(args, i) for i in range(8, 12)),
+                          a(args, 16), a(args, 14)))
+        count = split.declare(call(14, 2, a(args, 8)), "Check routing capacity.")
+        split.require(op("less", v(count), c(MAX_ENTRIES)), state, "bounds_exception")
+        cursor = split.declare(c(0), "Find the routed root entry.")
+        selected = split.declare(c(-1), "Record the routed root entry.")
+        routes = split.loop(op("less", v(cursor), v(count)))
+        match, _ = routes.branch(eq(call(9, 14, a(args, 8), op("add", entry(v(cursor)), c(8))), v(child)))
+        match.edge(g.assign(selected, v(cursor)))
+        routes.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        split.require(le(c(0), v(selected)), state, "binary_format_exception")
+        upper = split.declare(call(9, 14, a(args, 8), entry(v(selected))), "Read the upper bound.")
+        lower = split.declare(c(0), "Read the exclusive lower bound.")
+        previous, _ = split.branch(op("less", c(0), v(selected)))
+        previous.edge(g.assign(lower, call(9, 14, a(args, 8), entry(op("subtract", v(selected), c(1))))))
+        candidate = split.declare(op("add", v(lower), c(1)), "Start with the least legal separator.")
+        best = split.declare(c(0), "Remember the best fitting separator.")
+        best_load = split.declare(c(PAGE_SIZE + 1), "Minimize the larger compacted leaf.")
+        choices = split.loop(op("less", v(candidate), v(upper)))
+        left = choices.declare(c(RECORD_HEADER), "Measure the left leaf.")
+        right = choices.declare(c(RECORD_HEADER), "Measure the right leaf.")
+        new_left, new_right = choices.branch(le(a(args, 4), v(candidate)))
+        value_size = op("add", c(SLOT + 8 + VALUE_HEADER), a(args, 7))
+        new_left.edge(g.assign(left, op("add", v(left), value_size)))
+        new_right.edge(g.assign(right, op("add", v(right), value_size)))
+        current = choices.declare(call(13, 7, a(args, 9), c(0)), "Visit existing keys.")
+        keys = choices.loop(op("less", c(0), v(current)))
+        other, _ = keys.branch(eq(eq(v(current), a(args, 4)), c(0)))
+        record = other.declare(op("add", c(SLOT + 8), call(13, 3, a(args, 9), v(current))),
+                               "Count each retained record.")
+        goes_left, goes_right = other.branch(le(v(current), v(candidate)))
+        goes_left.edge(g.assign(left, op("add", v(left), v(record))))
+        goes_right.edge(g.assign(right, op("add", v(right), v(record))))
+        keys.edge(g.assign(current, call(13, 7, a(args, 9), v(current))))
+        left_fits, _ = choices.branch(le(v(left), c(PAGE_SIZE)))
+        both_fit, _ = left_fits.branch(le(v(right), c(PAGE_SIZE)))
+        load = both_fit.declare(v(left), "Compare the larger leaf.")
+        larger, _ = both_fit.branch(op("less", v(left), v(right)))
+        larger.edge(g.assign(load, v(right)))
+        better, _ = both_fit.branch(op("less", v(load), v(best_load)))
+        better.edge(g.assign(best, v(candidate)))
+        better.edge(g.assign(best_load, v(load)))
+        next_key = choices.declare(call(13, 7, a(args, 9), v(candidate)), "Advance to the next candidate.")
+        proposed_later, _ = choices.branch(op("less", v(candidate), a(args, 4)))
+        absent, present = proposed_later.branch(eq(v(next_key), c(0)))
+        absent.edge(g.assign(next_key, a(args, 4)))
+        before, _ = present.branch(op("less", a(args, 4), v(next_key)))
+        before.edge(g.assign(next_key, a(args, 4)))
+        last, more = choices.branch(eq(v(next_key), c(0)))
+        last.edge(g.assign(candidate, v(upper)))
+        more.edge(g.assign(candidate, v(next_key)))
+        split.require(op("less", c(0), v(best)), state, "bounds_exception")
+        split.edge(g.assign(result, g.call(split_fn, split_args,
+                                           (*(a(args, i) for i in range(8)), v(best),
+                                            *(a(args, i) for i in range(8, 20))))))
+        full, _ = split.branch(eq(v(result), c(0)))
+        full.edge(g.assign(result, c(-1)))
+        return v(result), s.position
+
+    g.function(2, ("int64",) * 20, "int64", "Stage an inline put and split a full shared leaf.", automatic_put)
     document = g.document()
     document["metadata"][0]["library_id"] = 50
     return document
