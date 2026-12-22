@@ -77,7 +77,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 24)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 25)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -970,6 +970,80 @@ class ValueTreeTests(unittest.TestCase):
         self.assertEqual(self.contents(output, 24), before)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
+
+    def test_merge_relocates_tail_overflow_and_updates_owner(self):
+        for owner_index, has_predecessor in ((0, False), (1, False), (2, False), (0, True), (2, True)):
+            with self.subTest(owner_index=owner_index, has_predecessor=has_predecessor):
+                routing, scratch, source, external, inline = (
+                    self.buffer(), self.buffer(), self.buffer(), self.buffer(HEADER), self.buffer(HEADER + 1))
+                leaves = [self.buffer() for _ in range(3)]
+                self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+                self.assertEqual(self.call(14, 6, routing, 0, 50, 3), (0, 0))
+                self.assertEqual(self.call(14, 6, routing, 1, 100, 4), (0, 0))
+                self.write(source, b"z")
+                self.assertEqual(self.call(23, 1, source, 0, 1, inline), (0, 0))
+                self.assertEqual(self.call(23, 2, 2 if has_predecessor else 1, 5, external), (0, 0))
+                for index, leaf in enumerate(leaves):
+                    self.assertEqual(self.call(13, 10, leaf), (0, 0))
+                    value_buffer, size = (external, HEADER) if index == owner_index else (inline, HEADER + 1)
+                    self.assertEqual(self.call(13, 5, leaf, 1 + index * 50,
+                                               value_buffer, 0, size, scratch), (0, 1))
+                pages = [self.contents(routing), *(self.contents(leaf) for leaf in leaves)]
+                if has_predecessor:
+                    pages.append(self.fragment(6, b"x"))
+                pages.append(self.fragment(0, b"y"))
+                name = f"value-tree-overflow-move-{owner_index}-{int(has_predecessor)}"
+                database, cache = self.open_chain(name, pages)
+                _, write_set = self.call(18, 1, cache, 4)
+                root, left, right, overflow, ownership, merged, tail, owner_info, auxiliary, work, envelope = (
+                    self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(len(pages) + 1),
+                    self.buffer(), self.buffer(), self.buffer(24), self.buffer(), self.buffer(), self.buffer(HEADER))
+                old_count = len(pages) + 1
+                if owner_index == 2 and not has_predecessor:
+                    self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                    _, write_set = self.call(18, 1, cache, 3)
+                    self.assertEqual(self.call(24, 24, write_set, 1, root, left, right, overflow, ownership,
+                                               merged, tail, owner_info, auxiliary, work, envelope)[0], 16)
+                    self.assertEqual(self.call(18, 3, write_set), (0, 0))
+                    self.assertEqual(self.call(24, 1, write_set, root, left, overflow, ownership), (0, 3))
+                    self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                    _, write_set = self.call(18, 1, cache, 4)
+                self.assertEqual(self.call(18, 4, write_set, old_count - 1, tail), (0, 0))
+                self.assertEqual(self.call(18, 5, write_set, old_count - 1, tail), (0, 1))
+                if has_predecessor:
+                    self.assertEqual(self.call(18, 4, write_set, 5, auxiliary), (0, 0))
+                    self.assertEqual(self.call(18, 5, write_set, 5, auxiliary), (0, 1))
+                self.assertEqual(self.call(24, 24, write_set, 1, root, left, right, overflow, ownership,
+                                           merged, tail, owner_info, auxiliary, work, envelope), (0, old_count - 1))
+                staged_count = 4 if has_predecessor or owner_index == 2 else 3
+                self.assertEqual(self.call(18, 3, write_set), (0, staged_count))
+                indexes = self.buffer(8 * (staged_count + 2))
+                replacements = self.buffer((staged_count + 1) * PAGE_SIZE)
+                self.write(replacements, header(123, old_count - 1))
+                self.assertEqual(self.call(24, 10, write_set, old_count - 1, replacements,
+                                           root, left, overflow, ownership), (0, 3))
+                journal = self.open_journal(f"{name}-temp")
+                commit = self.loaded[24].gubid_lib_24_fn_11
+                commit.argtypes = [ctypes.c_int64] * 11 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+                commit.restype = ctypes.c_int64
+                result = ctypes.c_int64(-1)
+                error = commit(write_set, journal, 2413, scratch, indexes, replacements, old_count - 1,
+                               root, left, overflow, ownership, value(str(self.root).encode()), value(name.encode()),
+                               value(f"{name}-temp".encode()), value(f"{name}-journal".encode()),
+                               ctypes.byref(result))
+                self.assertEqual(error, 12 if os.name == "nt" else 0)
+                self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                self.assertEqual(self.call(6, 2, journal)[0], 0)
+                if not error:
+                    _, write_set = self.call(18, 1, cache, 1)
+                    new_ownership, destination = self.buffer(old_count - 1), self.buffer(2)
+                    for index, key in enumerate((1, 51, 101)):
+                        expected = (b"xy" if has_predecessor else b"y") if index == owner_index else b"z"
+                        self.assertEqual(self.call(24, 7, write_set, key, root, left, overflow, new_ownership,
+                                                   destination, 0), (0, len(expected)))
+                        self.assertEqual(self.contents(destination, len(expected)), expected)
+                    self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                self.close_chain(database, cache)
 
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
     def test_cross_compiles_for_windows(self):

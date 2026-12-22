@@ -345,6 +345,15 @@ and writes three little-endian 64-bit integers: owning leaf, key and
 predecessor page (zero if the tail is the first fragment). It rejects a
 non-overflow tail, leaves the write set unchanged and writes the output only
 after a successful lookup. This is a lookup, not a relocation.
+Operation 24 takes the operation 22 arguments, followed by distinct 24-byte
+owner-info, page-sized auxiliary and scratch buffers, and a 32-byte envelope
+buffer. It merges the adjacent pair when the physical tail is an overflow
+fragment, relocates that fragment into the removed right leaf's page, and
+atomically updates its owning envelope or predecessor link. It returns the
+reduced page count for operations 10 and 11. The write set needs capacity for
+the root, merged leaf, relocated fragment and, where needed, an additional
+owner or predecessor page. Failures leave the write set unchanged; all work
+buffers may change.
 
 This verifier accepts neither free pages nor other trees in the same file. It
 does not allocate from free pages, reclaim arbitrary chains or automatically integrate

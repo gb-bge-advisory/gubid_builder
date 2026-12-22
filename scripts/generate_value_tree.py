@@ -28,7 +28,7 @@ def build():
         (13, ((1, 1), (2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2), (11, 4), (12, 3))),
         (14, ((2, 1), (3, 2), (6, 4), (7, 2), (8, 3))),
         (18, ((3, 1), (4, 3), (5, 3), (8, 1), (9, 1), (12, 3), (13, 4))),
-        (20, ((1, 5), (2, 1), (3, 1))), (21, ((5, 5),)), (22, ((2, 5),)),
+        (20, ((1, 5), (2, 1), (3, 1), (5, 2))), (21, ((5, 5),)), (22, ((2, 5),)),
         (23, ((1, 4), (2, 3), (3, 1), (4, 1), (5, 1), (6, 5), (10, 4), (11, 6))),
     ):
         for operation, count in operations:
@@ -1027,8 +1027,128 @@ def build():
             s.edge(call(9, 15, a(args, 5), c(offset), v(result)))
         return v(tail), s.position
 
-    g.function(23, ("int64",) * 6, "int64",
-               "Locate the owner and predecessor of a physical-tail overflow page.", find_tail_owner)
+    owner_fn, owner_args = g.function(23, ("int64",) * 6, "int64",
+                                      "Locate the owner and predecessor of a physical-tail overflow page.",
+                                      find_tail_owner)
+
+    def merge_relocate_overflow(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Relocate the tail overflow page into the removed right leaf.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(2, 13)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        for index in (2, 3, 4, 5, 7, 8, 10, 11):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 9)), c(24)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 12)), c(VALUE_HEADER)), state, "bounds_exception")
+        tail = s.declare(g.call(owner_fn, owner_args,
+                                (a(args, 0), a(args, 2), a(args, 3), a(args, 5), a(args, 6), a(args, 9))),
+                         "Find the uniquely owned tail overflow page.")
+        owner = s.declare(call(9, 14, a(args, 9), c(0)), "Read the owner leaf.")
+        owner_key = s.declare(call(9, 14, a(args, 9), c(8)), "Read the owner key.")
+        predecessor = s.declare(call(9, 14, a(args, 9), c(16)), "Read the preceding overflow page.")
+        left = s.declare(call(14, 3, a(args, 2), a(args, 1)), "Locate the selected left route.")
+        root_staged = s.declare(call(18, 4, a(args, 0), c(1), a(args, 2)), "Read the root.")
+        count = s.declare(call(14, 2, a(args, 2)), "Read the route count.")
+        cursor = s.declare(c(0), "Find the selected route.")
+        selected = s.declare(c(-1), "Record the selected route.")
+        scan = s.loop(op("less", v(cursor), v(count)))
+        match, _ = scan.branch(eq(call(9, 14, a(args, 2), op("add", entry(v(cursor)), c(8))), v(left)))
+        match.edge(g.assign(selected, v(cursor)))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        s.require(le(c(0), v(selected)), state, "binary_format_exception")
+        s.require(op("less", op("add", v(selected), c(1)), v(count)), state, "bounds_exception")
+        right = s.declare(call(9, 14, a(args, 2), op("add", entry(op("add", v(selected), c(1))), c(8))),
+                          "Find the removed right leaf.")
+        left_staged = s.declare(call(18, 4, a(args, 0), v(left), a(args, 3)), "Read the left leaf.")
+        right_staged = s.declare(call(18, 4, a(args, 0), v(right), a(args, 4)), "Read the right leaf.")
+        tail_staged = s.declare(call(18, 4, a(args, 0), v(tail), a(args, 8)), "Read the tail fragment.")
+        s.edge(call(13, 12, a(args, 3), a(args, 4), a(args, 7)))
+        auxiliary = s.declare(c(0), "Record an extra page whose reference must change.")
+        auxiliary_staged = s.declare(c(0), "Track the extra page's staged state.")
+        first_fragment, later_fragment = s.branch(eq(v(predecessor), c(0)))
+        owner_in_left, owner_not_left = first_fragment.branch(eq(v(owner), v(left)))
+        owner_in_right, owner_elsewhere = owner_not_left.branch(eq(v(owner), v(right)))
+
+        def update_envelope(branch, target):
+            branch.edge(call(13, 4, target, v(owner_key), a(args, 12), c(0)))
+            branch.require(eq(call(23, 5, a(args, 12)), v(tail)), state, "binary_format_exception")
+            length = branch.declare(call(23, 4, a(args, 12)), "Preserve the logical value length.")
+            branch.edge(call(23, 2, v(length), v(right), a(args, 12)))
+            branch.edge(call(13, 5, target, v(owner_key), a(args, 12), c(0), c(VALUE_HEADER), a(args, 11)))
+
+        update_envelope(owner_in_left, a(args, 7))
+        update_envelope(owner_in_right, a(args, 7))
+        owner_elsewhere.edge(g.assign(auxiliary, v(owner)))
+        owner_elsewhere.edge(g.assign(auxiliary_staged, call(18, 4, a(args, 0), v(owner), a(args, 10))))
+        update_envelope(owner_elsewhere, a(args, 10))
+        later_fragment.edge(g.assign(auxiliary, v(predecessor)))
+        later_fragment.edge(g.assign(auxiliary_staged, call(18, 4, a(args, 0), v(predecessor), a(args, 10))))
+        later_fragment.require(eq(call(20, 3, a(args, 10)), v(tail)), state, "binary_format_exception")
+        later_fragment.edge(call(20, 5, a(args, 10), v(right)))
+        total = s.declare(op("subtract", call(18, 3, a(args, 0)), v(tail_staged)),
+                          "Count pages retained in the write set.")
+        for present in (root_staged, left_staged, right_staged):
+            absent, _ = s.branch(eq(v(present), c(0)))
+            absent.edge(g.assign(total, op("add", v(total), c(1))))
+        extra, _ = s.branch(op("less", c(0), v(auxiliary)))
+        absent, _ = extra.branch(eq(v(auxiliary_staged), c(0)))
+        absent.edge(g.assign(total, op("add", v(total), c(1))))
+        s.require(le(v(total), call(18, 8, a(args, 0))), state, "bounds_exception")
+        s.require(le(v(total), c(MAX_ENTRIES - 2)), state, "bounds_exception")
+        s.edge(call(14, 7, a(args, 2), v(selected)))
+        batch_count = s.declare(c(3), "Count the root, merged leaf and relocated fragment.")
+        has_extra, _ = s.branch(op("less", c(0), v(auxiliary)))
+        has_extra.edge(g.assign(batch_count, c(4)))
+        removals = s.declare(c(0), "Track the tail-removal list.")
+        indexes = s.declare(c(0), "Track batch indexes.")
+        images = s.declare(c(0), "Track batch images.")
+        apply, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        apply.edge(g.assign(removals, g.native_call(6, 10, c(8))))
+        apply.edge(g.assign(indexes, g.native_call(6, 10, op("multiply", v(batch_count), c(8)))))
+        apply.edge(g.assign(images, g.native_call(6, 10, op("multiply", v(batch_count), c(PAGE_SIZE)))))
+        apply.edge(call(9, 15, v(removals), c(0), v(tail)))
+        for slot, page, image in ((0, c(1), a(args, 2)), (1, v(left), a(args, 7)), (2, v(right), a(args, 8))):
+            apply.edge(call(9, 15, v(indexes), c(slot * 8), page))
+            apply.edge(g.native_call(6, 15, image, c(0), v(images), c(slot * PAGE_SIZE), c(PAGE_SIZE)))
+        extra_image, _ = apply.branch(op("less", c(0), v(auxiliary)))
+        extra_image.edge(call(9, 15, v(indexes), c(24), v(auxiliary)))
+        extra_image.edge(g.native_call(6, 15, a(args, 10), c(0), v(images), c(3 * PAGE_SIZE), c(PAGE_SIZE)))
+        position = apply.declare(c(0), "Sort the small batch by page ID.")
+        order = apply.loop(op("less", v(position), v(batch_count)))
+        minimum = order.declare(v(position), "Find the lowest remaining page ID.")
+        check = order.declare(op("add", v(position), c(1)), "Scan the remaining indexes.")
+        candidates = order.loop(op("less", v(check), v(batch_count)))
+        candidate_id = candidates.declare(call(9, 14, v(indexes), op("multiply", v(check), c(8))), "Read an ID.")
+        min_id = candidates.declare(call(9, 14, v(indexes), op("multiply", v(minimum), c(8))), "Read the minimum.")
+        lower, _ = candidates.branch(op("less", v(candidate_id), v(min_id)))
+        lower.edge(g.assign(minimum, v(check)))
+        candidates.edge(g.assign(check, op("add", v(check), c(1))))
+        swap, _ = order.branch(different(v(position), v(minimum)))
+        first_id = swap.declare(call(9, 14, v(indexes), op("multiply", v(position), c(8))), "Read the first ID.")
+        second_id = swap.declare(call(9, 14, v(indexes), op("multiply", v(minimum), c(8))), "Read the second ID.")
+        swap.edge(call(9, 15, v(indexes), op("multiply", v(position), c(8)), v(second_id)))
+        swap.edge(call(9, 15, v(indexes), op("multiply", v(minimum), c(8)), v(first_id)))
+        swap.edge(g.native_call(6, 15, v(images), op("multiply", v(position), c(PAGE_SIZE)),
+                                a(args, 5), c(0), c(PAGE_SIZE)))
+        swap.edge(g.native_call(6, 15, v(images), op("multiply", v(minimum), c(PAGE_SIZE)),
+                                v(images), op("multiply", v(position), c(PAGE_SIZE)), c(PAGE_SIZE)))
+        swap.edge(g.native_call(6, 15, a(args, 5), c(0), v(images),
+                                op("multiply", v(minimum), c(PAGE_SIZE)), c(PAGE_SIZE)))
+        order.edge(g.assign(position, op("add", v(position), c(1))))
+        apply.edge(call(18, 13, a(args, 0), v(removals), v(indexes), v(images)))
+        for buffer in (images, indexes, removals):
+            allocated, _ = cleanup.branch(op("less", c(0), v(buffer)))
+            allocated.edge(g.native_call(6, 17, v(buffer)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (apply.block, cleanup.block)))
+        return v(tail), s.position
+
+    g.function(24, ("int64",) * 13, "int64",
+               "Merge tagged leaves while relocating the physical-tail overflow page.", merge_relocate_overflow)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

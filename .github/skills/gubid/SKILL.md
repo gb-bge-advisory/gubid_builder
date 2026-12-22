@@ -195,8 +195,8 @@ for a subsequent shrink commit, and stage replacements that fit existing
 overflow chains. It can automatically choose and stage splits for inline
 and append-only overflow inserts and merge adjacent leaves when the physical
 tail is a leaf, including relocation of an unrelated tail leaf.
-It can locate the owner and predecessor of a tail overflow page, but cannot
-yet relocate it during a merge.
+It can also relocate a tail overflow page during a merge and update its
+owning envelope or predecessor.
 It cannot generally replace overflow values, allocate free pages or reclaim arbitrary chains;
 it does not replace library 19's raw-value interface.
 Build data belongs in `build/compiled-data/` and uniquely named test
