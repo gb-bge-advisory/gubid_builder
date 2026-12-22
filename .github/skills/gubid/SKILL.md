@@ -191,7 +191,7 @@ Library 24 verifies a dedicated fixed-root tree whose values all use those
 envelopes, accounting for every page, and can read both value kinds, stage inline edits and validate
 and commit fixed-size changes, growth or caller-staged shrinkage. Inline edits include deletion. It can stage append-only overflow
 inserts, stage deletion or inline replacement of a contiguous overflow tail
-for a subsequent shrink commit, and stage equal-length overwrites of
+for a subsequent shrink commit, and stage replacements that fit existing
 overflow chains. It cannot generally replace overflow values, allocate free
 pages, split or reclaim arbitrary chains;
 it does not replace library 19's raw-value interface.

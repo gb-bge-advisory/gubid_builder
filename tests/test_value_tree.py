@@ -77,7 +77,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 15)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 16)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -441,7 +441,7 @@ class ValueTreeTests(unittest.TestCase):
                 pages = [self.contents(routing), self.contents(leaf)]
                 pages.extend(fragments[page] for page in sorted(fragments))
                 database, cache = self.open_chain(f"value-tree-overwrite-order-{count}", pages)
-                _, write_set = self.call(18, 1, cache, count)
+                _, write_set = self.call(18, 1, cache, count + 1)
                 root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(count + 3)
                 source, destination = self.buffer(count), self.buffer(count)
                 data = bytes(range(20, 20 + count))
@@ -451,6 +451,12 @@ class ValueTreeTests(unittest.TestCase):
                 self.assertEqual(self.call(24, 7, write_set, 1, root, leaf, overflow, ownership,
                                            destination, 0), (0, count))
                 self.assertEqual(self.contents(destination, count), data)
+                if count > 1:
+                    self.assertEqual(self.call(24, 15, write_set, 1, root, leaf, overflow, ownership,
+                                               source, 1, count - 1), (0, count))
+                    self.assertEqual(self.call(24, 7, write_set, 1, root, leaf, overflow, ownership,
+                                               destination, 0), (0, count - 1))
+                    self.assertEqual(self.contents(destination, count - 1), data[1:])
                 self.assertEqual(self.call(18, 2, write_set), (0, 0))
                 self.close_chain(database, cache)
 
@@ -586,7 +592,7 @@ class ValueTreeTests(unittest.TestCase):
             "value-tree-overwrite-gap", [self.contents(routing), self.contents(leaf),
                                          self.fragment(5, b"a"), self.fragment(0, b"x"),
                                          self.fragment(0, b"b")])
-        _, write_set = self.call(18, 1, cache, 2)
+        _, write_set = self.call(18, 1, cache, 3)
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(6)
         source, destination = self.buffer(2), self.buffer(2)
         self.write(source, b"yz")
@@ -595,7 +601,57 @@ class ValueTreeTests(unittest.TestCase):
         self.assertEqual(self.contents(destination, 2), b"yz")
         self.assertEqual(self.call(24, 7, write_set, 2, root, leaf, overflow, ownership, destination, 0), (0, 1))
         self.assertEqual(self.contents(destination, 1), b"x")
+        self.assertEqual(self.call(24, 15, write_set, 1, root, leaf, overflow, ownership, source, 1, 1), (0, 2))
+        self.assertEqual(self.call(24, 7, write_set, 1, root, leaf, overflow, ownership, destination, 0), (0, 1))
+        self.assertEqual(self.contents(destination, 1), b"z")
+        self.assertEqual(self.call(24, 7, write_set, 2, root, leaf, overflow, ownership, destination, 0), (0, 1))
+        self.assertEqual(self.contents(destination, 1), b"x")
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_resize_overflow_value_within_owned_pages(self):
+        database, cache, write_set, scratch, _, _ = self.make_value_tree("value-tree-resize-value")
+        root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
+        source, destination = self.buffer(2 * CAPACITY + 1), self.buffer(2 * CAPACITY)
+        self.assertEqual(self.call(24, 15, write_set, 2, root, leaf, overflow, ownership, source, 0, 7)[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 0))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        _, write_set = self.call(18, 1, cache, 3)
+        data = (bytes(range(251)) * (2 * CAPACITY // 251 + 1))[:2 * CAPACITY]
+        self.write(source, data)
+        self.assertEqual(self.call(24, 15, write_set, 2, root, leaf, overflow, ownership, source, 0, 0)[0], 16)
+        self.assertEqual(self.call(24, 15, write_set, 2, root, leaf, overflow, ownership,
+                                   source, 0, 2 * CAPACITY + 1)[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 0))
+        self.assertEqual(self.call(24, 15, write_set, 2, root, leaf, overflow, ownership, source, 0, 7), (0, 2))
+        self.assertEqual(self.call(24, 7, write_set, 2, root, leaf, overflow, ownership, destination, 0), (0, 7))
+        self.assertEqual(self.contents(destination, 7), data[:7])
+        self.assertEqual(self.call(24, 15, write_set, 2, root, leaf, overflow, ownership,
+                                   source, 0, 2 * CAPACITY), (0, 2))
+        self.assertEqual(self.call(18, 3, write_set), (0, 3))
+        self.assertEqual(self.call(24, 7, write_set, 2, root, leaf, overflow, ownership, destination, 0),
+                         (0, 2 * CAPACITY))
+        self.assertEqual(self.contents(destination, 2 * CAPACITY), data)
+        journal = self.open_journal("value-tree-resize-value-temp")
+        indexes, replacements = self.buffer(24), self.buffer(3 * PAGE_SIZE)
+        commit = self.loaded[24].gubid_lib_24_fn_5
+        commit.argtypes = [ctypes.c_int64] * 10 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        error = commit(write_set, journal, 2408, scratch, indexes, replacements, root, leaf, overflow,
+                       ownership, value(str(self.root).encode()), value(b"value-tree-resize-value"),
+                       value(b"value-tree-resize-value-temp"), value(b"value-tree-resize-value-journal"),
+                       ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if not error:
+            _, write_set = self.call(18, 1, cache, 1)
+            self.assertEqual(self.call(24, 7, write_set, 2, root, leaf, overflow, ownership, destination, 0),
+                             (0, 2 * CAPACITY))
+            self.assertEqual(self.contents(destination, 2 * CAPACITY), data)
+            self.assertEqual(self.call(24, 6, write_set, 1, root, leaf, overflow, ownership), (0, 3))
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")

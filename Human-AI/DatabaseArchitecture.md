@@ -280,6 +280,12 @@ overflow value; the chain may visit pages in any order, and the pages need
 not be contiguous or at the file tail. It preserves fragment boundaries and
 links, checks staging capacity and leaves the write set unchanged on failure.
 Commit with operation 5. All handles must be distinct. Length changes are rejected.
+Operation 15 accepts the same arguments but replaces an overflow value with
+any positive length that fits its existing pages. It redistributes the bytes
+across the chain, retains all pages (including empty fragments), and stages the
+updated leaf and chain together. The write-set capacity must accommodate the
+leaf and every chain page. Failures leave the write set unchanged; commit with
+operation 5. This does not allocate or reclaim pages.
 
 This verifier accepts neither free pages nor other trees in the same file. It
 does not allocate from free pages, split, reclaim arbitrary chains or automatically integrate

@@ -2,6 +2,7 @@
 
 from gubid.spec import BUILTINS, NodeKind as K
 from scripts.generate_journal import MAX_ENTRIES
+from scripts.generate_overflow_page import CAPACITY
 from scripts.generate_page_io import Graph, MAX_PAGES, PAGE_SIZE, print_document
 from scripts.generate_routing_page import ENTRY, HEADER as ROUTING_HEADER
 from scripts.generate_value_envelope import HEADER as VALUE_HEADER
@@ -467,7 +468,7 @@ def build():
                "Stage inline replacement of a value whose chain is the contiguous file tail.",
                lambda block, args: edit_tail_overflow(block, args, True))
 
-    def overwrite_overflow(block, args):
+    def overwrite_overflow(block, args, resize=False):
         s = Steps(block)
         state = s.declare(c(0), "Require an isolated equal-length overflow replacement.")
         cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
@@ -482,14 +483,17 @@ def build():
         s.require(le(a(args, 8), op("subtract", v(source_size), a(args, 7))), state, "bounds_exception")
         s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(2, 6)))))
         child = s.declare(call(14, 3, a(args, 2), a(args, 1)), "Locate the target leaf.")
-        s.edge(call(18, 4, a(args, 0), v(child), a(args, 3)))
+        leaf_staged = s.declare(call(18, 4, a(args, 0), v(child), a(args, 3)), "Load the target leaf.")
         length = s.declare(call(13, 3, a(args, 3), a(args, 1)), "Measure the existing envelope.")
         envelope = s.declare(g.native_call(6, 10, v(length)), "Allocate the existing envelope.")
         result = s.declare(c(0), "Return the number of rewritten pages.")
         body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
         body.edge(call(13, 4, a(args, 3), a(args, 1), v(envelope), c(0)))
         body.require(eq(call(23, 3, v(envelope)), c(1)), state, "bounds_exception")
-        body.require(eq(call(23, 4, v(envelope)), a(args, 8)), state, "bounds_exception")
+        if resize:
+            body.require(op("less", c(0), a(args, 8)), state, "bounds_exception")
+        else:
+            body.require(eq(call(23, 4, v(envelope)), a(args, 8)), state, "bounds_exception")
         first = body.declare(call(23, 5, v(envelope)), "Find the first overflow page.")
         cursor = body.declare(v(first), "Count the chain and its staged pages.")
         count = body.declare(c(0), "Count chain pages.")
@@ -502,19 +506,30 @@ def build():
         scan.edge(g.assign(cursor, v(next_page)))
         total = body.declare(op("add", op("subtract", call(18, 3, a(args, 0)), v(staged)), v(count)),
                              "Count all pages after staging.")
+        if resize:
+            absent, _ = body.branch(eq(v(leaf_staged), c(0)))
+            absent.edge(g.assign(total, op("add", v(total), c(1))))
         body.require(le(v(total), call(18, 8, a(args, 0))), state, "bounds_exception")
         body.require(le(v(total), c(MAX_ENTRIES)), state, "bounds_exception")
+        if resize:
+            body.require(le(a(args, 8), op("multiply", v(count), c(CAPACITY))), state, "bounds_exception")
+        batch_count = body.declare(op("add", v(count), c(1)) if resize else v(count),
+                                   "Count all batch page images.")
         indexes = body.declare(c(0), "Track batch indexes for cleanup.")
         images = body.declare(c(0), "Track batch images for cleanup.")
         apply, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
-        apply.edge(g.assign(indexes, g.native_call(6, 10, op("multiply", v(count), c(8)))))
-        apply.edge(g.assign(images, g.native_call(6, 10, op("multiply", v(count), c(PAGE_SIZE)))))
+        apply.edge(g.assign(indexes, g.native_call(6, 10, op("multiply", v(batch_count), c(8)))))
+        apply.edge(g.assign(images, g.native_call(6, 10, op("multiply", v(batch_count), c(PAGE_SIZE)))))
         apply.edge(g.assign(cursor, v(first)))
         position = apply.declare(c(0), "Track the chain position.")
         offset = apply.declare(a(args, 7), "Track the source position.")
         fill = apply.loop(op("less", c(0), v(cursor)))
         fill.edge(call(18, 4, a(args, 0), v(cursor), a(args, 4)))
         size = fill.declare(call(20, 2, a(args, 4)), "Preserve the fragment length.")
+        if resize:
+            fill.edge(g.assign(size, op("subtract", a(args, 8), op("subtract", v(offset), a(args, 7)))))
+            large, _ = fill.branch(op("less", c(CAPACITY), v(size)))
+            large.edge(g.assign(size, c(CAPACITY)))
         following = fill.declare(call(20, 3, a(args, 4)), "Preserve the next link.")
         fill.edge(call(9, 15, v(indexes), op("multiply", v(position), c(8)), v(cursor)))
         fill.edge(call(20, 1, a(args, 4), v(following), a(args, 6), v(offset), v(size)))
@@ -523,6 +538,12 @@ def build():
         fill.edge(g.assign(offset, op("add", v(offset), v(size))))
         fill.edge(g.assign(position, op("add", v(position), c(1))))
         fill.edge(g.assign(cursor, v(following)))
+        if resize:
+            apply.edge(call(23, 2, a(args, 8), v(first), v(envelope)))
+            apply.edge(call(13, 5, a(args, 3), a(args, 1), v(envelope), c(0), c(VALUE_HEADER), a(args, 4)))
+            apply.edge(call(9, 15, v(indexes), op("multiply", v(count), c(8)), v(child)))
+            apply.edge(g.native_call(6, 15, a(args, 3), c(0), v(images),
+                                    op("multiply", v(count), c(PAGE_SIZE)), c(PAGE_SIZE)))
 
         def swap(s, left, right):
             left_id = s.declare(call(9, 14, v(indexes), op("multiply", left, c(8))), "Read the first page ID.")
@@ -555,11 +576,11 @@ def build():
             move.edge(g.assign(root, v(child)))
             done.edge(g.assign(root, end))
 
-        start = apply.declare(op("divide", v(count), c(2)), "Heapify the ordered batch.")
+        start = apply.declare(op("divide", v(batch_count), c(2)), "Heapify the ordered batch.")
         heap = apply.loop(op("less", c(0), v(start)))
         heap.edge(g.assign(start, op("subtract", v(start), c(1))))
-        sift(heap, v(start), v(count))
-        end = apply.declare(v(count), "Extract page images in increasing page-ID order.")
+        sift(heap, v(start), v(batch_count))
+        end = apply.declare(v(batch_count), "Extract page images in increasing page-ID order.")
         sort = apply.loop(op("less", c(1), v(end)))
         sort.edge(g.assign(end, op("subtract", v(end), c(1))))
         swap(sort, c(0), v(end))
@@ -580,6 +601,9 @@ def build():
 
     g.function(14, ("int64",) * 9, "int64",
                "Atomically stage an equal-length overwrite of an overflow chain.", overwrite_overflow)
+    g.function(15, ("int64",) * 9, "int64",
+               "Atomically stage an overflow replacement using its existing pages.",
+               lambda block, args: overwrite_overflow(block, args, True))
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document
