@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "language_version": 4,
+  "language_version": 6,
   "status": "provisional",
   "reserved_node_id_max": 999999,
   "builtins": {
@@ -21,7 +21,37 @@
     "bytes_type": 15,
     "bounds_exception": 16,
     "binary_format_exception": 17,
-    "numeric_range_exception": 18
+    "numeric_range_exception": 18,
+    "if_then_else": 19,
+    "if_condition_argument": 20,
+    "if_then_argument": 21,
+    "if_else_argument": 22,
+    "while_loop": 23,
+    "while_condition_argument": 24,
+    "while_body_argument": 25,
+    "less_int64": 26,
+    "less_left_argument": 27,
+    "less_right_argument": 28,
+    "equal_int64": 29,
+    "equal_left_argument": 30,
+    "equal_right_argument": 31,
+    "while_break_argument": 32,
+    "while_continue_argument": 33,
+    "not_equal_int64": 34,
+    "not_equal_left_argument": 35,
+    "not_equal_right_argument": 36,
+    "less_equal_int64": 37,
+    "less_equal_left_argument": 38,
+    "less_equal_right_argument": 39,
+    "greater_int64": 40,
+    "greater_left_argument": 41,
+    "greater_right_argument": 42,
+    "greater_equal_int64": 43,
+    "greater_equal_left_argument": 44,
+    "greater_equal_right_argument": 45,
+    "scoped_cleanup": 46,
+    "scoped_body_argument": 47,
+    "scoped_finally_argument": 48
   },
   "exception_parents": {
     "exception": null,
@@ -60,6 +90,10 @@
     {"id": 20, "name": "THROW"},
     {"id": 21, "name": "TRY_CATCH_FINALLY"},
     {"id": 22, "name": "CATCH_LIST"},
-    {"id": 23, "name": "CATCH"}
+    {"id": 23, "name": "CATCH"},
+    {"id": 24, "name": "VARIABLE"},
+    {"id": 25, "name": "VARIABLE_DEFINITION"},
+    {"id": 26, "name": "VARIABLE_ASSIGNMENT"},
+    {"id": 27, "name": "VARIABLE_VALUE"}
   ]
 }

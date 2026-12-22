@@ -2,8 +2,43 @@
 
 The user wants more than one pointer/allocation family: at least numeric work
 with efficient vectorized data access and conceptual complex objects. The
-actual memory semantics remain open; this page is a design proposal, not
-implemented behavior or a performance guarantee.
+long-term memory semantics remain open. Bundle 5 implements the interim
+checked int64 buffer API below; it does not establish a final pointer model or
+performance guarantee.
+
+## Implemented interim int64 buffers
+
+Standard library ID 5 uses positive int64 handles for contiguous mutable int64
+arrays. These are **not** a distinct language pointer type: integers may be
+copied freely, and every operation checks that the handle is currently live.
+Allocation zero-initializes elements. `free` invalidates every copy of a handle;
+handles are never reused during a process, including after cleanup. Unreleased
+buffers are freed on normal program exit or an uncaught GUBID exception.
+The runtime is single-threaded; sharing handles across concurrent native
+threads is unsupported. It does not expose addresses, alignment contracts,
+strides, views, SIMD guarantees, object references, or cross-library ownership.
+
+| External ID | Operation | Int64 parameters | Result |
+| --- | --- | --- | --- |
+| 1 | allocate | length | handle |
+| 2 | length | handle | element count |
+| 3 | get | handle, index | element |
+| 4 | set | handle, index, value | 0 |
+| 5 | fill | handle, start, count, value | 0 |
+| 6 | copy | source handle, start, destination handle, start, count | 0 |
+| 7 | free | handle | 0 |
+| 8 | resize | handle, length | 0 |
+
+Ranges use zero-based element indexes; empty ranges may start at the end.
+Copy permits overlap. Resizing preserves the retained prefix and initializes
+new elements to zero; on allocation failure, the old buffer is unchanged.
+Invalid or freed handles and invalid indexes/ranges raise bounds exception 16.
+Invalid lengths or exhausted handle IDs raise numeric-range exception 18;
+allocation failure raises exception 13. Values and operations use int64.
+Calls can be bound using `library-bind DB LOCAL_ID 5 EXTERNAL_ID --standard`;
+the helper generates the local prototype. The native implementation is a
+foundation callable from GUBID, not a GUBID-authored library. Explicit
+release is needed for bounded memory in long-running programs.
 
 ## Numeric buffers and views
 

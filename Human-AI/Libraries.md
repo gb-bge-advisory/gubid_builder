@@ -1,10 +1,11 @@
 # GUBID libraries: initial implementation
 
 This describes the user-built library prototype for the currently supported subset:
-non-recursive functions taking no arguments and returning one signed 64-bit
-integer. Other signatures, library-to-library dependencies, explicit runtime dynamic loading,
-package management, external ABI integration, and general typed exception
-propagation from user-built libraries are not implemented.
+non-recursive functions taking int64, text or bytes arguments and returning one
+int64, text or bytes value. Library-to-library dependencies and propagation of
+built-in typed exceptions are supported. Explicit runtime dynamic loading,
+package management, external ABI integration, and user-defined exception
+identities across library boundaries are not implemented.
 
 ## Identity and bindings
 
@@ -18,19 +19,23 @@ propagation from user-built libraries are not implemented.
 - Imports record whether their origin is external or standard. Standard
   imports pin the bundle version and are resolved automatically during builds;
   external imports still require an explicit manifest.
-- The caller and library currently agree on one fixed signature:
-  no arguments, one int64 result. The linker checks the manifest's ABI and
-  compiler target, and verifies that every used external ID is exported.
+- A caller's local external-function node can contain a prototype specifying
+  one return and any number of int64, text or bytes argument definitions.
+  Its calls refer to those local definitions. A leaf external-function node
+  denotes the original no-argument int64 signature. The build compares every
+  used external signature with the supplied manifest before invoking the linker,
+  in addition to checking ABI, target and export ID.
 - IDs and node kinds are provisional. The user must assign library IDs
   uniquely and coordinate external IDs; changing an existing ID or signature
-  can break consumers. There is no registry, dependency solver, automatic
-  version selection, or library-to-library linking yet.
+  can break consumers. There is no registry, dependency solver, or automatic
+  version selection.
 
 Schema 6 stores `library_id`, export external IDs, import bindings, and their
 origins. Schema 1-5 databases can be migrated; schema-4 imports remain
 external, and old exports retain their local IDs but have
 `NULL` external IDs until explicitly assigned. Existing language-version-1
-programs remain supported. Binding a new import upgrades versions 1, 2 or 3 to 4;
+programs remain supported. Binding a new import upgrades known versions to the
+current version;
 databases with unknown versions must be reviewed first.
 
 ## Manage a library
@@ -50,13 +55,21 @@ object file, and a JSON manifest to `build/compiled-data/`; its shared
 library goes to `build/test-versions/`. Only explicitly exported functions
 get public C symbols. Build names cannot overwrite earlier outputs.
 Pass `--link static` to generate a static archive instead.
+Pass `--library PATH` for each user-library dependency. Bundled dependencies
+are resolved automatically. The manifest records relative dependency manifests
+and imported signatures; consumers link the transitive graph and reject cycles,
+missing exports, conflicting origins, pinned-bundle mismatches and incompatible
+signatures. Shared libraries require shared dependencies. Keep manifests and
+their referenced artifacts together for subsequent builds.
 
 To bind an export in a caller, use
 `python3 -m gubid library-bind caller.sqlite LOCAL_ID LIBRARY_ID EXTERNAL_ID`.
 This creates or uses an unbound local external-function node and adds the
 binding transactionally; it does not create a call expression. An existing
 binding is not overwritten. A call node refers to that local ID and
-contains an empty argument list as described in `IntegerSubset.md`.
+contains an argument list as described in `IntegerSubset.md`. For a typed
+user-library function, author its local prototype and argument definitions;
+the bind command does not create these automatically.
 For a bundled function add `--standard`; its catalog entry must exist. Bundled
 text-file functions support typed arguments and returns; binding them also
 creates their local prototypes. See `FileIO.md`.
@@ -84,8 +97,12 @@ Use distinct names for native and Windows versions.
 The manifest refers to its library using a relative path, so keep the
 `compiled-data` and `test-versions` layout together when moving artifacts.
 The consumer build copies a shared library next to the executable if needed;
-include both when distributing the executable. Existing static manifests
-remain supported.
+include both when distributing the executable. User libraries with typed exports use `gubid-values-v2`, with parameter and
+result types for each external ID in the manifest. No-argument int64-only
+libraries use `gubid-int64-noargs-v2`. Functions return an int64 error identity
+and write their result through an output parameter. Text and bytes are immutable views:
+their current backing storage remains valid only according to the existing
+process-lifetime rules; there is no new ownership-transfer or resource ABI.
 The manifest is not a security or authenticity mechanism. Only link and run
 libraries and generated programs from trusted sources.
 
@@ -94,7 +111,7 @@ Inspect them without loading the binary using `gubid library-intentions`.
 This includes reachable private helper intentions, so review them before
 distributing a library. See [Intentions.md](Intentions.md).
 
-Overflow propagates from a library function and may be caught by the caller.
-General typed exceptions from user-built libraries remain unsupported. An executable
+Built-in typed exceptions propagate from library functions and may be caught
+by the caller. User-defined exception identities in libraries remain unsupported. An executable
 database with declared exports is currently rejected by `build`; build that
 database as a library separately rather than silently dropping its exports.

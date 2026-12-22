@@ -2,7 +2,7 @@
 
 This is the currently implemented subset, not the complete GUBID language.
 The user approved a signed 64-bit first program, overflow errors, return-ghost
-semantics, provisional IDs, and direct C generation. Registry versions 1 to 4
+semantics, provisional IDs, and direct C generation. Registry versions 1 to 6
 and their IDs are **provisional**. The schema records the registry version in metadata;
 the compiler rejects unknown or mismatched versions. Schema 1/2 migrations are
 marked unknown until reviewed; schema 3 retains its language version.
@@ -17,6 +17,9 @@ the source of node-kind and built-in IDs used by the prototype.
   built-in text type node 5 and text constants require registry version 3.
 - Registry version 4 adds immutable byte values (built-in type node 15);
   byte literals do not yet have a constant table.
+- Registry version 5 adds local variables, assignment, comparisons and
+  statement-form if/while calls, with scoped break and continue ghosts.
+- Registry version 6 adds the `scoped_cleanup` statement and its two argument IDs.
 - Node IDs 1-999999 are provisionally reserved. Built-in node 1 is the int64
   type, 2 is int64 Add, and 3 and 4 are the left and right Add argument
   definitions. All four must be present in a database that calls Add. The
@@ -40,23 +43,94 @@ Each list below is in increasing edge-position order:
 | Return ghost | C prototype |
 | Return ghost prototype | C empty return definitions list, C argument definitions list with one definition matching the function result |
 | Return/argument definition | R int64, text or bytes type |
-| Execution block | C call to this function's return ghost |
+| Function execution block | C ordered statements ending with a call to this function's return ghost |
 | Function call | R function, C argument list |
 | Argument list | C arguments in signature order |
 | Argument | R corresponding argument definition, C value expression |
 | Argument value | R argument definition of the current function (registry version 3) |
-| Value expression | int64/text constant, argument value, call, throw, or try/catch/finally expression; byte values come from calls |
+| Value expression | int64/text constant, argument value, variable value, call, throw, or try/catch/finally expression; byte values come from calls |
 
 Add has two int64 arguments identified by built-in definitions 3 and 4. A
 return ghost call takes one argument referencing its own definition.
 The entry result is the value of that expression. Calls are expressions;
 return exits the function rather than yielding. User-defined functions can take
 int64/text/bytes arguments and return one int64/text/bytes; their argument values refer only to their
-own definitions. The entry and user library exports still take no arguments;
-the bundled file library has typed arguments. Recursive calls, additional statements,
-multiple returns/yields, other types, branching and loops are not implemented.
+own definitions. The entry takes no arguments and returns int64. User library
+exports and imports support int64, text and bytes signatures; see `Libraries.md`.
+Recursive calls, for loops, multiple returns/yields, and other types are not
+implemented.
 Expression and function-call nesting are
 each limited to 100 levels.
+
+## Variables and control flow (version 5)
+
+The following are provisional executable rules, not a complete specification
+of all scope, boolean or resource behavior. `C` and `R` have the meanings above.
+All conditions are int64: zero is false, every nonzero value is true.
+
+| Node | Ordered edges |
+| --- | --- |
+| `VARIABLE` | R int64, text or bytes type |
+| `VARIABLE_DEFINITION` | C variable, C initializer expression of its type |
+| `VARIABLE_ASSIGNMENT` | R variable, C expression of its type |
+| `VARIABLE_VALUE` | R variable |
+
+Declarations are statements. An initializer is evaluated before the variable
+enters scope; there are no uninitialized locals. Scope starts after the
+declaration and ends at the containing block's end. Nested blocks may read and
+assign outer variables; nested declarations do not escape. A variable node
+may be declared only once per function, including in separate branches.
+Arguments are not assignable. Both arms are checked regardless of which runs.
+
+`less_int64`, `less_equal_int64`, `equal_int64`, `not_equal_int64`,
+`greater_int64`, and `greater_equal_int64` are ordinary built-in calls whose
+two argument definitions reference int64. They return int64 0 or 1. Their IDs
+and argument IDs are in `gubid/data/node-kinds.json`.
+
+`if_then_else` and `while_loop` are **statement** function calls using the
+ordinary call/argument/list structure. Their special argument-definition nodes
+are leaves and are referenced in this order:
+
+- `if_condition_argument` contains an int64 expression; `if_then_argument`
+  and `if_else_argument` each contain a block. Only the chosen block runs.
+- `while_condition_argument` contains an int64 expression; `while_body_argument`
+  contains a block; `while_break_argument` and `while_continue_argument`
+  each contain a distinct ghost function. Each ghost contains a prototype with
+  empty return and argument definition lists. The condition is evaluated
+  before every iteration. Calls to these no-argument ghosts in the loop body
+  break or continue the **innermost** loop; outer ghosts are not in scope
+  inside an inner loop.
+
+Blocks can also contain ordinary function-call statements whose result is
+discarded and calls to the current function's return ghost, including inside
+branches and loops. A function's outermost block must end with an unconditional
+return ghost call, even if an earlier statement returns. Expression-form
+try/catch/finally completes before its containing statement transfers control.
+Conditions and other expressions propagate exceptions normally.
+
+## Scoped cleanup (version 6)
+
+The `scoped_cleanup` statement is a built-in call with
+`scoped_body_argument` and `scoped_finally_argument`, each containing a block.
+The cleanup block runs on normal completion, exceptions and return/break/continue
+leaving the body. Nested cleanup blocks run inside-out. Return values are
+evaluated before cleanup; if cleanup throws, its error replaces any pending
+error or control transfer. Otherwise an error or transfer resumes afterward.
+The body and cleanup have separate lexical scopes, so resources needed by
+cleanup must be declared outside the scope. Return, break and continue inside
+a cleanup block are rejected. This is a cleanup primitive, not statement-form
+catch handling or automatic resource management.
+
+For a complete code-database example:
+
+```sh
+python3 -m gubid example-control build/compiled-data/control.sqlite
+python3 -m gubid build build/compiled-data/control.sqlite --name control-001
+./build/test-versions/control-001
+```
+
+It prints `4`. Choose unused database and build names; generated files are not
+overwritten.
 
 The compiler checks structural references/cycles and this reachable grammar,
 types and argument definitions on a single read-only snapshot. It rejects

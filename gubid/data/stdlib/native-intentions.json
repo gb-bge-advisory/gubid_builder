@@ -46,5 +46,26 @@
     "3": "Replace a binary file using a same-directory temporary file and rename.",
     "4": "Read an exact, bounds-checked byte range at a file offset.",
     "5": "Return the size of a binary file in bytes."
+  },
+  "5": {
+    "1": "Allocate a zero-initialized checked buffer of int64 elements.",
+    "2": "Return the number of elements in a live numeric buffer.",
+    "3": "Read an int64 element at a checked index.",
+    "4": "Write an int64 element at a checked index.",
+    "5": "Fill a checked range of numeric elements with a value.",
+    "6": "Copy a checked range of elements, allowing overlapping ranges.",
+    "7": "Release a numeric buffer and invalidate its handle.",
+    "8": "Resize a live numeric buffer and zero-initialize new elements."
+  },
+  "6": {
+    "1": "Open or exclusively create a file and return its checked handle.",
+    "2": "Close a file handle and invalidate it.",
+    "3": "Read an exact byte range at a file offset.",
+    "4": "Write bytes at a file offset, reporting I/O errors.",
+    "5": "Return the current file size.",
+    "6": "Resize a file to a specified byte length.",
+    "7": "Request operating-system synchronization of file contents.",
+    "8": "Acquire a nonblocking shared or exclusive whole-file lock.",
+    "9": "Release an acquired whole-file lock."
   }
 }

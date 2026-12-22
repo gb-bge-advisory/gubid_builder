@@ -4,14 +4,13 @@ The user chose typed exceptions, type hierarchies, and replacement of a pending
 exception by a new exception from `finally`. Names below are documentation
 labels, not program identifiers. The initial executable subset implements
 type-only exceptions, ordered catches and `finally` expressions as described
-below; it does not yet implement payloads, bound exception variables, or
-general control-flow and resource unwinding.
+below; it does not yet implement payloads or bound exception variables.
 
 ## Implemented expression grammar
 
 `R` denotes a reference edge, `C` a containment edge; positions determine
 order. All result expressions in a try and its handlers must have the same
-type. Supported types are int64 and text.
+type. Supported types are int64, text and bytes.
 
 | Node | Ordered edges |
 | --- | --- |
@@ -27,8 +26,13 @@ handling, or an uncaught error; its result is discarded. If it throws, its
 exception replaces the prior one. An uncaught exception terminates the
 executable; overflow retains its existing diagnostic. I/O errors are catchable
 through this mechanism. Text read allocations are released at program exit.
-General typed exceptions across user-library ABI boundaries are not supported;
-libraries using these nodes are rejected rather than silently miscompiled.
+Built-in exception identities propagate through user-library ABI boundaries
+and may be caught by callers. User-defined exception identities cannot cross
+these boundaries yet: library code using them is rejected. Expression-form
+finally completes before its enclosing statement transfers control. Registry
+version 6 adds scoped statement cleanup during errors and transfers; see
+`IntegerSubset.md`. Cleanup errors replace pending errors or transfers.
+Transfers originating in a cleanup block are not supported.
 
 ## A. Errors as explicit returned values
 
@@ -68,8 +72,7 @@ exceptions for exceptional failures.
   block; this is one possible representation of the requested built-in, not
   an approved replacement for its draft three-argument shape.
 
-Payload ownership, cleanup on return/break/continue, and interaction with
-future control-flow constructs remain open.
+Payload ownership and interaction with future control-flow constructs remain open.
 
 **Answer / preferred option:**
 I prefer option B

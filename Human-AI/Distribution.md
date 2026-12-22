@@ -18,7 +18,8 @@ search and environment settings still apply. Only run executables and
 libraries from trusted locations.
 
 The int64 library is authored as a GUBID code database. Text I/O, bytes and
-binary-file operations currently use native C implementations behind the same
+binary-file operations, positioned file handles and checked numeric buffers
+currently use native C implementations behind the same
 GUBID numeric-ID binding; they are not yet written in GUBID. They are
 provisional libraries, not a complete standard library.
 
@@ -55,7 +56,7 @@ redistribution terms before publishing a release.
 
 ## Discovery and use
 
-`gubid stdlib-list` displays the current bundled catalog. Bundle 4 contains
+`gubid stdlib-list` displays the current bundled catalog. Bundle 5 contains
 library ID 1 (`int64`):
 
 | External ID | Function | Signature |
@@ -63,9 +64,11 @@ library ID 1 (`int64`):
 | 1 | minimum | `() -> int64` |
 | 2 | maximum | `() -> int64` |
 
-Bundle 4 also contains text-file library ID 2; see [FileIO.md](FileIO.md)
+Bundle 5 also contains text-file library ID 2; see [FileIO.md](FileIO.md)
 for its three functions and signatures. Byte library ID 3 and binary-file
-library ID 4 are described in [BinaryData.md](BinaryData.md). These are not a complete standard
+library ID 4 are described in [BinaryData.md](BinaryData.md). Numeric-buffer
+library ID 5 is described in [MemoryArchitecture.md](MemoryArchitecture.md),
+and positioned-file library ID 6 in [FileIO.md](FileIO.md). These are not a complete standard
 library; IDs and signatures remain provisional.
 
 To generate and build a program using the maximum:
@@ -91,7 +94,7 @@ version is an error; no silent upgrade or fallback occurs.
 
 Builds automatically compile and link required bundled libraries on first use,
 then reuse them from
-`build/compiled-data/stdlib/<compiler-target>/bundle-<version>/shared-library-<id>/`
+`build/compiled-data/stdlib/<compiler-target>/toolchain-v3/bundle-<version>/shared-library-<id>/`
 (or `library-<id>/` for static builds).
 The generated program C is in `build/compiled-data/` and its executable in
 `build/test-versions/`, relative to the current working directory. Build names
@@ -99,8 +102,8 @@ cannot overwrite previous versions. The linker selects libraries, not
 necessarily individual functions. Artifacts and cache are trusted local data;
 the manifest is not an authenticity check. Rebuild the cache if it is damaged.
 Changing bundled library contents requires a new bundle version. Bundles 1,
-2 and 3 remain available alongside bundle 4; imports are not automatically upgraded.
-Runtime filenames include the bundle and library IDs so pinned bundles can
+2, 3 and 4 remain available alongside bundle 5; imports are not automatically upgraded.
+Runtime filenames include the toolchain ABI, bundle and library IDs so pinned bundles can
 coexist. A different file already using a required runtime name is an error,
 not silently replaced. Cached and runtime libraries are provisional and have
 no established cross-release ABI compatibility policy.

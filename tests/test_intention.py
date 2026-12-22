@@ -107,7 +107,7 @@ class IntentionTests(unittest.TestCase):
                               output_root=self.root / "build", linkage="shared")
         version = catalog()["bundle_version"]
         suffix = ".dll" if sys.platform == "win32" else ".dylib" if sys.platform == "darwin" else ".so"
-        library = executable.parent / f"gubid-stdlib-b{version}-l1{suffix}"
+        library = executable.parent / f"gubid-stdlib-t3-b{version}-l1{suffix}"
         unresolved = describe_node(caller, RESERVED_NODE_ID_MAX + 1)
         self.assertEqual(unresolved["dependencies"][0]["status"], "unresolved")
         result = describe_node(caller, RESERVED_NODE_ID_MAX + 1, [library])
@@ -130,7 +130,7 @@ class IntentionTests(unittest.TestCase):
                               output_root=self.root / "build", linkage="shared")
         version = catalog()["bundle_version"]
         suffix = ".dll" if sys.platform == "win32" else ".dylib" if sys.platform == "darwin" else ".so"
-        library = executable.parent / f"gubid-stdlib-b{version}-l3{suffix}"
+        library = executable.parent / f"gubid-stdlib-t3-b{version}-l3{suffix}"
         document = read_library(library)
         self.assertEqual(document["implementation"], "native")
         self.assertEqual(document["nodes"], [])
@@ -147,7 +147,7 @@ class IntentionTests(unittest.TestCase):
         _, executable = build(caller, "windows-native", cc=MINGW, ar=MINGW_AR, windows=True,
                               output_root=self.root / "build", linkage="shared")
         version = catalog()["bundle_version"]
-        document = read_library(executable.parent / f"gubid-stdlib-b{version}-l3.dll")
+        document = read_library(executable.parent / f"gubid-stdlib-t3-b{version}-l3.dll")
         self.assertEqual(document["implementation"], "native")
         self.assertTrue(all(item["intention"] for item in document["exports"]))
 
@@ -160,7 +160,7 @@ class IntentionTests(unittest.TestCase):
         _, executable = build(caller, "old", cc=CC, ar=AR,
                               output_root=self.root / "build", linkage="shared")
         suffix = ".dll" if sys.platform == "win32" else ".dylib" if sys.platform == "darwin" else ".so"
-        document = read_library(executable.parent / f"gubid-stdlib-b3-l1{suffix}")
+        document = read_library(executable.parent / f"gubid-stdlib-t3-b3-l1{suffix}")
         self.assertEqual(document["bundle_version"], 3)
         self.assertEqual(next(node for node in document["nodes"] if node["id"] == 1000100)
                          ["intention"], "")

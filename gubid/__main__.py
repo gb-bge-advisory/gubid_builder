@@ -9,8 +9,8 @@ import sys
 from .database import PROFILES, SCHEMA_VERSION, initialize, migrate, outgoing_edges, validate
 from .build import build, build_library
 from .compiler import compile_c
-from .example import (create_binary_example, create_consumer_example, create_example,
-                      create_io_example, create_library_example)
+from .example import (create_binary_example, create_consumer_example, create_control_example,
+                      create_example, create_io_example, create_library_example)
 from .interchange import export_json, import_json
 from .intention import describe_node, read_library, set_intention
 from .library import bind_function, export_function, library_info, set_library_id
@@ -24,7 +24,7 @@ def main(argv=None):
     for name in ("init", "migrate", "validate", "edges", "export", "import", "example",
                  "compile-c", "build", "library-id", "library-export", "library-bind",
                  "library-info", "library-build", "example-library", "example-consumer",
-                 "example-io", "example-binary", "intention-set", "intention-graph",
+                 "example-io", "example-binary", "example-control", "intention-set", "intention-graph",
                  "library-intentions"):
         command = commands.add_parser(name)
         command.add_argument("path", help=("Path to the compiled library" if name == "library-intentions"
@@ -51,6 +51,7 @@ def main(argv=None):
             command.add_argument("--ar", default="ar", help="Static archiver executable")
             command.add_argument("--link", choices=("shared", "static"), default="shared",
                                  help="Library linkage (default: shared)")
+            command.add_argument("--library", action="append", default=[], help="Dependency manifest")
         elif name == "library-id":
             command.add_argument("library_id", type=int)
         elif name == "library-export":
@@ -108,6 +109,10 @@ def main(argv=None):
             create_binary_example(args.path, args.hex)
             print(f"Created binary example database: {args.path}")
             return 0
+        if args.command == "example-control":
+            create_control_example(args.path)
+            print(f"Created control-flow example database: {args.path}")
+            return 0
         if args.command == "compile-c":
             print(compile_c(args.path), end="")
             return 0
@@ -120,7 +125,7 @@ def main(argv=None):
             return 0
         if args.command == "library-build":
             source, obj, archive, manifest = build_library(
-                args.path, args.name, args.cc, args.ar, linkage=args.link
+                args.path, args.name, args.cc, args.ar, linkage=args.link, libraries=args.library
             )
             print(f"Generated data: {source}, {obj}, {manifest}\nLibrary: {archive}")
             return 0

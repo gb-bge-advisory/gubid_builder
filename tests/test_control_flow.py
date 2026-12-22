@@ -1,0 +1,526 @@
+from contextlib import closing
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import unittest
+
+from gubid.compiler import CompileError, compile_c
+from gubid.build import build
+from gubid.example import create_control_example, create_example
+from gubid.spec import BUILTINS, NodeKind as K, RESERVED_NODE_ID_MAX
+from test_bytes import GraphBuilder
+
+
+CC = shutil.which("cc") or shutil.which("gcc")
+
+
+class ControlFlowTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        self.path = self.root / "program.sqlite"
+        create_example(self.path)
+        self.base = RESERVED_NODE_ID_MAX + 1
+        self.next_id = self.base + 100
+        self.nodes = []
+        self.edges = []
+        self.constants = []
+        self.builtins = set()
+
+    def node(self, kind):
+        node = self.next_id
+        self.next_id += 1
+        self.nodes.append((node, kind))
+        return node
+
+    def edge(self, source, target, kind, position):
+        self.edges.append((source, target, kind, position))
+
+    def constant(self, value):
+        node = self.node(K.INTEGER_CONSTANT)
+        self.constants.append((node, value))
+        return node
+
+    def reference(self, variable):
+        node = self.node(K.VARIABLE_VALUE)
+        self.edge(node, variable, 2, 0)
+        return node
+
+    def ghost(self):
+        ghost, prototype = self.node(K.GHOST_FUNCTION), self.node(K.FUNCTION_PROTOTYPE)
+        returns, arguments = self.node(K.RETURN_DEFINITIONS_LIST), self.node(K.ARGUMENT_DEFINITIONS_LIST)
+        self.edge(ghost, prototype, 1, 0)
+        self.edge(prototype, returns, 1, 0)
+        self.edge(prototype, arguments, 1, 1)
+        return ghost
+
+    def call(self, function, names, values, control=False):
+        target = BUILTINS[function]
+        self.builtins.add((target, K.BUILTIN_FUNCTION))
+        call, args = self.node(K.FUNCTION_CALL), self.node(K.ARGUMENT_LIST)
+        self.edge(call, target, 2, 0)
+        self.edge(call, args, 1, 1)
+        for index, (name, value) in enumerate(zip(names, values)):
+            definition = BUILTINS[name]
+            self.builtins.add((definition, K.ARGUMENT_DEFINITION))
+            if not control and function != "add_int64":
+                edge = (definition, BUILTINS["int64_type"], 2, 0)
+                if edge not in self.edges:
+                    self.edges.append(edge)
+            argument = self.node(K.ARGUMENT)
+            self.edge(args, argument, 1, index)
+            self.edge(argument, definition, 2, 0)
+            self.edge(argument, value, 1, 1)
+        return call
+
+    def persist(self):
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.executemany("INSERT OR IGNORE INTO raw_nodes (id, kind) VALUES (?, ?)",
+                             self.nodes + list(self.builtins))
+            conn.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                self.edges,
+            )
+            conn.executemany("INSERT INTO integer_constants VALUES (?, ?)", self.constants)
+
+    def program(self):
+        variable = self.node(K.VARIABLE)
+        self.edge(variable, BUILTINS["int64_type"], 2, 0)
+        definition = self.node(K.VARIABLE_DEFINITION)
+        self.edge(definition, variable, 1, 0)
+        self.edge(definition, self.constant(0), 1, 1)
+
+        add = self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                        (self.reference(variable), self.constant(1)))
+        assignment = self.node(K.VARIABLE_ASSIGNMENT)
+        self.edge(assignment, variable, 2, 0)
+        self.edge(assignment, add, 1, 1)
+        loop_body = self.node(K.BLOCK)
+        self.edge(loop_body, assignment, 1, 0)
+        limit = self.constant(4)
+        condition = self.call("less_int64", ("less_left_argument", "less_right_argument"),
+                              (self.reference(variable), limit))
+        break_ghost, continue_ghost = self.ghost(), self.ghost()
+        loop = self.call("while_loop",
+                         ("while_condition_argument", "while_body_argument",
+                          "while_break_argument", "while_continue_argument"),
+                         (condition, loop_body, break_ghost, continue_ghost), control=True)
+
+        then, otherwise = self.node(K.BLOCK), self.node(K.BLOCK)
+        early_return = self.node(K.FUNCTION_CALL)
+        early_list, early_arg = self.node(K.ARGUMENT_LIST), self.node(K.ARGUMENT)
+        self.edge(then, early_return, 1, 0)
+        self.edge(early_return, self.base + 6, 2, 0)
+        self.edge(early_return, early_list, 1, 1)
+        self.edge(early_list, early_arg, 1, 0)
+        self.edge(early_arg, self.base + 10, 2, 0)
+        self.edge(early_arg, self.constant(42), 1, 1)
+        test = self.call("equal_int64", ("equal_left_argument", "equal_right_argument"),
+                         (self.reference(variable), self.constant(4)))
+        branch = self.call("if_then_else",
+                           ("if_condition_argument", "if_then_argument", "if_else_argument"),
+                           (test, then, otherwise), control=True)
+        final_value = self.reference(variable)
+        self.persist()
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            # The example's existing return remains the last statement.
+            conn.execute("UPDATE edges SET position = 3 WHERE source_id = ? AND target_id = ?",
+                         (self.base + 5, self.base + 11))
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                         (final_value, self.base + 13))
+            conn.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, 1, ?)",
+                [(self.base + 5, definition, 0), (self.base + 5, loop, 1),
+                 (self.base + 5, branch, 2)],
+            )
+        return variable, definition, assignment, limit, final_value, then
+
+    def run_program(self):
+        source, binary = self.root / "control.c", self.root / "control"
+        source.write_text(compile_c(self.path), encoding="utf-8")
+        subprocess.run([CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                        str(source), "-o", str(binary)], capture_output=True, text=True, check=True)
+        return subprocess.run([str(binary)], capture_output=True, text=True, check=True).stdout
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_control_example(self):
+        create_control_example(self.root / "control.sqlite")
+        self.path = self.root / "control.sqlite"
+        self.assertEqual(self.run_program(), "4\n")
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_signed_comparisons_cover_boundaries_and_equal_values(self):
+        operations = ("less", "less_equal", "equal", "not_equal", "greater", "greater_equal")
+        calls = {}
+        for operation in operations:
+            for left, right in ((-(2**63), 2**63 - 1), (42, 42)):
+                calls[(operation, left, right)] = self.call(
+                    f"{operation}_int64",
+                    (f"{operation}_left_argument", f"{operation}_right_argument"),
+                    (self.constant(left), self.constant(right)),
+                )
+        self.persist()
+        compare = {
+            "less": lambda a, b: a < b, "less_equal": lambda a, b: a <= b,
+            "equal": lambda a, b: a == b, "not_equal": lambda a, b: a != b,
+            "greater": lambda a, b: a > b, "greater_equal": lambda a, b: a >= b,
+        }
+        for (operation, left, right), call in calls.items():
+            with self.subTest(operation=operation, left=left, right=right):
+                with closing(sqlite3.connect(self.path)) as conn, conn:
+                    conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                                 (call, self.base + 13))
+                self.assertEqual(self.run_program(), f"{int(compare[operation](left, right))}\n")
+
+    def loop_parts(self):
+        with closing(sqlite3.connect(self.path)) as conn:
+            loop = conn.execute(
+                "SELECT source_id FROM edges WHERE target_id = ? AND kind = 2",
+                (BUILTINS["while_loop"],),
+            ).fetchone()[0]
+            args = conn.execute("SELECT target_id FROM edges WHERE source_id = ? AND kind = 1",
+                                (loop,)).fetchone()[0]
+            return [row[0] for row in conn.execute(
+                "SELECT value.target_id FROM edges item "
+                "JOIN edges value ON value.source_id = item.target_id AND value.kind = 1 "
+                "WHERE item.source_id = ? ORDER BY item.position", (args,))]
+
+    def wrap_loop_in_cleanup(self):
+        _, body, break_ghost, continue_ghost = self.loop_parts()
+        with closing(sqlite3.connect(self.path)) as conn:
+            argument = conn.execute(
+                "SELECT source_id FROM edges WHERE target_id = ? AND kind = 1", (body,)
+            ).fetchone()[0]
+        self.nodes, self.edges, self.constants, self.builtins = [], [], [], set()
+        wrapper, final = self.node(K.BLOCK), self.node(K.BLOCK)
+        scope = self.call("scoped_cleanup", ("scoped_body_argument", "scoped_finally_argument"),
+                          (body, final), control=True)
+        self.edge(wrapper, scope, 1, 0)
+        self.persist()
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                         (wrapper, argument))
+        self.nodes, self.edges, self.constants, self.builtins = [], [], [], set()
+        return body, final, break_ghost, continue_ghost
+
+    def ghost_call(self, target):
+        call, args = self.node(K.FUNCTION_CALL), self.node(K.ARGUMENT_LIST)
+        self.edge(call, target, 2, 0)
+        self.edge(call, args, 1, 1)
+        return call
+
+    def assign(self, variable, value):
+        assignment = self.node(K.VARIABLE_ASSIGNMENT)
+        self.edge(assignment, variable, 2, 0)
+        self.edge(assignment, value, 1, 1)
+        return assignment
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_loop_reevaluates_condition_and_branch_returns_early(self):
+        _, _, _, limit, _, _ = self.program()
+        self.assertEqual(self.run_program(), "42\n")
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE integer_constants SET value = 3 WHERE node_id = ?", (limit,))
+        self.assertEqual(self.run_program(), "3\n")
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE integer_constants SET value = 0 WHERE node_id = ?", (limit,))
+        self.assertEqual(self.run_program(), "0\n")
+    def test_scope_and_registry_version_are_checked(self):
+        variable, definition, _, _, final_value, then = self.program()
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE metadata SET language_version = 4")
+        with self.assertRaisesRegex(CompileError, "registry version 5"):
+            compile_c(self.path)
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE metadata SET language_version = 5")
+            conn.execute("DELETE FROM edges WHERE source_id = ? AND target_id = ?",
+                         (self.base + 5, definition))
+            conn.execute("INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, 1, 1)",
+                         (then, definition))
+        with self.assertRaisesRegex(CompileError, "out-of-scope variable"):
+            compile_c(self.path)
+        self.assertNotEqual(variable, final_value)
+
+    def test_use_before_declaration_is_rejected(self):
+        self.program()
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE edges SET position = -1 WHERE source_id = ? AND position = 1",
+                         (self.base + 5,))
+        with self.assertRaisesRegex(CompileError, "out-of-scope variable"):
+            compile_c(self.path)
+
+    def test_inner_variable_does_not_escape_its_block(self):
+        _, _, _, _, final_value, then = self.program()
+        inner, definition, initializer = self.next_id, self.next_id + 1, self.next_id + 2
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+                (inner, K.VARIABLE), (definition, K.VARIABLE_DEFINITION),
+                (initializer, K.INTEGER_CONSTANT),
+            ])
+            conn.execute("INSERT INTO integer_constants VALUES (?, 9)", (initializer,))
+            conn.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                [(then, definition, 1, -1), (definition, inner, 1, 0),
+                 (definition, initializer, 1, 1), (inner, BUILTINS["int64_type"], 2, 0)],
+            )
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ?",
+                         (inner, final_value))
+        with self.assertRaisesRegex(CompileError, "out-of-scope variable"):
+            compile_c(self.path)
+
+    def test_assignment_type_is_checked(self):
+        _, _, assignment, _, _, _ = self.program()
+        text = self.next_id
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+                (text, K.TEXT_CONSTANT), (BUILTINS["text_type"], K.BUILTIN_TYPE),
+            ])
+            conn.execute("INSERT INTO text_constants VALUES (?, 'wrong type')", (text,))
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                         (text, assignment))
+        with self.assertRaisesRegex(CompileError, "incompatible type"):
+            compile_c(self.path)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_unchosen_branch_does_not_raise(self):
+        _, _, _, limit, _, then = self.program()
+        throwing = self.next_id
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            early_call = conn.execute(
+                "SELECT target_id FROM edges WHERE source_id = ? AND kind = 1", (then,)
+            ).fetchone()[0]
+            early_arg = conn.execute(
+                "SELECT a.target_id FROM edges c JOIN edges a ON a.source_id = c.target_id "
+                "WHERE c.source_id = ? AND c.kind = 1 AND a.kind = 1", (early_call,)
+            ).fetchone()[0]
+            conn.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+                (throwing, K.THROW), (BUILTINS["exception"], K.EXCEPTION_TYPE),
+            ])
+            conn.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                [(throwing, BUILTINS["exception"], 2, 0),
+                 (throwing, BUILTINS["int64_type"], 2, 1)],
+            )
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                         (throwing, early_arg))
+            conn.execute("UPDATE integer_constants SET value = 0 WHERE node_id = ?", (limit,))
+        self.assertEqual(self.run_program(), "0\n")
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE integer_constants SET value = 4 WHERE node_id = ?", (limit,))
+        source, binary = self.root / "throws.c", self.root / "throws"
+        source.write_text(compile_c(self.path), encoding="utf-8")
+        subprocess.run([CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                        str(source), "-o", str(binary)], capture_output=True, text=True, check=True)
+        result = subprocess.run([str(binary)], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("exception 6", result.stderr)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_loop_ghosts_break_and_continue(self):
+        self.program()
+        _, body, break_ghost, continue_ghost = self.loop_parts()
+        call, args = self.next_id, self.next_id + 1
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                             [(call, K.FUNCTION_CALL), (args, K.ARGUMENT_LIST)])
+            conn.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                [(body, call, 1, 1), (call, break_ghost, 2, 0), (call, args, 1, 1)],
+            )
+        self.assertEqual(self.run_program(), "1\n")
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 2",
+                         (continue_ghost, call))
+        self.assertEqual(self.run_program(), "42\n")
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("DELETE FROM edges WHERE source_id = ? AND target_id = ?", (body, call))
+            conn.execute("INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, 1, -1)",
+                         (self.base + 5, call))
+        with self.assertRaisesRegex(CompileError, "out of scope"):
+            compile_c(self.path)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_loop_condition_catches_exception_and_runs_finally(self):
+        self.program()
+        condition, _, _, _ = self.loop_parts()
+        attempt, catches, clause, throwing, fallback, final = range(self.next_id, self.next_id + 6)
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+                (attempt, K.TRY_CATCH_FINALLY), (catches, K.CATCH_LIST), (clause, K.CATCH),
+                (throwing, K.THROW), (fallback, K.INTEGER_CONSTANT), (final, K.INTEGER_CONSTANT),
+                (BUILTINS["exception"], K.EXCEPTION_TYPE),
+            ])
+            conn.executemany("INSERT INTO integer_constants VALUES (?, ?)", [(fallback, 0), (final, 7)])
+            conn.execute("UPDATE edges SET target_id = ? WHERE target_id = ? AND kind = 1",
+                         (attempt, condition))
+            conn.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                [(attempt, throwing, 1, 0), (attempt, catches, 1, 1), (attempt, final, 1, 2),
+                 (catches, clause, 1, 0), (clause, BUILTINS["exception"], 2, 0),
+                 (clause, fallback, 1, 1), (throwing, BUILTINS["exception"], 2, 0),
+                 (throwing, BUILTINS["int64_type"], 2, 1)],
+            )
+        self.assertEqual(self.run_program(), "0\n")
+        final_throw = self.next_id + 6
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+                (final_throw, K.THROW), (BUILTINS["overflow_exception"], K.EXCEPTION_TYPE),
+            ])
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND position = 2",
+                         (final_throw, attempt))
+            conn.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                [(final_throw, BUILTINS["overflow_exception"], 2, 0),
+                 (final_throw, BUILTINS["int64_type"], 2, 1)],
+            )
+        source, binary = self.root / "finally.c", self.root / "finally"
+        source.write_text(compile_c(self.path), encoding="utf-8")
+        subprocess.run([CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                        str(source), "-o", str(binary)], capture_output=True, text=True, check=True)
+        run = subprocess.run([str(binary)], capture_output=True, text=True)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("int64 overflow", run.stderr)
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_scoped_cleanup_runs_on_break_and_continue(self):
+        variable, _, _, limit, _, _ = self.program()
+        body, final, break_ghost, continue_ghost = self.wrap_loop_in_cleanup()
+        addition = self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                             (self.reference(variable), self.constant(1)))
+        assignment = self.assign(variable, addition)
+        self.edge(final, assignment, 1, 0)
+        transfer = self.ghost_call(break_ghost)
+        self.edge(body, transfer, 1, 1)
+        self.persist()
+        self.assertEqual(self.run_program(), "2\n")
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 2",
+                         (continue_ghost, transfer))
+            conn.execute("UPDATE integer_constants SET value = 3 WHERE node_id = ?", (limit,))
+        self.assertEqual(self.run_program(), "42\n")
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE metadata SET language_version = 5")
+        with self.assertRaisesRegex(CompileError, "registry version 6"):
+            compile_c(self.path)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_scoped_cleanup_normal_exit_and_nested_unwind(self):
+        variable, _, _, _, _, _ = self.program()
+        body, final, break_ghost, _ = self.wrap_loop_in_cleanup()
+        addition = self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                             (self.reference(variable), self.constant(1)))
+        self.edge(final, self.assign(variable, addition), 1, 0)
+        self.persist()
+        self.assertEqual(self.run_program(), "42\n")
+
+        self.nodes, self.edges, self.constants, self.builtins = [], [], [], set()
+        inner, inner_final = self.node(K.BLOCK), self.node(K.BLOCK)
+        scope = self.call("scoped_cleanup", ("scoped_body_argument", "scoped_finally_argument"),
+                          (inner, inner_final), control=True)
+        self.edge(body, scope, 1, 0)
+        self.edge(inner, self.ghost_call(break_ghost), 1, 1)
+        self.edge(inner_final, self.assign(variable, self.constant(2)), 1, 0)
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE edges SET source_id = ? WHERE source_id = ? AND kind = 1",
+                         (inner, body))
+        self.persist()
+        self.assertEqual(self.run_program(), "3\n")
+
+    def test_control_transfer_from_cleanup_is_rejected(self):
+        self.program()
+        _, final, break_ghost, _ = self.wrap_loop_in_cleanup()
+        self.edge(final, self.ghost_call(break_ghost), 1, 0)
+        self.persist()
+        with self.assertRaisesRegex(CompileError, "cleanup"):
+            compile_c(self.path)
+
+    @unittest.skipUnless(CC and shutil.which("ar"), "C compiler and archiver required")
+    def test_scoped_cleanup_runs_before_return(self):
+        variable, _, _, _, _, _ = self.program()
+        body, final, _, _ = self.wrap_loop_in_cleanup()
+        return_call, args, arg = self.node(K.FUNCTION_CALL), self.node(K.ARGUMENT_LIST), self.node(K.ARGUMENT)
+        self.edge(body, return_call, 1, 1)
+        self.edge(return_call, self.base + 6, 2, 0)
+        self.edge(return_call, args, 1, 1)
+        self.edge(args, arg, 1, 0)
+        self.edge(arg, self.base + 10, 2, 0)
+        self.edge(arg, self.reference(variable), 1, 1)
+        self.persist()
+        graph = GraphBuilder(self.path, initialize=False)
+        destination = self.root / "cleanup.txt"
+        path = graph.new(K.TEXT_CONSTANT, str(destination))
+        content = graph.new(K.TEXT_CONSTANT, "released")
+        write = graph.call(2, [path, content], library_id=2)
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, 1, 0)",
+                         (final, write))
+        _, executable = build(self.path, "cleanup-return", cc=CC, output_root=self.root / "build")
+        run = subprocess.run([str(executable)], capture_output=True, text=True, check=True)
+        self.assertEqual(run.stdout, "1\n")
+        self.assertEqual(destination.read_text(), "released")
+        destination.unlink()
+        throwing = graph.new(K.THROW)
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("INSERT OR IGNORE INTO raw_nodes (id, kind) VALUES (?, ?)",
+                         (BUILTINS["other_io_exception"], K.EXCEPTION_TYPE))
+            conn.executemany("INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, 2, ?)",
+                             [(throwing, BUILTINS["other_io_exception"], 0),
+                              (throwing, BUILTINS["int64_type"], 1)])
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                         (throwing, arg))
+        _, executable = build(self.path, "cleanup-body-error", cc=CC, output_root=self.root / "build")
+        run = subprocess.run([str(executable)], capture_output=True, text=True)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("exception 12", run.stderr)
+        self.assertEqual(destination.read_text(), "released")
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_cleanup_exception_replaces_body_exception(self):
+        self.program()
+        body, final, _, _ = self.wrap_loop_in_cleanup()
+        body_throw, final_throw = self.node(K.THROW), self.node(K.THROW)
+        self.builtins.update([(BUILTINS["other_io_exception"], K.EXCEPTION_TYPE),
+                              (BUILTINS["overflow_exception"], K.EXCEPTION_TYPE)])
+        self.edge(body_throw, BUILTINS["other_io_exception"], 2, 0)
+        self.edge(body_throw, BUILTINS["int64_type"], 2, 1)
+        self.edge(final_throw, BUILTINS["overflow_exception"], 2, 0)
+        self.edge(final_throw, BUILTINS["int64_type"], 2, 1)
+        first = self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                          (body_throw, self.constant(1)))
+        second = self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                           (final_throw, self.constant(1)))
+        self.edge(body, first, 1, 1)
+        self.edge(final, second, 1, 0)
+        self.persist()
+        source, binary = self.root / "scope-error.c", self.root / "scope-error"
+        source.write_text(compile_c(self.path), encoding="utf-8")
+        subprocess.run([CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                        str(source), "-o", str(binary)], capture_output=True, text=True, check=True)
+        run = subprocess.run([str(binary)], capture_output=True, text=True)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("int64 overflow", run.stderr)
+        self.nodes, self.edges, self.constants, self.builtins = [], [], [], set()
+        return_call, args, arg = self.node(K.FUNCTION_CALL), self.node(K.ARGUMENT_LIST), self.node(K.ARGUMENT)
+        self.edge(return_call, self.base + 6, 2, 0)
+        self.edge(return_call, args, 1, 1)
+        self.edge(args, arg, 1, 0)
+        self.edge(arg, self.base + 10, 2, 0)
+        self.edge(arg, self.constant(99), 1, 1)
+        self.persist()
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND target_id = ?",
+                         (return_call, body, first))
+        source2, binary2 = self.root / "scope-return-error.c", self.root / "scope-return-error"
+        source2.write_text(compile_c(self.path), encoding="utf-8")
+        subprocess.run([CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                        str(source2), "-o", str(binary2)], capture_output=True, text=True, check=True)
+        run = subprocess.run([str(binary2)], capture_output=True, text=True)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("int64 overflow", run.stderr)
+        self.assertNotIn("99", run.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

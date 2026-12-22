@@ -111,6 +111,104 @@ def create_library_example(path, library_id=100, external_id=7):
     export_function(path, RESERVED_NODE_ID_MAX + 1, external_id)
 
 
+def create_control_example(path):
+    """Create a program that increments a local variable until it reaches four."""
+    create_example(path)
+    base = RESERVED_NODE_ID_MAX + 1
+    next_id = base + 100
+    nodes, edges, integers = [], [], []
+
+    def node(kind):
+        nonlocal next_id
+        current = next_id
+        next_id += 1
+        nodes.append((current, kind))
+        return current
+
+    def edge(source, target, kind, position):
+        edges.append((source, target, kind, position))
+
+    def integer(value):
+        current = node(K.INTEGER_CONSTANT)
+        integers.append((current, value))
+        return current
+
+    def value(variable):
+        current = node(K.VARIABLE_VALUE)
+        edge(current, variable, R, 0)
+        return current
+
+    def ghost():
+        current, proto = node(K.GHOST_FUNCTION), node(K.FUNCTION_PROTOTYPE)
+        returns, arguments = node(K.RETURN_DEFINITIONS_LIST), node(K.ARGUMENT_DEFINITIONS_LIST)
+        edge(current, proto, C, 0)
+        edge(proto, returns, C, 0)
+        edge(proto, arguments, C, 1)
+        return current
+
+    def call(function, definitions, values):
+        current, arguments = node(K.FUNCTION_CALL), node(K.ARGUMENT_LIST)
+        edge(current, function, R, 0)
+        edge(current, arguments, C, 1)
+        for position, (definition, expression) in enumerate(zip(definitions, values)):
+            argument = node(K.ARGUMENT)
+            edge(arguments, argument, C, position)
+            edge(argument, definition, R, 0)
+            edge(argument, expression, C, 1)
+        return current
+
+    variable = node(K.VARIABLE)
+    edge(variable, BUILTINS["int64_type"], R, 0)
+    definition = node(K.VARIABLE_DEFINITION)
+    edge(definition, variable, C, 0)
+    edge(definition, integer(0), C, 1)
+    condition = call(BUILTINS["less_int64"],
+                     [BUILTINS["less_left_argument"], BUILTINS["less_right_argument"]],
+                     [value(variable), integer(4)])
+    addition = call(BUILTINS["add_int64"],
+                    [BUILTINS["add_left_argument"], BUILTINS["add_right_argument"]],
+                    [value(variable), integer(1)])
+    assignment = node(K.VARIABLE_ASSIGNMENT)
+    edge(assignment, variable, R, 0)
+    edge(assignment, addition, C, 1)
+    body = node(K.BLOCK)
+    edge(body, assignment, C, 0)
+    loop = call(BUILTINS["while_loop"],
+                [BUILTINS[name] for name in (
+                    "while_condition_argument", "while_body_argument",
+                    "while_break_argument", "while_continue_argument")],
+                [condition, body, ghost(), ghost()])
+    result = value(variable)
+    builtins = [
+        (BUILTINS["less_int64"], K.BUILTIN_FUNCTION),
+        (BUILTINS["less_left_argument"], K.ARGUMENT_DEFINITION),
+        (BUILTINS["less_right_argument"], K.ARGUMENT_DEFINITION),
+        (BUILTINS["while_loop"], K.BUILTIN_FUNCTION),
+        *((BUILTINS[name], K.ARGUMENT_DEFINITION) for name in (
+            "while_condition_argument", "while_body_argument",
+            "while_break_argument", "while_continue_argument")),
+    ]
+    edge(BUILTINS["less_left_argument"], BUILTINS["int64_type"], R, 0)
+    edge(BUILTINS["less_right_argument"], BUILTINS["int64_type"], R, 0)
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", nodes + builtins)
+        connection.executemany("INSERT INTO integer_constants VALUES (?, ?)", integers)
+        connection.execute("UPDATE edges SET position = 2 WHERE source_id = ? AND target_id = ?",
+                           (base + 5, base + 11))
+        connection.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                           (result, base + 13))
+        connection.executemany(
+            "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+            edges + [(base + 5, definition, C, 0), (base + 5, loop, C, 1)],
+        )
+        connection.executemany("UPDATE raw_nodes SET intention = ? WHERE id = ?", [
+            ("Count upward to demonstrate mutable state and a while loop.", base),
+            ("Initialize the loop counter to zero.", definition),
+            ("Repeat while the counter is less than four.", loop),
+            ("Advance the counter with overflow checking.", assignment),
+        ])
+
+
 def create_consumer_example(path, library_id=100, external_id=7, standard=False):
     create_example(path)
     base = RESERVED_NODE_ID_MAX + 1

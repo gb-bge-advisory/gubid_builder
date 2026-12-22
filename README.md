@@ -38,6 +38,10 @@ test executables in `build/test-versions/`. Each build name must be new; build
 outputs are not tracked by Git. A failed build may leave its generated C for
 inspection.
 
+For initialized locals and a while loop, run `python3 -m gubid example-control
+control.sqlite`, then build that database as above. It prints `4`; see
+[Integer subset](Human-AI/IntegerSubset.md) for graph shapes and limitations.
+
 To install the experimental compiler and its bundled standard-library data,
 run `python3 -m pip install .` from this directory. The `gubid` command is
 then available outside the repository. It still needs Python, a system C

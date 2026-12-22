@@ -58,7 +58,50 @@ not-found 10, already-exists 11, other I/O error 12, and invalid path 14.
 Allocation failure 13 is a separate child of the root. The exception model,
 including catching, is described in [ErrorHandling.md](ErrorHandling.md).
 
-The compiler supports text and int64 parameters/results in user functions and
-the bundled file library. General user-defined library exports with arguments
-or text, exception payloads, strings operations, streaming, and general
-resource lifetimes remain future work.
+The compiler supports int64, text and bytes parameters/results in user functions
+and user-built libraries. Exception payloads, string operations, streaming,
+and general resource lifetimes remain future work.
+
+## Checked positioned-file handles
+
+Bundle 5 standard library ID 6 provides native, single-threaded regular-file
+handles. Bind functions with `library-bind DB LOCAL_ID 6 EXTERNAL_ID
+--standard`. Handles are positive int64 values, not a distinct language type;
+all operations validate liveness. `close` invalidates every copy, and handles
+are not reused during the process. Remaining files and read buffers are
+released on normal exit or an uncaught GUBID exception.
+
+| ID | Operation | Parameters | Result |
+| --- | --- | --- | --- |
+| 1 | open | text path, int64 mode | handle |
+| 2 | close | handle | 0 |
+| 3 | read_at | handle, offset, count | bytes |
+| 4 | write_at | handle, offset, bytes | 0 |
+| 5 | size | handle | int64 bytes |
+| 6 | truncate | handle, byte length | 0 |
+| 7 | sync | handle | 0 |
+| 8 | lock | handle, mode | 0 |
+| 9 | unlock | handle | 0 |
+
+Open modes are 0 for existing read-only, 1 for existing read/write, and 2
+for exclusively creating a read/write file. An open rejects non-regular
+files. Offsets and lengths are nonnegative int64; an exact read that reaches
+EOF early raises bounds exception 16. A zero-byte read is permitted even
+past EOF. Read bytes remain valid until process cleanup, including after
+the file is closed. Writes may extend files and **may partially modify them
+before an error**. An unsuccessful create can leave an empty file; close
+invalidates the handle even if the OS reports a close error. Truncate and sync
+require suitable OS permissions. A sync
+requests `fsync` on POSIX or `_commit` on Windows; it does not sync the parent
+directory or establish a transactional or power-loss guarantee.
+
+Lock modes are 1 for shared and 2 for exclusive, whole-file and nonblocking.
+A conflict or other lock failure raises I/O exception 12; calling lock twice
+without unlocking or unlocking an unlocked handle also fails. Close releases
+the handle's lock. POSIX uses advisory `flock`; all cooperating processes must
+use compatible locking and filesystem support varies. Windows uses
+`LockFileEx`. POSIX reads/writes use `pread`/`pwrite`; Windows uses seek plus
+read/write. Concurrent use from native threads is unsupported. Crash recovery,
+directory sync, lock upgrades, interruption guarantees, and a database pager
+are not implemented. Linux execution and Windows cross-compilation are tested;
+actual Windows and macOS execution remain unverified.

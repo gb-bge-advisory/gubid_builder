@@ -53,7 +53,13 @@
     {"id": "graph-api", "label": "Structured numeric-ID and graph database API", "status": "requirement", "source": "Human-AI/DatabaseArchitecture.md"},
     {"id": "sql-api", "label": "SQLite-like SQL interface", "status": "requirement", "source": "Human-AI/DatabaseArchitecture.md"},
     {"id": "sqlite-interchange", "label": "Future SQLite import and export", "status": "requirement", "source": "Human-AI/DatabaseArchitecture.md"},
-    {"id": "typed-catch", "label": "Hierarchical typed catches and finally expressions", "status": "prototype", "source": "Human-AI/ErrorHandling.md#implemented-expression-grammar"}
+    {"id": "typed-catch", "label": "Hierarchical typed catches and finally expressions", "status": "prototype", "source": "Human-AI/ErrorHandling.md#implemented-expression-grammar"},
+    {"id": "local-control", "label": "Initialized locals and conditional and loop statements", "status": "prototype", "source": "Human-AI/IntegerSubset.md#variables-and-control-flow-version-5"},
+    {"id": "typed-library-abi", "label": "Signature-checked typed user-library calls", "status": "prototype", "source": "Human-AI/Libraries.md#identity-and-bindings"},
+    {"id": "numeric-buffer-library", "label": "Checked mutable int64 buffer handles", "status": "prototype", "source": "Human-AI/MemoryArchitecture.md#implemented-interim-int64-buffers"},
+    {"id": "positioned-file-library", "label": "Positioned file handles, sync and locks", "status": "prototype", "source": "Human-AI/FileIO.md#checked-positioned-file-handles"},
+    {"id": "scoped-cleanup", "label": "Scoped cleanup on completion, errors and control transfer", "status": "prototype", "source": "Human-AI/IntegerSubset.md#scoped-cleanup-version-6"},
+    {"id": "library-dependencies", "label": "Transitive library dependencies and built-in error propagation", "status": "prototype", "source": "Human-AI/Libraries.md"}
   ],
   "edges": [
     {"from": "language", "relation": "represented_by", "to": "code-tables"},
@@ -113,6 +119,15 @@
     {"from": "database-engine", "relation": "future_interchange", "to": "sqlite-interchange"},
     {"from": "text-file-library", "relation": "implements", "to": "text-io"},
     {"from": "text-file-library", "relation": "raises", "to": "typed-catch"},
-    {"from": "c-backend", "relation": "supports", "to": "typed-catch"}
+    {"from": "c-backend", "relation": "supports", "to": "typed-catch"},
+    {"from": "c-backend", "relation": "supports", "to": "local-control"},
+    {"from": "gubid-library", "relation": "supports", "to": "typed-library-abi"},
+    {"from": "standard-library", "relation": "includes", "to": "numeric-buffer-library"},
+    {"from": "numeric-buffer-library", "relation": "experiments_with", "to": "memory-model"},
+    {"from": "standard-library", "relation": "includes", "to": "positioned-file-library"},
+    {"from": "database-engine", "relation": "depends_on", "to": "positioned-file-library"},
+    {"from": "c-backend", "relation": "supports", "to": "scoped-cleanup"},
+    {"from": "scoped-cleanup", "relation": "supports", "to": "error-model"},
+    {"from": "gubid-library", "relation": "supports", "to": "library-dependencies"}
   ]
 }

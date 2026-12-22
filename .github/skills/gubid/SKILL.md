@@ -50,6 +50,8 @@ not approved decisions.
 - When building or enhancing a standard library, pursue classic useful
   operations broadly, not just immediate database needs. Continue incremental
   implementation unless a genuine user decision is needed.
+- Backward compatibility is not required unless the user changes that direction;
+  breaking changes are permitted, but the resulting implementation must work.
 - The database goal is a GUBID engine with its own format, SQLite import/export,
   and both SQL and numeric-ID/graph APIs. Do not replace the existing SQLite
   code database until the migration is validated and explicitly approved.
@@ -86,8 +88,9 @@ open.
   precise semantics. Arithmetic and comparison are also functions.
 - GUBID libraries declare a numeric library ID and public external function
   IDs; callers bind each `(library ID, external ID)` to a local node ID.
-  The user-library ABI supports only no-argument int64 functions; the bundled
-  file-library ABI also supports text and arguments.
+  The user-library ABI supports int64/text/bytes parameters and results with
+  build-time manifest signature checks and transitive dependencies. Built-in
+  exceptions propagate across libraries; user-defined identities do not yet.
   Foreign-library linkage and general ABI semantics remain open. Do not infer
   a complete set of allowed root kinds.
 
@@ -95,15 +98,21 @@ open.
 
 The Python/SQLite prototype supports version-6 edges, int64/text constants,
 structural profiles, migration, JSON interchange, and C99 generation for a
-narrow int64/text/bytes subset with non-recursive user calls, typed catches and
-finally expressions. Bundled text-file operations support UTF-8, create-only
+narrow int64/text/bytes subset with non-recursive user calls, scoped initialized
+locals, if/while, loop ghosts, typed catches, finally expressions and scoped
+cleanup on exits and errors. Cleanup blocks cannot initiate control transfer.
+Bundled text-file operations support UTF-8, create-only
 and atomic replacement; bundled byte and binary-file operations are described
-in `Human-AI/BinaryData.md`. The database engine and durability remain future work.
+in `Human-AI/BinaryData.md`. Bundle 5 adds interim checked mutable int64
+buffers and positioned file handles, described in
+`Human-AI/MemoryArchitecture.md` and `Human-AI/FileIO.md`. The database engine
+and durability remain future work.
 Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not
 overwrite earlier versions. Exceptions have types and hierarchies but no payloads;
-general user-library arguments, pointer execution and a full editing helper
-are not implemented. Shared and static GUBID libraries and local bindings are
+pointer execution and a full editing helper
+are not implemented. The numeric handle API does not implement a final pointer
+type or object-reference family. Shared and static GUBID libraries and local bindings are
 implemented for this subset; see `Human-AI/Libraries.md`. See
 `Human-AI/Distribution.md` for the installed CLI, bundled standard library,
 and pinned standard import origins; see `Human-AI/FileIO.md` for I/O behavior

@@ -68,7 +68,7 @@ def bind_function(path, local_node_id, library_id, external_id, standard=False):
         metadata = connection.execute(
             "SELECT language_version FROM metadata WHERE singleton = 1"
         ).fetchone()
-        if metadata is None or metadata[0] not in (1, 2, 3, REGISTRY["language_version"]):
+        if metadata is None or metadata[0] not in range(1, REGISTRY["language_version"] + 1):
             raise ValueError("Unknown language version; review the database before binding")
         existing = connection.execute(
             "SELECT kind FROM raw_nodes WHERE id = ?", (local_node_id,)
@@ -80,7 +80,7 @@ def bind_function(path, local_node_id, library_id, external_id, standard=False):
             )
         elif existing[0] != NodeKind.EXTERNAL_FUNCTION:
             raise ValueError(f"Node {local_node_id} is not an external-function node")
-        if standard_function and library_id in (2, 3, 4) and bundle_version >= 2:
+        if standard_function and library_id in (2, 3, 4, 5, 6) and bundle_version >= 2:
             if connection.execute(
                 "SELECT 1 FROM edges WHERE source_id = ? LIMIT 1", (local_node_id,)
             ).fetchone():

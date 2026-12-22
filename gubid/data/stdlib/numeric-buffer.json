@@ -1,0 +1,17 @@
+{
+  "library_id": 5,
+  "label": "numeric-buffer",
+  "version": 1,
+  "source": "numeric-buffer.c",
+  "abi": "gubid-numeric-buffer-v1",
+  "functions": [
+    {"external_id": 1, "label": "allocate", "parameters": ["int64"], "result": "int64", "throws": [13, 18]},
+    {"external_id": 2, "label": "length", "parameters": ["int64"], "result": "int64", "throws": [16]},
+    {"external_id": 3, "label": "get", "parameters": ["int64", "int64"], "result": "int64", "throws": [16]},
+    {"external_id": 4, "label": "set", "parameters": ["int64", "int64", "int64"], "result": "int64", "throws": [16]},
+    {"external_id": 5, "label": "fill", "parameters": ["int64", "int64", "int64", "int64"], "result": "int64", "throws": [16]},
+    {"external_id": 6, "label": "copy", "parameters": ["int64", "int64", "int64", "int64", "int64"], "result": "int64", "throws": [16]},
+    {"external_id": 7, "label": "free", "parameters": ["int64"], "result": "int64", "throws": [16]},
+    {"external_id": 8, "label": "resize", "parameters": ["int64", "int64"], "result": "int64", "throws": [13, 16, 18]}
+  ]
+}

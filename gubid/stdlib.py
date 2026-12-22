@@ -12,14 +12,22 @@ from .spec import BUILTINS, REGISTRY
 
 
 ROOT = Path(__file__).resolve().parent / "data" / "stdlib"
+CACHE_VERSION = "toolchain-v3"
 
 
 def catalog(version=None):
     """Return the versioned standard-library catalog."""
-    if version is not None and version not in (1, 2, 3, 4):
+    if version is not None and version not in (1, 2, 3, 4, 5):
         raise ValueError(f"Unsupported standard-library bundle version: {version}")
     filename = f"catalog-v{version}.json" if version in (1, 2, 3) else "catalog.json"
     data = json.loads((ROOT / filename).read_text(encoding="utf-8"))
+    if version in (None, 5):
+        if (not isinstance(data, dict) or type(data.get("bundle_version")) is not int
+                or data["bundle_version"] != 4 or not isinstance(data.get("libraries"), list)):
+            raise ValueError("Unsupported standard-library catalog")
+        data["bundle_version"] = 5
+        data["libraries"].append(json.loads((ROOT / "numeric-buffer.json").read_text(encoding="utf-8")))
+        data["libraries"].append(json.loads((ROOT / "positioned-file.json").read_text(encoding="utf-8")))
     if (
         not isinstance(data, dict)
         or type(data.get("format_version")) is not int
@@ -100,7 +108,7 @@ def resolve(required, root, cc, ar, linkage="static"):
         source_name = entry["source"]
         abi = entry.get("abi", ABI)
         destination = (
-            Path(root) / "compiled-data" / "stdlib" / target
+            Path(root) / "compiled-data" / "stdlib" / target / CACHE_VERSION
             / f"bundle-{version}" / f"library-{library_id}"
         )
         manifest = destination / "manifest.json"
@@ -132,6 +140,8 @@ def resolve(required, root, cc, ar, linkage="static"):
                 elif (library_id, abi) in (
                     (2, "gubid-text-io-v1"), (3, "gubid-bytes-v1"),
                     (4, "gubid-binary-file-v1"),
+                    (5, "gubid-numeric-buffer-v1"),
+                    (6, "gubid-positioned-file-v1"),
                 ):
                     source = ROOT / source_name
                     obj = stage / f"stdlib-{library_id}.o"
@@ -149,7 +159,7 @@ def resolve(required, root, cc, ar, linkage="static"):
                     document = {
                         "format": "gubid-static-library", "format_version": 1,
                         "abi": abi, "target": target, "library_id": library_id,
-                        "exports": expected, "archive": archive.name,
+                        "exports": expected, "archive": archive.name, "bundle_version": version,
                     }
                 else:
                     raise ValueError(f"Unsupported standard-library ABI: {abi}")
@@ -165,6 +175,7 @@ def resolve(required, root, cc, ar, linkage="static"):
             "abi": abi,
             "target": target,
             "library_id": library_id,
+            "bundle_version": version,
             "exports": expected,
             "archive": f"libstdlib-{library_id}.a",
         } or not (destination / f"libstdlib-{library_id}.a").is_file():
@@ -184,16 +195,19 @@ def _resolve_shared(needed, root, cc, target):
         if (library_id, abi) not in (
             (1, ABI), (2, "gubid-text-io-v1"), (3, "gubid-bytes-v1"),
             (4, "gubid-binary-file-v1"),
+            (5, "gubid-numeric-buffer-v1"),
+            (6, "gubid-positioned-file-v1"),
         ):
             raise ValueError(f"Unsupported standard-library ABI: {abi}")
-        name = _shared_name(f"gubid-stdlib-b{version}-l{library_id}", target)
-        destination = (Path(root) / "compiled-data" / "stdlib" / target /
+        name = _shared_name(f"gubid-stdlib-t3-b{version}-l{library_id}", target)
+        destination = (Path(root) / "compiled-data" / "stdlib" / target / CACHE_VERSION /
                        f"bundle-{version}" / f"shared-library-{library_id}")
         manifest = destination / "manifest.json"
         expected = sorted(item["external_id"] for item in entry["functions"])
         document = {
             "format": "gubid-shared-library", "format_version": 1, "abi": abi,
             "target": target, "library_id": library_id, "exports": expected, "archive": name,
+            "bundle_version": version,
         }
         if destination.is_symlink():
             raise ValueError("Standard-library cache cannot be a symbolic link")

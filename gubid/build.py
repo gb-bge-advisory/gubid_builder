@@ -11,9 +11,28 @@ import sys
 import tempfile
 
 from .compiler import compile_executable, compile_library
+from .spec import BUILTINS
 
 
-ABI = "gubid-int64-noargs-v1"
+ABI = "gubid-int64-noargs-v2"
+TYPED_ABI = "gubid-values-v2"
+_TYPE_NAMES = {BUILTINS["int64_type"]: "int64", BUILTINS["text_type"]: "text",
+               BUILTINS["bytes_type"]: "bytes"}
+
+
+def _signature_document(signature):
+    parameters, result = signature
+    return {"parameters": [_TYPE_NAMES[item] for item in parameters], "result": _TYPE_NAMES[result]}
+
+
+def _requirements(imports, signatures):
+    return [
+        {"library_id": library_id, "external_id": external_id, "source": source,
+         "bundle_version": bundle_version,
+         "signature": (_signature_document(signatures[(library_id, external_id)])
+                       if source == 0 else None)}
+        for library_id, external_id, source, bundle_version in imports
+    ]
 
 
 def _tool_environment():
@@ -82,26 +101,43 @@ def _target(cc):
     return result.stdout.strip()
 
 
-def _libraries(manifests, required, cc, expected_abis=None):
+def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=None,
+               include_requirements=False, root_requirements=()):
     if not manifests and not required:
-        return []
+        return ([], []) if include_requirements else []
     target = _target(cc)
     available = {}
-    artifacts = []
     expected_abis = expected_abis or {}
-    for path in manifests:
+    expected_signatures = expected_signatures or {}
+    requirements = list(root_requirements)
+    visiting = set()
+    visited = set()
+    order = []
+
+    def visit(path):
         manifest_path = Path(path)
+        canonical = manifest_path.resolve()
+        if canonical in visiting:
+            raise ValueError(f"Cyclic library dependencies: {path}")
+        if canonical in visited:
+            return
+        visiting.add(canonical)
         document = json.loads(manifest_path.read_text(encoding="utf-8"))
         if (
             not isinstance(document, dict)
-            or set(document) != {"format", "format_version", "abi", "target",
-                                 "library_id", "exports", "archive"}
+            or not {"format", "format_version", "abi", "target",
+                    "library_id", "exports", "archive"} <= set(document)
+            or set(document) - {"format", "format_version", "abi", "target", "library_id",
+                                "exports", "archive", "signatures", "dependencies", "requirements",
+                                "bundle_version"}
             or document["format"] not in ("gubid-static-library", "gubid-shared-library")
             or type(document["format_version"]) is not int
             or document["format_version"] != 1
             or type(document["library_id"]) is not int
             or not 0 < document["library_id"] < 2**63
-            or document["abi"] != expected_abis.get(document["library_id"], ABI)
+            or document["abi"] not in (ABI, TYPED_ABI, "gubid-text-io-v1", "gubid-bytes-v1",
+                                        "gubid-binary-file-v1", "gubid-numeric-buffer-v1",
+                                        "gubid-positioned-file-v1")
             or document["target"] != target
             or not isinstance(document["exports"], list)
             or any(type(item) is not int or not 0 < item < 2**63
@@ -109,20 +145,114 @@ def _libraries(manifests, required, cc, expected_abis=None):
             or len(document["exports"]) != len(set(document["exports"]))
             or not isinstance(document["archive"], str)
             or Path(document["archive"]).is_absolute()
+            or ("bundle_version" in document and
+                (type(document["bundle_version"]) is not int or document["bundle_version"] <= 0))
         ):
             raise ValueError(f"Invalid or incompatible library manifest: {path}")
+        signatures = document.get("signatures")
+        if document["abi"] == TYPED_ABI:
+            if (not isinstance(signatures, dict)
+                    or set(signatures) != {str(item) for item in document["exports"]}
+                    or any(not isinstance(value, dict)
+                           or set(value) != {"parameters", "result"}
+                           or not isinstance(value["parameters"], list)
+                           or any(item not in _TYPE_NAMES.values() for item in value["parameters"])
+                           or value["result"] not in _TYPE_NAMES.values()
+                           for value in signatures.values())):
+                raise ValueError(f"Invalid or incompatible library manifest: {path}")
+        elif signatures is not None:
+            raise ValueError(f"Invalid or incompatible library manifest: {path}")
+        dependencies = document.get("dependencies", [])
+        needed = document.get("requirements", [])
+        if (not isinstance(dependencies, list)
+                or any(not isinstance(item, str) or not item or Path(item).is_absolute()
+                       for item in dependencies)
+                or not isinstance(needed, list)):
+            raise ValueError(f"Invalid or incompatible library manifest: {path}")
+        for item in needed:
+            if (not isinstance(item, dict)
+                    or set(item) != {"library_id", "external_id", "source", "bundle_version", "signature"}
+                    or type(item["library_id"]) is not int or not 0 < item["library_id"] < 2**63
+                    or type(item["external_id"]) is not int or not 0 < item["external_id"] < 2**63
+                    or type(item["source"]) is not int or item["source"] not in (0, 1)
+                    or (item["source"] == 0 and item["bundle_version"] is not None)
+                    or (item["source"] == 1 and
+                        (type(item["bundle_version"]) is not int or item["bundle_version"] <= 0))
+                    or (item["source"] == 1 and item["signature"] is not None)
+                    or (item["source"] == 0 and (
+                        not isinstance(item["signature"], dict)
+                        or set(item["signature"]) != {"parameters", "result"}
+                        or not isinstance(item["signature"]["parameters"], list)
+                        or any(name not in _TYPE_NAMES.values()
+                               for name in item["signature"]["parameters"])
+                        or item["signature"]["result"] not in _TYPE_NAMES.values()))):
+                raise ValueError(f"Invalid or incompatible library manifest: {path}")
         library_id = document["library_id"]
         if library_id in available:
             raise ValueError(f"Duplicate library ID: {library_id}")
         archive = manifest_path.parent / document["archive"]
         if not archive.is_file():
             raise ValueError(f"Library archive not found: {archive}")
-        available[library_id] = set(document["exports"])
-        artifacts.append((archive, document["format"] == "gubid-shared-library"))
+        available[library_id] = (document, archive)
+        requirements.extend(needed)
+        for dependency in dependencies:
+            visit(manifest_path.parent / dependency)
+        visiting.remove(canonical)
+        visited.add(canonical)
+        order.append(library_id)
+
+    roots = set()
+    for path in manifests:
+        canonical = Path(path).resolve()
+        if canonical in roots:
+            raise ValueError(f"Duplicate library ID in manifest: {path}")
+        roots.add(canonical)
+        visit(path)
+
     for library_id, external_id in required:
-        if external_id not in available.get(library_id, set()):
+        entry = available.get(library_id)
+        if entry is None or external_id not in entry[0]["exports"]:
             raise ValueError(f"Missing library {library_id} external function {external_id}")
-    return artifacts
+        document = entry[0]
+        if document["abi"] != expected_abis.get(library_id, document["abi"]):
+            raise ValueError(f"Invalid or incompatible library manifest for library {library_id}")
+        signatures = document.get("signatures")
+        if (library_id, external_id) in expected_signatures:
+            if document["abi"] not in (ABI, TYPED_ABI):
+                raise ValueError(f"Invalid or incompatible library manifest for library {library_id}")
+            actual = ({"parameters": [], "result": "int64"} if signatures is None
+                      else signatures[str(external_id)])
+            if actual != _signature_document(expected_signatures[(library_id, external_id)]):
+                raise ValueError(f"Incompatible signature for library {library_id} external function {external_id}")
+    identities = {}
+    from .stdlib import catalog
+    for item in requirements:
+        library_id, external_id = item["library_id"], item["external_id"]
+        identity = (item["source"], item["bundle_version"])
+        if library_id in identities and identities[library_id] != identity:
+            raise ValueError(f"Conflicting library sources for ID {library_id}")
+        identities[library_id] = identity
+        entry = available.get(library_id)
+        if entry is None or external_id not in entry[0]["exports"]:
+            raise ValueError(f"Missing library {library_id} external function {external_id}")
+        document = entry[0]
+        if item["source"] == 1:
+            standard = next((entry for entry in catalog(item["bundle_version"])["libraries"]
+                             if entry["library_id"] == library_id), None)
+            if (standard is None or document["abi"] != standard.get("abi", ABI)
+                    or document.get("bundle_version") != item["bundle_version"]):
+                raise ValueError(f"Invalid or incompatible library manifest for library {library_id}")
+        else:
+            if document["abi"] not in (ABI, TYPED_ABI):
+                raise ValueError(f"Invalid or incompatible library manifest for library {library_id}")
+            signatures = document.get("signatures")
+            actual = ({"parameters": [], "result": "int64"} if signatures is None
+                      else signatures[str(external_id)])
+            if actual != item["signature"]:
+                raise ValueError(f"Incompatible signature for library {library_id} external function {external_id}")
+    artifacts = [(available[item][1], available[item][0]["format"] == "gubid-shared-library")
+                 for item in reversed(order)]
+    return (artifacts, requirements) if include_requirements else artifacts
 
 
 def build(database, name, cc="cc", windows=False, output_root=None, libraries=(), ar="ar",
@@ -137,7 +267,7 @@ def build(database, name, cc="cc", windows=False, output_root=None, libraries=()
     executable = root / "test-versions" / f"{name}{'.exe' if windows or os.name == 'nt' else ''}"
     if source.exists() or source.is_symlink() or executable.exists() or executable.is_symlink():
         raise FileExistsError(f"Build version {name!r} already exists")
-    generated, imports = compile_executable(database)
+    generated, imports, signatures = compile_executable(database, include_signatures=True)
     identities = {}
     for library_id, _, source_kind, bundle_version in imports:
         identity = (source_kind, bundle_version)
@@ -154,11 +284,23 @@ def build(database, name, cc="cc", windows=False, output_root=None, libraries=()
         for library_id, _, source_kind, bundle_version in imports
         if source_kind == 1
     }
-    artifacts = _libraries(
+    artifacts, requirements = _libraries(
         [*libraries, *automatic],
         [(library_id, external_id) for library_id, external_id, _, _ in imports],
-        cc, expected_abis,
+        cc, expected_abis, signatures, include_requirements=True,
+        root_requirements=_requirements(imports, signatures),
     )
+    cleanup_names = {2: "gubid_io_cleanup", 3: "gubid_bytes_cleanup",
+                     4: "gubid_binary_file_cleanup", 5: "gubid_numeric_buffer_cleanup",
+                     6: "gubid_positioned_file_cleanup"}
+    direct = {library_id for library_id, _, source_kind, _ in imports if source_kind == 1}
+    transitive = {item["library_id"] for item in requirements if item["source"] == 1}
+    extra_cleanup = [cleanup_names[item] for item in sorted(transitive - direct)
+                     if item in cleanup_names]
+    if extra_cleanup:
+        generated = "".join(f"extern void {name}(void);\n" for name in extra_cleanup) + generated
+        generated = generated.replace("/* gubid dependency cleanup */",
+                                      " ".join(f"{name}();" for name in extra_cleanup))
     source.parent.mkdir(parents=True, exist_ok=True)
     executable.parent.mkdir(parents=True, exist_ok=True)
     with source.open("x", encoding="utf-8", newline="\n") as output:
@@ -192,7 +334,7 @@ def build(database, name, cc="cc", windows=False, output_root=None, libraries=()
 
 
 def build_library(database, name, cc="cc", ar="ar", output_root=None, linkage="static",
-                  bundle_version=None):
+                  bundle_version=None, libraries=()):
     """Build a static or shared library and its ABI manifest without overwriting outputs."""
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
         raise ValueError("Build name must use only letters, digits, underscores or hyphens")
@@ -202,13 +344,33 @@ def build_library(database, name, cc="cc", ar="ar", output_root=None, linkage="s
     manifest = root / "compiled-data" / f"{name}.library.json"
     if linkage not in ("static", "shared"):
         raise ValueError("Linkage must be static or shared")
-    generated, library_id, exports = compile_library(database, bundle_version=bundle_version)
+    generated, library_id, exports, signatures, imports, import_signatures = compile_library(
+        database, bundle_version=bundle_version, include_signatures=True, include_dependencies=True)
+    if any(item[0] == library_id for item in imports):
+        raise ValueError(f"Library {library_id} cannot depend on itself")
     target = _target(cc)
     artifact_name = (f"lib{name}.a" if linkage == "static" else
                      _shared_name(f"gubid-lib-{library_id}-{name}", target))
     archive = root / "test-versions" / artifact_name
     if any(path.exists() or path.is_symlink() for path in (source, object_file, manifest, archive)):
         raise FileExistsError(f"Build version {name!r} already exists")
+    from .stdlib import catalog, resolve
+    automatic = resolve(imports, root, cc, ar, linkage=linkage)
+    expected_abis = {
+        dependency_id: next(item.get("abi", ABI)
+                            for item in catalog(version)["libraries"]
+                            if item["library_id"] == dependency_id)
+        for dependency_id, _, source_kind, version in imports if source_kind == 1
+    }
+    dependency_manifests = [*libraries, *automatic]
+    artifacts = _libraries(
+        dependency_manifests,
+        [(dependency_id, external_id) for dependency_id, external_id, _, _ in imports],
+        cc, expected_abis, import_signatures,
+        root_requirements=_requirements(imports, import_signatures),
+    )
+    if linkage == "shared" and any(not shared for _, shared in artifacts):
+        raise ValueError("Shared libraries require shared dependencies")
     source.parent.mkdir(parents=True, exist_ok=True)
     archive.parent.mkdir(parents=True, exist_ok=True)
     with source.open("x", encoding="utf-8", newline="\n") as output:
@@ -220,7 +382,8 @@ def build_library(database, name, cc="cc", ar="ar", output_root=None, linkage="s
         link = ([ar, "rcs", str(temporary_archive), str(temporary_object)]
                 if linkage == "static" else
                 [cc, *_shared_link_flags(target, artifact_name), str(temporary_object),
-                 "-o", str(temporary_archive)])
+                 *map(str, (path for path, _ in artifacts)),
+                 *(_runtime_flags(target) if artifacts else []), "-o", str(temporary_archive)])
         for command in (
             [cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", *pic, "-c",
              str(source), "-o", str(temporary_object)],
@@ -234,10 +397,21 @@ def build_library(database, name, cc="cc", ar="ar", output_root=None, linkage="s
             with temporary.open("rb") as src, destination.open("xb") as dst:
                 shutil.copyfileobj(src, dst)
     document = {
-        "format": f"gubid-{linkage}-library", "format_version": 1, "abi": ABI,
+        "format": f"gubid-{linkage}-library", "format_version": 1,
+        "abi": (ABI if all(signature == ((), BUILTINS["int64_type"])
+                           for signature in signatures.values()) else TYPED_ABI),
         "target": target, "library_id": library_id, "exports": exports,
         "archive": f"../test-versions/{archive.name}",
     }
+    if document["abi"] == TYPED_ABI:
+        document["signatures"] = {str(key): _signature_document(value)
+                                  for key, value in signatures.items()}
+    if bundle_version is not None:
+        document["bundle_version"] = bundle_version
+    if dependency_manifests or imports:
+        document["dependencies"] = [os.path.relpath(Path(path).resolve(), manifest.parent.resolve())
+                                    for path in dependency_manifests]
+        document["requirements"] = _requirements(imports, import_signatures)
     with manifest.open("x", encoding="utf-8", newline="\n") as output:
         json.dump(document, output, indent=2, sort_keys=True)
         output.write("\n")

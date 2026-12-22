@@ -11,11 +11,12 @@ import unittest
 
 from gubid.build import build, build_library
 from gubid.compiler import CompileError, compile_c
-from gubid.database import initialize
-from gubid.example import create_consumer_example, create_example, create_library_example
+from gubid.database import DEFAULT_LANGUAGE_VERSION, initialize
+from gubid.example import (create_binary_example, create_consumer_example, create_example,
+                           create_io_example, create_library_example)
 from gubid.interchange import export_json, import_json
 from gubid.library import bind_function, export_function, library_info, set_library_id
-from gubid.spec import NodeKind, RESERVED_NODE_ID_MAX
+from gubid.spec import BUILTINS, NodeKind, RESERVED_NODE_ID_MAX
 
 
 CC = shutil.which("cc") or shutil.which("gcc")
@@ -64,6 +65,141 @@ class LibraryTests(unittest.TestCase):
         )
         result = subprocess.run([str(executable)], capture_output=True, text=True, check=True)
         self.assertEqual(result.stdout, "42\n")
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_typed_library_arguments_and_signature_validation(self):
+        base = RESERVED_NODE_ID_MAX + 1
+        parameter, value = base + 400, base + 401
+        with closing(sqlite3.connect(self.library)) as connection, connection:
+            connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+                (parameter, NodeKind.ARGUMENT_DEFINITION), (value, NodeKind.ARGUMENT_VALUE),
+            ])
+            connection.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                [(base + 4, parameter, 1, 0), (parameter, BUILTINS["int64_type"], 2, 0),
+                 (value, parameter, 2, 0)],
+            )
+            connection.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                               (value, base + 13))
+        proto, returns, result, arguments, local_parameter, argument = range(base + 400, base + 406)
+        with closing(sqlite3.connect(self.consumer)) as connection, connection:
+            connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+                (proto, NodeKind.FUNCTION_PROTOTYPE), (returns, NodeKind.RETURN_DEFINITIONS_LIST),
+                (result, NodeKind.RETURN_DEFINITION), (arguments, NodeKind.ARGUMENT_DEFINITIONS_LIST),
+                (local_parameter, NodeKind.ARGUMENT_DEFINITION), (argument, NodeKind.ARGUMENT),
+            ])
+            connection.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                [(base + 20, proto, 1, 0), (proto, returns, 1, 0), (proto, arguments, 1, 1),
+                 (returns, result, 1, 0), (result, BUILTINS["int64_type"], 2, 0),
+                 (arguments, local_parameter, 1, 0), (local_parameter, BUILTINS["int64_type"], 2, 0),
+                 (base + 22, argument, 1, 0), (argument, local_parameter, 2, 0),
+                 (argument, base + 14, 1, 1)],
+            )
+        for linkage in ("static", "shared"):
+            with self.subTest(linkage=linkage):
+                _, _, _, manifest = build_library(
+                    self.library, f"typed-{linkage}", cc=CC, ar=AR, output_root=self.output,
+                    linkage=linkage,
+                )
+                document = json.loads(manifest.read_text())
+                self.assertEqual(document["signatures"]["77"],
+                                 {"parameters": ["int64"], "result": "int64"})
+                _, executable = build(self.consumer, f"typed-app-{linkage}", cc=CC,
+                                      output_root=self.output, libraries=[manifest])
+                result_run = subprocess.run([str(executable)], capture_output=True, text=True, check=True)
+                self.assertEqual(result_run.stdout, "42\n")
+                document["signatures"]["77"]["parameters"] = []
+                manifest.write_text(json.dumps(document))
+                with self.assertRaisesRegex(ValueError, "Incompatible signature"):
+                    build(self.consumer, f"mismatch-{linkage}", cc=CC,
+                          output_root=self.output, libraries=[manifest])
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_text_and_bytes_cross_shared_library_boundary(self):
+        base = RESERVED_NODE_ID_MAX + 1
+        for type_name in ("text", "bytes"):
+            with self.subTest(type=type_name):
+                library = self.root / f"{type_name}-library.sqlite"
+                consumer = self.root / f"{type_name}-consumer.sqlite"
+                create_library_example(library, library_id=1234, external_id=77)
+                type_id = BUILTINS[f"{type_name}_type"]
+                parameter, value = base + 500, base + 501
+                with closing(sqlite3.connect(library)) as connection, connection:
+                    connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+                        (type_id, NodeKind.BUILTIN_TYPE),
+                        (parameter, NodeKind.ARGUMENT_DEFINITION), (value, NodeKind.ARGUMENT_VALUE),
+                    ])
+                    connection.execute(
+                        "UPDATE edges SET target_id = ? WHERE source_id IN (?, ?) AND kind = 2",
+                        (type_id, base + 3, base + 10),
+                    )
+                    connection.executemany(
+                        "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                        [(base + 4, parameter, 1, 0), (parameter, type_id, 2, 0),
+                         (value, parameter, 2, 0)],
+                    )
+                    connection.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                                       (value, base + 13))
+                destination = self.root / "typed-text-output"
+                if type_name == "text":
+                    create_io_example(consumer, str(destination), text="hello é")
+                else:
+                    create_binary_example(consumer)
+                local = base + 1000
+                bind_function(consumer, local, 1234, 77)
+                with closing(sqlite3.connect(consumer)) as connection, connection:
+                    if type_name == "text":
+                        input_expression = connection.execute(
+                            "SELECT node_id FROM text_constants WHERE value = ?", ("hello é",)
+                        ).fetchone()[0]
+                        parent_arg = connection.execute(
+                            "SELECT source_id FROM edges WHERE target_id = ? AND kind = 1",
+                            (input_expression,),
+                        ).fetchone()[0]
+                    else:
+                        reader_call = connection.execute(
+                            "SELECT source_id FROM edges WHERE target_id = ? AND kind = 2",
+                            (base + 150,),
+                        ).fetchone()[0]
+                        parent_arg = connection.execute(
+                            "SELECT a.target_id FROM edges c JOIN edges a ON a.source_id = c.target_id "
+                            "WHERE c.source_id = ? AND c.kind = 1 AND a.position = 0",
+                            (reader_call,),
+                        ).fetchone()[0]
+                        input_expression = connection.execute(
+                            "SELECT target_id FROM edges WHERE source_id = ? AND kind = 1",
+                            (parent_arg,),
+                        ).fetchone()[0]
+                    proto, returns, result, arguments, local_arg, call, call_args, arg = range(
+                        base + 1100, base + 1108)
+                    connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+                        (proto, NodeKind.FUNCTION_PROTOTYPE), (returns, NodeKind.RETURN_DEFINITIONS_LIST),
+                        (result, NodeKind.RETURN_DEFINITION), (arguments, NodeKind.ARGUMENT_DEFINITIONS_LIST),
+                        (local_arg, NodeKind.ARGUMENT_DEFINITION), (call, NodeKind.FUNCTION_CALL),
+                        (call_args, NodeKind.ARGUMENT_LIST), (arg, NodeKind.ARGUMENT),
+                    ])
+                    connection.execute(
+                        "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                        (call, parent_arg),
+                    )
+                    connection.executemany(
+                        "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                        [(local, proto, 1, 0), (proto, returns, 1, 0), (proto, arguments, 1, 1),
+                         (returns, result, 1, 0), (result, type_id, 2, 0),
+                         (arguments, local_arg, 1, 0), (local_arg, type_id, 2, 0),
+                         (call, local, 2, 0), (call, call_args, 1, 1),
+                         (call_args, arg, 1, 0), (arg, local_arg, 2, 0),
+                         (arg, input_expression, 1, 1)],
+                    )
+                _, _, _, manifest = build_library(library, f"{type_name}-lib", cc=CC, ar=AR,
+                                                   output_root=self.output, linkage="shared")
+                _, executable = build(consumer, f"{type_name}-app", cc=CC, ar=AR,
+                                      output_root=self.output, libraries=[manifest], linkage="shared")
+                run = subprocess.run([str(executable)], capture_output=True, text=True, check=True)
+                self.assertEqual(run.stdout, "0\n" if type_name == "text" else "305419896\n")
+                if type_name == "text":
+                    self.assertEqual(destination.read_text(), "hello é")
 
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
     def test_overflow_propagates_through_library_boundary(self):
@@ -222,7 +358,7 @@ class LibraryTests(unittest.TestCase):
             connection.execute("UPDATE metadata SET language_version = 1")
         self.assertIn("int main(void)", compile_c(path))
         bind_function(path, RESERVED_NODE_ID_MAX + 100, 1234, 77)
-        self.assertEqual(library_info(path)["language_version"], 4)
+        self.assertEqual(library_info(path)["language_version"], DEFAULT_LANGUAGE_VERSION)
 
     def test_version4_database_migration_preserves_external_origin(self):
         with closing(sqlite3.connect(self.consumer)) as connection, connection:

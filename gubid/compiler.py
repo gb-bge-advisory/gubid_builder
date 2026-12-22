@@ -8,6 +8,12 @@ from .database import CONTAINMENT, REFERENCE, _check_version, _uri, _validate_co
 from .spec import BUILTINS, NodeKind as K, REGISTRY, RESERVED_NODE_ID_MAX
 
 
+COMPARISONS = {
+    "less": "<", "equal": "==", "not_equal": "!=", "less_equal": "<=",
+    "greater": ">", "greater_equal": ">=",
+}
+
+
 class CompileError(ValueError):
     """A program cannot be compiled by the supported subset."""
 
@@ -29,8 +35,6 @@ class _Compiler:
         }
         if profile == "executable" and self.exports:
             raise CompileError("Exported functions are not supported by the C backend")
-        if profile == "library" and self.imports:
-            raise CompileError("Libraries depending on other libraries are not yet supported")
         self.nodes = {
             node_id: (kind, active)
             for node_id, kind, active in connection.execute(
@@ -48,7 +52,7 @@ class _Compiler:
             "SELECT entry_function_id, language_version, library_id "
             "FROM metadata WHERE singleton = 1"
         ).fetchone()
-        if self.language_version not in (1, 2, 3, REGISTRY["language_version"]):
+        if self.language_version not in range(1, REGISTRY["language_version"] + 1):
             raise CompileError(f"Unsupported language registry version: {self.language_version}")
         if self.imports and self.language_version < 2:
             raise CompileError("External functions require language registry version 2")
@@ -57,9 +61,12 @@ class _Compiler:
                 raise CompileError(f"Library binding {node_id} is not an external-function node")
         self.imports_used = set()
         self.external_signatures = {}
+        self.user_signatures = {}
         self.uses_io = False
         self.uses_bytes = False
         self.uses_binary_file = False
+        self.uses_numeric_buffer = False
+        self.uses_positioned_file = False
         self.lines = []
         self.next_temp = 0
         self.uses_add = False
@@ -69,6 +76,11 @@ class _Compiler:
         self.definition_types = {}
         self.prototype_returns = {}
         self.parameters = {}
+        self.locals = {}
+        self.declared_locals = set()
+        self.loop_ghosts = {}
+        self.cleanup_frames = []
+        self.in_cleanup = False
         self.compiling = set()
         self.profile = profile
         self.error_label = None
@@ -93,6 +105,30 @@ class _Compiler:
             BUILTINS["text_type"]: K.BUILTIN_TYPE,
             BUILTINS["bytes_type"]: K.BUILTIN_TYPE,
         }
+        for name in ("if_then_else", "while_loop", "scoped_cleanup",
+                     *(f"{name}_int64" for name in COMPARISONS)):
+            builtin_kinds[BUILTINS[name]] = K.BUILTIN_FUNCTION
+        for name in ("if_condition_argument", "if_then_argument", "if_else_argument",
+                     "while_condition_argument", "while_body_argument",
+                     "while_break_argument", "while_continue_argument",
+                     "scoped_body_argument", "scoped_finally_argument",
+                     *(f"{name}_{side}_argument" for name in COMPARISONS
+                       for side in ("left", "right"))):
+            builtin_kinds[BUILTINS[name]] = K.ARGUMENT_DEFINITION
+        if self.language_version < 5 and node_id in {
+            BUILTINS[name] for name in (
+                "if_then_else", "while_loop", *(f"{name}_int64" for name in COMPARISONS),
+                "if_condition_argument", "if_then_argument", "if_else_argument",
+                "while_condition_argument", "while_body_argument",
+                "while_break_argument", "while_continue_argument",
+                *(f"{name}_{side}_argument" for name in COMPARISONS for side in ("left", "right")))
+        }:
+            raise CompileError("Control flow requires language registry version 5")
+        if self.language_version < 6 and node_id in {
+            BUILTINS["scoped_cleanup"], BUILTINS["scoped_body_argument"],
+            BUILTINS["scoped_finally_argument"],
+        }:
+            raise CompileError("Scoped cleanup requires language registry version 6")
         builtin_kinds.update({node_id: K.EXCEPTION_TYPE for node_id in self.exception_parents
                               if node_id <= RESERVED_NODE_ID_MAX})
         if node_id <= RESERVED_NODE_ID_MAX and builtin_kinds.get(node_id) != expected:
@@ -166,9 +202,15 @@ class _Compiler:
         if depth > 100:
             raise CompileError("Expression nesting exceeds the prototype limit of 100")
         kind = self.nodes[node_id][0]
+        if kind == K.VARIABLE_VALUE:
+            if self.language_version < 5:
+                raise CompileError("Variables require language registry version 5")
+            self.node(node_id, K.VARIABLE_VALUE)
+            variable, = self.children(node_id, (REFERENCE,))
+            if variable not in self.locals:
+                raise CompileError(f"Variable value {node_id} references an out-of-scope variable")
+            return f"local_{variable}", self.locals[variable]
         if kind in (K.THROW, K.TRY_CATCH_FINALLY):
-            if self.profile == "library":
-                raise CompileError("Typed exceptions in exported libraries are not yet supported")
             if self.language_version < 3:
                 raise CompileError("Typed exceptions require language registry version 3")
             if kind == K.THROW:
@@ -223,6 +265,20 @@ class _Compiler:
             self.uses_add = True
             call = f"gubid_add({left}, {right}, &{{}})"
             result_type = BUILTINS["int64_type"]
+        elif function_id in {BUILTINS[f"{name}_int64"] for name in COMPARISONS}:
+            self.leaf(function_id, K.BUILTIN_FUNCTION)
+            name, operator = next((name, operator) for name, operator in COMPARISONS.items()
+                                  if function_id == BUILTINS[f"{name}_int64"])
+            definitions = [BUILTINS[f"{name}_left_argument"], BUILTINS[f"{name}_right_argument"]]
+            for definition in definitions:
+                self.typed_definition(definition, K.ARGUMENT_DEFINITION)
+                if self.definition_types[definition] != BUILTINS["int64_type"]:
+                    raise CompileError("Comparison arguments must be int64")
+            left, right = self.arguments(argument_list, definitions, depth)
+            temporary = f"v{self.next_temp}"
+            self.next_temp += 1
+            self.lines.append(f"    int64_t {temporary} = ({left} {operator} {right});")
+            return temporary, BUILTINS["int64_type"]
         elif self.nodes[function_id][0] == K.EXTERNAL_FUNCTION:
             if self.language_version < 2:
                 raise CompileError("External functions require language registry version 2")
@@ -238,7 +294,8 @@ class _Compiler:
                 if entry is None:
                     raise CompileError(f"Unknown standard library {library_id}")
             if entry is not None and entry.get("abi") in (
-                "gubid-text-io-v1", "gubid-bytes-v1", "gubid-binary-file-v1"
+                "gubid-text-io-v1", "gubid-bytes-v1", "gubid-binary-file-v1",
+                "gubid-numeric-buffer-v1", "gubid-positioned-file-v1"
             ):
                 function = next((item for item in entry["functions"]
                                  if item["external_id"] == external_id), None)
@@ -262,11 +319,34 @@ class _Compiler:
                 self.uses_io |= entry["abi"] == "gubid-text-io-v1"
                 self.uses_bytes |= entry["abi"] == "gubid-bytes-v1"
                 self.uses_binary_file |= entry["abi"] == "gubid-binary-file-v1"
+                self.uses_numeric_buffer |= entry["abi"] == "gubid-numeric-buffer-v1"
+                self.uses_positioned_file |= entry["abi"] == "gubid-positioned-file-v1"
             else:
-                self.leaf(function_id, K.EXTERNAL_FUNCTION)
-                self.arguments(argument_list, [], depth)
-                call = f"gubid_lib_{library_id}_fn_{external_id}(&{{}})"
-                result_type = BUILTINS["int64_type"]
+                self.node(function_id, K.EXTERNAL_FUNCTION)
+                children = self.children(function_id)
+                if children:
+                    if source == 1:
+                        raise CompileError("This standard function does not support a typed prototype")
+                    prototype, = self.children(function_id, (CONTAINMENT,))
+                    definitions = self.prototype(prototype, 1, None)
+                    if len(set(definitions)) != len(definitions):
+                        raise CompileError(f"External function {function_id} has duplicate arguments")
+                    expected = [self.definition_types[item] for item in definitions]
+                    result_type, = self.prototype_returns[prototype]
+                    values = self.arguments(argument_list, definitions, depth)
+                    prefix = ", ".join(values)
+                    call = f"gubid_lib_{library_id}_fn_{external_id}({prefix}{', ' if prefix else ''}&{{}})"
+                    self.external_signatures[(library_id, external_id)] = (expected, result_type)
+                else:
+                    self.arguments(argument_list, [], depth)
+                    call = f"gubid_lib_{library_id}_fn_{external_id}(&{{}})"
+                    expected, result_type = [], BUILTINS["int64_type"]
+                if source == 0:
+                    key = (library_id, external_id)
+                    signature = (tuple(expected), result_type)
+                    if key in self.user_signatures and self.user_signatures[key] != signature:
+                        raise CompileError(f"Conflicting signatures for external function {library_id}:{external_id}")
+                    self.user_signatures[key] = signature
         else:
             self.function(function_id)
             values = self.arguments(argument_list, self.signatures[function_id], depth)
@@ -287,6 +367,8 @@ class _Compiler:
                 BUILTINS["bytes_type"]: "gubid_bytes"}[type_id]
 
     def exception_type(self, node_id, seen=None):
+        if self.profile == "library" and node_id > RESERVED_NODE_ID_MAX:
+            raise CompileError("User-defined exception identities across library boundaries are not supported")
         seen = set() if seen is None else seen
         if node_id in seen:
             raise CompileError("Cyclic exception type hierarchy")
@@ -356,6 +438,196 @@ class _Compiler:
         self.error_label = previous_label
         return result, result_type
 
+    def control_arguments(self, list_id, names):
+        self.node(list_id, K.ARGUMENT_LIST)
+        arguments = self.children(list_id)
+        self.children(list_id, (CONTAINMENT,) * len(arguments))
+        if len(arguments) != len(names):
+            raise CompileError(f"Argument list {list_id} has an incorrect argument count")
+        values = []
+        for argument, name in zip(arguments, names):
+            definition = BUILTINS[name]
+            self.leaf(definition, K.ARGUMENT_DEFINITION)
+            self.node(argument, K.ARGUMENT)
+            actual, value = self.children(argument, (REFERENCE, CONTAINMENT))
+            if actual != definition:
+                raise CompileError(f"Argument {argument} references the wrong definition")
+            values.append(value)
+        return values
+
+    def transfer(self, statement, target_depth):
+        if len(self.cleanup_frames) > target_depth:
+            frame = self.cleanup_frames[-1]
+            key = (statement, target_depth)
+            if key not in frame["actions"]:
+                frame["actions"][key] = len(frame["actions"]) + 1
+            self.lines.append(
+                f"    {frame['flow']} = {frame['actions'][key]}; goto {frame['finish']};"
+            )
+        else:
+            self.lines.append(f"    {statement}")
+
+    def scoped_cleanup(self, argument_list, ghost, ghost_arguments, depth):
+        body, final = self.control_arguments(argument_list, (
+            "scoped_body_argument", "scoped_finally_argument"))
+        number = self.next_temp
+        self.next_temp += 1
+        body_error = f"scope_body_error_{number}"
+        cleanup_error = f"scope_cleanup_error_{number}"
+        previous_error = f"scope_previous_error_{number}"
+        flow = f"scope_flow_{number}"
+        finish = f"scope_finish_{number}"
+        previous_label = self.error_label
+        frame = {"flow": flow, "finish": finish, "actions": {}}
+        self.lines.extend([
+            "    {", f"    int64_t {previous_error} = 0; int {flow} = 0;",
+            f"    if (0) goto {body_error};", f"    if (0) goto {finish};",
+            f"    if (0) goto {cleanup_error};",
+            "    {",
+        ])
+        self.cleanup_frames.append(frame)
+        self.error_label = body_error
+        self.block(body, ghost, ghost_arguments, depth + 1)
+        self.cleanup_frames.pop()
+        self.lines.extend([
+            "    }", f"    goto {finish};", f"    {body_error}: ;",
+            f"    {previous_error} = gubid_error; gubid_error = 0;", f"    {finish}: ;", "    {",
+        ])
+        self.error_label = cleanup_error
+        previous_cleanup, self.in_cleanup = self.in_cleanup, True
+        self.block(final, ghost, ghost_arguments, depth + 1)
+        self.in_cleanup = previous_cleanup
+        self.error_label = previous_label
+        self.lines.extend([
+            "    }", f"    {cleanup_error}: ;",
+            f"    if (gubid_error) goto {previous_label};",
+            f"    if ({previous_error}) {{ gubid_error = {previous_error}; goto {previous_label}; }}",
+            f"    (void){flow};",
+        ])
+        for (statement, target_depth), action in frame["actions"].items():
+            self.lines.append(f"    if ({flow} == {action}) {{")
+            self.transfer(statement, target_depth)
+            self.lines.append("    }")
+        self.lines.append("    }")
+
+    def block(self, node_id, ghost, ghost_arguments, depth=0, function_body=False):
+        if depth > 100:
+            raise CompileError("Block nesting exceeds the prototype limit of 100")
+        self.node(node_id, K.BLOCK)
+        statements = self.children(node_id)
+        self.children(node_id, (CONTAINMENT,) * len(statements))
+        if function_body:
+            if self.language_version < 5 and len(statements) != 1:
+                raise CompileError("Multiple statements require language registry version 5")
+            if not statements or self.nodes[statements[-1]][0] != K.FUNCTION_CALL:
+                raise CompileError(f"Block {node_id} must end with its function's return ghost")
+            target, _ = self.children(statements[-1], (REFERENCE, CONTAINMENT))
+            if target != ghost:
+                raise CompileError(f"Block {node_id} must end with its function's return ghost")
+        outer_locals = self.locals.copy()
+        for statement in statements:
+            kind = self.nodes[statement][0]
+            if kind in (K.VARIABLE_DEFINITION, K.VARIABLE_ASSIGNMENT):
+                if self.language_version < 5:
+                    raise CompileError("Variables require language registry version 5")
+                self.node(statement, kind)
+                if kind == K.VARIABLE_DEFINITION:
+                    variable, initializer = self.children(statement, (CONTAINMENT, CONTAINMENT))
+                    self.node(variable, K.VARIABLE)
+                    type_id, = self.children(variable, (REFERENCE,))
+                    if type_id not in (BUILTINS["int64_type"], BUILTINS["text_type"],
+                                       BUILTINS["bytes_type"]):
+                        raise CompileError(f"Variable {variable} has an unsupported type")
+                    self.leaf(type_id, K.BUILTIN_TYPE)
+                    if type_id == BUILTINS["text_type"] and self.language_version < 3:
+                        raise CompileError("Text values require language registry version 3")
+                    if variable in self.declared_locals:
+                        raise CompileError(f"Variable {variable} is declared more than once")
+                    value, actual_type = self.expression(initializer)
+                    if actual_type != type_id:
+                        raise CompileError(f"Variable {variable} has an incompatible initializer")
+                    self.declared_locals.add(variable)
+                    self.locals[variable] = type_id
+                    self.lines.append(f"    {self.c_type(type_id)} local_{variable} = {value};")
+                else:
+                    variable, expression = self.children(statement, (REFERENCE, CONTAINMENT))
+                    if variable not in self.locals:
+                        raise CompileError(f"Assignment {statement} targets an out-of-scope variable")
+                    value, actual_type = self.expression(expression)
+                    if actual_type != self.locals[variable]:
+                        raise CompileError(f"Assignment {statement} has an incompatible type")
+                    self.lines.append(f"    local_{variable} = {value};")
+                self.lines.append(f"    (void)local_{variable};")
+                continue
+            self.node(statement, K.FUNCTION_CALL)
+            target, argument_list = self.children(statement, (REFERENCE, CONTAINMENT))
+            if target == ghost:
+                if self.in_cleanup:
+                    raise CompileError("Control transfer from a cleanup block is not supported")
+                result, = self.arguments(argument_list, ghost_arguments, 0)
+                self.lines.append(f"    *result = {result};")
+                self.transfer("return 0;", 0)
+            elif target in self.loop_ghosts:
+                if self.in_cleanup:
+                    raise CompileError("Control transfer from a cleanup block is not supported")
+                self.arguments(argument_list, [], 0)
+                statement, target_depth = self.loop_ghosts[target]
+                self.transfer(statement, target_depth)
+            elif self.nodes[target][0] == K.GHOST_FUNCTION:
+                raise CompileError(f"Ghost function {target} is out of scope")
+            elif target in (BUILTINS["if_then_else"], BUILTINS["while_loop"],
+                             BUILTINS["scoped_cleanup"]):
+                self.leaf(target, K.BUILTIN_FUNCTION)
+                if target == BUILTINS["scoped_cleanup"]:
+                    self.scoped_cleanup(argument_list, ghost, ghost_arguments, depth)
+                elif target == BUILTINS["if_then_else"]:
+                    condition, then, otherwise = self.control_arguments(argument_list, (
+                        "if_condition_argument", "if_then_argument", "if_else_argument"))
+                    value, value_type = self.expression(condition)
+                    if value_type != BUILTINS["int64_type"]:
+                        raise CompileError("If condition must be int64")
+                    self.lines.append(f"    if ({value} != 0) {{")
+                    self.block(then, ghost, ghost_arguments, depth + 1)
+                    self.lines.append("    } else {")
+                    self.block(otherwise, ghost, ghost_arguments, depth + 1)
+                    self.lines.append("    }")
+                else:
+                    condition, body, break_ghost, continue_ghost = self.control_arguments(
+                        argument_list, ("while_condition_argument", "while_body_argument",
+                                        "while_break_argument", "while_continue_argument"))
+                    if (break_ghost == continue_ghost or ghost in (break_ghost, continue_ghost)
+                            or break_ghost in self.loop_ghosts or continue_ghost in self.loop_ghosts):
+                        raise CompileError("Loop ghost functions must be distinct")
+                    for loop_ghost in (break_ghost, continue_ghost):
+                        self.node(loop_ghost, K.GHOST_FUNCTION)
+                        prototype, = self.children(loop_ghost, (CONTAINMENT,))
+                        self.prototype(prototype, 0, 0)
+                    number = self.next_temp
+                    self.next_temp += 1
+                    loop_continue, loop_break = f"loop_continue_{number}", f"loop_break_{number}"
+                    self.lines.extend([
+                        f"    if (0) goto {loop_continue};", f"    if (0) goto {loop_break};",
+                        "    for (;;) {", f"    {loop_continue}: ;",
+                    ])
+                    value, value_type = self.expression(condition)
+                    if value_type != BUILTINS["int64_type"]:
+                        raise CompileError("While condition must be int64")
+                    self.lines.append(f"    if ({value} == 0) break;")
+                    previous_ghosts = self.loop_ghosts
+                    target_depth = len(self.cleanup_frames)
+                    self.loop_ghosts = {
+                        break_ghost: (f"goto {loop_break};", target_depth),
+                        continue_ghost: (f"goto {loop_continue};", target_depth),
+                    }
+                    self.block(body, ghost, ghost_arguments, depth + 1)
+                    self.loop_ghosts = previous_ghosts
+                    self.lines.append("    }")
+                    self.lines.append(f"    {loop_break}: ;")
+            else:
+                value, _ = self.expression(statement)
+                self.lines.append(f"    (void)({value});")
+        self.locals = outer_locals
+
     def function(self, function_id):
         if function_id in self.functions:
             return
@@ -383,21 +655,25 @@ class _Compiler:
             raise CompileError("Return ghost argument does not match the function result")
         if ghost_arguments[0] <= RESERVED_NODE_ID_MAX:
             raise CompileError("The return ghost must have its own argument definition")
-        self.node(block, K.BLOCK)
-        return_call, = self.children(block, (CONTAINMENT,))
-        self.node(return_call, K.FUNCTION_CALL)
-        target_id, argument_list = self.children(return_call, (REFERENCE, CONTAINMENT))
-        if target_id != ghost:
-            raise CompileError(f"Block {block} must call its function's return ghost")
         saved_lines, self.lines = self.lines, []
         saved_error_label, self.error_label = self.error_label, f"function_error_{function_id}"
         saved_parameters, self.parameters = self.parameters, {
             definition: f"p{index}" for index, definition in enumerate(definitions)
         }
-        result, = self.arguments(argument_list, ghost_arguments, 0)
+        saved_locals, self.locals = self.locals, {}
+        saved_declared, self.declared_locals = self.declared_locals, set()
+        saved_ghosts, self.loop_ghosts = self.loop_ghosts, {}
+        saved_frames, self.cleanup_frames = self.cleanup_frames, []
+        saved_cleanup, self.in_cleanup = self.in_cleanup, False
+        self.block(block, ghost, ghost_arguments, function_body=True)
         statements = "\n".join(self.lines)
         self.lines = saved_lines
         self.parameters = saved_parameters
+        self.locals = saved_locals
+        self.declared_locals = saved_declared
+        self.loop_ghosts = saved_ghosts
+        self.cleanup_frames = saved_frames
+        self.in_cleanup = saved_cleanup
         function_error, self.error_label = self.error_label, saved_error_label
         if statements:
             statements += "\n"
@@ -410,8 +686,7 @@ class _Compiler:
             + f"    int64_t gubid_error = 0; if (0) goto {function_error};\n"
             + "".join(f"    (void)p{index};\n" for index in range(len(definitions)))
             + statements
-            + f"    *result = {result};\n"
-            + f"    return 0;\n    {function_error}: return gubid_error;\n}}\n"
+            + f"    {function_error}: return gubid_error;\n}}\n"
         )
         self.compiling.remove(function_id)
 
@@ -448,7 +723,7 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
                 )
             else:
                 external_prototypes += (
-                    f"extern int gubid_lib_{library_id}_fn_{external_id}(int64_t *result);\n"
+                    f"extern int64_t gubid_lib_{library_id}_fn_{external_id}(int64_t *result);\n"
                 )
         if self.uses_io:
             external_prototypes += "extern void gubid_io_cleanup(void);\n"
@@ -456,6 +731,10 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
             external_prototypes += "extern void gubid_bytes_cleanup(void);\n"
         if self.uses_binary_file:
             external_prototypes += "extern void gubid_binary_file_cleanup(void);\n"
+        if self.uses_numeric_buffer:
+            external_prototypes += "extern void gubid_numeric_buffer_cleanup(void);\n"
+        if self.uses_positioned_file:
+            external_prototypes += "extern void gubid_positioned_file_cleanup(void);\n"
         functions = "\n".join(self.functions[node_id] for node_id in sorted(self.functions))
         matcher = ""
         if self.uses_catch:
@@ -493,12 +772,18 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
             + ("        gubid_io_cleanup();\n" if self.uses_io else "")
             + ("        gubid_bytes_cleanup();\n" if self.uses_bytes else "")
             + ("        gubid_binary_file_cleanup();\n" if self.uses_binary_file else "")
+            + ("        gubid_numeric_buffer_cleanup();\n" if self.uses_numeric_buffer else "")
+            + ("        gubid_positioned_file_cleanup();\n" if self.uses_positioned_file else "")
+            + "        /* gubid dependency cleanup */\n"
             + "        return 1;\n"
             + "    }\n"
             + '    printf("%" PRId64 "\\n", result);\n'
             + ("    gubid_io_cleanup();\n" if self.uses_io else "")
             + ("    gubid_bytes_cleanup();\n" if self.uses_bytes else "")
             + ("    gubid_binary_file_cleanup();\n" if self.uses_binary_file else "")
+            + ("    gubid_numeric_buffer_cleanup();\n" if self.uses_numeric_buffer else "")
+            + ("    gubid_positioned_file_cleanup();\n" if self.uses_positioned_file else "")
+            + "    /* gubid dependency cleanup */\n"
             + "    return 0;\n}\n"
         )
 
@@ -511,11 +796,14 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
             if external_id is None:
                 raise CompileError(f"Public function {node_id} has no external ID")
             self.function(node_id)
-            if self.signatures[node_id] or self.return_types[node_id] != BUILTINS["int64_type"]:
-                raise CompileError("Exported function arguments are not supported by the library ABI")
         wrappers = "".join(
-            f"\nint gubid_lib_{self.library_id}_fn_{external_id}(int64_t *result) {{\n"
-            f"    return gubid_fn_{node_id}(result);\n}}\n"
+            f"\nint64_t gubid_lib_{self.library_id}_fn_{external_id}("
+            + "".join(f"{self.c_type(self.definition_types[definition])} p{index}, "
+                      for index, definition in enumerate(self.signatures[node_id]))
+            + f"{self.c_type(self.return_types[node_id])} *result) {{\n"
+            + f"    return gubid_fn_{node_id}("
+            + "".join(f"p{index}, " for index in range(len(self.signatures[node_id])))
+            + "result);\n}\n"
             for node_id, external_id in self.exports
         )
         return self.render() + wrappers
@@ -526,16 +814,17 @@ def compile_c(path):
     return compile_executable(path)[0]
 
 
-def compile_executable(path):
+def compile_executable(path, include_signatures=False):
     with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
         connection.execute("BEGIN")
         _check_version(connection)
         compiler = _Compiler(connection)
         source = compiler.compile()
-        return source, sorted(compiler.imports_used)
+        result = source, sorted(compiler.imports_used)
+        return (*result, compiler.user_signatures) if include_signatures else result
 
 
-def compile_library(path, bundle_version=None):
+def compile_library(path, bundle_version=None, include_signatures=False, include_dependencies=False):
     with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
         connection.execute("BEGIN")
         _check_version(connection)
@@ -546,4 +835,14 @@ def compile_library(path, bundle_version=None):
             connection, compiler.library_id, compiler.language_version, compiler.exports,
             bundle_version=bundle_version
         ))
-        return source, compiler.library_id, sorted(external_id for _, external_id in compiler.exports)
+        result = source, compiler.library_id, sorted(external_id for _, external_id in compiler.exports)
+        signatures = {
+            external_id: (tuple(compiler.definition_types[item] for item in compiler.signatures[node_id]),
+                          compiler.return_types[node_id])
+            for node_id, external_id in compiler.exports
+        }
+        if include_signatures:
+            result = (*result, signatures)
+        if include_dependencies:
+            result = (*result, sorted(compiler.imports_used), compiler.user_signatures)
+        return result

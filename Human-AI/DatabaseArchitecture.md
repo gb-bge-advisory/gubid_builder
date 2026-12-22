@@ -13,6 +13,15 @@ structured numeric-ID/graph interface.
 **Implemented:** immutable bytes, integer/varint serialization, and binary
 file operations documented in [BinaryData.md](BinaryData.md). These are native
 runtime foundations callable from GUBID, not a database engine.
+The compiler also supports initialized locals, if/while and typed user-library
+signatures. Checked mutable int64 buffers are available as a native interim
+handle API; see [IntegerSubset.md](IntegerSubset.md), [Libraries.md](Libraries.md)
+and [MemoryArchitecture.md](MemoryArchitecture.md). Native regular-file handles
+provide positioned I/O, file sync, truncation and nonblocking whole-file locks;
+their limits are in [FileIO.md](FileIO.md). User libraries can depend on other
+libraries, built-in exceptions propagate through their calls, and scoped
+cleanup handles ordinary exits and exceptions. User-defined cross-library
+error identities and automatic resource ownership remain unfinished.
 
 **Not implemented:** a page store, database format, records, indexes, query
 execution, SQL, transactions, locks, crash recovery, SQLite import/export, or
@@ -70,16 +79,53 @@ and power-loss limitations before making guarantees. Existing binary
 replacement only offers filesystem-dependent rename atomicity; it is **not**
 a transactional or durable pager primitive.
 
+## Initial pager implementation plan
+
+The following protocol is a prototype target, not a durability guarantee.
+First add platform primitives for syncing a parent directory and publishing a
+journal without replacing an existing one; specify their failure and locking
+semantics on each supported OS. The current positioned-file API alone cannot
+establish that a newly created journal or its removal survives a crash.
+
+1. Define a versioned database header and bounded fixed-size pages, with
+   explicit endian encoding and integrity checks. Reject malformed, truncated
+   or incompatible files before exposing data. Reserve identifiers and record
+   the original file length so recovery can undo file growth.
+2. Under a single-writer lock, collect the preimages of every original page
+   that will be modified. Write a complete journal with database identity,
+   original length, page IDs, page contents, integrity checks and a completion
+   marker to a unique temporary file. Sync it, publish it as the sole recovery
+   journal without replacement, then sync the parent directory. Do not write
+   database pages until all these operations succeed.
+3. Write the new pages and header, then sync the database. Only after that
+   succeeds, remove the journal and sync its parent directory. A successful
+   commit is reported only after these operations complete. Any failure leaves
+   the outcome uncertain and requires closing and reopening for recovery.
+4. On open, acquire the writer lock before inspecting a published journal.
+   Validate its identity, completeness, bounds and checksums; reject ambiguous
+   or corrupt journals rather than guessing. Restore all preimages, truncate
+   to the original length, sync the database, remove the journal and sync the
+   directory. Recovery must be idempotent if interrupted at any point.
+
+Readers need a locking protocol preventing observation of partially written
+pages; an initial prototype can serialize readers with writers. Do not reuse
+the above as a multi-process guarantee until the OS locking semantics are
+verified. Test each filesystem operation with short I/O and injected failures,
+and terminate processes before and after each persistence boundary. Reopen
+repeatedly during interrupted recovery and check against complete old/new
+reference states. Validate same-directory rename and directory sync on real
+Linux, Windows and macOS systems; document filesystems and power-loss models.
+
 ## Milestones and acceptance gates
 
-1. **Foundation (started).** Binary values and file APIs; add streaming,
-   positioned writes, flush/sync, truncate, file and directory metadata,
-   locking and cleanup on Linux, Windows and macOS. Define safe handle
-   lifetimes, interruption, path and permission behavior. Platform APIs may
-   be native; do not describe them as GUBID-implemented logic.
-2. **Language and standard libraries.** Implement loops/branching, mutable
-   numeric buffers, scoped lifetime/resource cleanup, records and user library
-   arguments, error propagation, and sufficient collections, text, integer and
+1. **Foundation (started).** Binary values, positioned handle I/O, truncate,
+   file sync and nonblocking locks exist. Add streaming, directory sync,
+   richer metadata and cleanup semantics; verify Linux, Windows and macOS.
+   Define interruption, path and permission behavior. Platform APIs may be
+   native; do not describe them as GUBID-implemented logic.
+2. **Language and standard libraries (started).** Extend loops/branching and
+   typed user-library arguments and interim numeric buffers with scoped
+   lifetime/resource cleanup, records, error propagation, and sufficient collections, text, integer and
    serialization functions for an actual GUBID engine. The current immutable
    process-lifetime bytes and non-recursive functions are not sufficient.
 3. **Pager and recovery.** Write and test an explicit versioned page format,

@@ -1,0 +1,18 @@
+{
+  "library_id": 6,
+  "label": "positioned-file",
+  "version": 1,
+  "source": "positioned-file.c",
+  "abi": "gubid-positioned-file-v1",
+  "functions": [
+    {"external_id": 1, "label": "open", "parameters": ["text", "int64"], "result": "int64", "throws": [9, 10, 11, 12, 13, 14, 18]},
+    {"external_id": 2, "label": "close", "parameters": ["int64"], "result": "int64", "throws": [12, 16]},
+    {"external_id": 3, "label": "read_at", "parameters": ["int64", "int64", "int64"], "result": "bytes", "throws": [12, 13, 16]},
+    {"external_id": 4, "label": "write_at", "parameters": ["int64", "int64", "bytes"], "result": "int64", "throws": [12, 16]},
+    {"external_id": 5, "label": "size", "parameters": ["int64"], "result": "int64", "throws": [12, 16, 18]},
+    {"external_id": 6, "label": "truncate", "parameters": ["int64", "int64"], "result": "int64", "throws": [12, 16]},
+    {"external_id": 7, "label": "sync", "parameters": ["int64"], "result": "int64", "throws": [12, 16]},
+    {"external_id": 8, "label": "lock", "parameters": ["int64", "int64"], "result": "int64", "throws": [12, 16, 18]},
+    {"external_id": 9, "label": "unlock", "parameters": ["int64"], "result": "int64", "throws": [12, 16]}
+  ]
+}

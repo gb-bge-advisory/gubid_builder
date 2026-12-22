@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 from contextlib import closing
 
-from gubid.build import build, build_library
+from gubid.build import _shared_name, _target, build, build_library
 from gubid.example import create_consumer_example, create_library_example
 from gubid.library import bind_function, library_info
 from gubid.spec import NodeKind, RESERVED_NODE_ID_MAX
@@ -109,10 +109,32 @@ class StandardLibraryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid standard-library cache"):
             build(database, "missing-archive", cc=CC, ar=AR, output_root=self.output)
 
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_old_abi_cache_is_preserved_and_not_reused(self):
+        database = self.consumer()
+        old = self.output / "compiled-data" / "stdlib" / _target(CC) / "bundle-1"
+        for linkage in ("static", "shared"):
+            directory = old / ("library-1" if linkage == "static" else "shared-library-1")
+            directory.mkdir(parents=True)
+            (directory / "manifest.json").write_text('{"abi": "old"}')
+            old_runtime = self.output / "test-versions" / _shared_name("gubid-stdlib-b1-l1", _target(CC))
+            old_runtime.parent.mkdir(parents=True, exist_ok=True)
+            if not old_runtime.exists():
+                old_runtime.write_text("old runtime")
+            _, binary = build(database, f"new-{linkage}", cc=CC, ar=AR,
+                              output_root=self.output, linkage=linkage)
+            self.assertEqual(subprocess.run([str(binary)], capture_output=True, text=True,
+                                            check=True).stdout, f"{-(2**63)}\n")
+            self.assertEqual((directory / "manifest.json").read_text(), '{"abi": "old"}')
+            self.assertEqual(old_runtime.read_text(), "old runtime")
+
     def test_catalog_rejects_duplicate_library_ids(self):
         document = catalog()
+        document["bundle_version"] = 4
         document["libraries"].append(document["libraries"][0])
         (self.root / "catalog.json").write_text(json.dumps(document))
+        (self.root / "numeric-buffer.json").write_text(json.dumps(document["libraries"][-3]))
+        (self.root / "positioned-file.json").write_text(json.dumps(document["libraries"][-2]))
         with patch("gubid.stdlib.ROOT", self.root):
             with self.assertRaisesRegex(ValueError, "Invalid standard-library catalog entry"):
                 catalog()
