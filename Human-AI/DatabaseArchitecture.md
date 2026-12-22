@@ -134,15 +134,18 @@ entire bitmap and free count are validated on each operation.
 | 5 | is free | bitmap, page ID | 1 if free, otherwise 0 |
 | 6 | allocate | bitmap | lowest free ID, or 0 if full |
 | 7 | capacity | none | 32480 |
+| 8 | resize range | bitmap, new range length | 0; removed pages must be free |
 
 This is a **page codec, not a transactional allocator**. It does not know
 whether a page is live, belongs to another bitmap, is within the actual file,
 or contains allocator metadata. The caller must enforce unique ownership,
 protect reserved/metadata pages, keep ranges disjoint, hold the appropriate
 lock, and journal bitmap changes atomically with every allocation, release and
-reference update. Initialization reserves all pages deliberately; releasing
-one without proving it is unused can corrupt data. No existing tree accepts
-bitmap or free pages. The implementation scans the full bitmap for validation
+reference update. Initialization and newly added range entries are allocated
+deliberately; releasing one without proving it is unused can corrupt data.
+Shrinking rejects any allocated removed page and restores padding bits.
+Errors during validation leave the page unchanged. Library 24 accepts one
+bitmap but does not yet support resizing its file. The implementation scans the full bitmap for validation
 and linearly searches for a free bit; it has not been performance-qualified.
 
 Source library 26 stages bitmap edits using library 18. Operation 1 takes a

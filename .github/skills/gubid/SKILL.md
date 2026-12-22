@@ -215,7 +215,7 @@ and 50 merge adjacent leaves explicitly or after inline deletion. Operations
 51 and 52 insert overflow values with explicit or automatic bitmap-backed
 splits; resizing remains unsupported.
 Library 25 provides a standalone checked allocation bitmap, initially all
-allocated. It is not a transactional allocator and does not verify ownership,
+allocated, with range growth and free-only shrink. It is not a transactional allocator and does not verify ownership,
 or protect metadata pages; library 24 integrates it in a restricted tree.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.

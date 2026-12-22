@@ -196,6 +196,32 @@ def build():
 
     g.function(6, ("int64",), "int64", "Claim the lowest free page, or return zero if none.", allocate)
     g.function(7, (), "int64", "Return the bitmap page capacity.", lambda block, args: (c(CAPACITY), 0))
+
+    def resize(block, args):
+        s = Steps(block)
+        free = s.declare(g.call(validate_fn, validate_args, (a(args, 0),)), "Validate the bitmap.")
+        base = s.declare(call(14, a(args, 0), c(8)), "Read the range start.")
+        count = s.declare(call(14, a(args, 0), c(16)), "Read the old range length.")
+        s.require(op("less", c(0), a(args, 1)), free, "numeric_range_exception")
+        s.require(le(a(args, 1), c(CAPACITY)), free, "numeric_range_exception")
+        s.require(le(a(args, 1), op("subtract", c(MAX_PAGES), v(base))), free, "numeric_range_exception")
+        index = s.declare(a(args, 1), "Check the removed range before changing any bits.")
+        check = s.loop(op("less", v(index), v(count)))
+        _, _, _, bit = inspect_bit(check, a(args, 0), v(index))
+        check.require(eq(v(bit), c(0)), free, "bounds_exception")
+        check.edge(g.assign(index, op("add", v(index), c(1))))
+        s.edge(g.assign(index, a(args, 1)))
+        clear = s.loop(op("less", v(index), v(count)))
+        offset, byte, power, _ = inspect_bit(clear, a(args, 0), v(index))
+        clear.edge(g.native_call(6, 13, a(args, 0), v(offset), op("add", v(byte), v(power))))
+        clear.edge(g.assign(free, op("subtract", v(free), c(1))))
+        clear.edge(g.assign(index, op("add", v(index), c(1))))
+        s.edge(call(15, a(args, 0), c(16), a(args, 1)))
+        s.edge(call(15, a(args, 0), c(24), v(free)))
+        return call(8, a(args, 0)), s.position
+
+    g.function(8, ("int64",) * 2, "int64",
+               "Resize the bitmap range; new pages are allocated and removed pages must be free.", resize)
     document = g.document()
     document["metadata"][0]["library_id"] = 25
     return document

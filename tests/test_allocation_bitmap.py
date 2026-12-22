@@ -38,7 +38,7 @@ class AllocationBitmapTests(unittest.TestCase):
     def test_allocation_and_boundaries(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/allocation-bitmap.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.bitmap_manifests["shared"].read_text())["exports"], list(range(1, 8)))
+        self.assertEqual(json.loads(self.bitmap_manifests["shared"].read_text())["exports"], list(range(1, 9)))
         page = self.buffer()
         self.assertEqual(self.call(25, 7), (0, CAPACITY))
         self.assertEqual(self.call(25, 1, page, 10, 10), (0, 0))
@@ -86,6 +86,35 @@ class AllocationBitmapTests(unittest.TestCase):
         self.assertEqual(self.call(9, 8, page), (0, 0))
         self.assertEqual(self.call(25, 2, page)[0], 17)
         self.assertNotEqual(self.call(25, 2, self.buffer(PAGE_SIZE - 1))[0], 0)
+
+    def test_resize_preserves_range_and_requires_free_removed_pages(self):
+        page = self.buffer()
+        self.assertEqual(self.call(25, 1, page, 10, 7), (0, 0))
+        self.assertEqual(self.call(25, 4, page, 12), (0, 0))
+        self.assertEqual(self.call(25, 8, page, 11), (0, 0))
+        self.assertEqual(self.call(25, 2, page), (0, 1))
+        for page_id in range(17, 21):
+            self.assertEqual(self.call(25, 5, page, page_id), (0, 0))
+        for page_id in (16, 17, 18, 19, 20):
+            self.assertEqual(self.call(25, 4, page, page_id), (0, 0))
+        before = self.contents(page)
+        self.assertNotEqual(self.call(25, 8, page, 5)[0], 0)
+        self.assertEqual(self.contents(page), before)
+        for count in (0, -1, CAPACITY + 1):
+            self.assertNotEqual(self.call(25, 8, page, count)[0], 0)
+            self.assertEqual(self.contents(page), before)
+        self.assertEqual(self.call(25, 8, page, 6), (0, 0))
+        self.assertEqual(self.call(25, 2, page), (0, 1))
+        self.assertEqual(self.call(25, 5, page, 12), (0, 1))
+        self.assertEqual(self.call(25, 8, page, 11), (0, 0))
+        self.assertEqual(self.call(25, 2, page), (0, 1))
+        for page_id in range(16, 21):
+            self.assertEqual(self.call(25, 5, page, page_id), (0, 0))
+        self.assertEqual(self.call(25, 8, page, 11), (0, 0))
+        self.assertEqual(self.call(25, 1, page, MAX_PAGES - 1, 1), (0, 0))
+        before = self.contents(page)
+        self.assertNotEqual(self.call(25, 8, page, 2)[0], 0)
+        self.assertEqual(self.contents(page), before)
 
     def test_randomized_page_state_matches_reference(self):
         page = self.buffer()
