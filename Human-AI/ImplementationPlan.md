@@ -129,6 +129,9 @@
 - Experimental source library 27 encodes and validates provisional graph node
   and edge records, including signed 64-bit fields and node intention bytes.
   Graph transactions, indexes, UTF-8 validation and migration remain open.
+- Experimental source library 28 validates UTF-8 buffers and decodes and
+  encodes individual Unicode scalar values. Graph record validation does not
+  yet invoke it.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.

@@ -54,3 +54,24 @@ slices and UTF-8 views borrow existing data. This is a provisional,
 single-process lifetime strategy, not the intended mutable numeric-buffer
 memory model. No byte literal table, streaming, handles, writes at offsets,
 locks, transactions or durable sync are implemented.
+
+## Experimental UTF-8 buffer library
+
+Source library 28 provides checked UTF-8 operations on mutable byte-buffer
+handles. Import with `gubid stdlib-source DB 28` and build it explicitly.
+It validates Unicode scalar values, rejects overlong forms, surrogates,
+truncation and values above U+10FFFF, and accepts embedded NUL. It does not
+normalize text, segment graphemes or reject Unicode noncharacters.
+
+| ID | Operation | Parameters | Result |
+| --- | --- | --- | --- |
+| 1 | validate | buffer, offset, length | scalar count |
+| 2 | decode first | buffer, offset, length | scalar * 8 + encoded width |
+| 3 | decode first scalar | buffer, offset, length | Unicode scalar |
+| 4 | first width | buffer, offset, length | byte count from 1 to 4 |
+| 5 | encode scalar | scalar, buffer, offset | bytes written |
+
+Validation accepts an empty range; decoding requires a nonempty sequence and
+validates only the first scalar. Encoding checks the scalar and complete
+destination range before writing. Bounds, malformed UTF-8 and invalid scalar
+inputs raise the corresponding checked exceptions. Buffers remain caller-owned.

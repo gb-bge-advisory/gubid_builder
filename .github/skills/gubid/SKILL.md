@@ -227,6 +227,8 @@ write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full
 signed 64-bit fields. Intention bytes are not UTF-8-validated; graph indexes,
 transactions and migration are not implemented.
+Library 28 validates UTF-8 byte-buffer ranges and encodes or decodes Unicode
+scalars; it does not normalize or perform grapheme segmentation.
 Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not
 overwrite earlier versions. Exceptions have types and hierarchies but no payloads;
