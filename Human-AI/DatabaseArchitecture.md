@@ -51,6 +51,8 @@ library 15 validates and reads a root plus map leaves. Neither manages a tree.
 Library 16 stages limited two-level updates in memory; callers still own
 locking, page ownership, journal commits and cache coordination.
 Library 17 coordinates limited journaled single-tree writes and bootstrap.
+Library 18 stages a bounded set of existing page replacements and commits
+them together through the journal; it does not allocate or resize pages.
 
 **Not implemented:** a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -165,16 +167,20 @@ standard-library catalog.
 | 7 | invalidate | cache | 0 |
 | 8 | database handle | cache | bound file handle |
 | 9 | database identity | cache | validated database identity |
+| 10 | generation | cache | current positive generation |
 
 Creation requires an already opened, exclusively locked database that has
 been recovered, a positive capacity and identity, and a 4096-byte scratch
 buffer. It validates the header, identity and physical length. The cache owns
-one private byte buffer of `56 + capacity * 4104` bytes and borrows the file
+one private byte buffer of `64 + capacity * 4104` bytes and borrows the file
 handle; releasing the cache does not close the file. The file, cache, scratch
 and destination handles must belong to the same loaded positioned-file runtime.
 Do not access or modify the cache's underlying buffer directly.
-Operations 8 and 9 require an active cache and the bound file's exclusive
+Operations 8 through 10 require an active cache and the bound file's exclusive
 lock. The returned file handle is borrowed, not a new handle or lock.
+Invalidation and refresh advance the generation; exhaustion disables the
+cache and fails rather than wrapping. The generation detects observed cache
+invalidation, not direct file mutations or an unlock and relock.
 
 Reads require the bound file still to hold its exclusive lock and use a
 distinct 4096-byte destination. Hits copy from the cache; misses read through
@@ -404,8 +410,11 @@ page, commits a journal or updates a cache.
 | 8 | choose split pivot | cache, root page, key, value length, root buffer, leaf buffer | inclusive pivot |
 | 9 | verify complete fixed-root tree | cache, root buffer, leaf buffer | total key count |
 | 10 | fits put | cache, root page, key, value length, root buffer, leaf buffer | 1 if it fits after compaction, otherwise 0 |
+| 11 | merge with relocation | cache, root page, range key, root, left, right, tail, root output, merged output | original right child |
+| 12 | merge and delete with relocation | operation 11 arguments, delete key | original right child |
+| 13 | fits merge after delete | cache, root page, range key, delete key, root, left, right | 1 if it fits after deletion, otherwise 0 |
 
-Operations 1–6 and 8–10 first verify the entire root and its referenced leaves
+Operations 1–6 and 8–13 first verify the entire root and its referenced leaves
 using library 15. Put removes any previous value from a copy of the routed leaf,
 then compacts the copy before inserting the new value. It can still fail if
 the new value does not fit, and does not automatically split. Delete returns
@@ -453,6 +462,20 @@ directory entries and reuse of vacant slots. It validates the value length but
 does not validate a source buffer or reserve space. Its result is only valid
 while the database and lock remain stable.
 
+Relocating merge combines the selected left range with its right neighbor.
+If either is the physical tail, it retains the other page. Otherwise it stages
+the tail leaf in the tail buffer and updates the staged root to move that
+leaf to the original right page. The merged output is written to the retained
+page; operation 11 returns the original right page whether or not that page is
+ultimately retained. Operation 12 first deletes a key from either leaf and
+requires it to exist. Both require all six page buffers to be distinct. They
+stage changes only: callers must establish complete page ownership and journal
+the header, root, affected retained pages and removed tail together.
+Operation 13 measures the compacted live records of a selected adjacent pair
+without changing it. The delete key must exist in the pair; a missing key and
+other bounds violations raise the same bounds error. Its result is valid only
+while the locked database remains stable.
+
 All listed page and scratch buffers must be distinct 4096-byte buffers and
 distinct from the cache's private buffer. The source of put or split and put
 must also be distinct from those buffers and the cache buffer. Use handles
@@ -476,15 +499,15 @@ then refresh caches after success. Follow the journal's locking, trusted
 directory and failure rules below. After an uncertain outcome, discard caches,
 reopen and recover before reading again. Journal publication and automatic
 recovery of an existing journal fails closed on Windows; the no-journal
-discovery path has been cross-compiled but requires native Windows validation.
+discovery path passed native Windows tests.
 
 Linux tests cover staged and journaled updates, split and put in one growth
 commit, merge and delete in one shrink commit, empty-tree bootstrap and reopen,
 space-aware pivot selection, orphan detection, capacity and alias failures,
 repeated reopen against a reference map, static and shared consumers, and
 simulated interrupted growth and shrink recovery. These are not power-loss
-durability proofs. Native Windows execution of library 16 has not yet been
-validated. This is not a full B-tree, allocator, root catalog, pager or
+durability proofs. Native Windows staging tests passed; journal-dependent
+success and recovery tests were skipped. This is not a full B-tree, allocator, root catalog, pager or
 transaction manager; verification remains deliberately expensive.
 
 ## Experimental journaled single-tree coordinator
@@ -507,6 +530,9 @@ remaining arguments are int64 handles, lengths or keys.
 | 4 | merge and delete | range key, delete key, page, root, left, right, root output, leaf output, index32, replacement12k | retained leaf |
 | 5 | initialize | page, root output, leaf output, index8, replacement12k | root page 1 |
 | 6 | automatic put | key, source, offset, length, page, root, leaf, staged/left output, right output, root output, scratch, index8, index24, replacement16k | original leaf |
+| 7 | merge and delete with relocation | range key, delete key, page, root, left, right, tail, root output, merged output, index32, index40, replacement12k, replacement16k | retained leaf |
+| 8 | merge with relocation | range key, page, root, left, right, tail, root output, merged output, index32, index40, replacement12k, replacement16k | retained leaf |
+| 9 | automatic delete | delete key, page, root, left, right, tail, root output, merged output, index8, index32, index40, replacement12k, replacement16k | affected leaf, or 0 if absent |
 
 Initialization requires a dedicated header-only file and journals growth to
 three pages. The other operations validate the complete single-tree layout,
@@ -514,13 +540,20 @@ including absence of orphan pages. Put and delete journal one existing leaf.
 Split and put chooses a size-aware pivot and journals root, leaf, header and
 one appended leaf in a single growth commit. Merge and delete journals the
 root, retained leaf, header and final physical leaf in one shrink commit;
-the range key must select the left neighbor of that final leaf. Automatic put
+the range key must select the left neighbor of that final leaf. Operations 7
+and 8 allow any adjacent pair: they journal the tail preimage and, when needed,
+copy the final leaf into the vacated page while shrinking the file.
+The merged leaves must fit on one page after any deletion. Automatic put
 uses the fit check to choose the fixed-page or split path. It does not catch
 unrelated errors as capacity failures. A missing delete returns 0 without
 using the journal or invalidating the cache.
+Automatic delete tries the right neighbor first and then the left if necessary,
+and merges only if the result fits; a single leaf or oversized neighbors use
+fixed-page deletion. It returns the leaf retaining the deleted key's range,
+or 0 if absent. This is not general tree rebalancing.
 
 Page and scratch buffers are exactly 4096 bytes; index buffers are exactly
-8, 24 or 32 bytes as named, and replacement buffers are exactly three or four
+8, 24, 32 or 40 bytes as named, and replacement buffers are exactly three or four
 pages. Every buffer, including the source and private cache, must be distinct
 and come from the same runtime. The file handles must be distinct and exclusively locked;
 the database handle and identity must match the active cache. The caller must
@@ -534,13 +567,68 @@ before access. The caller still owns all handles and buffers.
 
 Linux tests cover bootstrap, fixed and automatic writes, split and merge
 commits, repeated reopen against a reference map, mismatched handles and
-identities, aliases, orphan pages, publication failure and static/shared
-consumers. Windows cross-compilation is tested; journal publication and
+identities, aliases, orphan pages, publication failure, interrupted relocation and
+static/shared consumers. Relocating merge tests exercise every ordering of
+the tail and merged pages and randomized explicit and automatic
+multi-merge/reopen sequences.
+Windows cross-compilation is tested; journal publication and
 automatic recovery fail closed on Windows, so native Windows writes are not
 supported. These limited operations do not constitute a general pager,
 multi-operation transaction manager, arbitrary allocator, balanced multi-level
 tree, typed record store or migration-ready code database. They do not prove
 power-loss durability.
+
+## Experimental bounded page write set
+
+Source library 18 composes libraries 9, 10 and 11. Import with `gubid
+stdlib-source DB 18` and build with matching journal and cache manifests,
+including their transitive dependencies. It borrows an active cache and
+stages a bounded number of existing non-header pages, without writing the
+database until commit. It does not integrate tree staging or support resizing.
+
+| ID | Operation | Parameters | Result |
+| --- | --- | --- | --- |
+| 1 | create | cache, capacity | write-set handle |
+| 2 | release/abort | write set | 0 |
+| 3 | count | write set | number of staged pages |
+| 4 | read | write set, page index, destination | 1 if staged, 0 if original |
+| 5 | stage | write set, page index, source | 1 if inserted, 0 if replaced |
+| 6 | unstage | write set, page index | 1 if removed, 0 if absent |
+| 7 | commit | write set, journal file, transaction ID, scratch, indexes, replacements, directory, database name, temporary name, published name | committed page count |
+| 8 | capacity | write set | maximum staged pages |
+
+Capacity and transaction ID must be positive. The private write-set buffer
+uses `72 + capacity * 4104` bytes and must not be modified by callers. Page
+indices must be in `1..page_count-1`, and source and destination buffers must
+be exactly 4096 bytes and distinct from the cache and write set. Staging
+copies the image; repeated staging replaces it, and unstage discards it.
+Reads fall back to the cache and may modify the destination on failure.
+Release aborts without closing the cache.
+
+For a nonempty commit, scratch is exactly 4096 bytes, indexes exactly eight
+bytes per staged page, and replacements exactly 4096 bytes per staged page.
+These buffers, the cache and the write set must be distinct and from the
+same positioned-file runtime. The journal and database file handles must be
+distinct and exclusively locked. The caller supplies the same trusted,
+stable path names and private temporary journal required by library 10.
+An empty commit requires a positive transaction ID but does not use or
+validate the journal, buffers or paths. Either successful commit consumes
+the set; release it afterward.
+
+The caller must recover first, hold the exclusive database lock continuously,
+prevent all direct or concurrent mutation, and invalidate every other cache
+before committing. The set binds the cache handle, file handle, identity,
+page count and generation; invalidation or refresh makes the old set stale.
+These checks cannot detect a direct write or an unlock/relock without cache
+invalidation. For a nonempty commit, the set becomes inactive before cache
+invalidation and journal publication; the cache refreshes only after success.
+After a failure at or after this point, discard caches, close and reopen, and
+recover before access. Buffer contents can change even on earlier failure.
+Linux tests cover staging, abort, randomized operations, commit and interrupted
+recovery plus static/shared consumers. Native Windows staging, abort and
+fail-closed tests passed; successful commit and recovery tests were skipped.
+Windows journal publication and existing-journal recovery remain
+unsupported. This is not a general transaction manager or durability proof.
 
 ## Experimental journal preparation, validation and limited replay
 
@@ -776,7 +864,7 @@ commits and repeated interruption during automatic recovery of a truncated
 file. They do not model power loss
 or establish durability. Earlier native Windows tests cover header validation
 and direct resize replay, as well as fail-closed publication and discovery.
-The new no-journal discovery path still requires native Windows validation.
+Native Windows tests also cover the no-journal discovery path.
 Successful publication and automatic recovery remain unsupported on Windows.
 This is not a general transaction manager or pager.
 

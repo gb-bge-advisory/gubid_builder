@@ -52,7 +52,7 @@ class TwoLevelStagingTests(unittest.TestCase):
         source = json.loads((ROOT / "gubid/data/stdlib/two-level-staging.json").read_text(encoding="utf-8"))
         self.assertEqual(source, generate())
         self.assertEqual(json.loads(self.staging_manifests["shared"].read_text())["exports"],
-                         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+                         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
 
     def test_initialize_requires_empty_locked_active_cache(self):
         _, cache, root, leaf, *_ = self.make_tree()

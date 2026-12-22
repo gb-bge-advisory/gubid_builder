@@ -4,10 +4,10 @@ from gubid.spec import BUILTINS, NodeKind as K
 from scripts.generate_page_io import Graph, MAX_PAGES, PAGE_SIZE, print_document
 
 
-HEADER = 56
+HEADER = 64
 STRIDE = PAGE_SIZE + 8
 MAX_SLOTS = (2**63 - 1 - HEADER) // STRIDE
-MAGIC = b"GUBIDC01"
+MAGIC = b"GUBIDC02"
 
 
 def build():
@@ -78,8 +78,9 @@ def build():
         pages = graph.declare(block, 12, field(value(args, 0), 32), "Read the validated database page count.")
         cursor = graph.declare(block, 13, field(value(args, 0), 40), "Read the next replacement slot.")
         active = graph.declare(block, 14, field(value(args, 0), 48), "Read the cache validation state.")
-        position = 15
-        for variable in (file_id, identity, capacity, pages):
+        generation = graph.declare(block, 15, field(value(args, 0), 56), "Read the cache generation.")
+        position = 16
+        for variable in (file_id, identity, capacity, pages, generation):
             require(block, position, positive(lambda variable=variable: graph.local_value(variable)),
                     state, "binary_format_exception")
             position += 1
@@ -119,7 +120,8 @@ def build():
             graph.edge(body, graph.native_call(6, 13, graph.local_value(cache), graph.constant(index),
                                                graph.constant(byte)), 1, index)
         fields = ((8, value(args, 0)), (16, value(args, 2)), (24, value(args, 1)),
-                  (32, graph.local_value(pages)), (40, graph.constant(0)), (48, graph.constant(1)))
+                  (32, graph.local_value(pages)), (40, graph.constant(0)), (48, graph.constant(1)),
+                  (56, graph.constant(1)))
         for position, (offset, item) in enumerate(fields, len(MAGIC)):
             graph.edge(body, store(graph.local_value(cache), offset, item), 1, position)
         graph.edge(body, graph.assign(keep, graph.constant(1)), 1, len(MAGIC) + len(fields))
@@ -202,26 +204,31 @@ def build():
                                  "Validate the cache before invalidating it.")
         state = graph.declare(block, 1, graph.constant(0), "Make refresh fail closed.")
         graph.edge(block, store(value(args, 0), 48, graph.constant(0)), 1, 2)
-        require(block, 3, different(value(args, 0), value(args, 1)), state, "other_io_exception")
-        file_id = graph.declare(block, 4, field(value(args, 0), 8), "Use the bound database handle.")
+        generation = graph.declare(block, 3, field(value(args, 0), 56), "Advance the cache generation.")
+        require(block, 4, graph.binary("less", graph.local_value(generation), graph.constant(2**63 - 1)),
+                state, "numeric_range_exception")
+        graph.edge(block, store(value(args, 0), 56,
+                                graph.binary("add", graph.local_value(generation), graph.constant(1))), 1, 5)
+        require(block, 6, different(value(args, 0), value(args, 1)), state, "other_io_exception")
+        file_id = graph.declare(block, 7, field(value(args, 0), 8), "Use the bound database handle.")
         mode = graph.native_call(6, 21, graph.local_value(file_id))
-        require(block, 5, graph.binary("equal", mode, graph.constant(2)), state, "other_io_exception")
-        pages = graph.declare(block, 6, call_page(13, graph.local_value(file_id), value(args, 1)),
+        require(block, 8, graph.binary("equal", mode, graph.constant(2)), state, "other_io_exception")
+        pages = graph.declare(block, 9, call_page(13, graph.local_value(file_id), value(args, 1)),
                               "Validate the current header and file length.")
         identity = call_page(12, value(args, 1))
-        require(block, 7, graph.binary("equal", identity, field(value(args, 0), 16)),
+        require(block, 10, graph.binary("equal", identity, field(value(args, 0), 16)),
                 state, "binary_format_exception")
-        cursor = graph.declare(block, 8, graph.constant(0), "Clear every cached page marker.")
+        cursor = graph.declare(block, 11, graph.constant(0), "Clear every cached page marker.")
         body = graph.node(K.BLOCK, "Invalidate one cached page.")
         graph.edge(body, call_page(15, value(args, 0), slot_offset(graph.local_value(cursor)),
                                    graph.constant(0)), 1, 0)
         graph.edge(body, graph.assign(cursor, graph.binary("add", graph.local_value(cursor),
                                                            graph.constant(1))), 1, 1)
         graph.edge(block, graph.loop(graph.binary("less", graph.local_value(cursor),
-                                                  graph.local_value(capacity)), body), 1, 9)
-        graph.edge(block, store(value(args, 0), 32, graph.local_value(pages)), 1, 10)
-        graph.edge(block, store(value(args, 0), 40, graph.constant(0)), 1, 11)
-        return store(value(args, 0), 48, graph.constant(1)), 12
+                                                  graph.local_value(capacity)), body), 1, 12)
+        graph.edge(block, store(value(args, 0), 32, graph.local_value(pages)), 1, 13)
+        graph.edge(block, store(value(args, 0), 40, graph.constant(0)), 1, 14)
+        return store(value(args, 0), 48, graph.constant(1)), 15
 
     graph.function(4, ("int64", "int64"), "int64",
                    "Invalidate cached pages and revalidate the bound database.", refresh)
@@ -241,7 +248,12 @@ def build():
 
     def invalidate(block, args):
         graph.edge(block, call(validate_fn, validate_args, value(args, 0)), 1, 0)
-        return store(value(args, 0), 48, graph.constant(0)), 1
+        graph.edge(block, store(value(args, 0), 48, graph.constant(0)), 1, 1)
+        state = graph.declare(block, 2, field(value(args, 0), 56), "Advance the cache generation.")
+        require(block, 3, graph.binary("less", graph.local_value(state), graph.constant(2**63 - 1)),
+                state, "numeric_range_exception")
+        return store(value(args, 0), 56,
+                     graph.binary("add", graph.local_value(state), graph.constant(1))), 4
 
     graph.function(7, ("int64",), "int64",
                    "Disable cached reads before the database lock or contents can change.", invalidate)
@@ -259,6 +271,13 @@ def build():
 
     graph.function(9, ("int64",), "int64",
                    "Return the validated database identity while the cache and lock are active.", database_identity)
+
+    def cache_generation(block, args):
+        graph.edge(block, call(count_fn, count_args, value(args, 0)), 1, 0)
+        return field(value(args, 0), 56), 1
+
+    graph.function(10, ("int64",), "int64",
+                   "Return the active cache generation while its lock is held.", cache_generation)
     document = graph.document()
     document["metadata"][0]["library_id"] = 11
     return document

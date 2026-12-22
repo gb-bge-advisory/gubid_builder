@@ -116,6 +116,16 @@ class TwoLevelTests(unittest.TestCase):
     def contents(self, buffer, size=PAGE_SIZE):
         return bytes(self.call(6, 12, buffer, index)[1] for index in range(size))
 
+    def read_locked(self, file_id):
+        error, size = self.call(6, 5, file_id)
+        self.assertEqual(error, 0)
+        read = self.runtimes[6].gubid_lib_6_fn_3
+        read.argtypes = [ctypes.c_int64] * 3 + [ctypes.POINTER(Value)]
+        read.restype = ctypes.c_int64
+        result = Value()
+        self.assertEqual(read(file_id, 0, size, ctypes.byref(result)), 0)
+        return ctypes.string_at(result.data, result.length)
+
     def make_tree(self):
         routing, left, right, source, scratch = (self.buffer() for _ in range(5))
         self.assertEqual(self.call(14, 1, routing, 2), (0, 0))

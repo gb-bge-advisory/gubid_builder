@@ -46,10 +46,10 @@
   experimental fixed-page commit, header replacement, contiguous growth and
   shrinkage, with checked recovery, discovery and open-lock-recover failure cleanup.
   Windows discovery can detect an absent journal but cannot recover an existing
-  one; native Windows validation of the new detection path remains pending.
+  one; native Windows tests cover the absent-journal detection path.
   This is not a general pager or transaction manager.
 - Experimental source library 11 implements a bounded, read-only page cache
-  with explicit invalidation and revalidation. It is not a transactional pager.
+  with explicit invalidation, revalidation and cache generations. It is not a transactional pager.
 - Experimental source library 12 provides checked variable-length slotted
   record pages with replacement and compaction. It is not an index or database.
 - Experimental source library 13 adds a checked single-page numeric-key map
@@ -57,15 +57,20 @@
 - Experimental source library 14 adds checked routing pages; library 15
   validates and reads a root with map leaves, but does not manage a tree.
 - Experimental source library 16 stages leaf put/delete, append-only split
-  and split-and-put, and tail-only merge and merge-and-delete in caller-owned
+  and split-and-put, and adjacent merge with optional tail relocation in caller-owned
   buffers. It can also stage an empty root and leaf for a header-only file
   and choose a size-aware split pivot. A separate verifier rejects unowned
   pages in the restricted single-tree layout.
   Locking, ownership, journal
   commits and cache coordination remain the caller's responsibility.
 - Experimental source library 17 coordinates journaled bootstrap, fixed-page
-  and planned split writes, and tail-only merge/delete for a dedicated
+  and planned split writes, adjacent merges with optional deletion and
+  physical-tail relocation, and size-checked automatic deletion for a dedicated
   single-tree file. It is not a general database or transaction manager.
+- Experimental source library 18 stages existing non-header page replacements
+  with read-your-writes and commits one bounded fixed-length journaled batch.
+  It does not support allocation, resizing or tree integration. Cache generation
+  checks do not replace continuous locking or caller coordination.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.

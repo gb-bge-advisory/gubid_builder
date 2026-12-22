@@ -137,7 +137,8 @@ growth/shrink commits, and opening and exclusively locking an existing
 database before recovery. It does not implement general transactions or a pager.
 Experimental source library 11 provides a bounded read-only page cache; callers
 must invalidate it before file mutations or unlocking and refresh it before
-reading again. It does not automatically coordinate with transactions.
+reading again. Cache generations detect observed invalidation or refresh, not
+unobserved writes or unlocking. It does not automatically coordinate with transactions.
 See `Human-AI/DatabaseArchitecture.md`.
 Experimental source library 12 implements checked slotted record pages in
 caller-owned buffers, without transactions or an index; slot IDs can be reused
@@ -147,7 +148,7 @@ scans and partition/merge on those records; it does not implement a B-tree or tr
 Library 14 adds routing pages, and library 15 validates and reads one routing
 root with map leaves. Neither manages a full index or transactions.
 Library 16 stages limited two-level leaf updates, append-only split and
-split-and-put, and tail-only merge and merge-and-delete in caller buffers.
+split-and-put, and adjacent merge with optional tail relocation in caller buffers.
 It can also stage an empty root and leaf for a header-only database and choose
 a size-aware split pivot. A separate verifier checks complete page ownership
 only in the restricted single-tree layout.
@@ -155,11 +156,16 @@ The caller must enforce locking and exclusive page ownership,
 coordinate every cache and explicitly journal changes; it is not a pager or
 transaction manager. See `Human-AI/DatabaseArchitecture.md`.
 Library 17 coordinates bounded journaled single-tree writes and bootstrap,
-including planned splits; callers still own locks, handles and other caches.
+including planned splits and automatic deletion with adjacent tail-relocating
+merges; callers still own locks, handles and other caches.
+Library 18 stages a bounded set of existing non-header pages and can commit
+them in one fixed-length journal transaction. It is not a general pager,
+allocator or tree transaction manager; callers must hold the exclusive lock
+continuously and coordinate all caches.
 Windows journal publication remains unsupported. See
 `Human-AI/DatabaseArchitecture.md` for its safety and failure requirements.
-Windows journal discovery can detect an absent journal; this new path needs
-native Windows validation. Existing journals still fail closed.
+Windows journal discovery can detect an absent journal and has native Windows
+tests. Existing journals still fail closed.
 Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not
 overwrite earlier versions. Exceptions have types and hierarchies but no payloads;

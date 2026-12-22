@@ -134,7 +134,7 @@ class PageCacheTests(unittest.TestCase):
         source = json.loads((ROOT / "gubid/data/stdlib/page-cache.json").read_text(encoding="utf-8"))
         self.assertEqual(source, generate())
         manifest = json.loads(self.manifests["shared"].read_text(encoding="utf-8"))
-        self.assertEqual(manifest["exports"], list(range(1, 10)))
+        self.assertEqual(manifest["exports"], list(range(1, 11)))
         _, _, file_id, scratch = self.make_database()
         self.assertEqual(self.call(6, 9, file_id)[0], 0)
         self.assertEqual(self.call(11, 1, file_id, 2, 123, scratch)[0], 12)
@@ -150,6 +150,18 @@ class PageCacheTests(unittest.TestCase):
                        cwd=ROOT, capture_output=True, text=True, check=True)
         with closing(sqlite3.connect(destination)) as connection:
             self.assertEqual(connection.execute("SELECT library_id FROM metadata").fetchone()[0], 11)
+
+    def test_generation_exhaustion_disables_cache(self):
+        _, _, file_id, scratch = self.make_database()
+        error, cache = self.call(11, 1, file_id, 1, 123, scratch)
+        self.assertEqual(error, 0)
+        for offset, byte in enumerate((2**63 - 1).to_bytes(8, "little"), 56):
+            self.assertEqual(self.call(6, 13, cache, offset, byte), (0, 0))
+        self.assertEqual(self.call(11, 10, cache), (0, 2**63 - 1))
+        self.assertEqual(self.call(11, 7, cache)[0], 18)
+        self.assertEqual(self.call(11, 10, cache)[0], 12)
+        self.assertEqual(self.call(11, 4, cache, scratch)[0], 18)
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
 
     def test_hits_round_robin_eviction_and_bounds(self):
         _, pages, file_id, scratch = self.make_database()

@@ -19,7 +19,7 @@ def build():
         (9, ((14, 2),)),
         (11, ((3, 3), (6, 1))),
         (13, ((2, 2), (3, 2), (5, 6), (6, 2), (7, 2), (8, 2), (10, 1), (11, 4), (12, 3))),
-        (14, ((1, 2), (2, 1), (3, 2), (6, 4), (7, 2))),
+        (14, ((1, 2), (2, 1), (3, 2), (6, 4), (7, 2), (8, 3))),
         (15, ((1, 4),)),
     ):
         for operation, count in operations:
@@ -332,6 +332,78 @@ def build():
 
     g.function(10, ("int64",) * 6, "int64",
                "Check whether a staged insert or replacement fits after compaction.", fits_put)
+
+    def relocating_merge(block, args, delete_index=None):
+        s = Steps(block)
+        state = s.declare(c(0), "Check isolated staging buffers.")
+        buffers(s, args, (3, 4, 5, 6, 7, 8), state)
+        child = checked_route(s, args, 3, 4, state)
+        count, index = entry_index(s, args, 3, child, state)
+        next_index = s.declare(op("add", v(index), c(1)), "Select the adjacent right entry.")
+        s.require(op("less", v(next_index), v(count)), state, "bounds_exception")
+        right = s.declare(field(a(args, 3), op("add", entry(v(next_index)), c(8))),
+                          "Read the right child.")
+        pages = s.declare(external(11, 6, a(args, 0)), "Find the physical tail page.")
+        tail = s.declare(op("subtract", v(pages), c(1)), "Relocate or remove the tail leaf.")
+        s.edge(external(11, 3, a(args, 0), v(child), a(args, 4)))
+        s.edge(external(11, 3, a(args, 0), v(right), a(args, 5)))
+        if delete_index is not None:
+            removed_key = s.declare(external(13, 6, a(args, 4), a(args, delete_index)),
+                                    "Remove the requested key from either leaf.")
+            missing, _ = s.branch(eq(v(removed_key), c(0)))
+            missing.edge(g.assign(removed_key, external(13, 6, a(args, 5), a(args, delete_index))))
+            s.require(eq(v(removed_key), c(1)), state, "bounds_exception")
+        s.edge(external(13, 12, a(args, 4), a(args, 5), a(args, 8)))
+        s.edge(copy_page(a(args, 3), a(args, 7)))
+        removed = s.declare(external(14, 7, a(args, 7), v(index)), "Remove the right routing entry.")
+        s.require(eq(v(removed), v(right)), state, "binary_format_exception")
+        left_tail, other = s.branch(eq(v(child), v(tail)))
+        replaced = left_tail.declare(external(14, 8, a(args, 7), v(index), v(right)),
+                                     "Retain the right page when the left page is the physical tail.")
+        left_tail.require(eq(v(replaced), v(child)), state, "binary_format_exception")
+        _, relocated = other.branch(eq(v(right), v(tail)))
+        _, tail_index = entry_index(relocated, args, 7, tail, state)
+        relocated.edge(external(11, 3, a(args, 0), v(tail), a(args, 6)))
+        old = relocated.declare(external(14, 8, a(args, 7), v(tail_index), v(right)),
+                                "Move the physical tail into the removed right page.")
+        relocated.require(eq(v(old), v(tail)), state, "binary_format_exception")
+        return v(right), s.position
+
+    g.function(11, ("int64",) * 9, "int64",
+               "Stage an adjacent merge, relocating the tail if necessary.",
+               lambda block, args: relocating_merge(block, args))
+    g.function(12, ("int64",) * 10, "int64",
+               "Stage deletion and an adjacent merge, relocating the tail if necessary.",
+               lambda block, args: relocating_merge(block, args, delete_index=9))
+
+    def merge_fits_after_delete(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the proposed adjacent merge.")
+        buffers(s, args, (4, 5, 6), state)
+        child = checked_route(s, args, 4, 5, state)
+        count, index = entry_index(s, args, 4, child, state)
+        next_index = s.declare(op("add", v(index), c(1)), "Select the adjacent right entry.")
+        s.require(op("less", v(next_index), v(count)), state, "bounds_exception")
+        s.require(op("less", c(0), a(args, 3)), state, "numeric_range_exception")
+        right = s.declare(field(a(args, 4), op("add", entry(v(next_index)), c(8))),
+                          "Read the right child.")
+        s.edge(external(11, 3, a(args, 0), v(child), a(args, 5)))
+        s.edge(external(11, 3, a(args, 0), v(right), a(args, 6)))
+        total = s.declare(c(RECORD_HEADER), "Measure the compacted merged page.")
+        found = s.declare(c(0), "Require the deleted key to exist in the pair.")
+        for buffer in (5, 6):
+            cursor = s.declare(external(13, 7, a(args, buffer), c(0)), "Visit live keys in order.")
+            loop = s.loop(op("less", c(0), v(cursor)))
+            removed, retained = loop.branch(eq(v(cursor), a(args, 3)))
+            removed.edge(g.assign(found, c(1)))
+            size = external(13, 3, a(args, buffer), v(cursor))
+            retained.edge(g.assign(total, op("add", v(total), op("add", c(SLOT + 8), size))))
+            loop.edge(g.assign(cursor, external(13, 7, a(args, buffer), v(cursor))))
+        s.require(eq(v(found), c(1)), state, "bounds_exception")
+        return le(v(total), c(PAGE_SIZE)), s.position
+
+    g.function(13, ("int64",) * 7, "int64",
+               "Check whether adjacent leaves fit after a specified deletion.", merge_fits_after_delete)
     document = g.document()
     document["metadata"][0]["library_id"] = 16
     return document
