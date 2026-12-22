@@ -274,6 +274,13 @@ source offset, length, scratch page and exactly sized inline-envelope buffer.
 It stages inline replacement rather than deletion, with the same tail and
 subsequent shrink requirements. All handles must be distinct; invalid input or
 a replacement that does not fit leaves the write set unchanged.
+Operation 14 takes the write set, key, four work/ownership buffers, source,
+offset and length. It atomically stages an equal-length overwrite of an
+overflow value when its chain links have increasing page IDs; the pages need
+not be contiguous or at the file tail. It preserves fragment boundaries and
+links, checks staging capacity and leaves the write set unchanged on failure.
+Commit with operation 5. All handles must be distinct. Other chain orders and
+length changes are rejected.
 
 This verifier accepts neither free pages nor other trees in the same file. It
 does not allocate from free pages, split, reclaim arbitrary chains or automatically integrate

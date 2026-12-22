@@ -23,8 +23,8 @@ def build():
     for library, operations in (
         (9, ((11, 1), (12, 1), (14, 2), (15, 3))), (11, ((6, 1), (9, 1))),
         (13, ((1, 1), (2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2))),
-        (14, ((2, 1), (3, 2))), (18, ((3, 1), (4, 3), (5, 3), (8, 1), (9, 1), (13, 4))),
-        (20, ((3, 1),)), (21, ((5, 5),)), (22, ((2, 5),)),
+        (14, ((2, 1), (3, 2))), (18, ((3, 1), (4, 3), (5, 3), (8, 1), (9, 1), (12, 3), (13, 4))),
+        (20, ((1, 5), (2, 1), (3, 1))), (21, ((5, 5),)), (22, ((2, 5),)),
         (23, ((1, 4), (2, 3), (3, 1), (4, 1), (5, 1), (6, 5), (10, 4), (11, 6))),
     ):
         for operation, count in operations:
@@ -466,6 +466,81 @@ def build():
     g.function(13, ("int64",) * 11, "int64",
                "Stage inline replacement of a value whose chain is the contiguous file tail.",
                lambda block, args: edit_tail_overflow(block, args, True))
+
+    def overwrite_overflow(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Require an isolated equal-length overflow replacement.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (2, 3, 4, 5, 6)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        source_size = s.declare(g.native_call(6, 11, a(args, 6)), "Validate the input slice.")
+        s.require(le(c(0), a(args, 7)), state, "bounds_exception")
+        s.require(le(a(args, 7), v(source_size)), state, "bounds_exception")
+        s.require(le(c(0), a(args, 8)), state, "bounds_exception")
+        s.require(le(a(args, 8), op("subtract", v(source_size), a(args, 7))), state, "bounds_exception")
+        s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(2, 6)))))
+        child = s.declare(call(14, 3, a(args, 2), a(args, 1)), "Locate the target leaf.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 3)))
+        length = s.declare(call(13, 3, a(args, 3), a(args, 1)), "Measure the existing envelope.")
+        envelope = s.declare(g.native_call(6, 10, v(length)), "Allocate the existing envelope.")
+        result = s.declare(c(0), "Return the number of rewritten pages.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(call(13, 4, a(args, 3), a(args, 1), v(envelope), c(0)))
+        body.require(eq(call(23, 3, v(envelope)), c(1)), state, "bounds_exception")
+        body.require(eq(call(23, 4, v(envelope)), a(args, 8)), state, "bounds_exception")
+        first = body.declare(call(23, 5, v(envelope)), "Find the first overflow page.")
+        cursor = body.declare(v(first), "Count an ascending chain and its staged pages.")
+        count = body.declare(c(0), "Count chain pages.")
+        staged = body.declare(c(0), "Count already staged chain pages.")
+        scan = body.loop(op("less", c(0), v(cursor)))
+        present = scan.declare(call(18, 4, a(args, 0), v(cursor), a(args, 4)), "Read the fragment.")
+        scan.edge(g.assign(staged, op("add", v(staged), v(present))))
+        next_page = scan.declare(call(20, 3, a(args, 4)), "Require ordered links for batch staging.")
+        has_next, _ = scan.branch(op("less", c(0), v(next_page)))
+        has_next.require(op("less", v(cursor), v(next_page)), state, "bounds_exception")
+        scan.edge(g.assign(count, op("add", v(count), c(1))))
+        scan.edge(g.assign(cursor, v(next_page)))
+        total = body.declare(op("add", op("subtract", call(18, 3, a(args, 0)), v(staged)), v(count)),
+                             "Count all pages after staging.")
+        body.require(le(v(total), call(18, 8, a(args, 0))), state, "bounds_exception")
+        body.require(le(v(total), c(MAX_ENTRIES)), state, "bounds_exception")
+        indexes = body.declare(c(0), "Track batch indexes for cleanup.")
+        images = body.declare(c(0), "Track batch images for cleanup.")
+        apply, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        apply.edge(g.assign(indexes, g.native_call(6, 10, op("multiply", v(count), c(8)))))
+        apply.edge(g.assign(images, g.native_call(6, 10, op("multiply", v(count), c(PAGE_SIZE)))))
+        apply.edge(g.assign(cursor, v(first)))
+        position = apply.declare(c(0), "Track the chain position.")
+        offset = apply.declare(a(args, 7), "Track the source position.")
+        fill = apply.loop(op("less", c(0), v(cursor)))
+        fill.edge(call(18, 4, a(args, 0), v(cursor), a(args, 4)))
+        size = fill.declare(call(20, 2, a(args, 4)), "Preserve the fragment length.")
+        following = fill.declare(call(20, 3, a(args, 4)), "Preserve the next link.")
+        fill.edge(call(9, 15, v(indexes), op("multiply", v(position), c(8)), v(cursor)))
+        fill.edge(call(20, 1, a(args, 4), v(following), a(args, 6), v(offset), v(size)))
+        fill.edge(g.native_call(6, 15, a(args, 4), c(0), v(images),
+                                op("multiply", v(position), c(PAGE_SIZE)), c(PAGE_SIZE)))
+        fill.edge(g.assign(offset, op("add", v(offset), v(size))))
+        fill.edge(g.assign(position, op("add", v(position), c(1))))
+        fill.edge(g.assign(cursor, v(following)))
+        apply.edge(call(18, 12, a(args, 0), v(indexes), v(images)))
+        for buffer in (images, indexes):
+            allocated, _ = release.branch(op("less", c(0), v(buffer)))
+            allocated.edge(g.native_call(6, 17, v(buffer)))
+        body.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (apply.block, release.block)))
+        body.edge(g.assign(result, v(count)))
+        cleanup.edge(g.native_call(6, 17, v(envelope)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(result), s.position
+
+    g.function(14, ("int64",) * 9, "int64",
+               "Atomically stage an equal-length overwrite of an ascending overflow chain.", overwrite_overflow)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

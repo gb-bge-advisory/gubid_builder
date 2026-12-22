@@ -76,7 +76,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 14)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 15)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -404,6 +404,10 @@ class ValueTreeTests(unittest.TestCase):
         _, write_set = self.call(18, 1, cache, 2)
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(6)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 1))
+        source = self.buffer(CAPACITY + 128)
+        self.assertEqual(self.call(24, 14, write_set, 2, root, leaf, overflow, ownership,
+                                   source, 0, CAPACITY + 128)[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 0))
         self.assertEqual(self.call(24, 12, write_set, 2, root, leaf, overflow, ownership), (0, 3))
         self.assertEqual(self.call(18, 3, write_set), (0, 1))
         replacements = self.buffer(2 * PAGE_SIZE)
@@ -439,6 +443,9 @@ class ValueTreeTests(unittest.TestCase):
         self.assertEqual(self.call(18, 4, write_set, 1, root), (0, 0))
         self.assertEqual(self.call(18, 5, write_set, 1, root), (0, 1))
         self.assertEqual(self.call(24, 12, write_set, 2, root, leaf, overflow, ownership)[0], 16)
+        source = self.buffer(CAPACITY + 64)
+        self.assertEqual(self.call(24, 14, write_set, 2, root, leaf, overflow, ownership,
+                                   source, 0, CAPACITY + 64)[0], 16)
         self.assertEqual(self.call(18, 3, write_set), (0, 1))
         self.assertEqual(self.call(18, 4, write_set, 1, root), (0, 1))
         self.assertEqual(self.call(24, 6, write_set, 2, root, leaf, overflow, ownership), (0, CAPACITY + 64))
@@ -485,6 +492,48 @@ class ValueTreeTests(unittest.TestCase):
             self.assertEqual(self.call(24, 7, write_set, 1, root, leaf, overflow, new_ownership, destination, 0),
                              (0, 3))
             self.assertEqual(self.contents(destination, 3), b"one")
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_equal_length_overflow_overwrite_and_commit(self):
+        database, cache, write_set, scratch, _, _ = self.make_value_tree("value-tree-overwrite")
+        root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
+        data = bytes(range(251)) * ((CAPACITY + 64) // 251 + 1)
+        data = data[:CAPACITY + 64]
+        source, destination = self.buffer(len(data) + 2), self.buffer(len(data))
+        self.write(source, data, 1)
+        self.assertEqual(self.call(18, 4, write_set, 4, overflow), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 4, overflow), (0, 1))
+        self.assertEqual(self.call(24, 14, write_set, 2, root, leaf, overflow, ownership,
+                                   root, 0, len(data))[0], 16)
+        self.assertEqual(self.call(24, 14, write_set, 2, root, leaf, overflow, ownership,
+                                   source, 1, len(data) - 1)[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 1))
+        self.assertEqual(self.call(24, 14, write_set, 2, root, leaf, overflow, ownership,
+                                   source, 1, len(data)), (0, 2))
+        self.assertEqual(self.call(18, 3, write_set), (0, 2))
+        self.assertEqual(self.call(24, 7, write_set, 2, root, leaf, overflow, ownership, destination, 0),
+                         (0, len(data)))
+        self.assertEqual(self.contents(destination, len(data)), data)
+        journal = self.open_journal("value-tree-overwrite-temp")
+        indexes, replacements = self.buffer(16), self.buffer(2 * PAGE_SIZE)
+        commit = self.loaded[24].gubid_lib_24_fn_5
+        commit.argtypes = [ctypes.c_int64] * 10 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        error = commit(write_set, journal, 2407, scratch, indexes, replacements, root, leaf, overflow,
+                       ownership, value(str(self.root).encode()), value(b"value-tree-overwrite"),
+                       value(b"value-tree-overwrite-temp"), value(b"value-tree-overwrite-journal"),
+                       ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if not error:
+            _, write_set = self.call(18, 1, cache, 1)
+            self.assertEqual(self.call(24, 7, write_set, 2, root, leaf, overflow, ownership, destination, 0),
+                             (0, len(data)))
+            self.assertEqual(self.contents(destination, len(data)), data)
+            self.assertEqual(self.call(24, 6, write_set, 1, root, leaf, overflow, ownership), (0, 3))
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 

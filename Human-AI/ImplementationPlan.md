@@ -90,7 +90,7 @@
   tagged values and unique, fully accounted overflow ownership, including
   validated journaled growth/shrink, value reads, fixed-leaf inline puts/deletes and
   append-only overflow inserts, plus staged deletion or inline replacement of
-  contiguous-tail overflow values.
+  contiguous-tail overflow values and equal-length ascending-chain overwrites.
   General allocation, splitting, arbitrary reclamation
   and general overflow-value replacement remain open.
 - The installable Python CLI bundles provisional int64, text-file, byte and
