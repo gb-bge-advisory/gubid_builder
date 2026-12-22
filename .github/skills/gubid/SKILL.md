@@ -245,8 +245,9 @@ Library 36 encodes provisional singleton metadata records and library 37
 stores them in a separate restricted tree, without reference checks or
 graph-wide transactions. Library 38 checks entry references across locked
 views but does not check function semantics; see `Human-AI/DatabaseArchitecture.md`.
-Library 39 provides provisional export/import codecs, not binding storage or
-reference and uniqueness enforcement.
+Library 39 provides provisional export/import codecs; libraries 40 and 41
+store bindings in separate restricted trees without reference checks or
+export uniqueness enforcement.
 Library 31 validates edge endpoints against a separately locked node store;
 its second operation also rejects containment cycles using a caller workspace.
 It does not provide a shared transaction or semantic validation.

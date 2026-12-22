@@ -149,7 +149,9 @@
   validates its entry reference against a locked node view. Atomic graph-wide
   commits and other metadata validation remain unfinished.
 - Experimental source library 39 encodes public-export and library-import
-  records; their storage, uniqueness and reference checks remain unfinished.
+  records; libraries 40 and 41 store them in separate restricted trees.
+  Export uniqueness, reference checks and atomic graph-wide writes remain
+  unfinished.
 - Experimental source library 31 validates node and edge records and their
   staged endpoint references and containment cycles across two caller-locked
   stores; it does not provide a shared graph transaction.

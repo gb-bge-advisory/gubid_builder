@@ -82,6 +82,7 @@ Library 36 encodes the singleton metadata row. Library 37 stores it in a
 separate restricted tree, without graph-wide transactions or reference checks.
 Library 38 checks its entry reference across separate caller-locked stores.
 Library 39 encodes public-export and library-import bindings.
+Libraries 40 and 41 store them in separate restricted trees.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -107,8 +108,18 @@ version, representing NULL; source 1 requires a positive bundle version.
 Operation 5 encodes `(library ID, external ID, source, bundle version,
 output)`; 6 validates; 7–10 return those fields. Both encoders require
 exactly sized output and check all arguments before mutation. The associated
-local node ID is a separate storage key. The codecs do not store bindings,
-check node references or export uniqueness, or define a stable format.
+local node ID is a separate storage key. The codecs do not check node
+references or export uniqueness, or define a stable format.
+
+## Experimental binding stores
+
+Source libraries 40 and 41 store library 39 export and import records in
+separate bitmap-backed trees keyed by positive local node ID. They use the
+same tree dependencies, operations 1–9, signatures and locking requirements
+as library 29, with library 39 replacing the graph record codec. Whole-store
+validation checks each binding record. These stores do not check node
+references, uniqueness of non-NULL export external IDs, or cross-table
+transactions; callers must not treat them as equivalent to the SQLite schema.
 
 ## Experimental metadata record codec
 

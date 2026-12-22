@@ -10,7 +10,7 @@ MAX_INLINE = PAGE_SIZE - RECORD_HEADER - SLOT - 8 - VALUE_HEADER
 
 
 def build(edge=False, constant=None):
-    if edge and constant is not None or constant not in (None, "integer", "text", "metadata"):
+    if edge and constant is not None or constant not in (None, "integer", "text", "metadata", "export", "import"):
         raise ValueError("Invalid store type")
     g = Graph()
     g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["scoped_cleanup"])
@@ -29,6 +29,7 @@ def build(edge=False, constant=None):
         (23, ((3, 1),)),
         (24, ((37, 8), (38, 8), (39, 8), (40, 10), (42, 9), (48, 18), (50, 10), (52, 18))),
         (36, ((2, 1),)) if constant == "metadata" else
+        (39, ((2 if constant == "export" else 6, 1),)) if constant in ("export", "import") else
         (32, ((2, 1),) if constant == "integer" else ((4, 1),)) if constant else
         (27, ((7, 1), (8, 1)) if edge else ((13, 1),)),
     ):
@@ -112,6 +113,8 @@ def build(edge=False, constant=None):
     def validate_record(s, args, record_index, state):
         if constant == "metadata":
             s.edge(call(36, 2, a(args, record_index)))
+        elif constant in ("export", "import"):
+            s.edge(call(39, 2 if constant == "export" else 6, a(args, record_index)))
         elif constant:
             s.edge(call(32, 2 if constant == "integer" else 4, a(args, record_index)))
         elif edge:
@@ -275,6 +278,8 @@ def build(edge=False, constant=None):
                        v(record), c(0), a(args, 5), a(args, 6)))
         if constant == "metadata":
             body.edge(call(36, 2, v(record)))
+        elif constant in ("export", "import"):
+            body.edge(call(39, 2 if constant == "export" else 6, v(record)))
         elif constant:
             body.edge(call(32, 2 if constant == "integer" else 4, v(record)))
         elif edge:
@@ -296,9 +301,11 @@ def build(edge=False, constant=None):
     document = g.document()
     document["metadata"][0]["library_id"] = (
         33 if constant == "integer" else 34 if constant == "text" else
-        37 if constant == "metadata" else 30 if edge else 29)
+        37 if constant == "metadata" else 40 if constant == "export" else
+        41 if constant == "import" else 30 if edge else 29)
     if edge or constant:
-        noun = "metadata" if constant == "metadata" else f"{constant} constant" if constant else "edge"
+        noun = (constant if constant in ("metadata", "export", "import") else
+                f"{constant} constant" if constant else "edge")
         for node in document["raw_nodes"]:
             node["intention"] = node["intention"].replace("node", noun).replace("Node", noun.capitalize())
     return document

@@ -6,6 +6,7 @@ import unittest
 from gubid.build import build_library
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
+from scripts.generate_binding_records import EXPORT_SIZE, IMPORT_SIZE
 from scripts.generate_constant_validation import build as generate_validation
 from scripts.generate_constant_records import INTEGER_SIZE, TEXT_HEADER
 from scripts.generate_graph_records import NODE_HEADER
@@ -37,7 +38,8 @@ class ConstantStoreTests(unittest.TestCase):
         for library, name in ((27, "graph-records"), (28, "utf8"), (29, "node-store"), (32, "constant-records"),
                               (33, "integer-constant-store"), (34, "text-constant-store"),
                               (35, "constant-validation"), (36, "metadata-records"), (37, "metadata-store"),
-                              (38, "metadata-validation")):
+                              (38, "metadata-validation"), (39, "binding-records"),
+                              (40, "export-store"), (41, "import-store")):
             import_source(library, cls.root / f"{name}.sqlite")
         for linkage in ("static", "shared"):
             manifests = cls.all_manifests[linkage]
@@ -56,9 +58,14 @@ class ConstantStoreTests(unittest.TestCase):
                 cls.root / "metadata-records.sqlite", f"metadata-store-records-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[manifests["page"]])
+            _, _, binding_artifact, binding_records = build_library(
+                cls.root / "binding-records.sqlite", f"binding-store-records-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[manifests["page"]])
             stores = {}
             for library, name, codec in ((29, "node-store", graph_records), (33, "integer-constant-store", records),
-                                         (34, "text-constant-store", records), (37, "metadata-store", metadata_records)):
+                                         (34, "text-constant-store", records), (37, "metadata-store", metadata_records),
+                                         (40, "export-store", binding_records), (41, "import-store", binding_records)):
                 _, _, artifact, store = build_library(
                     cls.root / f"{name}.sqlite", f"{name}-{linkage}", cc=base.CC, ar=base.AR,
                     output_root=cls.root / "build", linkage=linkage,
@@ -81,6 +88,7 @@ class ConstantStoreTests(unittest.TestCase):
                 cls.loaded[35] = ctypes.CDLL(str(validation_artifact))
                 cls.loaded[36] = ctypes.CDLL(str(metadata_artifact))
                 cls.loaded[38] = ctypes.CDLL(str(metadata_validation_artifact))
+                cls.loaded[39] = ctypes.CDLL(str(binding_artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -344,3 +352,70 @@ class ConstantStoreTests(unittest.TestCase):
         for database, cache, write_set, *_ in stores:
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
             self.close_chain(database, cache)
+
+    def test_binding_stores(self):
+        for library, kind, size in ((40, "export", EXPORT_SIZE), (41, "import", IMPORT_SIZE)):
+            with self.subTest(kind=kind):
+                source = json.loads((base.ROOT / f"gubid/data/stdlib/{kind}-store.json").read_text(encoding="utf-8"))
+                self.assertEqual(source, build(constant=kind))
+                routing, leaf, bitmap, scratch = (self.buffer() for _ in range(4))
+                self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+                self.assertEqual(self.call(13, 10, leaf), (0, 0))
+                self.assertEqual(self.call(25, 1, bitmap, 2, 2), (0, 0))
+                database, cache = self.open_chain(
+                    f"{kind}-store", [self.contents(routing), self.contents(leaf), self.contents(bitmap)])
+                _, write_set = self.call(18, 1, cache, 2)
+                root, leaf, overflow, ownership, left, right, work, target, indexes, images = (
+                    self.buffer(), self.buffer(), self.buffer(), self.buffer(4), self.buffer(), self.buffer(),
+                    self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
+                insert = (root, leaf, overflow, ownership, left, right, scratch, 3, work, target, indexes, images)
+                common = (root, leaf, overflow, ownership, 3, work)
+                record, output = self.buffer(size), self.buffer(size)
+                if kind == "export":
+                    self.assertEqual(self.call(39, 1, 1, -(2**63), record), (0, 0))
+                else:
+                    self.assertEqual(self.call(39, 5, 1, 2, 1, 7, record), (0, 0))
+                self.assertEqual(self.call(library, 1, write_set, 1, record, *insert), (0, 1))
+                self.assertEqual(self.call(library, 9, write_set, *common), (0, 1))
+                self.assertEqual(self.call(library, 2, write_set, 1, root, leaf, overflow, ownership,
+                                           output, 3, work), (0, size))
+                self.assertEqual(self.contents(output, size), self.contents(record, size))
+                before = self.contents(write_set, self.call(6, 11, write_set)[1])
+                self.assertNotEqual(self.call(library, 1, write_set, 1, record, *insert)[0], 0)
+                self.assertNotEqual(self.call(library, 5, write_set, 1, self.buffer(size), *insert)[0], 0)
+                self.assertEqual(self.contents(write_set, len(before)), before)
+                journal = self.open_journal(f"{kind}-store-temp")
+                commit = self.loaded[24].gubid_lib_24_fn_34
+                commit.argtypes = [ctypes.c_int64] * 12 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+                commit.restype = ctypes.c_int64
+                count = self.call(18, 3, write_set)[1]
+                outcome = ctypes.c_int64(-1)
+                name = f"{kind}-store"
+                error = commit(write_set, journal, 4000 + library, scratch, self.buffer(count * 8),
+                               self.buffer(count * PAGE_SIZE), root, leaf, overflow, ownership, 3, work,
+                               value(str(self.root).encode()), value(name.encode()),
+                               value(f"{name}-temp".encode()), value(f"{name}-journal".encode()),
+                               ctypes.byref(outcome))
+                self.assertEqual(error, 12 if os.name == "nt" else 0)
+                self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                self.assertEqual(self.call(6, 2, journal)[0], 0)
+                if not error:
+                    self.close_chain(database, cache)
+                    handle = ctypes.c_int64()
+                    self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                        value(str(self.root / name).encode()), 1, ctypes.byref(handle)), 0)
+                    database = handle.value
+                    self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+                    error, cache = self.call(11, 1, database, 1, 123, scratch)
+                    self.assertEqual(error, 0)
+                _, write_set = self.call(18, 1, cache, 2)
+                if error:
+                    self.assertEqual(self.call(library, 1, write_set, 1, record, *insert), (0, 1))
+                self.assertEqual(self.call(library, 2, write_set, 1, root, leaf, overflow, ownership,
+                                           output, 3, work), (0, size))
+                self.assertEqual(self.contents(output, size), self.contents(record, size))
+                self.assertEqual(self.call(library, 4, write_set, 1, root, leaf, right, overflow, ownership,
+                                           scratch, 3, work), (0, 1))
+                self.assertEqual(self.call(library, 9, write_set, *common), (0, 0))
+                self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                self.close_chain(database, cache)
