@@ -91,6 +91,8 @@ Library 44 encodes a provisional table-root directory page.
 Library 45 uses that directory for restricted shared-tree edits and commits.
 Library 46 adds checked provisional code-table records over those trees.
 Library 47 checks their staged records and selected cross-table constraints.
+Libraries 48 and 49 add a separate full-signed-edge representation and
+validated commit over nine shared trees.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -259,8 +261,8 @@ SQLite remains authoritative.
 
 Source library 47 operation 1 validates a stable caller-locked shared view
 using `(write set, directory, roots, root, leaf, overflow, ownership, bitmap
-work)` and returns the total number of checked records. It requires all seven
-catalog tables and exactly one metadata record at key 1. It checks every
+work)` and returns the total number of checked records. It requires exactly
+the seven catalog tables and exactly one metadata record at key 1. It checks every
 record with library 46, metadata's optional entry-node reference, edge
 endpoints, constant node references and kinds, import/export node
 references, and uniqueness of non-NULL export IDs. Root edges may have
@@ -287,6 +289,10 @@ through validation and commit. Once journal publication starts, library
 reject an invalid staged cycle before publication and reopen a successfully
 committed catalog. Native Windows journal publication remains unsupported.
 
+Operation 4 checks the seven base tables without requiring that they are the
+only tables. It is a partial check for library 49's use, not a complete
+graph validation or a safe substitute for operation 1 or 2.
+
 The checks repeatedly scan and validate trees, compare export IDs
 quadratically and scan edges for every removed node; they are not
 performance-qualified. They do not check complete language semantics,
@@ -294,6 +300,48 @@ reverse constant completeness, or guarantee validation remains true after
 later mutation. Library 45 and lower-level interfaces can bypass operation
 3. These operations inherit library 46's positive-edge-ID and fixed-leaf
 limitations and do not make the replacement database ready to use.
+
+## Experimental signed-edge graph catalog
+
+Source library 48 represents every signed int64 edge ID using three physical
+trees in a nine-table directory: table 3 stores positive IDs directly, table
+8 stores negative IDs except INT64_MIN by their positive magnitude, and
+table 9 stores INT64_MIN at key 1 and zero at key 2. Tables 1–7 otherwise
+retain library 46's meanings. This provisional layout is not a migration
+contract; bootstrap must explicitly create tables 1–9.
+
+Operations 1–4 stage a checked put, read, check existence and delete, using
+the library 46 calling convention without its table-ID argument. Put and
+read require the record ID to match the requested ID; read requires an exact
+edge-sized output buffer. Existence and deletion do not validate record
+contents. Operations 5 and 6 take `(write set, directory, roots, signed
+bound, output, root, leaf, overflow, ownership, bitmap work)` and return 1
+with the checked record for the first ID strictly above the bound or the
+greatest ID at or below it, respectively; 0 means no match and leaves output
+unchanged. Operation 7 takes the same arguments, ignores the bound and finds
+the first signed ID, including INT64_MIN. These separate presence results
+avoid confusing edge ID zero with absence.
+
+Library 49 operation 1 takes the same arguments as library 47 operation 2
+and validates exactly nine trees, all base records and references, every
+signed edge and endpoint, export uniqueness, the reserved special-key range
+and containment cycles across all three edge trees. It returns the total
+record count, counting each edge once. Operation 2 has library 47 operation
+3's arguments and performs that validation before the fixed-size journal
+commit. Library 47's full validation and commit reject nine-table catalogs;
+its operation 4 is deliberately partial and used only as a base check.
+
+Callers must hold the exclusive lock and keep buffers and the staged view
+stable throughout validation and commit. Work buffers and read destinations
+can change on failure; failed validation does not publish or alter the write
+set. Journal failures after publication have the usual uncertain-outcome and
+recovery requirements. Linux tests cover signed boundary IDs, sparse ordered
+scans, cross-tree cycles, malformed records and validated commit/reopen.
+Windows has only cross-compilation for these operations; native publication
+remains unsupported. The implementation repeatedly scans complete trees and
+is not performance-qualified. Allocation, splitting, overflow mutation,
+complete language semantics, SQLite interchange, crash-durability evidence
+and production readiness remain open. SQLite remains authoritative.
 
 ## Experimental binding record codecs
 

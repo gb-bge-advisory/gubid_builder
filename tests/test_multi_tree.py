@@ -35,6 +35,7 @@ class MultiTreeTests(unittest.TestCase):
         for library, name in ((43, "multi-tree"), (44, "root-directory"), (45, "directory-tree")):
             import_source(library, cls.root / f"{name}.sqlite")
         cls.directory_tree_manifests = {}
+        cls.root_directory_manifests = {}
         for linkage in ("static", "shared"):
             manifests = cls.all_manifests[linkage]
             _, _, _, bitmap = build_library(
@@ -51,6 +52,7 @@ class MultiTreeTests(unittest.TestCase):
                 cls.root / "root-directory.sqlite", f"multi-root-directory-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[manifests["page"]])
+            cls.root_directory_manifests[linkage] = directory
             _, _, directory_tree_artifact, directory_tree = build_library(
                 cls.root / "directory-tree.sqlite", f"directory-tree-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,

@@ -22,7 +22,7 @@ def build():
     for library, operations in (
         (9, ((14, 2), (15, 3))), (18, ((9, 1),)),
         (27, ((3, 1), (9, 1), (10, 1), (11, 1))), (36, ((3, 1), (6, 1))),
-        (39, ((3, 1), (4, 1))), (45, ((1, 8), (7, 10))),
+        (39, ((3, 1), (4, 1))), (44, ((2, 1),)), (45, ((1, 8), (7, 10))),
         (46, ((2, 11), (3, 10), (5, 10))),
     ):
         for operation, count in operations:
@@ -152,9 +152,21 @@ def build():
             scan.edge(g.assign(key, call(46, 5, *query(table, v(key)))))
         return v(count), s.position
 
+    base_fn, base_args = g.function(
+        4, ("int64",) * 8, "int64",
+        "Validate only the seven base tables of a shared catalog.", validate)
+
+    def validate_seven(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Reject additional tables that this validator does not interpret.")
+        checked = s.declare(g.call(base_fn, base_args, tuple(a(args, i) for i in range(8))),
+                            "Validate the seven base tables.")
+        s.require(eq(call(44, 2, a(args, 1)), c(7)), state, "binary_format_exception")
+        return v(checked), s.position
+
     validate_fn, validate_args = g.function(
         1, ("int64",) * 8, "int64",
-        "Validate shared records, references, constant kinds and export uniqueness.", validate)
+        "Validate exactly seven shared code tables.", validate_seven)
 
     def cycle_check(block, args):
         s = Steps(block)

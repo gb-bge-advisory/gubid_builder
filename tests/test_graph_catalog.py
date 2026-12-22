@@ -36,6 +36,9 @@ class GraphCatalogTests(unittest.TestCase):
                               (36, "metadata-records"), (39, "binding-records"), (46, "graph-catalog"),
                               (47, "catalog-validation")):
             import_source(library, cls.root / f"{name}.sqlite")
+        cls.graph_manifests = {}
+        cls.catalog_manifests = {}
+        cls.validation_manifests = {}
         for linkage in ("static", "shared"):
             page = cls.all_manifests[linkage]["page"]
             _, _, _, utf8 = build_library(
@@ -52,15 +55,18 @@ class GraphCatalogTests(unittest.TestCase):
                 manifests[library] = manifest
                 if linkage == "shared":
                     cls.loaded[library] = ctypes.CDLL(str(artifact))
+            cls.graph_manifests[linkage] = manifests
             _, _, artifact, catalog = build_library(
                 cls.root / "graph-catalog.sqlite", f"graph-catalog-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[cls.write_manifests[linkage], *manifests.values(), cls.directory_tree_manifests[linkage]])
-            _, _, validation_artifact, _ = build_library(
+            cls.catalog_manifests[linkage] = catalog
+            _, _, validation_artifact, validation = build_library(
                 cls.root / "catalog-validation.sqlite", f"catalog-validation-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[page, cls.write_manifests[linkage], manifests[27], manifests[36], manifests[39],
-                           cls.directory_tree_manifests[linkage], catalog])
+                           cls.root_directory_manifests[linkage], cls.directory_tree_manifests[linkage], catalog])
+            cls.validation_manifests[linkage] = validation
             if linkage == "shared":
                 cls.loaded[46] = ctypes.CDLL(str(artifact))
                 cls.loaded[47] = ctypes.CDLL(str(validation_artifact))

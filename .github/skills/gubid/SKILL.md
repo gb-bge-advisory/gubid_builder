@@ -263,6 +263,10 @@ Library 47 validates shared catalog records, selected references, constant
 kinds, export ID uniqueness and containment cycles against a stable locked
 view, with a restricted validated journal commit; lower-level operations
 can bypass it and general transaction support remains open.
+Libraries 48 and 49 represent all signed edge IDs in three trees and validate
+the resulting nine-table graph before a restricted commit. Library 47 rejects
+that layout except for its explicitly partial operation 4. Allocation,
+splitting, migration and native Windows journal publication remain open.
 Library 31 validates edge endpoints against a separately locked node store;
 its second operation also rejects containment cycles using a caller workspace.
 It does not provide a shared transaction or semantic validation.
