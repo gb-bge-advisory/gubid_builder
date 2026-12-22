@@ -70,9 +70,12 @@ def apply_batch(path, document):
                 return node_id
 
             for operation in operations:
-                if operation["op"] in ("local_ref", "assign"):
-                    required = (("op", "as", "variable") if operation["op"] == "local_ref" else
-                                ("op", "as", "variable", "value", "block", "position"))
+                if operation["op"] in ("local_ref", "argument_ref", "assign"):
+                    required = {
+                        "local_ref": ("op", "as", "variable"),
+                        "argument_ref": ("op", "as", "definition"),
+                        "assign": ("op", "as", "variable", "value", "block", "position"),
+                    }[operation["op"]]
                     _fields(operation, required, ("intention",))
                     alias = operation["as"]
                     if not isinstance(alias, str) or not alias or alias in aliases:
@@ -81,7 +84,8 @@ def apply_batch(path, document):
                     if not isinstance(intention, str):
                         raise ValueError("Invalid node intention")
                     node_id = allocate()
-                    kind = K.VARIABLE_VALUE if operation["op"] == "local_ref" else K.VARIABLE_ASSIGNMENT
+                    kind = {"local_ref": K.VARIABLE_VALUE, "argument_ref": K.ARGUMENT_VALUE,
+                            "assign": K.VARIABLE_ASSIGNMENT}[operation["op"]]
                     connection.execute("INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)",
                                        (node_id, kind, intention))
                     aliases[alias] = node_id
@@ -167,11 +171,11 @@ def apply_batch(path, document):
                     return aliases[value]
                 return _integer(value, "Node reference", 0 if allow_root else 1)
 
-            def variable_reference(value):
+            def typed_reference(value, kind, description):
                 node_id = reference(value)
                 row = connection.execute("SELECT kind FROM raw_nodes WHERE id = ?", (node_id,)).fetchone()
-                if row is None or row[0] != K.VARIABLE:
-                    raise ValueError(f"Node {node_id} is not a variable")
+                if row is None or row[0] != kind:
+                    raise ValueError(f"Node {node_id} is not {description}")
                 return node_id
 
             edges, shifts = [], []
@@ -191,13 +195,19 @@ def apply_batch(path, document):
                 if name == "node":
                     continue
                 if name == "local_ref":
-                    add_edge(aliases[operation["as"]], variable_reference(operation["variable"]), REFERENCE, 0)
+                    variable = typed_reference(operation["variable"], K.VARIABLE, "a variable")
+                    add_edge(aliases[operation["as"]], variable, REFERENCE, 0)
+                elif name == "argument_ref":
+                    definition = typed_reference(operation["definition"], K.ARGUMENT_DEFINITION,
+                                                 "an argument definition")
+                    add_edge(aliases[operation["as"]], definition, REFERENCE, 0)
                 elif name == "assign":
                     position = operation["position"]
                     if type(position) is not int or not -(2**63) <= position < 2**63:
                         raise ValueError("Edge position must be a signed 64-bit integer")
                     node_id = aliases[operation["as"]]
-                    add_edge(node_id, variable_reference(operation["variable"]), REFERENCE, 0)
+                    variable = typed_reference(operation["variable"], K.VARIABLE, "a variable")
+                    add_edge(node_id, variable, REFERENCE, 0)
                     add_edge(node_id, reference(operation["value"]), CONTAINMENT, 1)
                     add_edge(reference(operation["block"]), node_id, CONTAINMENT, position)
                 elif name == "local":

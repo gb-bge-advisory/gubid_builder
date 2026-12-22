@@ -126,6 +126,41 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(export_json(self.path), before)
 
     @unittest.skipUnless(CC, "C compiler required")
+    def test_argument_reference_builder_and_scope_validation(self):
+        operations = [
+            {"op": "remove_edge", "id": self.right_edge()},
+            {"op": "edge", "source": self.base + 17, "target": "argument_value", "kind": 1, "position": 1},
+            {"op": "argument_ref", "as": "argument_value", "definition": "parameter"},
+            {"op": "edge", "source": self.base + 24, "target": "parameter", "kind": 1, "position": 0},
+            {"op": "edge", "source": "parameter", "target": BUILTINS["int64_type"], "kind": 2, "position": 0},
+            {"op": "edge", "source": self.base + 35, "target": "argument", "kind": 1, "position": 0},
+            {"op": "edge", "source": "argument", "target": "parameter", "kind": 2, "position": 0},
+            {"op": "edge", "source": "argument", "target": "initial", "kind": 1, "position": 1},
+            {"op": "node", "as": "parameter", "kind": int(K.ARGUMENT_DEFINITION)},
+            {"op": "node", "as": "argument", "kind": int(K.ARGUMENT)},
+            {"op": "node", "as": "initial", "kind": int(K.INTEGER_CONSTANT), "value": 80},
+        ]
+        before = export_json(self.path)
+        invalid = [dict(operation) for operation in operations]
+        invalid[2]["definition"] = "initial"
+        with self.assertRaisesRegex(ValueError, "not an argument definition"):
+            apply_batch(self.path, self.batch(invalid))
+        self.assertEqual(export_json(self.path), before)
+        invalid[2]["definition"] = "missing"
+        with self.assertRaisesRegex(ValueError, "Unknown node alias"):
+            apply_batch(self.path, self.batch(invalid))
+        self.assertEqual(export_json(self.path), before)
+        invalid[2]["definition"] = BUILTINS["add_left_argument"]
+        with self.assertRaises(ValueError):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        self.assertIn(result["aliases"]["argument_value"], result["nodes"])
+        _, executable = build(self.path, "argument-reference", cc=CC, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "100\n")
+
+    @unittest.skipUnless(CC, "C compiler required")
     def test_local_builder_supports_forward_aliases_and_semantic_rollback(self):
         operations = [
             {"op": "shift_edges", "source": self.base + 25, "start": 0, "delta": 1},

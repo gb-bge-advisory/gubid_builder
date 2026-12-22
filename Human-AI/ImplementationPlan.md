@@ -41,11 +41,13 @@
   provisional checksummed header in GUBID; it is not a transactional pager.
 - Experimental source library 10 prepares ordered multi-page temporary journals,
   validates journal metadata, preimages and completion footers, and replays
-  only locked, fixed-length non-header pages. It can publish a prepared
+  locked preimages, including checked resizing. It can publish a prepared
   journal alongside the checked locked database on POSIX. It also offers
   experimental fixed-page commit, header replacement, contiguous growth and
   shrinkage, with checked recovery, discovery and open-lock-recover failure cleanup.
   This is not a general pager or transaction manager.
+- Experimental source library 11 implements a bounded, read-only page cache
+  with explicit invalidation and revalidation. It is not a transactional pager.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.
@@ -59,7 +61,7 @@
   graphs. See `Intentions.md` for disclosure, native-library and dependency limits.
 - `function-inspect` summarizes reachable local call graphs and `graph-apply`
   applies structurally checked edits atomically, including call, initialized
-  local, variable-reference and assignment builders, optionally checking the
+  local, variable-reference, argument-reference and assignment builders, optionally checking the
   executable compiler subset. See `Architecture.md`;
   additional higher-level builders and complete semantic validation remain future work.
 

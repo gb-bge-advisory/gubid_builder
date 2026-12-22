@@ -144,7 +144,7 @@ fields are `intention`, `activated` and `value` for a typed constant.
 2 reference), and signed int64 `position`; source 0 denotes the virtual root.
 Node references may use numeric IDs or aliases, even before their creating
 operation. Aliases are temporary batch references, not program identifiers.
-Nodes from `node`, `call`, `local`, `local_ref` and `assign` are created
+Nodes from `node`, `call`, `local`, `local_ref`, `argument_ref` and `assign` are created
 before other operations, which then execute in order.
 The response contains the allocated node and edge IDs.
 
@@ -198,6 +198,17 @@ and blocks accept numeric IDs or aliases. For example:
 
 Each reference is a separate node. These operations validate structure, not
 types or scope; use `semantic: true` when the compiler subset supports them.
+
+`argument_ref` creates an argument-value node referencing an existing or
+batch-created argument definition:
+
+```json
+{"op":"argument_ref", "as":"input_value", "definition":"input_definition"}
+```
+
+The definition can be a forward alias. This checks the target node kind, not
+whether it is a parameter of the containing function; use semantic validation
+to check scope for the supported compiler subset.
 
 Other operations are `remove_edge` with an edge `id`; `intention` and
 `constant` with `node` and `value`; and `entry` with a node or null. Reserved

@@ -135,6 +135,9 @@ and validates rollback-journal files. Under trusted-directory assumptions it
 supports POSIX publication, experimental fixed-page and header-changing
 growth/shrink commits, and opening and exclusively locking an existing
 database before recovery. It does not implement general transactions or a pager.
+Experimental source library 11 provides a bounded read-only page cache; callers
+must invalidate it before file mutations or unlocking and refresh it before
+reading again. It does not automatically coordinate with transactions.
 See `Human-AI/DatabaseArchitecture.md`.
 Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not
@@ -142,7 +145,7 @@ overwrite earlier versions. Exceptions have types and hierarchies but no payload
 pointer execution and a full editing helper
 are not implemented. The initial `graph-apply` command supports atomic
 ID-based graph batches with optional compiler-subset validation and builds
-initialized locals, additional value references and assignments;
+initialized locals, additional variable and argument references, and assignments;
 `function-inspect` summarizes local
 call graphs and intentions. See `Human-AI/Architecture.md` for limits.
 The numeric handle API does not implement a final pointer type or

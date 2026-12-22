@@ -37,6 +37,7 @@ reusable mutable byte buffers and direct buffered I/O; see
 [FileIO.md](FileIO.md#experimental-gubid-page-io).
 Experimental source library 10 implements limited rollback-journal commits
 and recovery, including file growth and shrinkage, as described below.
+Experimental source library 11 implements a bounded read-only page cache.
 
 **Not implemented:** a general transactional pager, complete database format, records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -130,6 +131,58 @@ and terminate processes before and after each persistence boundary. Reopen
 repeatedly during interrupted recovery and check against complete old/new
 reference states. Validate same-directory rename and directory sync on real
 Linux, Windows and macOS systems; document filesystems and power-loss models.
+
+## Experimental read-only page cache
+
+Source library ID 11 is implemented in GUBID and depends explicitly on
+source library 9 and bundle 7. Import it with `gubid stdlib-source
+build/compiled-data/page-cache.sqlite 11` and build it with `gubid
+library-build`, passing the page-library manifest with `--library`.
+Linkage must match the page library. It is not automatically bound by the
+standard-library catalog.
+
+| ID | Operation | Int64 parameters | Result |
+| --- | --- | --- | --- |
+| 1 | create | database file, capacity, expected identity, scratch buffer | cache handle |
+| 2 | release | cache | 0 |
+| 3 | read | cache, page index, destination buffer | 1 on hit, 0 on miss |
+| 4 | refresh | cache, scratch buffer | 0 |
+| 5 | capacity | cache | number of slots |
+| 6 | page count | cache | last validated database page count |
+| 7 | invalidate | cache | 0 |
+
+Creation requires an already opened, exclusively locked database that has
+been recovered, a positive capacity and identity, and a 4096-byte scratch
+buffer. It validates the header, identity and physical length. The cache owns
+one private byte buffer of `56 + capacity * 4104` bytes and borrows the file
+handle; releasing the cache does not close the file. The file, cache, scratch
+and destination handles must belong to the same loaded positioned-file runtime.
+Do not access or modify the cache's underlying buffer directly.
+
+Reads require the bound file still to hold its exclusive lock and use a
+distinct 4096-byte destination. Hits copy from the cache; misses read through
+page library 9, then copy into a round-robin replacement slot. Lookup scans
+the slots linearly; replacement is not LRU. A failed disk read does not evict
+an existing slot, but may partially modify the destination. The cache is
+single-threaded, read-only and nonpersistent: it has no dirty-page tracking,
+writeback, allocation policy or automatic journal coordination.
+
+The caller **must invalidate every cache bound to the file before any file
+mutation or before releasing its lock**, then refresh after a successful
+change and before reading. After validating the cache handle, refresh keeps the
+cache invalid on failure, including an invalid scratch buffer or failed header,
+length, identity or lock validation; it clears old entries and updates the page
+count only on success. A cache cannot detect unobserved writes or an unlock
+and relock between calls. After an uncertain transaction or recovery failure,
+discard the cache, reopen and recover the database, and create a new cache.
+These requirements are not enforced across independent processes or cache
+instances. This is a cache building block, not a transactional pager.
+
+Linux tests cover randomized reference reads, replacement order, invalidation,
+failed refresh and read, multiple cache instances, and coordinated journaled
+writes and growth, with static and shared GUBID consumers. The user reported
+that native Windows validation passed for this milestone. Journal publication
+and automatic recovery still fail closed on Windows.
 
 ## Experimental journal preparation, validation and limited replay
 

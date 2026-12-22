@@ -13,7 +13,7 @@ from .spec import BUILTINS, REGISTRY
 
 ROOT = Path(__file__).resolve().parent / "data" / "stdlib"
 CACHE_VERSION = "toolchain-v7"
-SOURCE_LIBRARIES = {7: "int64-vector.json", 9: "page-io.json", 10: "journal.json"}
+SOURCE_LIBRARIES = {7: "int64-vector.json", 9: "page-io.json", 10: "journal.json", 11: "page-cache.json"}
 
 
 def import_source(library_id, path):
