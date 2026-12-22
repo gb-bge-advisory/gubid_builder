@@ -737,19 +737,24 @@ def build():
                                       "Stage an inline put and split a tagged leaf using a caller-supplied pivot.",
                                       lambda block, args: split_value(block, args, False))
 
-    def choose_inline_pivot(block, args):
+    def choose_inline_pivot(block, args, bitmap=False):
         s = Steps(block)
         state = s.declare(c(0), "Choose a size-aware split without changing the write set.")
         s.require(le(c(0), a(args, 2)), state, "bounds_exception")
         s.require(le(a(args, 2), c(PAGE_SIZE - VALUE_HEADER)), state, "bounds_exception")
-        s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(3, 7)))))
+        if bitmap:
+            s.edge(g.call(bitmap_verify_fn, bitmap_verify_args,
+                          (a(args, 0), *(a(args, index) for index in range(3, 7)), a(args, 7), a(args, 8))))
+        else:
+            s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(3, 7)))))
         child = s.declare(call(14, 3, a(args, 3), a(args, 1)), "Locate the target leaf.")
         s.edge(call(18, 4, a(args, 0), v(child), a(args, 4)))
         reject_overflow_replacement(s, a(args, 4), a(args, 1), state)
         count = s.declare(call(14, 2, a(args, 3)), "Check root space for another route.")
         s.require(op("less", v(count), c(MAX_ROUTES)), state, "bounds_exception")
-        cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
-        s.require(op("less", call(11, 6, v(cache)), c(MAX_PAGES)), state, "bounds_exception")
+        if not bitmap:
+            cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
+            s.require(op("less", call(11, 6, v(cache)), c(MAX_PAGES)), state, "bounds_exception")
         route = s.declare(c(0), "Find the routed root entry.")
         selected = s.declare(c(-1), "Record the routed root entry.")
         scan = s.loop(op("less", v(route), v(count)))
@@ -1864,6 +1869,72 @@ def build():
     g.function(45, ("int64",) * 16, "int64",
                "Atomically replace an overflow value using reclaimed and free bitmap pages.",
                replace_reused_overflow)
+    g.function(46, ("int64",) * 9, "int64", "Choose an inline split pivot for a bitmap-backed tree.",
+               lambda block, args: choose_inline_pivot(block, args, bitmap=True))
+
+    def split_reused_leaf(block, args):
+        s = Steps(block)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        state = s.declare(c(0), "Keep source and split buffers isolated.")
+        handles = (a(args, 0), v(cache), a(args, 2), *(a(args, i) for i in range(6, 14)),
+                   *(a(args, i) for i in range(15, 19)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        for index, size in ((6, PAGE_SIZE), (7, PAGE_SIZE), (8, PAGE_SIZE), (10, PAGE_SIZE),
+                            (11, PAGE_SIZE), (12, PAGE_SIZE), (15, PAGE_SIZE), (16, PAGE_SIZE),
+                            (17, 16), (18, 2 * PAGE_SIZE)):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state, "bounds_exception")
+        s.edge(g.call(bitmap_verify_fn, bitmap_verify_args,
+                      (a(args, 0), *(a(args, i) for i in range(6, 10)), a(args, 14), a(args, 15))))
+        child = s.declare(call(14, 3, a(args, 6), a(args, 1)), "Locate the target leaf.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 7)))
+        reject_overflow_replacement(s, a(args, 7), a(args, 1), state)
+        s.edge(call(23, 1, a(args, 2), a(args, 3), a(args, 4), a(args, 13)))
+        route_count = s.declare(call(14, 2, a(args, 6)), "Count routes.")
+        s.require(op("less", v(route_count), c(MAX_ROUTES)), state, "bounds_exception")
+        route = s.declare(c(0), "Find the target route.")
+        found = s.declare(c(-1), "Record the target route.")
+        scan = s.loop(op("less", v(route), v(route_count)))
+        match, _ = scan.branch(eq(call(9, 14, a(args, 6), op("add", entry(v(route)), c(8))), v(child)))
+        match.edge(g.assign(found, v(route)))
+        scan.edge(g.assign(route, op("add", v(route), c(1))))
+        s.require(le(c(0), v(found)), state, "binary_format_exception")
+        lower = s.declare(c(0), "Read the exclusive lower routing bound.")
+        previous, _ = s.branch(op("less", c(0), v(found)))
+        previous.edge(g.assign(lower, call(9, 14, a(args, 6), entry(op("subtract", v(found), c(1))))))
+        upper = s.declare(call(9, 14, a(args, 6), entry(v(found))), "Read the inclusive upper bound.")
+        s.require(op("less", v(lower), a(args, 5)), state, "numeric_range_exception")
+        s.require(op("less", a(args, 5), v(upper)), state, "numeric_range_exception")
+        s.edge(call(13, 6, a(args, 7), a(args, 1)))
+        s.edge(call(13, 8, a(args, 7), a(args, 12)))
+        s.edge(call(13, 11, a(args, 7), a(args, 10), a(args, 11), a(args, 5)))
+        encoded_size = s.declare(g.native_call(6, 11, a(args, 13)), "Measure the inline envelope.")
+        left, right = s.branch(le(a(args, 1), a(args, 5)))
+        left.edge(call(13, 5, a(args, 10), a(args, 1), a(args, 13), c(0), v(encoded_size), a(args, 12)))
+        right.edge(call(13, 5, a(args, 11), a(args, 1), a(args, 13), c(0), v(encoded_size), a(args, 12)))
+        size = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the write set.")
+        backup = s.declare(g.native_call(6, 10, v(size)), "Allocate a private working copy.")
+        result = s.declare(c(0), "Return zero when no free page exists.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(size)))
+        body.edge(g.assign(result, call(26, 1, v(backup), a(args, 14), a(args, 11), a(args, 15),
+                                        a(args, 16), a(args, 17), a(args, 18))))
+        allocated, _ = body.branch(op("less", c(0), v(result)))
+        allocated.edge(call(14, 6, a(args, 6), v(found), a(args, 5), v(result)))
+        allocated.edge(call(18, 5, v(backup), c(1), a(args, 6)))
+        allocated.edge(call(18, 5, v(backup), v(child), a(args, 10)))
+        allocated.edge(g.call(bitmap_verify_fn, bitmap_verify_args,
+                              (v(backup), *(a(args, i) for i in range(6, 10)), a(args, 14), a(args, 15))))
+        allocated.edge(g.native_call(6, 15, v(backup), c(0), a(args, 0), c(0), v(size)))
+        cleanup.edge(g.native_call(6, 17, v(backup)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(result), s.position
+
+    g.function(47, ("int64",) * 19, "int64",
+               "Atomically split a tagged leaf using a free bitmap page.", split_reused_leaf)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

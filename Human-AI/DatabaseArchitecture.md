@@ -484,7 +484,7 @@ The value length must be 1–4060 bytes and the leaf must fit the envelope.
 An existing overflow value is rejected. The staged bitmap, overflow image
 and leaf must all fit the write set. Failures leave the write set unchanged,
 though work buffers may change; operation 34 validates and commits it.
-Splitting, merging and resize operations remain unsupported in
+Automatic splitting, merging and resize operations remain unsupported in
 bitmap-backed trees.
 Operation 42 takes a write set, key, root, leaf, overflow, ownership, scratch,
 bitmap ID and bitmap work page. It deletes an overflow value and atomically
@@ -509,6 +509,14 @@ using those pages and any other free pages, atomically in a private write
 set. It returns the new first page, or zero when too few pages are free;
 errors and insufficient space leave the original write set unchanged. Both
 the old and new chains must be covered by the single bitmap.
+Operation 46 extends operation 17's size-aware inline pivot selection with a
+bitmap page ID and work buffer. Operation 47 takes operation 16's arguments
+followed by bitmap page ID, bitmap work page, target work page, 16-byte
+index buffer and 8192-byte image buffer. It splits a leaf around the supplied
+pivot, using a free page for the right leaf, and atomically stages the bitmap,
+both leaves and root. It returns the allocated page ID or zero if none is
+free. All modified pages must fit the bounded write set; errors leave the
+write set unchanged. Commit with operation 34.
 
 The original verifier and editing operations accept neither free pages nor other trees in the same file. They
 does not allocate from free pages, efficiently reclaim arbitrary chains or automatically integrate
