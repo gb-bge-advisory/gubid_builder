@@ -225,12 +225,22 @@ scratch, indexes, replacements, new page count, the four work/ownership buffers
 and the four journal path arguments; it runs operation 2 before library 18's
 growth commit. All these buffers must be distinct. Validation failures leave
 the set active; later failures follow library 18's fail-closed recovery rules.
+Operation 4 takes the write set, key, source, source offset and length, root,
+leaf, overflow, ownership, scratch and exactly sized inline-envelope buffers.
+It validates the tree and atomically stages an inline insertion or replacement
+that fits the current leaf. It rejects replacement of an overflow reference
+because reclamation is not implemented. Operation 5 takes the write set,
+journal, transaction ID, scratch, indexes, replacements, the four
+root/leaf/overflow/ownership buffers and the four journal path arguments; it
+validates the full tree before a fixed-size journal commit. All input and work
+buffers for these operations must be distinct. Work buffers can change on
+failure; failed inline edits leave the write set unchanged.
 
 This verifier accepts neither free pages nor other trees in the same file. It
-does not allocate, shrink, reclaim, edit values or automatically integrate
+does not allocate, split, shrink, reclaim or automatically integrate
 with library 19. Raw legacy map values fail envelope validation. It does not
 by itself prove durability or establish safe concurrent access. Linux tests
-cover staged overflow, appended leaves and overflow, journaled growth, range
+cover inline edits, staged overflow, appended leaves and overflow, journaled growth, range
 violations, malformed values, shared, leaf-referenced and unowned pages, plus
 Windows cross-compilation; native Windows execution remains pending.
 

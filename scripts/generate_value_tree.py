@@ -20,8 +20,9 @@ def build():
     imports = {}
     for library, operations in (
         (9, ((11, 1), (12, 1), (14, 2))), (11, ((6, 1), (9, 1))),
-        (13, ((1, 1), (3, 2), (4, 4), (7, 2))),
-        (14, ((2, 1),)), (18, ((3, 1), (4, 3), (9, 1))), (23, ((3, 1), (10, 4), (11, 6))),
+        (13, ((1, 1), (2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2))),
+        (14, ((2, 1), (3, 2))), (18, ((3, 1), (4, 3), (5, 3), (9, 1))),
+        (23, ((1, 4), (3, 1), (10, 4), (11, 6))),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -36,6 +37,12 @@ def build():
     g.imports.append({"local_node_id": function, "library_id": 18,
                       "external_id": 10, "source": 0, "bundle_version": None})
     imports[(18, 10)] = function, definitions
+    function = g.node(K.EXTERNAL_FUNCTION, "Commit a fixed-size write set.")
+    prototype, definitions = g.prototype(("int64",) * 6 + ("text",) * 4, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 18,
+                      "external_id": 7, "source": 0, "bundle_version": None})
+    imports[(18, 7)] = function, definitions
     g.node(K.BUILTIN_TYPE, node_id=BUILTINS["text_type"])
 
     def c(number):
@@ -185,9 +192,9 @@ def build():
         owned.edge(g.assign(cursor2, op("add", v(cursor2), c(1))))
         return v(total), s.position
 
-    g.function(1, ("int64",) * 5, "int64",
-               "Validate a fixed-root tree with uniquely owned overflow values.",
-               lambda block, args: verify(block, args, False))
+    verify_fn, verify_args = g.function(
+        1, ("int64",) * 5, "int64", "Validate a fixed-root tree with uniquely owned overflow values.",
+        lambda block, args: verify(block, args, False))
     growth_fn, growth_args = g.function(
         2, ("int64",) * 7, "int64", "Validate a proposed growing tree with overflow values.",
         lambda block, args: verify(block, args, True))
@@ -206,6 +213,56 @@ def build():
 
     g.function(3, ("int64",) * 11 + ("text",) * 4, "int64",
                "Validate and commit a growing tree with overflow values.", commit_growth)
+
+    def put_inline(block, args):
+        s = Steps(block)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        state = s.declare(c(0), "Keep source and work buffers isolated.")
+        handles = (a(args, 0), v(cache), a(args, 2), *(a(args, index) for index in range(5, 11)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        for index in (5, 6, 7, 9):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(5, 9)))))
+        child = s.declare(call(14, 3, a(args, 5), a(args, 1)), "Locate the target leaf.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 6)))
+        found = s.declare(call(13, 2, a(args, 6), a(args, 1)), "Check for an existing value.")
+        present, _ = s.branch(le(c(0), v(found)))
+        old_length = present.declare(call(13, 3, a(args, 6), a(args, 1)), "Measure the existing envelope.")
+        old = present.declare(g.native_call(6, 10, v(old_length)), "Allocate the existing envelope.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(call(13, 4, a(args, 6), a(args, 1), v(old), c(0)))
+        body.require(eq(call(23, 3, v(old)), c(0)), state, "bounds_exception")
+        cleanup.edge(g.native_call(6, 17, v(old)))
+        present.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (body.block, cleanup.block)))
+        s.edge(call(23, 1, a(args, 2), a(args, 3), a(args, 4), a(args, 10)))
+        s.edge(call(13, 6, a(args, 6), a(args, 1)))
+        s.edge(call(13, 8, a(args, 6), a(args, 9)))
+        size = s.declare(g.native_call(6, 11, a(args, 10)), "Measure the new envelope.")
+        s.edge(call(13, 5, a(args, 6), a(args, 1), a(args, 10), c(0), v(size), a(args, 9)))
+        s.edge(call(18, 5, a(args, 0), v(child), a(args, 6)))
+        return v(child), s.position
+
+    g.function(4, ("int64",) * 11, "int64",
+               "Stage an inline value without orphaning an overflow chain.", put_inline)
+
+    def commit_fixed(block, args):
+        s = Steps(block)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        state = s.declare(c(0), "Keep validation and commit buffers isolated.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(3, 10)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        s.edge(g.call(verify_fn, verify_args,
+                      (a(args, 0), a(args, 6), a(args, 7), a(args, 8), a(args, 9))))
+        return call(18, 7, *(a(args, index) for index in (*range(6), *range(10, 14)))), s.position
+
+    g.function(5, ("int64",) * 10 + ("text",) * 4, "int64",
+               "Validate and commit a fixed-size tree with overflow values.", commit_fixed)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document
