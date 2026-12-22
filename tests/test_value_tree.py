@@ -77,7 +77,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 19)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 20)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -738,6 +738,58 @@ class ValueTreeTests(unittest.TestCase):
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
         self.assertEqual(self.call(18, 3, write_set), (0, 1))
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_split_overflow_put_and_commit_growth(self):
+        database, cache, write_set, scratch, small, _ = self.make_value_tree("value-tree-overflow-split")
+        root, leaf, overflow, ownership, left, right = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(5), self.buffer(), self.buffer())
+        self.write(small, b"v" * 400)
+        encoded_inline = self.buffer(HEADER + 400)
+        for key in range(3, 11):
+            self.assertEqual(self.call(24, 4, write_set, key, small, 0, 400, root, leaf,
+                                       overflow, ownership, scratch, encoded_inline), (0, 2))
+        self.assertEqual(self.call(24, 4, write_set, 11, small, 0, 200, root, leaf, overflow, ownership,
+                                   scratch, self.buffer(HEADER + 200)), (0, 2))
+        data = (bytes(range(251)) * 20)[:5000]
+        source, images, envelope = self.buffer(len(data)), self.buffer(2 * PAGE_SIZE), self.buffer(HEADER)
+        self.write(source, data)
+        self.assertEqual(self.call(24, 8, write_set, 12, source, 0, len(data), root, leaf, overflow, ownership,
+                                   scratch, envelope, images)[0], 16)
+        self.assertEqual(self.call(24, 19, write_set, 12, source, 0, len(data), 0, root, leaf, overflow,
+                                   ownership, left, right, scratch, envelope, images)[0], 18)
+        self.assertEqual(self.call(18, 3, write_set), (0, 1))
+        self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 11))
+        self.assertEqual(self.call(24, 19, write_set, 12, source, 0, len(data), 5, root, leaf, overflow,
+                                   ownership, left, right, scratch, envelope, images), (0, 3))
+        self.assertEqual(self.call(18, 3, write_set), (0, 2))
+        indexes, replacements, new_ownership = self.buffer(24), self.buffer(6 * PAGE_SIZE), self.buffer(8)
+        self.write(replacements, header(123, 8))
+        self.write(replacements, self.contents(right), 3 * PAGE_SIZE)
+        self.write(replacements, self.contents(images, 2 * PAGE_SIZE), 4 * PAGE_SIZE)
+        self.assertEqual(self.call(24, 2, write_set, 8, replacements, root, leaf, overflow, new_ownership),
+                         (0, 12))
+        journal = self.open_journal("value-tree-overflow-split-temp")
+        commit = self.loaded[24].gubid_lib_24_fn_3
+        commit.argtypes = [ctypes.c_int64] * 11 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        error = commit(write_set, journal, 2410, scratch, indexes, replacements, 8, root, leaf, overflow,
+                       new_ownership, value(str(self.root).encode()), value(b"value-tree-overflow-split"),
+                       value(b"value-tree-overflow-split-temp"), value(b"value-tree-overflow-split-journal"),
+                       ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if not error:
+            _, write_set = self.call(18, 1, cache, 1)
+            destination = self.buffer(len(data))
+            self.assertEqual(self.call(24, 7, write_set, 12, root, leaf, overflow, new_ownership,
+                                       destination, 0), (0, len(data)))
+            self.assertEqual(self.contents(destination, len(data)), data)
+            self.assertEqual(self.call(24, 6, write_set, 2, root, leaf, overflow, new_ownership),
+                             (0, CAPACITY + 64))
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")

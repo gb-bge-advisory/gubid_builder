@@ -308,6 +308,15 @@ returning zero. Otherwise it chooses a pivot and stages the split, returning
 the new right-leaf page ID. The split path requires the same caller-prepared
 growth commit as operation 16. All buffers must be distinct, and failures
 leave the write set unchanged. Overflow replacement remains unsupported.
+Operation 19 takes operation 16's arguments and an additional overflow-images
+buffer. It stages an append-only overflow put and leaf split with the supplied
+pivot, returning the total number of appended pages. The new right leaf is the
+first appended page, followed by the contiguous overflow images. The caller
+copies them in that order into the growth-replacement buffer and validates
+and commits with operations 2 and 3. Operation 17 can choose the pivot using
+an inline payload length of zero, because both encoded entries occupy 32
+bytes. Existing overflow references cannot be replaced. On failure the write
+set is unchanged, but work and image buffers may change.
 
 This verifier accepts neither free pages nor other trees in the same file. It
 does not allocate from free pages, reclaim arbitrary chains or automatically integrate

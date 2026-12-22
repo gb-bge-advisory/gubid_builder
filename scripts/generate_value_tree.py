@@ -607,11 +607,13 @@ def build():
                "Atomically stage an overflow replacement using its existing pages.",
                lambda block, args: overwrite_overflow(block, args, True))
 
-    def split_inline(block, args):
+    def split_value(block, args, external=False):
         s = Steps(block)
         state = s.declare(c(0), "Keep split inputs and outputs isolated.")
         cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
         handles = (a(args, 0), v(cache), a(args, 2), *(a(args, index) for index in range(6, 14)))
+        if external:
+            handles += (a(args, 14),)
         for position, first in enumerate(handles):
             for second in handles[position + 1:]:
                 s.require(different(first, second), state, "bounds_exception")
@@ -620,6 +622,9 @@ def build():
         s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(6, 10)))))
         pages = s.declare(call(11, 6, v(cache)), "Append the right leaf.")
         s.require(op("less", v(pages), c(MAX_PAGES)), state, "bounds_exception")
+        if external:
+            s.require(op("less", v(pages), c(MAX_PAGES - 1)), state, "bounds_exception")
+            s.require(op("less", c(0), a(args, 4)), state, "bounds_exception")
         child = s.declare(call(14, 3, a(args, 6), a(args, 1)), "Locate the selected leaf.")
         leaf_staged = s.declare(call(18, 4, a(args, 0), v(child), a(args, 7)), "Read the selected leaf.")
         root_staged = s.declare(call(18, 4, a(args, 0), c(1), a(args, 6)), "Read the root.")
@@ -631,7 +636,13 @@ def build():
         s.require(le(v(total), call(18, 8, a(args, 0))), state, "bounds_exception")
         s.require(op("less", v(total), c(MAX_ENTRIES)), state, "bounds_exception")
         reject_overflow_replacement(s, a(args, 7), a(args, 1), state)
-        s.edge(call(23, 1, a(args, 2), a(args, 3), a(args, 4), a(args, 13)))
+        if external:
+            first = s.declare(op("add", v(pages), c(1)), "Append the overflow chain after the new leaf.")
+            s.edge(call(23, 2, a(args, 4), v(first), a(args, 13)))
+            fragments = s.declare(call(22, 2, v(first), a(args, 2), a(args, 3), a(args, 4), a(args, 14)),
+                                  "Plan the appended overflow images.")
+        else:
+            s.edge(call(23, 1, a(args, 2), a(args, 3), a(args, 4), a(args, 13)))
         route_count = s.declare(call(14, 2, a(args, 6)), "Find the routed root entry.")
         route = s.declare(c(0), "Scan the root entries.")
         found = s.declare(c(-1), "Record the routed root entry.")
@@ -664,11 +675,11 @@ def build():
         s.edge(g.call(BUILTINS["scoped_cleanup"],
                       (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
                       (apply.block, cleanup.block)))
-        return v(pages), s.position
+        return op("add", v(fragments), c(1)) if external else v(pages), s.position
 
     split_fn, split_args = g.function(16, ("int64",) * 14, "int64",
                                       "Stage an inline put and split a tagged leaf using a caller-supplied pivot.",
-                                      split_inline)
+                                      lambda block, args: split_value(block, args, False))
 
     def choose_inline_pivot(block, args):
         s = Steps(block)
@@ -782,6 +793,9 @@ def build():
 
     g.function(18, ("int64",) * 13, "int64",
                "Stage an inline put in place or split its tagged leaf.", automatic_inline_put)
+    g.function(19, ("int64",) * 15, "int64",
+               "Stage an overflow put and split a tagged leaf using a caller-supplied pivot.",
+               lambda block, args: split_value(block, args, True))
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document
