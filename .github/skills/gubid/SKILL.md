@@ -218,7 +218,8 @@ file growth or shrinkage; operations 57 and 58 prepare bounded growth with
 free appended pages and shrinkage of a free, unstaged tail. Automatic insert
 retry and general resizing remain unsupported.
 Library 25 provides a standalone checked allocation bitmap, initially all
-allocated, with range growth and free-only shrink. It is not a transactional allocator and does not verify ownership,
+allocated, with range growth, batched growth as free and free-only shrink.
+It is not a transactional allocator and does not verify ownership,
 or protect metadata pages; library 24 integrates it in a restricted tree.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.

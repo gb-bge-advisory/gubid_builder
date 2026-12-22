@@ -38,7 +38,7 @@ class AllocationBitmapTests(unittest.TestCase):
     def test_allocation_and_boundaries(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/allocation-bitmap.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.bitmap_manifests["shared"].read_text())["exports"], list(range(1, 9)))
+        self.assertEqual(json.loads(self.bitmap_manifests["shared"].read_text())["exports"], list(range(1, 10)))
         page = self.buffer()
         self.assertEqual(self.call(25, 7), (0, CAPACITY))
         self.assertEqual(self.call(25, 1, page, 10, 10), (0, 0))
@@ -114,6 +114,25 @@ class AllocationBitmapTests(unittest.TestCase):
         self.assertEqual(self.call(25, 1, page, MAX_PAGES - 1, 1), (0, 0))
         before = self.contents(page)
         self.assertNotEqual(self.call(25, 8, page, 2)[0], 0)
+        self.assertEqual(self.contents(page), before)
+
+    def test_grow_range_with_free_pages(self):
+        page = self.buffer()
+        self.assertEqual(self.call(25, 1, page, 10, 7), (0, 0))
+        self.assertEqual(self.call(25, 4, page, 12), (0, 0))
+        self.assertEqual(self.call(25, 9, page, 18), (0, 0))
+        self.assertEqual(self.call(25, 2, page), (0, 12))
+        for page_id in range(10, 28):
+            self.assertEqual(self.call(25, 5, page, page_id), (0, int(page_id == 12 or page_id >= 17)))
+        before = self.contents(page)
+        for count in (0, 7, 18, CAPACITY + 1):
+            self.assertNotEqual(self.call(25, 9, page, count)[0], 0)
+            self.assertEqual(self.contents(page), before)
+        self.assertEqual(self.call(25, 8, page, 7), (0, 0))
+        self.assertEqual(self.call(25, 2, page), (0, 1))
+        self.assertEqual(self.call(25, 1, page, MAX_PAGES - 1, 1), (0, 0))
+        before = self.contents(page)
+        self.assertNotEqual(self.call(25, 9, page, 2)[0], 0)
         self.assertEqual(self.contents(page), before)
 
     def test_randomized_page_state_matches_reference(self):

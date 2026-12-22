@@ -76,7 +76,7 @@
     {"id": "two-level-staging", "label": "GUBID-authored staged two-level updates", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-staged-two-level-updates"},
     {"id": "single-tree-coordinator", "label": "Journaled single-tree coordinator with adjacent merge and tail relocation", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-journaled-single-tree-coordinator"},
     {"id": "page-write-set", "label": "Bounded journaled write set with atomic batch edits, growth and shrink", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-bounded-page-write-set"},
-    {"id": "allocation-bitmap", "label": "Standalone checked allocation bitmap page with resizable range", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-allocation-bitmap-pages"},
+    {"id": "allocation-bitmap", "label": "Standalone checked allocation bitmap page with resizable range and batched free growth", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-allocation-bitmap-pages"},
     {"id": "bitmap-staging", "label": "Bounded write-set staging of bitmap claims and releases", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-allocation-bitmap-pages"},
     {"id": "transactional-tree", "label": "Write-set-aware fixed-root tree with automatic edits and validated resize", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-write-set-aware-fixed-root-tree"},
     {"id": "overflow-page", "label": "Checked overflow-page fragments", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-overflow-pages"},

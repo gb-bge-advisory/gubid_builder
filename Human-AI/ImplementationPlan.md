@@ -118,7 +118,8 @@
 - Experimental source library 25 implements validated single-page allocation
   bitmaps, initializing every page as allocated and supporting explicit
   release, claim and lowest-free allocation. It can resize its range, marking
-  new entries allocated and refusing to remove allocated entries. Library 24 can verify and
+  new entries allocated and refusing to remove allocated entries; a batched
+  grow operation can instead mark new entries free. Library 24 can verify and
   commit a fixed-size tree with one bitmap; general allocation and
   transactional reclamation remain open.
 - Experimental source library 26 atomically stages a bitmap claim with its

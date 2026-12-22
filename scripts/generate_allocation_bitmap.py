@@ -222,6 +222,26 @@ def build():
 
     g.function(8, ("int64",) * 2, "int64",
                "Resize the bitmap range; new pages are allocated and removed pages must be free.", resize)
+
+    def grow_free(block, args):
+        s = Steps(block)
+        free = s.declare(g.call(validate_fn, validate_args, (a(args, 0),)), "Validate the bitmap.")
+        base = s.declare(call(14, a(args, 0), c(8)), "Read the range start.")
+        count = s.declare(call(14, a(args, 0), c(16)), "Read the old range length.")
+        s.require(op("less", v(count), a(args, 1)), free, "numeric_range_exception")
+        s.require(le(a(args, 1), c(CAPACITY)), free, "numeric_range_exception")
+        s.require(le(a(args, 1), op("subtract", c(MAX_PAGES), v(base))), free, "numeric_range_exception")
+        index = s.declare(v(count), "Mark the added entries free.")
+        loop = s.loop(op("less", v(index), a(args, 1)))
+        offset, byte, power, _ = inspect_bit(loop, a(args, 0), v(index))
+        loop.edge(g.native_call(6, 13, a(args, 0), v(offset), op("subtract", v(byte), v(power))))
+        loop.edge(g.assign(index, op("add", v(index), c(1))))
+        s.edge(call(15, a(args, 0), c(16), a(args, 1)))
+        s.edge(call(15, a(args, 0), c(24), op("add", v(free), op("subtract", a(args, 1), v(count)))))
+        return call(8, a(args, 0)), s.position
+
+    g.function(9, ("int64",) * 2, "int64",
+               "Grow the bitmap range with all newly added pages free.", grow_free)
     document = g.document()
     document["metadata"][0]["library_id"] = 25
     return document

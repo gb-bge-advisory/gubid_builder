@@ -30,7 +30,7 @@ def build():
         (18, ((3, 1), (4, 3), (5, 3), (6, 2), (8, 1), (9, 1), (12, 3), (13, 4))),
         (20, ((1, 5), (2, 1), (3, 1), (5, 2))), (21, ((5, 5),)), (22, ((2, 5),)),
         (23, ((1, 4), (2, 3), (3, 1), (4, 1), (5, 1), (6, 5), (10, 4), (11, 6))),
-        (25, ((2, 1), (4, 2), (8, 2))),
+        (25, ((2, 1), (9, 2), (8, 2))),
         (26, ((1, 7), (2, 4))),
     ):
         for operation, count in operations:
@@ -2205,11 +2205,7 @@ def build():
         backup = s.declare(g.native_call(6, 10, v(size)), "Allocate a private working copy.")
         body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
         body.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(size)))
-        body.edge(call(25, 8, a(args, 9), op("subtract", a(args, 1), v(base))))
-        page = body.declare(v(old_pages), "Release every newly added bitmap entry.")
-        loop = body.loop(op("less", v(page), a(args, 1)))
-        loop.edge(call(25, 4, a(args, 9), v(page)))
-        loop.edge(g.assign(page, op("add", v(page), c(1))))
+        body.edge(call(25, 9, a(args, 9), op("subtract", a(args, 1), v(base))))
         body.edge(call(18, 5, v(backup), a(args, 8), a(args, 9)))
         body.edge(g.native_call(6, 14, a(args, 2), c(0), op("multiply", v(images), c(PAGE_SIZE)), c(0)))
         body.edge(call(9, 10, a(args, 3), call(11, 9, v(cache)), a(args, 1)))
