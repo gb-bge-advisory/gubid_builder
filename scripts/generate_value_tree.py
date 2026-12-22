@@ -368,8 +368,9 @@ def build():
         present.edge(g.assign(result, v(child)))
         return v(result), s.position
 
-    g.function(9, ("int64",) * 6, "int64",
-               "Stage an inline deletion without orphaning an overflow chain.", delete_inline)
+    delete_fn, delete_args = g.function(9, ("int64",) * 6, "int64",
+                                        "Stage an inline deletion without orphaning an overflow chain.",
+                                        delete_inline)
 
     shrink_fn, shrink_args = g.function(
         10, ("int64",) * 7, "int64", "Validate a proposed shrinking tree with overflow values.",
@@ -1195,8 +1196,59 @@ def build():
                                                        tuple(a(args, index) for index in range(13)))))
         return v(result), s.position
 
-    g.function(25, ("int64",) * 13, "int64",
-               "Merge adjacent tagged leaves using the appropriate tail relocation.", merge_automatic)
+    merge_auto_fn, merge_auto_args = g.function(
+        25, ("int64",) * 13, "int64",
+        "Merge adjacent tagged leaves using the appropriate tail relocation.", merge_automatic)
+
+    def delete_and_merge(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Stage deletion and merge on a private write set.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(3, 14)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        for index in (3, 4, 5, 6, 8, 9, 11, 12):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 10)), c(24)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 13)), c(VALUE_HEADER)), state, "bounds_exception")
+        s.edge(g.call(verify_fn, verify_args, (a(args, 0), a(args, 3), a(args, 4), a(args, 6), a(args, 7))))
+        left = s.declare(call(14, 3, a(args, 3), a(args, 1)), "Locate the selected left leaf.")
+        target = s.declare(call(14, 3, a(args, 3), a(args, 2)), "Locate the deletion target.")
+        count = s.declare(call(14, 2, a(args, 3)), "Find the adjacent route.")
+        cursor = s.declare(c(0), "Scan the root entries.")
+        selected = s.declare(c(-1), "Record the selected route.")
+        scan = s.loop(op("less", v(cursor), v(count)))
+        match, _ = scan.branch(eq(call(9, 14, a(args, 3), op("add", entry(v(cursor)), c(8))), v(left)))
+        match.edge(g.assign(selected, v(cursor)))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        s.require(le(c(0), v(selected)), state, "binary_format_exception")
+        s.require(op("less", op("add", v(selected), c(1)), v(count)), state, "bounds_exception")
+        right = s.declare(call(9, 14, a(args, 3), op("add", entry(op("add", v(selected), c(1))), c(8))),
+                          "Read the adjacent right leaf.")
+        s.require(eq(op("add", eq(v(target), v(left)), eq(v(target), v(right))), c(1)),
+                  state, "bounds_exception")
+        size = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the private write set.")
+        backup = s.declare(g.native_call(6, 10, v(size)), "Allocate the private copy.")
+        result = s.declare(c(0), "Return the reduced page count.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(size)))
+        removed = body.declare(g.call(delete_fn, delete_args,
+                                      (v(backup), a(args, 2), a(args, 3), a(args, 4), a(args, 6), a(args, 7))),
+                               "Delete the inline key in the private copy.")
+        body.require(op("less", c(0), v(removed)), state, "bounds_exception")
+        body.edge(g.assign(result, g.call(merge_auto_fn, merge_auto_args,
+                                          (v(backup), a(args, 1),
+                                           *(a(args, index) for index in range(3, 14))))))
+        body.edge(g.native_call(6, 15, v(backup), c(0), a(args, 0), c(0), v(size)))
+        cleanup.edge(g.native_call(6, 17, v(backup)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(result), s.position
+
+    g.function(26, ("int64",) * 14, "int64",
+               "Atomically delete an inline value and merge its adjacent leaves.", delete_and_merge)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

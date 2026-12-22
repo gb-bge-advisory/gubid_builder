@@ -358,6 +358,13 @@ Operation 25 accepts the same arguments as operation 24 and selects
 operation 21, 22 or 24 based on the physical-tail owner. It returns the new
 page count and has the same atomic staging and caller-supplied shrink
 requirements. It does not choose which adjacent pair to merge.
+Operation 26 takes the operation 25 arguments with an additional delete key
+after the left-route key. It requires an existing inline key in the selected
+pair, deletes it and stages the merge on a private write-set copy, then
+publishes the whole staged edit to the caller's write set. Any failure leaves
+the caller's write set unchanged. The private intermediate deletion must fit
+the existing write-set capacity even if the final merge would free a slot.
+The caller still prepares and commits the shrink with operations 10 and 11.
 
 This verifier accepts neither free pages nor other trees in the same file. It
 does not allocate from free pages, reclaim arbitrary chains or automatically integrate

@@ -95,7 +95,7 @@
   splits with size-aware pivot selection and automatic inline or overflow
   insert split staging and merging with physical-tail leaf reclamation or
   relocation, including reference updates for a tail-overflow fragment and
-  automatic relocation selection.
+  automatic relocation selection and atomic inline deletion with a selected merge.
   General allocation, arbitrary reclamation
   and general overflow-value replacement remain open.
 - The installable Python CLI bundles provisional int64, text-file, byte and
