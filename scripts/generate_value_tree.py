@@ -1,7 +1,7 @@
 """Generate a checked fixed-root tree verifier with overflow values."""
 
 from gubid.spec import BUILTINS, NodeKind as K
-from scripts.generate_page_io import Graph, PAGE_SIZE, print_document
+from scripts.generate_page_io import Graph, MAX_PAGES, PAGE_SIZE, print_document
 from scripts.generate_routing_page import ENTRY, HEADER as ROUTING_HEADER
 
 
@@ -10,17 +10,18 @@ def build():
     g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["scoped_cleanup"])
     for name in ("scoped_body_argument", "scoped_finally_argument"):
         g.node(K.ARGUMENT_DEFINITION, node_id=BUILTINS[name])
-    for operation in (10, 17):
+    for operation, count in ((10, 1), (15, 5), (17, 1)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call positioned-buffer operation {operation}.")
-        prototype, definitions = g.prototype(("int64",), "int64")
+        prototype, definitions = g.prototype(("int64",) * count, "int64")
         g.edge(function, prototype, 1, 0)
         g.imports.append({"local_node_id": function, "library_id": 6,
                           "external_id": operation, "source": 1, "bundle_version": 7})
         g.native[(6, operation)] = function, definitions
     imports = {}
     for library, operations in (
-        (9, ((14, 2),)), (11, ((6, 1),)), (13, ((1, 1), (3, 2), (4, 4), (7, 2))),
-        (14, ((2, 1),)), (18, ((4, 3), (9, 1))), (23, ((3, 1), (10, 4))),
+        (9, ((11, 1), (12, 1), (14, 2))), (11, ((6, 1), (9, 1))),
+        (13, ((1, 1), (3, 2), (4, 4), (7, 2))),
+        (14, ((2, 1),)), (18, ((3, 1), (4, 3), (9, 1))), (23, ((3, 1), (10, 4), (11, 6))),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -29,6 +30,13 @@ def build():
             g.imports.append({"local_node_id": function, "library_id": library,
                               "external_id": operation, "source": 0, "bundle_version": None})
             imports[(library, operation)] = function, definitions
+    function = g.node(K.EXTERNAL_FUNCTION, "Commit a growing write set.")
+    prototype, definitions = g.prototype(("int64",) * 7 + ("text",) * 4, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 18,
+                      "external_id": 10, "source": 0, "bundle_version": None})
+    imports[(18, 10)] = function, definitions
+    g.node(K.BUILTIN_TYPE, node_id=BUILTINS["text_type"])
 
     def c(number):
         return g.constant(number)
@@ -86,70 +94,118 @@ def build():
             self.edge(g.loop(condition, body.block))
             return body
 
-    def verify(block, args):
+    def verify(block, args, growth):
         s = Steps(block)
         cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
-        pages = s.declare(call(11, 6, v(cache)), "Count physical pages.")
+        old_pages = s.declare(call(11, 6, v(cache)), "Count physical pages.")
+        pages = s.declare(a(args, 1) if growth else v(old_pages), "Count resulting pages.")
         state = s.declare(c(0), "Check isolated work and ownership buffers.")
-        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(1, 5)))
+        root, leaf, overflow, ownership = (a(args, index) for index in
+                                           ((3, 4, 5, 6) if growth else (1, 2, 3, 4)))
+        handles = (a(args, 0), v(cache), root, leaf, overflow, ownership)
+        if growth:
+            handles += (a(args, 2),)
         for position, first in enumerate(handles):
             for second in handles[position + 1:]:
                 s.require(different(first, second), state, "bounds_exception")
-        for index in (1, 2, 3):
-            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
-        s.require(eq(g.native_call(6, 11, a(args, 4)), v(pages)), state, "bounds_exception")
+        for buffer in (root, leaf, overflow):
+            s.require(eq(g.native_call(6, 11, buffer), c(PAGE_SIZE)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, ownership), v(pages)), state, "bounds_exception")
         s.require(op("less", c(2), v(pages)), state, "binary_format_exception")
-        s.edge(call(18, 4, a(args, 0), c(1), a(args, 1)))
-        count = s.declare(call(14, 2, a(args, 1)), "Validate the root routing page.")
-        s.edge(g.native_call(6, 14, a(args, 4), c(0), v(pages), c(0)))
-        s.edge(g.native_call(6, 13, a(args, 4), c(0), c(1)))
-        s.edge(g.native_call(6, 13, a(args, 4), c(1), c(1)))
+        if growth:
+            s.require(op("less", v(old_pages), v(pages)), state, "bounds_exception")
+            s.require(le(v(pages), c(MAX_PAGES)), state, "bounds_exception")
+            staged = s.declare(call(18, 3, a(args, 0)), "Find appended image slots.")
+            first_append = s.declare(op("add", v(staged), c(1)), "Skip header and staged-page images.")
+            delta = s.declare(op("subtract", v(pages), v(old_pages)), "Count appended pages.")
+            s.require(le(v(first_append), c(MAX_PAGES)), state, "bounds_exception")
+            s.require(le(v(delta), op("subtract", c(MAX_PAGES), v(first_append))), state, "bounds_exception")
+            image_count = s.declare(op("add", v(first_append), v(delta)), "Count replacement images.")
+            s.require(eq(g.native_call(6, 11, a(args, 2)), op("multiply", v(image_count), c(PAGE_SIZE))),
+                      state, "bounds_exception")
+            s.edge(g.native_call(6, 15, a(args, 2), c(0), root, c(0), c(PAGE_SIZE)))
+            s.require(eq(call(9, 11, root), v(pages)), state, "binary_format_exception")
+            s.require(eq(call(9, 12, root), call(11, 9, v(cache))), state, "binary_format_exception")
+        s.edge(call(18, 4, a(args, 0), c(1), root))
+        count = s.declare(call(14, 2, root), "Validate the root routing page.")
+        s.edge(g.native_call(6, 14, ownership, c(0), v(pages), c(0)))
+        s.edge(g.native_call(6, 13, ownership, c(0), c(1)))
+        s.edge(g.native_call(6, 13, ownership, c(1), c(1)))
         cursor = s.declare(c(0), "Claim every leaf before examining overflow references.")
         leaves = s.loop(op("less", v(cursor), v(count)))
-        child = leaves.declare(call(9, 14, a(args, 1), op("add", entry(v(cursor)), c(8))),
+        child = leaves.declare(call(9, 14, root, op("add", entry(v(cursor)), c(8))),
                                "Read the leaf page ID.")
         leaves.require(op("less", c(1), v(child)), state, "binary_format_exception")
         leaves.require(op("less", v(child), v(pages)), state, "binary_format_exception")
-        leaves.require(eq(g.native_call(6, 12, a(args, 4), v(child)), c(0)), state, "binary_format_exception")
-        leaves.edge(g.native_call(6, 13, a(args, 4), v(child), c(1)))
+        leaves.require(eq(g.native_call(6, 12, ownership, v(child)), c(0)), state, "binary_format_exception")
+        leaves.edge(g.native_call(6, 13, ownership, v(child), c(1)))
         leaves.edge(g.assign(cursor, op("add", v(cursor), c(1))))
         s.edge(g.assign(cursor, c(0)))
         lower = s.declare(c(0), "Track the exclusive lower routing bound.")
         total = s.declare(c(0), "Count all validated keys.")
         scan = s.loop(op("less", v(cursor), v(count)))
-        upper = scan.declare(call(9, 14, a(args, 1), entry(v(cursor))), "Read the inclusive upper bound.")
-        child = scan.declare(call(9, 14, a(args, 1), op("add", entry(v(cursor)), c(8))),
+        upper = scan.declare(call(9, 14, root, entry(v(cursor))), "Read the inclusive upper bound.")
+        child = scan.declare(call(9, 14, root, op("add", entry(v(cursor)), c(8))),
                              "Read the leaf page ID.")
-        scan.edge(call(18, 4, a(args, 0), v(child), a(args, 2)))
-        scan.edge(call(13, 1, a(args, 2)))
-        key = scan.declare(call(13, 7, a(args, 2), c(0)), "Enumerate keys in the leaf.")
+        if growth:
+            existing, appended = scan.branch(op("less", v(child), v(old_pages)))
+            existing.edge(call(18, 4, a(args, 0), v(child), leaf))
+            slot = op("add", v(first_append), op("subtract", v(child), v(old_pages)))
+            appended.edge(g.native_call(6, 15, a(args, 2), op("multiply", slot, c(PAGE_SIZE)),
+                                        leaf, c(0), c(PAGE_SIZE)))
+        else:
+            scan.edge(call(18, 4, a(args, 0), v(child), leaf))
+        scan.edge(call(13, 1, leaf))
+        key = scan.declare(call(13, 7, leaf, c(0)), "Enumerate keys in the leaf.")
         records = scan.loop(op("less", c(0), v(key)))
         records.require(op("less", v(lower), v(key)), state, "binary_format_exception")
         records.require(le(v(key), v(upper)), state, "binary_format_exception")
-        length = records.declare(call(13, 3, a(args, 2), v(key)), "Measure the stored value envelope.")
+        length = records.declare(call(13, 3, leaf, v(key)), "Measure the stored value envelope.")
         envelope = records.declare(g.native_call(6, 10, v(length)), "Allocate the exact envelope buffer.")
         body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
-        body.edge(call(13, 4, a(args, 2), v(key), v(envelope), c(0)))
+        body.edge(call(13, 4, leaf, v(key), v(envelope), c(0)))
         kind = body.declare(call(23, 3, v(envelope)), "Validate the tagged value.")
         external, _ = body.branch(eq(v(kind), c(1)))
-        external.edge(call(23, 10, v(envelope), a(args, 0), a(args, 3), a(args, 4)))
+        if growth:
+            external.edge(call(23, 11, v(envelope), a(args, 0), v(pages), a(args, 2), overflow, ownership))
+        else:
+            external.edge(call(23, 10, v(envelope), a(args, 0), overflow, ownership))
         cleanup.edge(g.native_call(6, 17, v(envelope)))
         records.edge(g.call(BUILTINS["scoped_cleanup"],
                             (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
                             (body.block, cleanup.block)))
         records.edge(g.assign(total, op("add", v(total), c(1))))
-        records.edge(g.assign(key, call(13, 7, a(args, 2), v(key))))
+        records.edge(g.assign(key, call(13, 7, leaf, v(key))))
         scan.edge(g.assign(lower, v(upper)))
         scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
         cursor2 = s.declare(c(0), "Reject every unowned physical page.")
         owned = s.loop(op("less", v(cursor2), v(pages)))
-        owned.require(eq(g.native_call(6, 12, a(args, 4), v(cursor2)), c(1)),
+        owned.require(eq(g.native_call(6, 12, ownership, v(cursor2)), c(1)),
                       state, "binary_format_exception")
         owned.edge(g.assign(cursor2, op("add", v(cursor2), c(1))))
         return v(total), s.position
 
     g.function(1, ("int64",) * 5, "int64",
-               "Validate a fixed-root tree with uniquely owned overflow values.", verify)
+               "Validate a fixed-root tree with uniquely owned overflow values.",
+               lambda block, args: verify(block, args, False))
+    growth_fn, growth_args = g.function(
+        2, ("int64",) * 7, "int64", "Validate a proposed growing tree with overflow values.",
+        lambda block, args: verify(block, args, True))
+
+    def commit_growth(block, args):
+        s = Steps(block)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        state = s.declare(c(0), "Keep validation and commit buffers isolated.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (3, 4, 5, 7, 8, 9, 10)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        s.edge(g.call(growth_fn, growth_args,
+                      (a(args, 0), a(args, 6), a(args, 5), a(args, 7), a(args, 8), a(args, 9), a(args, 10))))
+        return call(18, 10, *(a(args, index) for index in (*range(7), *range(11, 15)))), s.position
+
+    g.function(3, ("int64",) * 11 + ("text",) * 4, "int64",
+               "Validate and commit a growing tree with overflow values.", commit_growth)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

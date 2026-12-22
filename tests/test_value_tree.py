@@ -1,5 +1,6 @@
 import ctypes
 import json
+import os
 import unittest
 
 from gubid.build import build_library
@@ -8,7 +9,10 @@ from scripts.generate_overflow_page import CAPACITY
 from scripts.generate_page_io import PAGE_SIZE
 from scripts.generate_value_envelope import HEADER
 from scripts.generate_value_tree import build as generate
+from tests.test_page_cache import header
+from tests.test_page_io import Value, value
 import tests.test_overflow_reader as reader
+import tests.test_page_write_set as writes
 import tests.test_two_level as base
 import tests.test_value_envelope as envelope_tests
 
@@ -23,6 +27,7 @@ class ValueTreeTests(unittest.TestCase):
     fragment = reader.OverflowReaderTests.fragment
     open_chain = reader.OverflowReaderTests.open_chain
     close_chain = reader.OverflowReaderTests.close_chain
+    open_journal = writes.PageWriteSetTests.open_journal
 
     @classmethod
     def setUpClass(cls):
@@ -65,7 +70,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], [1])
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], [1, 2, 3])
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -121,6 +126,76 @@ class ValueTreeTests(unittest.TestCase):
         self.assertEqual(self.call(13, 5, left, 1, source, 0, 3, scratch), (0, 1))
         self.assertEqual(self.call(18, 5, write_set, 2, left), (0, 1))
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership)[0], 17)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_validate_and_commit_growth_with_overflow(self):
+        routing, leaf, source, scratch = self.buffer(), self.buffer(), self.buffer(), self.buffer()
+        inline, external = self.buffer(HEADER + 3), self.buffer(HEADER)
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        self.write(source, b"one")
+        self.assertEqual(self.call(23, 1, source, 0, 3, inline), (0, 0))
+        for key in (1, 2):
+            self.assertEqual(self.call(13, 5, leaf, key, inline, 0, HEADER + 3, scratch), (0, 1))
+        database, cache = self.open_chain("value-tree-grow", [self.contents(routing), self.contents(leaf)])
+        _, write_set = self.call(18, 1, cache, 2)
+        self.assertEqual(self.call(23, 2, CAPACITY + 64, 3, external), (0, 0))
+        self.assertEqual(self.call(13, 5, leaf, 2, external, 0, HEADER, scratch), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 2, leaf), (0, 1))
+        root, overflow, ownership = self.buffer(), self.buffer(), self.buffer(5)
+        indexes, replacements = self.buffer(16), self.buffer(4 * PAGE_SIZE)
+        self.write(replacements, header(123, 5))
+        self.write(replacements, self.fragment(4, b"a" * CAPACITY), 2 * PAGE_SIZE)
+        self.write(replacements, self.fragment(0, b"b" * 64), 3 * PAGE_SIZE)
+        self.assertEqual(self.call(24, 2, write_set, 5, replacements, root, leaf, overflow, ownership), (0, 2))
+        self.assertEqual(self.contents(ownership, 5), b"\x01" * 5)
+        commit = self.loaded[24].gubid_lib_24_fn_3
+        commit.argtypes = [ctypes.c_int64] * 11 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        journal = self.open_journal("value-tree-grow-temp")
+        self.assertEqual(self.call(6, 13, replacements, 2 * PAGE_SIZE + 32, 0), (0, 0))
+        self.assertEqual(commit(write_set, journal, 2401, scratch, indexes, replacements, 5,
+                                root, leaf, overflow, ownership, value(str(self.root).encode()),
+                                value(b"value-tree-grow"), value(b"value-tree-grow-temp"),
+                                value(b"value-tree-grow-journal"), ctypes.byref(result)), 17)
+        self.assertEqual(self.call(18, 3, write_set), (0, 1))
+        self.assertEqual(self.call(6, 13, replacements, 2 * PAGE_SIZE + 32, ord("a")), (0, 0))
+        error = commit(write_set, journal, 2401, scratch, indexes, replacements, 5,
+                       root, leaf, overflow, ownership, value(str(self.root).encode()),
+                       value(b"value-tree-grow"), value(b"value-tree-grow-temp"),
+                       value(b"value-tree-grow-journal"), ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if not error:
+            self.assertEqual(result.value, 1)
+            _, write_set = self.call(18, 1, cache, 1)
+            self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
+            self.assertEqual(self.call(23, 7, external, cache, overflow), (0, CAPACITY + 64))
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_growth_verifier_reads_appended_leaf(self):
+        routing, left, right, source, scratch = (self.buffer() for _ in range(5))
+        inline = self.buffer(HEADER + 3)
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        for page in (left, right):
+            self.assertEqual(self.call(13, 10, page), (0, 0))
+        self.write(source, b"one")
+        self.assertEqual(self.call(23, 1, source, 0, 3, inline), (0, 0))
+        self.assertEqual(self.call(13, 5, left, 1, inline, 0, HEADER + 3, scratch), (0, 1))
+        self.assertEqual(self.call(13, 5, right, 51, inline, 0, HEADER + 3, scratch), (0, 1))
+        database, cache = self.open_chain("value-tree-append-leaf", [self.contents(routing), self.contents(left)])
+        _, write_set = self.call(18, 1, cache, 2)
+        self.assertEqual(self.call(14, 6, routing, 0, 50, 3), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 1, routing), (0, 1))
+        root, leaf, overflow, ownership, replacements = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(4), self.buffer(3 * PAGE_SIZE))
+        self.write(replacements, header(123, 4))
+        self.assertEqual(self.call(6, 15, right, 0, replacements, 2 * PAGE_SIZE, PAGE_SIZE), (0, 0))
+        self.assertEqual(self.call(24, 2, write_set, 4, replacements, root, leaf, overflow, ownership), (0, 2))
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 

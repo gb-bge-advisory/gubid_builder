@@ -217,14 +217,22 @@ It clears and rebuilds the ownership buffer and may modify work buffers on
 failure. The write set and cache remain borrowed and require the continuous
 exclusive lock and coordination documented for library 18.
 
-This verifier accepts neither free pages nor other trees in the same file.
-It handles existing pages only: it does not validate appended images, commit,
-allocate, reclaim, edit values or automatically integrate with library 19.
-Raw legacy map values fail envelope validation. It does not by itself prove
-durability or establish safe concurrent access. Linux tests cover staged
-overflow, range violations, malformed values, shared, leaf-referenced and
-unowned pages, plus Windows cross-compilation; native Windows execution remains
-pending.
+Operation 2 takes the write set, new page count, library 18 growth replacements
+and the same four work/ownership buffers. It validates the replacement header
+and the complete resulting tree, including staged pages and appended leaves or
+overflow fragments. Operation 3 takes the write set, journal, transaction ID,
+scratch, indexes, replacements, new page count, the four work/ownership buffers
+and the four journal path arguments; it runs operation 2 before library 18's
+growth commit. All these buffers must be distinct. Validation failures leave
+the set active; later failures follow library 18's fail-closed recovery rules.
+
+This verifier accepts neither free pages nor other trees in the same file. It
+does not allocate, shrink, reclaim, edit values or automatically integrate
+with library 19. Raw legacy map values fail envelope validation. It does not
+by itself prove durability or establish safe concurrent access. Linux tests
+cover staged overflow, appended leaves and overflow, journaled growth, range
+violations, malformed values, shared, leaf-referenced and unowned pages, plus
+Windows cross-compilation; native Windows execution remains pending.
 
 Linux tests cover
 boundaries, noncontiguous chains, cycles, corruption and Windows

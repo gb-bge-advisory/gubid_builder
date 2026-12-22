@@ -87,8 +87,8 @@
   validates chain lengths and can claim overflow ownership; map/tree automation
   remains open.
 - Experimental source library 24 verifies a restricted fixed-root tree with
-  tagged values and unique, fully accounted overflow ownership. Allocation,
-  resize validation, edits and commits are not yet integrated.
+  tagged values and unique, fully accounted overflow ownership, including
+  validated journaled growth. Allocation, shrink and edits remain open.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.
