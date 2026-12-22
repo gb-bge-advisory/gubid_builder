@@ -2225,6 +2225,52 @@ def build():
 
     g.function(57, ("int64",) * 10, "int64",
                "Prepare staged bitmap growth and zero-filled appended free pages.", prepare_bitmap_growth)
+
+    def prepare_bitmap_shrink(block, args):
+        s = Steps(block)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        state = s.declare(c(0), "Keep the write set and all work buffers isolated.")
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in (2, 3, 4, 5, 6, 8)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        s.edge(g.call(bitmap_verify_fn, bitmap_verify_args,
+                      (a(args, 0), *(a(args, i) for i in (3, 4, 5, 6, 7, 8)))))
+        old_pages = s.declare(call(11, 6, v(cache)), "Count the existing pages.")
+        s.require(op("less", a(args, 1), v(old_pages)), state, "bounds_exception")
+        s.require(op("less", a(args, 7), a(args, 1)), state, "bounds_exception")
+        base = s.declare(call(9, 14, a(args, 8), c(8)), "Read the bitmap range start.")
+        count = s.declare(call(9, 14, a(args, 8), c(16)), "Read the bitmap range length.")
+        s.require(eq(op("add", v(base), v(count)), v(old_pages)), state, "bounds_exception")
+        s.require(op("less", v(base), a(args, 1)), state, "bounds_exception")
+        staged = s.declare(call(18, 3, a(args, 0)), "Count staged existing pages.")
+        present = s.declare(call(18, 4, a(args, 0), a(args, 7), a(args, 8)),
+                            "Determine whether the bitmap is already staged.")
+        images = s.declare(op("add", v(staged), op("subtract", c(2), v(present))),
+                           "Count the header and resulting staged pages.")
+        s.require(le(v(images), c(MAX_PAGES)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 2)), op("multiply", v(images), c(PAGE_SIZE))),
+                  state, "bounds_exception")
+        size = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the write set.")
+        backup = s.declare(g.native_call(6, 10, v(size)), "Allocate a private working copy.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(size)))
+        body.edge(call(25, 8, a(args, 8), op("subtract", a(args, 1), v(base))))
+        body.edge(call(18, 5, v(backup), a(args, 7), a(args, 8)))
+        body.edge(g.native_call(6, 14, a(args, 2), c(0), op("multiply", v(images), c(PAGE_SIZE)), c(0)))
+        body.edge(call(9, 10, a(args, 3), call(11, 9, v(cache)), a(args, 1)))
+        body.edge(g.native_call(6, 15, a(args, 3), c(0), a(args, 2), c(0), c(PAGE_SIZE)))
+        body.edge(g.call(bitmap_shrink_fn, bitmap_shrink_args,
+                         (v(backup), a(args, 1), a(args, 2), *(a(args, i) for i in (3, 4, 5, 6, 7, 8)))))
+        body.edge(g.native_call(6, 15, v(backup), c(0), a(args, 0), c(0), v(size)))
+        cleanup.edge(g.native_call(6, 17, v(backup)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return op("subtract", v(old_pages), a(args, 1)), s.position
+
+    g.function(58, ("int64",) * 9, "int64",
+               "Prepare staged bitmap shrinkage of a free, unstaged file tail.", prepare_bitmap_shrink)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

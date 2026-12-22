@@ -214,8 +214,9 @@ automatically choose between in-place insertion and splitting. Operations 49
 and 50 merge adjacent leaves explicitly or after inline deletion. Operations
 51 and 52 insert overflow values with explicit or automatic bitmap-backed
 splits. Operations 53–56 validate and journal caller-planned bitmap-backed
-file growth or shrinkage; operation 57 prepares bounded growth with free
-appended pages. Automatic insert retry and general resizing remain unsupported.
+file growth or shrinkage; operations 57 and 58 prepare bounded growth with
+free appended pages and shrinkage of a free, unstaged tail. Automatic insert
+retry and general resizing remain unsupported.
 Library 25 provides a standalone checked allocation bitmap, initially all
 allocated, with range growth and free-only shrink. It is not a transactional allocator and does not verify ownership,
 or protect metadata pages; library 24 integrates it in a restricted tree.

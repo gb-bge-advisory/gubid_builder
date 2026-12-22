@@ -569,6 +569,16 @@ buffer must hold one header, every resulting staged page and every appended
 page; commit it with operation 54. On error the write set is unchanged, but
 the replacement and work buffers may change. It does not automatically retry
 an insert, commit the transaction or extend beyond one bitmap's capacity.
+Operation 58 prepares a restricted shrink transaction, taking a write set,
+new page count, replacement-images buffer, root, leaf, overflow, old-size
+ownership, bitmap page ID and bitmap work buffer. The bitmap must reach the
+old file end, remain nonempty and be retained. Every removed page must be
+free and unstaged. The operation stages the shortened bitmap and prepares the
+new header, validates the result and returns the number of removed pages.
+The replacement buffer holds one header and every resulting staged page;
+commit with operation 56 and enough journal index space for the removed
+tail as well as the staged pages and header. Failures leave the write set
+unchanged, although output and work buffers may change.
 
 The original verifier and editing operations accept neither free pages nor other trees in the same file. They
 does not allocate from free pages, efficiently reclaim arbitrary chains or automatically integrate
