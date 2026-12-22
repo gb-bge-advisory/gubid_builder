@@ -158,6 +158,8 @@ Library 17 coordinates bounded journaled single-tree writes and bootstrap,
 including planned splits; callers still own locks, handles and other caches.
 Windows journal publication remains unsupported. See
 `Human-AI/DatabaseArchitecture.md` for its safety and failure requirements.
+Windows journal discovery can detect an absent journal; this new path needs
+native Windows validation. Existing journals still fail closed.
 Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not
 overwrite earlier versions. Exceptions have types and hierarchies but no payloads;

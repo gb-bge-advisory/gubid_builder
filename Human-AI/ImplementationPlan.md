@@ -45,6 +45,8 @@
   journal alongside the checked locked database on POSIX. It also offers
   experimental fixed-page commit, header replacement, contiguous growth and
   shrinkage, with checked recovery, discovery and open-lock-recover failure cleanup.
+  Windows discovery can detect an absent journal but cannot recover an existing
+  one; native Windows validation of the new detection path remains pending.
   This is not a general pager or transaction manager.
 - Experimental source library 11 implements a bounded, read-only page cache
   with explicit invalidation and revalidation. It is not a transactional pager.

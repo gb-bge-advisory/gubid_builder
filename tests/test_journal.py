@@ -466,7 +466,7 @@ class JournalTests(unittest.TestCase):
                              value(db_path.name.encode()), value(journal_path.name.encode()),
                              ctypes.byref(result))
                 error = operation(*arguments)
-                if os.name == "nt" and identity != 0:
+                if os.name == "nt" and journal_bytes is not None:
                     expected = 12
                 self.assertEqual(error, expected)
                 if not error:
@@ -518,7 +518,7 @@ class JournalTests(unittest.TestCase):
                              value(str(self.root).encode("utf-8")), value(db_name.encode("utf-8")),
                              value(journal_path.name.encode("utf-8")), ctypes.byref(result))
                 error = operation(*arguments)
-                if os.name == "nt" and identity != 0:
+                if os.name == "nt" and journal_bytes is not None:
                     expected = 12
                 self.assertEqual(error, expected)
                 if error:

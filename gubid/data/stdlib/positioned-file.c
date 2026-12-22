@@ -1,6 +1,8 @@
 #ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
 #define _FILE_OFFSET_BITS 64
+#elif !defined(_WIN32_WINNT)
+#define _WIN32_WINNT 0x0602
 #endif
 #include <stdint.h>
 #include <stddef.h>
@@ -76,7 +78,7 @@ static int error_code(void) {
 }
 
 #ifdef _WIN32
-static int open_path(gubid_text text, int64_t mode, int *out) {
+static int wide_path(gubid_text text, wchar_t **out) {
     if (!text.length || memchr(text.data, 0, text.length)) return INVALID_PATH;
     if (text.length > INT_MAX) return INVALID_PATH;
     int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
@@ -91,10 +93,17 @@ static int open_path(gubid_text text, int64_t mode, int *out) {
         return INVALID_UTF8;
     }
     path[size] = 0;
+    *out = path;
+    return 0;
+}
+static int open_path(gubid_text text, int64_t mode, int *out) {
+    wchar_t *path;
+    int error = wide_path(text, &path);
+    if (error) return error;
     int flags = (mode == 0 ? _O_RDONLY : _O_RDWR) | _O_BINARY | _O_NOINHERIT;
     if (mode == 2) flags |= _O_CREAT | _O_EXCL;
     int fd = _wopen(path, flags, _S_IREAD | _S_IWRITE);
-    int error = fd < 0 ? error_code() : 0;
+    error = fd < 0 ? error_code() : 0;
     free(path);
     if (!error) *out = fd;
     return error;
@@ -514,6 +523,97 @@ static int checked_journal_names(file_handle *db, file_handle *item, gubid_text 
 }
 #endif
 
+#ifdef _WIN32
+static int safe_windows_component(gubid_text name) {
+    if (!name.length || name.data[name.length - 1] == '.') return 0;
+    size_t base = 0;
+    while (base < name.length && name.data[base] != '.') base++;
+    if (!base) return 0;
+    for (size_t i = 0; i < name.length; i++) {
+        unsigned char c = name.data[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.'))
+            return 0;
+    }
+    char prefix[5] = {0};
+    if (base <= 4) {
+        for (size_t i = 0; i < base; i++) {
+            unsigned char c = name.data[i];
+            prefix[i] = (char)(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
+        }
+        if (!strcmp(prefix, "CON") || !strcmp(prefix, "PRN") ||
+            !strcmp(prefix, "AUX") || !strcmp(prefix, "NUL") ||
+            (base == 4 && (!strncmp(prefix, "COM", 3) || !strncmp(prefix, "LPT", 3)) &&
+             prefix[3] >= '1' && prefix[3] <= '9'))
+            return 0;
+    }
+    return 1;
+}
+
+static int windows_join(const wchar_t *directory, gubid_text name, wchar_t **out) {
+    if (!safe_windows_component(name)) return INVALID_PATH;
+    size_t length = wcslen(directory);
+    if (!length || directory[length - 1] == L':') return INVALID_PATH;
+    int separator = directory[length - 1] != L'\\' && directory[length - 1] != L'/';
+    if (name.length > SIZE_MAX / sizeof(wchar_t) - 2 ||
+        length > SIZE_MAX / sizeof(wchar_t) - name.length - 2) return ALLOCATION;
+    wchar_t *path = malloc((length + separator + name.length + 1) * sizeof(wchar_t));
+    if (!path) return ALLOCATION;
+    memcpy(path, directory, length * sizeof(wchar_t));
+    if (separator) path[length++] = L'\\';
+    for (size_t i = 0; i < name.length; i++) path[length + i] = name.data[i];
+    path[length + name.length] = 0;
+    *out = path;
+    return 0;
+}
+
+static int windows_absent_journal(file_handle *db, gubid_text directory,
+                                  gubid_text database_name, gubid_text journal_name) {
+    wchar_t *dir = NULL, *db_path = NULL, *journal_path = NULL;
+    HANDLE folder = INVALID_HANDLE_VALUE, named = INVALID_HANDLE_VALUE;
+    int error = wide_path(directory, &dir);
+    if (!error) error = windows_join(dir, database_name, &db_path);
+    if (!error) error = windows_join(dir, journal_name, &journal_path);
+    if (!error) {
+        folder = CreateFileW(dir, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                             NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+        if (folder == INVALID_HANDLE_VALUE) error = IO_ERROR;
+    }
+    BY_HANDLE_FILE_INFORMATION folder_info, named_info;
+    FILE_ID_INFO opened_id, named_id;
+    if (!error && (!GetFileInformationByHandle(folder, &folder_info) ||
+                   !(folder_info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+                   !GetFileInformationByHandleEx((HANDLE)_get_osfhandle(db->fd), FileIdInfo,
+                                                 &opened_id, sizeof(opened_id))))
+        error = IO_ERROR;
+    if (!error) {
+        named = CreateFileW(db_path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            NULL, OPEN_EXISTING,
+                            FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, NULL);
+        if (named == INVALID_HANDLE_VALUE)
+            error = GetLastError() == ERROR_FILE_NOT_FOUND ? NOT_FOUND : IO_ERROR;
+    }
+    if (!error && (!GetFileInformationByHandle(named, &named_info) ||
+                   !GetFileInformationByHandleEx(named, FileIdInfo, &named_id, sizeof(named_id)) ||
+                   (named_info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+                   named_id.VolumeSerialNumber != opened_id.VolumeSerialNumber ||
+                   memcmp(named_id.FileId.Identifier, opened_id.FileId.Identifier,
+                          sizeof(named_id.FileId.Identifier))))
+        error = IO_ERROR;
+    if (!error) {
+        DWORD attributes = GetFileAttributesW(journal_path);
+        if (attributes != INVALID_FILE_ATTRIBUTES || GetLastError() != ERROR_FILE_NOT_FOUND)
+            error = IO_ERROR;
+    }
+    if (named != INVALID_HANDLE_VALUE && !CloseHandle(named) && !error) error = IO_ERROR;
+    if (folder != INVALID_HANDLE_VALUE && !CloseHandle(folder) && !error) error = IO_ERROR;
+    free(dir);
+    free(db_path);
+    free(journal_path);
+    return error;
+}
+#endif
+
 static int checked_journal_handles(int64_t database, int64_t journal,
                                    file_handle **db, file_handle **item) {
     *db = find(database);
@@ -596,7 +696,11 @@ int64_t gubid_lib_6_fn_25(int64_t database, gubid_text directory, gubid_text dat
     file_handle *db = find(database);
     if (!db) return BOUNDS;
     if (!db->writable || db->locked != 2) return IO_ERROR;
-#if defined(_WIN32) || !defined(O_NOFOLLOW)
+#ifdef _WIN32
+    int error = windows_absent_journal(db, directory, database_name, journal_name);
+    if (!error) *result = 0;
+    return error;
+#elif !defined(O_NOFOLLOW)
     (void)directory;
     (void)database_name;
     (void)journal_name;

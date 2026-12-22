@@ -62,6 +62,7 @@
     {"id": "byte-buffer", "label": "Reusable byte buffers and direct positioned I/O", "status": "prototype", "source": "Human-AI/FileIO.md#reusable-byte-buffers"},
     {"id": "storage-path-library", "label": "No-replace file publication and directory-sync requests", "status": "prototype", "source": "Human-AI/FileIO.md#storage-path-primitives"},
     {"id": "locked-file-publication", "label": "POSIX handle-checked publication and sync", "status": "prototype", "source": "Human-AI/FileIO.md#reusable-byte-buffers"},
+    {"id": "windows-journal-absence", "label": "Windows checked journal-absence detection, native validation pending", "status": "prototype", "source": "Human-AI/FileIO.md#reusable-byte-buffers"},
     {"id": "scoped-cleanup", "label": "Scoped cleanup on completion, errors and control transfer", "status": "prototype", "source": "Human-AI/IntegerSubset.md#scoped-cleanup-version-6"},
     {"id": "library-dependencies", "label": "Transitive library dependencies and built-in error propagation", "status": "prototype", "source": "Human-AI/Libraries.md"},
     {"id": "int64-vector", "label": "GUBID-authored experimental int64 vectors", "status": "prototype", "source": "Human-AI/MemoryArchitecture.md#experimental-gubid-int64-vectors"},
@@ -79,6 +80,7 @@
   ],
   "edges": [
     {"from": "language", "relation": "represented_by", "to": "code-tables"},
+    {"from": "journal-replay", "relation": "may_use", "to": "windows-journal-absence"},
     {"from": "code-tables", "relation": "includes", "to": "metadata"},
     {"from": "code-tables", "relation": "includes", "to": "raw-node"},
     {"from": "code-tables", "relation": "includes", "to": "constant-tables"},

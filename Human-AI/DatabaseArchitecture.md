@@ -475,7 +475,8 @@ the affected pages with the appropriate fixed-page, growth or shrink operation,
 then refresh caches after success. Follow the journal's locking, trusted
 directory and failure rules below. After an uncertain outcome, discard caches,
 reopen and recover before reading again. Journal publication and automatic
-discovery/recovery fail closed on Windows.
+recovery of an existing journal fails closed on Windows; the no-journal
+discovery path has been cross-compiled but requires native Windows validation.
 
 Linux tests cover staged and journaled updates, split and put in one growth
 commit, merge and delete in one shrink commit, empty-tree bootstrap and reopen,
@@ -694,7 +695,9 @@ distinguishes recovery from a missing journal. Call it before accessing
 pages after opening and locking the database. It cannot infer the correct
 journal name, create or lock the database, clean orphaned temporary names,
 or protect against an untrusted directory.
-It fails closed on Windows; Linux tests inject interruption and retry recovery.
+On Windows it now permits the checked no-journal case but fails closed when a
+journal exists; native validation of the new path is pending. Linux tests
+inject interruption and retry recovery.
 
 Operation 13 takes a database path, scratch buffer, expected database identity,
 directory, database name and designated journal name. It opens the existing
@@ -705,8 +708,9 @@ handle, including when locking or recovery fails. A cleanup error may replace
 the original error. Recovery can have changed persistent state before an error,
 so close, reopen and retry as appropriate. The directory/name must identify
 the opened database, and all operation 12 limitations and trusted-directory
-assumptions apply. Windows fails closed and closes the database; this
-fail-closed behavior has passed native Windows tests.
+assumptions apply. On Windows, absence can now be checked before opening
+successfully, but an existing journal still fails closed and closes the
+database. Native validation of the new no-journal path is pending.
 
 These operations are not a general transaction manager, allocation scheme,
 or database engine.
@@ -770,10 +774,20 @@ partial writes, link/unlink, sync and truncation failures and process exits,
 including every short-write boundary in representative growth and shrink
 commits and repeated interruption during automatic recovery of a truncated
 file. They do not model power loss
-or establish durability. Native Windows tests cover header validation and
-direct resize replay, as well as fail-closed publication and discovery.
+or establish durability. Earlier native Windows tests cover header validation
+and direct resize replay, as well as fail-closed publication and discovery.
+The new no-journal discovery path still requires native Windows validation.
 Successful publication and automatic recovery remain unsupported on Windows.
 This is not a general transaction manager or pager.
+
+Windows publication also needs a handle-sharing design that permits renaming
+and removing the still-locked journal without losing identity checks. The
+current CRT-opened handles do not establish that capability. Microsoft's
+[`MoveFileExW`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-movefileexw)
+documentation describes `MOVEFILE_WRITE_THROUGH` and explicitly discusses
+flushing for copy-and-delete moves; it does not by itself establish the
+crash-durability guarantees needed for this journal protocol. Do not treat
+cross-compilation or a successful rename as proof of durability.
 
 ## Milestones and acceptance gates
 

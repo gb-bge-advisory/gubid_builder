@@ -214,14 +214,25 @@ remain open and locked until explicitly released. Both operations fail
 closed on Windows; the trusted-directory and path-race limits above apply.
 
 Operation 25 requires a writable, exclusively locked database handle whose
-name in the supplied directory refers to that file. It returns 0 only when
-the designated journal name is absent; otherwise it opens a distinct regular
-file without following a final-component symlink, verifies its identity and
-acquires a nonblocking exclusive lock. The caller must close the returned
-positive handle, including on errors in later work. Invalid paths, mismatched
-names, non-regular files and lock conflicts fail rather than being treated as
-absence. The operation assumes a trusted, stable directory and fails closed
-on Windows or platforms without `O_NOFOLLOW`; it does not validate contents.
+name in the supplied directory refers to that file. On POSIX it returns 0
+only when the designated journal name is absent; otherwise it opens a
+distinct regular file without following a final-component symlink, verifies
+its identity and acquires a nonblocking exclusive lock. The caller must close
+the returned positive handle, including on errors in later work. Invalid paths,
+mismatched names, non-regular files and lock conflicts fail rather than being
+treated as absence. The operation assumes a trusted, stable directory and
+does not validate contents. POSIX platforms without `O_NOFOLLOW` fail closed.
+
+On Windows, operation 25 can report a missing journal after checking the
+locked database's file identity and rejecting reparse points for its final
+name. It fails closed if any journal is present or its existence cannot be
+determined, or if the filesystem cannot supply 128-bit file IDs; recovery and
+publication remain unsupported. The file-ID query requires Windows 8 or later.
+Windows database and
+journal names are restricted to ASCII letters, digits, underscores, hyphens
+and dots, excluding leading/trailing dots and reserved device basenames. The
+directory may use UTF-8. These checks assume a trusted, stable directory and
+have been cross-compiled but require native Windows validation.
 
 ## Experimental GUBID page I/O
 

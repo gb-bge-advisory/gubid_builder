@@ -12,7 +12,7 @@ from .spec import BUILTINS, REGISTRY
 
 
 ROOT = Path(__file__).resolve().parent / "data" / "stdlib"
-CACHE_VERSION = "toolchain-v7"
+CACHE_VERSION = "toolchain-v8"
 SOURCE_LIBRARIES = {7: "int64-vector.json", 9: "page-io.json", 10: "journal.json", 11: "page-cache.json",
                     12: "record-page.json", 13: "page-map.json", 14: "routing-page.json",
                     15: "two-level-reader.json", 16: "two-level-staging.json", 17: "single-tree.json"}
@@ -218,7 +218,7 @@ def _resolve_shared(needed, root, cc, target):
             (8, "gubid-storage-path-v1"),
         ):
             raise ValueError(f"Unsupported standard-library ABI: {abi}")
-        name = _shared_name(f"gubid-stdlib-t7-b{version}-l{library_id}", target)
+        name = _shared_name(f"gubid-stdlib-t8-b{version}-l{library_id}", target)
         destination = (Path(root) / "compiled-data" / "stdlib" / target / CACHE_VERSION /
                        f"bundle-{version}" / f"shared-library-{library_id}")
         manifest = destination / "manifest.json"

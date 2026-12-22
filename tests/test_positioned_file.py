@@ -278,8 +278,28 @@ sys.exit(0 if code == 0 else 1)
             self.assertEqual(discover()[0], 12)
             self.assertEqual(self.call(8, [(ctypes.c_int64, db.value), (ctypes.c_int64, 2)])[0], 0)
             if os.name == "nt":
-                self.assertEqual(discover()[0], 12)
+                code, result = discover()
+                self.assertEqual((code, result.value), (0, 0))
+                self.assertEqual(discover(db_name="other")[0], 12)
+                self.assertEqual(discover(db_name="missing")[0], 10)
+                for name in ("", ".", "..", "sub/file", "file:stream", "NUL", "con.txt",
+                             "COM1", "LPT9", "a.", "a "):
+                    self.assertEqual(discover(name=name)[0], 14)
+                self.assertEqual(discover(name="db")[0], 12)
+                self.assertEqual(discover(name="DB")[0], 12 if (root / "DB").exists() else 0)
+                self.assertEqual(discover(handle=-1)[0], 16)
+                (root / "dir").mkdir()
+                self.assertEqual(discover(name="dir")[0], 12)
+                try:
+                    (root / "broken-link").symlink_to(root / "missing-target")
+                except OSError:
+                    pass
+                else:
+                    self.assertEqual(discover(name="broken-link")[0], 12)
                 self.assertFalse(journal.exists())
+                journal.write_bytes(b"journal")
+                self.assertEqual(discover()[0], 12)
+                self.assertEqual(journal.read_bytes(), b"journal")
                 return
             code, result = discover()
             self.assertEqual((code, result.value), (0, 0))
@@ -306,6 +326,24 @@ sys.exit(0 if code == 0 else 1)
             self.assertEqual(code, 0)
             self.assertEqual(self.call(2, [(ctypes.c_int64, handle.value)])[0], 0)
             self.assertEqual(journal.read_bytes(), b"journal")
+
+    @unittest.skipUnless(os.name == "nt", "Windows-specific journal discovery")
+    def test_windows_discovery_in_unicode_directory(self):
+        with self.temporary_files() as directory:
+            root = Path(directory) / "données"
+            root.mkdir()
+            database = root / "data.db"
+            database.write_bytes(b"database")
+            code, handle = self.call(1, [(ByteValue, value(str(database).encode("utf-8"))),
+                                         (ctypes.c_int64, 1)])
+            self.assertEqual(code, 0)
+            self.assertEqual(self.call(8, [(ctypes.c_int64, handle.value), (ctypes.c_int64, 2)])[0], 0)
+            arguments = [(ctypes.c_int64, handle.value), (ByteValue, value(str(root).encode("utf-8"))),
+                         (ByteValue, value(b"data.db")), (ByteValue, value(b"journal.db"))]
+            code, result = self.call(25, arguments)
+            self.assertEqual((code, result.value), (0, 0))
+            (root / "journal.db").write_bytes(b"preimage")
+            self.assertEqual(self.call(25, arguments)[0], 12)
 
     @unittest.skipIf(os.name == "nt", "Handle-bound publication is unsupported on Windows")
     def test_locked_publication_concurrent_writers_do_not_replace(self):
