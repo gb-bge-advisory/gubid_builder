@@ -80,7 +80,7 @@
   and general allocation remain open.
 - Experimental source library 20 validates and manipulates checksummed
   overflow-page fragments; library 21 reads bounded chains through a cache or
-  write set and checks shared ownership; library 22
+  write set, checks shared ownership and validates proposed appended images; library 22
   plans contiguous appended chains for journaled growth. General allocation
   and large-value tree integration remain open.
 - The installable Python CLI bundles provisional int64, text-file, byte and

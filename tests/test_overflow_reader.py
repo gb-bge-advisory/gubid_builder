@@ -73,7 +73,7 @@ class OverflowReaderTests(unittest.TestCase):
     def test_fragment_chain_and_empty_chain(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/overflow-reader.json").read_text(encoding="utf-8"))
         self.assertEqual(source, generate())
-        self.assertEqual(json.loads(self.reader_manifests["shared"].read_text())["exports"], list(range(1, 7)))
+        self.assertEqual(json.loads(self.reader_manifests["shared"].read_text())["exports"], list(range(1, 8)))
         parts = (b"a" * CAPACITY, b"", b"last")
         pages = [bytes(PAGE_SIZE), self.fragment(4, parts[0]), self.fragment(0, parts[2]),
                  self.fragment(3, parts[1])]
@@ -141,6 +141,27 @@ class OverflowReaderTests(unittest.TestCase):
         self.assertEqual(self.call(18, 5, write_set, 3, page), (0, 1))
         self.assertEqual(self.call(21, 4, write_set, 2, page)[0], 17)
         self.assertEqual(self.call(21, 1, cache, 2, page), (0, 6))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_claim_growth_mixes_staged_and_appended_fragments(self):
+        pages = [bytes(PAGE_SIZE), self.fragment(3, b"old"), self.fragment(0, b"end")]
+        database, cache = self.open_chain("future-overflow", pages)
+        _, write_set = self.call(18, 1, cache, 2)
+        page, source, ownership = self.buffer(), self.buffer(), self.buffer(5)
+        self.write(source, b"new")
+        self.assertEqual(self.call(20, 1, page, 4, source, 0, 3), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 2, page), (0, 1))
+        self.write(source, b"middle")
+        self.assertEqual(self.call(20, 1, page, 3, source, 0, 6), (0, 0))
+        replacements = self.buffer(3 * PAGE_SIZE)
+        self.assertEqual(self.call(6, 15, page, 0, replacements, 2 * PAGE_SIZE, PAGE_SIZE), (0, 0))
+        self.assertEqual(self.call(21, 7, write_set, 5, replacements, 2, page, ownership), (0, 12))
+        self.assertEqual(self.contents(ownership, 5), b"\x00\x00\x01\x01\x01")
+        self.assertEqual(self.call(21, 7, write_set, 5, replacements, 2, page, ownership)[0], 17)
+        self.assertEqual(self.call(21, 7, write_set, 6, replacements, 2, page, self.buffer(6))[0], 16)
+        self.assertEqual(self.call(21, 7, write_set, 3, replacements, 2, page, self.buffer(3))[0], 16)
+        self.assertEqual(self.call(21, 7, write_set, 5, replacements, 5, page, self.buffer(5))[0], 16)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 

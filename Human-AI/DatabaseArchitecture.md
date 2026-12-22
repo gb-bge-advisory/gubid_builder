@@ -160,6 +160,13 @@ Operations 4, 5 and 6 mirror operations 1, 2 and 3 but take a library 18
 write set in place of the cache and read staged existing pages first. They
 inherit the write set's binding and continuous-lock requirements. Appended
 pages cannot be read through the set before a growth commit.
+Operation 7 takes the write set, proposed page count, library 18 growth
+replacements, first index, work buffer and ownership buffer. It validates and
+claims a chain spanning staged existing pages and caller-supplied appended
+images. Buffers must be distinct and the replacements and ownership buffers
+must match the proposed sizes exactly. It does not validate the replacement
+header or any other pages. After changing the set or images, rebuild the
+ownership view and validate again before commit.
 
 Source library 22 plans contiguous append-only chains, using library 20.
 Operation 1 takes a payload length and returns the number of pages required.

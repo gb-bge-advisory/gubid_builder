@@ -1,13 +1,19 @@
 """Generate bounded readers for provisional overflow-page chains."""
 
 from gubid.spec import NodeKind as K
-from scripts.generate_page_io import Graph, PAGE_SIZE, print_document
+from scripts.generate_page_io import Graph, MAX_PAGES, PAGE_SIZE, print_document
 
 
 def build():
     g = Graph()
+    function = g.node(K.EXTERNAL_FUNCTION, "Copy between positioned byte buffers.")
+    prototype, definitions = g.prototype(("int64",) * 5, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 6,
+                      "external_id": 15, "source": 1, "bundle_version": 7})
+    g.native[(6, 15)] = function, definitions
     imports = {}
-    for library, operations in ((11, ((3, 3), (6, 1))), (18, ((4, 3), (9, 1))),
+    for library, operations in ((11, ((3, 3), (6, 1))), (18, ((3, 1), (4, 3), (9, 1))),
                                 (20, ((2, 1), (3, 1), (4, 5)))):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -64,6 +70,11 @@ def build():
             body = Steps(g.node(K.BLOCK))
             self.edge(g.loop(condition, body.block))
             return body
+
+        def branch(self, condition):
+            yes, no = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            self.edge(g.branch(condition, yes.block, no.block))
+            return yes, no
 
     def size(block, args, staged):
         s = Steps(block)
@@ -163,6 +174,48 @@ def build():
     g.function(6, ("int64",) * 4, "int64",
                "Validate and mark every uniquely owned overflow page through a write set.",
                lambda block, args: claim(block, args, True))
+
+    def claim_growth(block, args):
+        s = Steps(block)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        old_pages = s.declare(call(11, 6, v(cache)), "Read the original page count.")
+        staged = s.declare(call(18, 3, a(args, 0)), "Locate appended images after staged-page slots.")
+        state = s.declare(c(0), "Check the proposed growth and isolated buffers.")
+        s.require(le(v(old_pages), a(args, 1)), state, "bounds_exception")
+        s.require(le(a(args, 1), c(MAX_PAGES)), state, "bounds_exception")
+        first_append = s.declare(op("add", v(staged), c(1)), "Skip the header and staged images.")
+        s.require(le(v(first_append), c(MAX_PAGES)), state, "bounds_exception")
+        delta = s.declare(op("subtract", a(args, 1), v(old_pages)), "Count appended images.")
+        s.require(le(v(delta), op("subtract", c(MAX_PAGES), v(first_append))), state, "bounds_exception")
+        replacement_count = s.declare(op("add", v(first_append), v(delta)), "Measure replacement images.")
+        handles = (a(args, 0), v(cache), a(args, 2), a(args, 4), a(args, 5))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 2)), op("multiply", v(replacement_count), c(PAGE_SIZE))),
+                  state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 4)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 5)), a(args, 1)), state, "bounds_exception")
+        s.require(le(c(0), a(args, 3)), state, "bounds_exception")
+        s.require(op("less", a(args, 3), a(args, 1)), state, "bounds_exception")
+        current = s.declare(a(args, 3), "Follow and claim each resulting page once.")
+        total = s.declare(c(0), "Count the claimed payload bytes.")
+        loop = s.loop(op("less", c(0), v(current)))
+        loop.require(op("less", v(current), a(args, 1)), state, "binary_format_exception")
+        loop.require(eq(g.native_call(6, 12, a(args, 5), v(current)), c(0)), state, "binary_format_exception")
+        existing, appended = loop.branch(op("less", v(current), v(old_pages)))
+        existing.edge(call(18, 4, a(args, 0), v(current), a(args, 4)))
+        slot = op("add", v(first_append), op("subtract", v(current), v(old_pages)))
+        appended.edge(g.native_call(6, 15, a(args, 2), op("multiply", slot, c(PAGE_SIZE)),
+                                    a(args, 4), c(0), c(PAGE_SIZE)))
+        length = loop.declare(call(20, 2, a(args, 4)), "Validate the staged or appended fragment.")
+        loop.edge(g.native_call(6, 13, a(args, 5), v(current), c(1)))
+        loop.edge(g.assign(total, op("add", v(total), v(length))))
+        loop.edge(g.assign(current, call(20, 3, a(args, 4))))
+        return v(total), s.position
+
+    g.function(7, ("int64",) * 6, "int64",
+               "Validate and claim an overflow chain in a proposed growth transaction.", claim_growth)
     document = g.document()
     document["metadata"][0]["library_id"] = 21
     return document

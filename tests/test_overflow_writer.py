@@ -94,12 +94,15 @@ class OverflowWriterTests(unittest.TestCase):
         indexes, replacements = self.buffer(8), self.buffer((count + 1) * PAGE_SIZE)
         self.write(replacements, header(123, 5 + count))
         self.assertEqual(self.call(6, 15, images, 0, replacements, PAGE_SIZE, count * PAGE_SIZE), (0, 0))
+        page, ownership = self.buffer(), self.buffer(5 + count)
+        self.assertEqual(self.call(21, 7, write_set, 5 + count, replacements, 5, page, ownership),
+                         (0, len(data)))
         journal = self.open_journal("overflow-grow-temp")
         self.assertEqual(self.resize_commit(10, write_set, journal, 2201, scratch, indexes, replacements,
                                             5 + count, "overflow-grow-temp", "overflow-grow-journal"), (0, 0))
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.assertEqual(self.call(6, 2, journal)[0], 0)
-        page, destination = self.buffer(), self.buffer(len(data))
+        destination = self.buffer(len(data))
         self.assertEqual(self.call(21, 2, cache, 5, page, destination, 0), (0, len(data)))
         self.assertEqual(self.contents(destination, len(data)), data)
         self.assertEqual(self.call(11, 2, cache), (0, 0))
