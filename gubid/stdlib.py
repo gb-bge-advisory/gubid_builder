@@ -14,7 +14,8 @@ from .spec import BUILTINS, REGISTRY
 ROOT = Path(__file__).resolve().parent / "data" / "stdlib"
 CACHE_VERSION = "toolchain-v7"
 SOURCE_LIBRARIES = {7: "int64-vector.json", 9: "page-io.json", 10: "journal.json", 11: "page-cache.json",
-                    12: "record-page.json", 13: "page-map.json"}
+                    12: "record-page.json", 13: "page-map.json", 14: "routing-page.json",
+                    15: "two-level-reader.json"}
 
 
 def import_source(library_id, path):

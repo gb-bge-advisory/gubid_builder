@@ -72,8 +72,8 @@ sandbox: third-party tools that ignore them may still write elsewhere.
 The runner never overwrites an existing report or uploads data. Check the report for
 skipped tests and review both files for local paths before sharing them.
 Missing tools or test failures produce a failed report and nonzero exit.
-The user reported a successful native Windows run for the page-map milestone
-(`20261222-130118-b428c115`); Linux runs also exercise the harness.
+The user reported a successful native Windows run for the two-level reader
+milestone (`20261222-131758-3c60b0f3`); Linux runs also exercise the harness.
 
 ## Discovery and use
 
@@ -94,7 +94,7 @@ library; IDs and signatures remain provisional.
 An additional experimental GUBID-authored vector source library is installed
 with the compiler and can be imported and built explicitly; see
 [MemoryArchitecture.md](MemoryArchitecture.md#experimental-gubid-int64-vectors).
-Experimental page I/O, journal, page-cache, slotted-record-page and page-map sources are also installed
+Experimental page I/O, journal, page-cache, record, map, routing and two-level-reader sources are also installed
 as library IDs 9, 10 and 11; see
 [DatabaseArchitecture.md](DatabaseArchitecture.md#experimental-read-only-page-cache).
 Bundle 6 also includes storage-path library ID 8; see [FileIO.md](FileIO.md#storage-path-primitives).

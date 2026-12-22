@@ -52,6 +52,8 @@
   record pages with replacement and compaction. It is not an index or database.
 - Experimental source library 13 adds a checked single-page numeric-key map
   with ordered scans and page partition/merge; it is not a multi-page index.
+- Experimental source library 14 adds checked routing pages; library 15
+  validates and reads a root with map leaves, but does not manage a tree.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.

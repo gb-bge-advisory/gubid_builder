@@ -42,6 +42,8 @@ Experimental source library 12 implements variable-length slotted record
 pages in memory; it is not an index or transaction manager.
 Experimental source library 13 provides a single-page numeric-key map on
 those records; it is not a multi-page index.
+Experimental source library 14 adds numeric key-range routing pages, and
+library 15 validates and reads a root plus map leaves. Neither manages a tree.
 
 **Not implemented:** a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -300,6 +302,76 @@ and shrink. Static/shared consumers are tested. These simulated interruptions
 do not establish power-loss durability. The user reported native Windows
 validation passed for this milestone (`20261222-130118-b428c115`); journal
 publication and automatic recovery remain unsupported there.
+
+## Experimental key-range routing pages
+
+Source library 14 is built with the source-library 9 manifest. It represents
+one routing page in a caller-owned 4096-byte buffer; it does not allocate or
+read its child pages.
+
+| ID | Operation | Int64 parameters | Result |
+| --- | --- | --- | --- |
+| 1 | initialize | page, initial child | 0 |
+| 2 | validate | page | entry count |
+| 3 | route | page, positive key | child page index |
+| 4 | upper | page, entry index | inclusive upper key |
+| 5 | child | page, entry index | child page index |
+| 6 | split | page, entry index, pivot, new right child | 0 |
+| 7 | merge | page, left entry index | removed right child |
+| 8 | replace child | page, entry index, new child | previous child |
+
+The page has marker `GUBIDI01`, a little-endian entry count and two reserved
+zero int64 fields in its 32-byte header. Each 16-byte entry stores an inclusive
+upper key and a positive child page index. Up to 254 entries partition the
+positive int64 key space: the first lower bound is zero, upper bounds increase
+strictly, and the final bound is `INT64_MAX`. Child indexes are unique and
+bounded by the page-I/O maximum, but routing-page validation alone does not
+check physical file length, child contents, self-reference or cycles.
+
+Split replaces one range with `(old lower, pivot]` using its original child
+and `(pivot, old upper]` using the new child; both ranges must be nonempty.
+Merge combines adjacent ranges, retains the left child and returns the
+removed right child. The caller must partition or merge the child contents
+consistently and journal all affected pages; these operations change only the
+in-memory routing page. Replace rejects a child already used by another entry.
+Validation is quadratic in the number of entries, and there is no checksum,
+allocation policy, balancing or automatic transaction coordination.
+
+## Experimental checked two-level reader
+
+Source library 15 composes libraries 9, 11, 13 and 14. It requires a recovered,
+exclusively locked database and a valid page cache, following the cache
+invalidation and handle-runtime rules. Build it with matching cache, map and
+routing manifests and their transitive dependencies.
+
+| ID | Operation | Int64 parameters | Result |
+| --- | --- | --- | --- |
+| 1 | verify | cache, root page, root buffer, leaf buffer | total key count |
+| 2 | find | cache, root page, key, root buffer, leaf buffer | child page, or 0 if absent |
+| 3 | size | cache, root page, key, root buffer, leaf buffer | value length |
+| 4 | read | cache, root page, key, root buffer, leaf buffer, destination, offset | bytes copied |
+| 5 | next | cache, root page, lower bound, root buffer, leaf buffer | least greater key, or 0 |
+| 6 | floor | cache, root page, upper bound, root buffer, leaf buffer | greatest key at or below bound, or 0 |
+
+The root is a nonzero routing page and every child must be an in-file map page
+distinct from the root. Verification checks the root, every referenced map,
+and every leaf key against its routing range, including leaves unrelated to a
+requested lookup. Empty leaves are valid. Unreferenced pages, global ownership,
+external metadata and checksums are not validated. Root and leaf buffers must
+be distinct 4096-byte buffers, distinct from the private cache buffer; a read
+destination must differ from all three. Scratch buffers and cache entries may
+change even if an operation fails. Missing `size` and `read` requests fail;
+zero is reserved as the `find` and scan sentinel.
+
+Every operation validates all referenced pages; scans then revisit the leaves,
+so this is intentionally expensive, not a production tree implementation. It
+has no persistent root catalog, updates, allocation, balancing, multi-level
+traversal or automatic transaction coordination. The caller must prevent
+concurrent mutation and unlock/relock and invalidate every cache before
+changes. Linux tests exercise randomized lookups and ordered scans, invalid
+ranges and children, a journaled leaf split and cache refresh, and
+static/shared consumers. The user reported native Windows validation passed
+for this milestone (`20261222-131758-3c60b0f3`).
 
 ## Experimental journal preparation, validation and limited replay
 
