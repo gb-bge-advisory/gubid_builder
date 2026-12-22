@@ -76,7 +76,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 12)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 13)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -354,6 +354,74 @@ class ValueTreeTests(unittest.TestCase):
             self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, new_ownership), (0, 1))
             self.assertEqual(self.call(24, 6, write_set, 1, root, leaf, overflow, new_ownership), (0, 3))
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_delete_staged_tail_chain_and_commit_shrink(self):
+        database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree-tail-delete")
+        root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
+        self.write(source, b"c" * 64)
+        self.assertEqual(self.call(20, 1, overflow, 0, source, 0, 64), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 4, overflow), (0, 1))
+        self.assertEqual(self.call(24, 12, write_set, 1, root, leaf, overflow, ownership)[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 1))
+        self.assertEqual(self.call(24, 12, write_set, 2, root, leaf, overflow, ownership), (0, 3))
+        self.assertEqual(self.call(18, 3, write_set), (0, 1))
+        self.assertEqual(self.call(18, 4, write_set, 4, overflow), (0, 0))
+        indexes, replacements = self.buffer(32), self.buffer(2 * PAGE_SIZE)
+        self.write(replacements, header(123, 3))
+        self.assertEqual(self.call(24, 10, write_set, 3, replacements, root, leaf, overflow, ownership), (0, 1))
+        journal = self.open_journal("value-tree-tail-delete-temp")
+        commit = self.loaded[24].gubid_lib_24_fn_11
+        commit.argtypes = [ctypes.c_int64] * 11 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        error = commit(write_set, journal, 2405, scratch, indexes, replacements, 3, root, leaf, overflow,
+                       ownership, value(str(self.root).encode()), value(b"value-tree-tail-delete"),
+                       value(b"value-tree-tail-delete-temp"), value(b"value-tree-tail-delete-journal"),
+                       ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if not error:
+            _, write_set = self.call(18, 1, cache, 1)
+            new_ownership = self.buffer(3)
+            self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, new_ownership), (0, 1))
+            self.assertEqual(self.call(24, 6, write_set, 1, root, leaf, overflow, new_ownership), (0, 3))
+            self.assertEqual(self.call(24, 6, write_set, 2, root, leaf, overflow, new_ownership)[0], 16)
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_tail_deletion_rejects_noncontiguous_chain_without_staging(self):
+        routing, leaf, source, scratch = (self.buffer() for _ in range(4))
+        external = self.buffer(HEADER)
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        self.assertEqual(self.call(23, 2, CAPACITY + 128, 3, external), (0, 0))
+        self.assertEqual(self.call(13, 5, leaf, 2, external, 0, HEADER, scratch), (0, 1))
+        pages = [self.contents(routing), self.contents(leaf), self.fragment(5, b"a" * CAPACITY),
+                 self.fragment(0, b"c" * 64), self.fragment(4, b"b" * 64)]
+        database, cache = self.open_chain("value-tree-noncontiguous-delete", pages)
+        _, write_set = self.call(18, 1, cache, 2)
+        root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(6)
+        self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 1))
+        self.assertEqual(self.call(24, 12, write_set, 2, root, leaf, overflow, ownership)[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 0))
+        self.assertEqual(self.call(24, 6, write_set, 2, root, leaf, overflow, ownership), (0, CAPACITY + 128))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_tail_deletion_rejects_insufficient_staging_capacity(self):
+        database, cache, write_set, _, _, _ = self.make_value_tree("value-tree-full-delete")
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        _, write_set = self.call(18, 1, cache, 1)
+        root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
+        self.assertEqual(self.call(18, 4, write_set, 1, root), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 1, root), (0, 1))
+        self.assertEqual(self.call(24, 12, write_set, 2, root, leaf, overflow, ownership)[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 1))
+        self.assertEqual(self.call(18, 4, write_set, 1, root), (0, 1))
+        self.assertEqual(self.call(24, 6, write_set, 2, root, leaf, overflow, ownership), (0, CAPACITY + 64))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")

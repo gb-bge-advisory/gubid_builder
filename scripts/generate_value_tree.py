@@ -1,6 +1,7 @@
 """Generate a checked fixed-root tree verifier with overflow values."""
 
 from gubid.spec import BUILTINS, NodeKind as K
+from scripts.generate_journal import MAX_ENTRIES
 from scripts.generate_page_io import Graph, MAX_PAGES, PAGE_SIZE, print_document
 from scripts.generate_routing_page import ENTRY, HEADER as ROUTING_HEADER
 from scripts.generate_value_envelope import HEADER as VALUE_HEADER
@@ -20,10 +21,10 @@ def build():
         g.native[(6, operation)] = function, definitions
     imports = {}
     for library, operations in (
-        (9, ((11, 1), (12, 1), (14, 2))), (11, ((6, 1), (9, 1))),
+        (9, ((11, 1), (12, 1), (14, 2), (15, 3))), (11, ((6, 1), (9, 1))),
         (13, ((1, 1), (2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2))),
-        (14, ((2, 1), (3, 2))), (18, ((3, 1), (4, 3), (5, 3), (9, 1))),
-        (21, ((5, 5),)), (22, ((2, 5),)),
+        (14, ((2, 1), (3, 2))), (18, ((3, 1), (4, 3), (5, 3), (8, 1), (9, 1), (13, 4))),
+        (20, ((3, 1),)), (21, ((5, 5),)), (22, ((2, 5),)),
         (23, ((1, 4), (2, 3), (3, 1), (4, 1), (5, 1), (6, 5), (10, 4), (11, 6))),
     ):
         for operation, count in operations:
@@ -383,6 +384,74 @@ def build():
 
     g.function(11, ("int64",) * 11 + ("text",) * 4, "int64",
                "Validate and commit a shrinking tree with overflow values.", commit_shrink)
+
+    def delete_tail_overflow(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Require an exclusively owned contiguous overflow tail.")
+        s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(2, 6)))))
+        cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
+        pages = s.declare(call(11, 6, v(cache)), "Find the current file tail.")
+        child = s.declare(call(14, 3, a(args, 2), a(args, 1)), "Locate the target leaf.")
+        leaf_staged = s.declare(call(18, 4, a(args, 0), v(child), a(args, 3)), "Load the target leaf.")
+        length = s.declare(call(13, 3, a(args, 3), a(args, 1)), "Measure the existing value envelope.")
+        envelope = s.declare(g.native_call(6, 10, v(length)), "Allocate the existing envelope.")
+        new_pages = s.declare(c(0), "Return the retained page count.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(call(13, 4, a(args, 3), a(args, 1), v(envelope), c(0)))
+        body.require(eq(call(23, 3, v(envelope)), c(1)), state, "bounds_exception")
+        first = body.declare(call(23, 5, v(envelope)), "Find the first overflow page.")
+        body.require(op("less", v(child), v(first)), state, "bounds_exception")
+        tail_count = body.declare(op("subtract", v(pages), v(first)), "Count the contiguous tail.")
+        body.require(op("less", c(0), v(tail_count)), state, "bounds_exception")
+        body.require(op("less", v(tail_count), c(MAX_ENTRIES)), state, "bounds_exception")
+        cursor = body.declare(v(first), "Check ascending links and count staged tail pages.")
+        staged_tail = body.declare(c(0), "Count tail images that must be unstaged.")
+        scan = body.loop(op("less", v(cursor), v(pages)))
+        present = scan.declare(call(18, 4, a(args, 0), v(cursor), a(args, 4)), "Read each tail fragment.")
+        scan.edge(g.assign(staged_tail, op("add", v(staged_tail), v(present))))
+        next_page = scan.declare(call(20, 3, a(args, 4)), "Check its next link.")
+        expected = scan.declare(c(0), "The last fragment must terminate.")
+        more, _ = scan.branch(op("less", op("add", v(cursor), c(1)), v(pages)))
+        more.edge(g.assign(expected, op("add", v(cursor), c(1))))
+        scan.require(eq(v(next_page), v(expected)), state, "bounds_exception")
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        staged_count = body.declare(call(18, 3, a(args, 0)), "Count currently staged pages.")
+        retained = body.declare(op("subtract", v(staged_count), v(staged_tail)), "Count retained staged pages.")
+        absent, _ = body.branch(eq(v(leaf_staged), c(0)))
+        absent.edge(g.assign(retained, op("add", v(retained), c(1))))
+        body.require(le(v(retained), call(18, 8, a(args, 0))), state, "bounds_exception")
+        body.require(le(v(retained), op("subtract", op("subtract", c(MAX_ENTRIES), c(1)), v(tail_count))),
+                     state, "bounds_exception")
+        removals = body.declare(c(0), "Track temporary batch buffers for cleanup.")
+        indexes = body.declare(c(0), "Track the retained leaf index.")
+        images = body.declare(c(0), "Track the retained leaf image.")
+        apply, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        apply.edge(g.assign(removals, g.native_call(6, 10, op("multiply", v(tail_count), c(8)))))
+        apply.edge(g.assign(indexes, g.native_call(6, 10, c(8))))
+        apply.edge(g.assign(images, g.native_call(6, 10, c(PAGE_SIZE))))
+        cursor2 = apply.declare(c(0), "Build the ordered tail-removal list.")
+        fill = apply.loop(op("less", v(cursor2), v(tail_count)))
+        fill.edge(call(9, 15, v(removals), op("multiply", v(cursor2), c(8)), op("add", v(first), v(cursor2))))
+        fill.edge(g.assign(cursor2, op("add", v(cursor2), c(1))))
+        apply.edge(call(13, 6, a(args, 3), a(args, 1)))
+        apply.edge(call(9, 15, v(indexes), c(0), v(child)))
+        apply.edge(g.native_call(6, 15, a(args, 3), c(0), v(images), c(0), c(PAGE_SIZE)))
+        apply.edge(call(18, 13, a(args, 0), v(removals), v(indexes), v(images)))
+        for buffer in (images, indexes, removals):
+            allocated, _ = release.branch(op("less", c(0), v(buffer)))
+            allocated.edge(g.native_call(6, 17, v(buffer)))
+        body.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (apply.block, release.block)))
+        body.edge(g.assign(new_pages, v(first)))
+        cleanup.edge(g.native_call(6, 17, v(envelope)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(new_pages), s.position
+
+    g.function(12, ("int64",) * 6, "int64",
+               "Stage deletion of a value whose chain is the contiguous file tail.", delete_tail_overflow)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

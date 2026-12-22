@@ -190,7 +190,9 @@ values as raw bytes.
 Library 24 verifies a dedicated fixed-root tree whose values all use those
 envelopes, accounting for every page, and can read both value kinds, stage inline edits and validate
 and commit fixed-size changes, growth or caller-staged shrinkage. Inline edits include deletion. It can stage append-only overflow
-inserts but cannot replace them, allocate free pages, split or reclaim;
+inserts and stage deletion of an ascending contiguous overflow tail for a
+subsequent shrink commit. It cannot replace overflow values, allocate free
+pages, split or reclaim arbitrary chains;
 it does not replace library 19's raw-value interface.
 Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not
