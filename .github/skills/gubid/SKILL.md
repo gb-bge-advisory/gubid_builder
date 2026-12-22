@@ -261,7 +261,8 @@ it inherits fixed-leaf limits and does not enforce graph integrity or support
 nonpositive edge IDs. SQLite remains authoritative.
 Library 47 validates shared catalog records, selected references, constant
 kinds, export ID uniqueness and containment cycles against a stable locked
-view; enforced validated commits remain open.
+view, with a restricted validated journal commit; lower-level operations
+can bypass it and general transaction support remains open.
 Library 31 validates edge endpoints against a separately locked node store;
 its second operation also rejects containment cycles using a caller workspace.
 It does not provide a shared transaction or semantic validation.

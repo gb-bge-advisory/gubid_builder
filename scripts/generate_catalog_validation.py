@@ -7,6 +7,7 @@ from scripts.generate_page_io import Graph, print_document
 
 def build():
     g = Graph()
+    g.node(K.BUILTIN_TYPE, node_id=BUILTINS["text_type"])
     g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["scoped_cleanup"])
     for name in ("scoped_body_argument", "scoped_finally_argument"):
         g.node(K.ARGUMENT_DEFINITION, node_id=BUILTINS[name])
@@ -31,6 +32,12 @@ def build():
             g.imports.append({"local_node_id": function, "library_id": library,
                               "external_id": operation, "source": 0, "bundle_version": None})
             imports[(library, operation)] = function, definitions
+    function = g.node(K.EXTERNAL_FUNCTION, "Commit a directory-backed write set.")
+    prototype, definitions = g.prototype(("int64",) * 13 + ("text",) * 4, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 45,
+                      "external_id": 4, "source": 0, "bundle_version": None})
+    imports[(45, 4)] = function, definitions
 
     def c(number):
         return g.constant(number)
@@ -243,8 +250,22 @@ def build():
                       (body.block, cleanup.block)))
         return v(checked), s.position
 
-    g.function(2, ("int64",) * 9, "int64",
-               "Validate shared catalog records and reject containment cycles.", cycle_check)
+    cycle_fn, cycle_args = g.function(
+        2, ("int64",) * 9, "int64",
+        "Validate shared catalog records and reject containment cycles.", cycle_check)
+
+    def commit(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Isolate the validation workspace from commit handles.")
+        for index in (1, 3, 4, 5):
+            s.require(eq(eq(a(args, 13), a(args, index)), c(0)), state, "bounds_exception")
+        s.edge(g.call(cycle_fn, cycle_args,
+                      (a(args, 0), *(a(args, i) for i in range(6, 13)), a(args, 13))))
+        return call(45, 4, *(a(args, i) for i in range(13)),
+                    *(a(args, i) for i in range(14, 18))), s.position
+
+    g.function(3, ("int64",) * 14 + ("text",) * 4, "int64",
+               "Validate the shared catalog and journal the staged write set.", commit)
     document = g.document()
     document["metadata"][0]["library_id"] = 47
     return document

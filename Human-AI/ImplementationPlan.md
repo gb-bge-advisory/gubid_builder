@@ -165,8 +165,9 @@
   nonpositive edge IDs; SQLite remains authoritative.
 - Experimental source library 47 scans those staged tables for valid records,
   selected references, constant node kinds, duplicate export IDs and
-  containment cycles. Enforced validated commits and complete semantic
-  validation remain open.
+  containment cycles, and offers a validated fixed-size journal commit.
+  Lower-level commits bypass these checks; complete semantics and general
+  transaction support remain open.
 - Experimental source library 31 validates node and edge records and their
   staged endpoint references and containment cycles across two caller-locked
   stores; it does not provide a shared graph transaction.

@@ -92,7 +92,7 @@
     {"id": "root-directory", "label": "Provisional checksummed table-root directory page", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-root-directory-page"},
     {"id": "directory-tree", "label": "Directory-backed shared tree inline edits", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-directory-backed-shared-trees"},
     {"id": "graph-catalog", "label": "Checked provisional shared code-table records", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-code-table-catalog"},
-    {"id": "catalog-validation", "label": "Shared catalog record, reference and containment-cycle checks", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-catalog-validation"},
+    {"id": "catalog-validation", "label": "Shared catalog validation and restricted validated commit", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-catalog-validation"},
     {"id": "utf8-buffers", "label": "Checked UTF-8 scalar operations over byte buffers", "status": "prototype", "source": "Human-AI/BinaryData.md#experimental-utf-8-buffer-library"},
     {"id": "node-store", "label": "Restricted bitmap-backed node record store", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-node-store"},
     {"id": "edge-store", "label": "Restricted positive-ID bitmap-backed edge record store", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-edge-store"},

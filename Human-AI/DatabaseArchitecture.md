@@ -275,12 +275,24 @@ non-containment references do not contribute to the indegree. It returns
 the same record count. The workspace may change on failure; the write set
 does not.
 
+Operation 3 validates with operation 2 immediately before delegating the
+fixed-size journal commit to library 45. It takes library 45 operation 4's
+13 integer arguments, followed by the cycle workspace, then its four text
+path/name arguments. The workspace must also be distinct from the journal,
+commit scratch, indexes and images. A validation failure does not publish a
+journal or alter the write set. The caller must exclusively lock the
+database and prevent all concurrent access to the staged view and buffers
+through validation and commit. Once journal publication starts, library
+45's uncertain-failure, path and recovery requirements apply. Linux tests
+reject an invalid staged cycle before publication and reopen a successfully
+committed catalog. Native Windows journal publication remains unsupported.
+
 The checks repeatedly scan and validate trees, compare export IDs
 quadratically and scan edges for every removed node; they are not
 performance-qualified. They do not check complete language semantics,
 reverse constant completeness, or guarantee validation remains true after
-later mutation. They are not integrated into a commit, and callers can
-bypass them. They inherit library 46's positive-edge-ID and fixed-leaf
+later mutation. Library 45 and lower-level interfaces can bypass operation
+3. These operations inherit library 46's positive-edge-ID and fixed-leaf
 limitations and do not make the replacement database ready to use.
 
 ## Experimental binding record codecs

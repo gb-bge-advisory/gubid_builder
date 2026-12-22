@@ -286,6 +286,21 @@ class GraphCatalogTests(unittest.TestCase):
         put(3, 4, edge)
         check(True, 13)
         check_cycles(False)
+        journal = self.open_journal("catalog-validation-temp")
+        indexes, images = self.buffer(56), self.buffer(7 * PAGE_SIZE)
+        commit = self.loaded[47].gubid_lib_47_fn_3
+        commit.argtypes = [ctypes.c_int64] * 14 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        parameters = (write_set, journal, 4701, scratch, indexes, images, directory, roots,
+                      root, leaf, overflow, ownership, work, workspace,
+                      value(str(self.root).encode()), value(b"catalog-validation"),
+                      value(b"catalog-validation-temp"), value(b"catalog-validation-journal"))
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        self.assertNotEqual(commit(*parameters, ctypes.byref(result)), 0)
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        self.assertEqual((self.root / "catalog-validation-temp").stat().st_size, 0)
+        self.assertFalse((self.root / "catalog-validation-journal").exists())
         self.assertEqual(self.call(27, 6, 4, 3, 1, 2, 0, edge), (0, 0))
         put(3, 4, edge)
         check_cycles(True, 13)
@@ -297,5 +312,24 @@ class GraphCatalogTests(unittest.TestCase):
         check_cycles(True, 13)
         delete(3, 4)
         check_cycles(True, 12)
+        aliased_parameters = parameters[:13] + (indexes,) + parameters[14:]
+        self.assertNotEqual(commit(*aliased_parameters, ctypes.byref(result)), 0)
+        error = commit(*parameters, ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        if not error:
+            self.assertEqual(result.value, 7)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
         self.close_chain(database, cache)
+        if not error:
+            handle = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(self.root / "catalog-validation").encode()), 1, ctypes.byref(handle)), 0)
+            database = handle.value
+            self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+            error, cache = self.call(11, 1, database, 1, 123, scratch)
+            self.assertEqual(error, 0)
+            _, write_set = self.call(18, 1, cache, 7)
+            self.assertEqual(self.call(47, 2, write_set, directory, roots, *work_buffers, workspace), (0, 12))
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+            self.close_chain(database, cache)
