@@ -123,7 +123,7 @@ class TransactionalTreeTests(unittest.TestCase):
         document = json.loads((base.ROOT / "gubid/data/stdlib/transactional-tree.json").read_text(
             encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.tree_manifests["shared"].read_text())["exports"], list(range(1, 20)))
+        self.assertEqual(json.loads(self.tree_manifests["shared"].read_text())["exports"], list(range(1, 21)))
         database, cache, write_set, root, leaf, destination, source, scratch = self.setup_tree()
         original = self.read_locked(database)
         expected = {1: b"one", 50: b"", 51: b"fifty-one", 99: b"ninety-nine"}
@@ -307,6 +307,39 @@ class TransactionalTreeTests(unittest.TestCase):
         self.assertEqual(self.call(18, 3, write_set), (0, 1))
         self.assertEqual(self.read_locked(database), original)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, database)[0], 0)
+
+    def test_automatic_put_selects_in_place_or_split(self):
+        database, cache, write_set, root, leaf, destination, source, scratch = self.setup_tree()
+        original = self.read_locked(database)
+        left, right, batch_indexes, batch_images = self.buffer(), self.buffer(), self.buffer(16), self.buffer(
+            2 * PAGE_SIZE)
+        self.write(source, b"a" * 3500)
+        self.assertEqual(self.call(19, 20, write_set, 1, source, 0, 3500, root, leaf,
+                                   left, right, scratch, batch_indexes, batch_images), (0, 0))
+        self.assertEqual(self.call(19, 6, write_set, 1, root, leaf), (0, 3500))
+        self.write(source, b"b" * 900)
+        self.assertEqual(self.call(19, 20, write_set, 2, source, 0, 900, root, leaf,
+                                   left, right, scratch, batch_indexes, batch_images), (0, 1))
+        indexes, replacements = self.buffer(24), self.buffer(4 * PAGE_SIZE)
+        self.write(replacements, header(123, 5))
+        self.assertEqual(self.call(6, 15, right, 0, replacements, 3 * PAGE_SIZE, PAGE_SIZE), (0, 0))
+        self.assertEqual(self.call(19, 10, write_set, 5, root, leaf, replacements), (0, 5))
+        journal = self.open_journal("tree-auto-put-temp")
+        error, _ = self.commit_resized_tree(write_set, journal, 2601, scratch, indexes, replacements, 5,
+                                            root, leaf, "tree-auto-put-temp", "tree-auto-put-journal")
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if error:
+            self.assertEqual(self.read_locked(database), original)
+        else:
+            _, write_set = self.call(18, 1, cache, 1)
+            for key, data in ((1, b"a" * 3500), (2, b"b" * 900)):
+                self.assertEqual(self.call(19, 3, write_set, key, root, leaf, destination, 0), (0, len(data)))
+                self.assertEqual(self.contents(destination, len(data)), data)
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, database)[0], 0)
 

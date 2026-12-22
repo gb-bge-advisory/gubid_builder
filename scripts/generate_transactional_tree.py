@@ -196,7 +196,7 @@ def build():
         s.edge(call(18, 5, a(args, 0), v(child), a(args, 6)))
         return v(child), s.position
 
-    g.function(4, ("int64",) * 8, "int64", "Stage a fixed-leaf insert or replacement.", put)
+    put_fn, put_args = g.function(4, ("int64",) * 8, "int64", "Stage a fixed-leaf insert or replacement.", put)
 
     def delete(block, args):
         s = Steps(block)
@@ -515,7 +515,8 @@ def build():
         scan.edge(g.assign(key, call(13, 7, a(args, 4), v(key))))
         return le(v(total), c(PAGE_SIZE)), s.position
 
-    g.function(16, ("int64",) * 5, "int64", "Check whether a staged put fits after compaction.", fits_put)
+    fits_fn, fits_args = g.function(
+        16, ("int64",) * 5, "int64", "Check whether a staged put fits after compaction.", fits_put)
 
     def merge_fits(block, args):
         s = Steps(block)
@@ -580,8 +581,8 @@ def build():
         s.edge(call(18, 12, a(args, 0), a(args, 10), a(args, 11)))
         return v(child), s.position
 
-    g.function(18, ("int64",) * 12, "int64",
-               "Choose, plan and atomically stage a split and put.", stage_split)
+    stage_split_fn, stage_split_args = g.function(
+        18, ("int64",) * 12, "int64", "Choose, plan and atomically stage a split and put.", stage_split)
 
     def stage_merge_delete(block, args):
         s = Steps(block)
@@ -630,6 +631,21 @@ def build():
 
     g.function(19, ("int64",) * 8, "int64",
                "Plan and atomically stage an adjacent merge and deletion.", stage_merge_delete)
+
+    def automatic_put(block, args):
+        s = Steps(block)
+        fits = s.declare(g.call(fits_fn, fits_args,
+                                (a(args, 0), a(args, 1), a(args, 4), a(args, 5), a(args, 6))),
+                         "Select an in-place update or split.")
+        result = s.declare(c(0), "Report whether a new page is needed.")
+        inplace, split = s.branch(eq(v(fits), c(1)))
+        inplace.edge(g.call(put_fn, put_args, (*(a(args, index) for index in range(7)), a(args, 9))))
+        split.edge(g.call(stage_split_fn, stage_split_args, tuple(a(args, index) for index in range(12))))
+        split.edge(g.assign(result, c(1)))
+        return v(result), s.position
+
+    g.function(20, ("int64",) * 12, "int64",
+               "Stage a put in place or split the leaf when necessary.", automatic_put)
     document = g.document()
     document["metadata"][0]["library_id"] = 19
     return document

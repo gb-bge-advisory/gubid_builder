@@ -698,6 +698,7 @@ and commit staged split or merge resizes; it does not allocate pages.
 | 17 | fits merge after delete | write set, range key, delete key, root, left, right | 1 if it fits after deletion, otherwise 0 |
 | 18 | stage split and put | write set, key, source, offset, length, root, leaf, left, right, scratch, indexes, images | original leaf page |
 | 19 | stage merge and delete | write set, range key, root, left, right, tail, merged, delete key | original right leaf page |
+| 20 | automatic put | same as operation 18 | 0 for an in-place put, 1 for a staged split |
 
 Every operation validates the complete staged fixed-root tree: the root is
 page 1, all remaining non-header pages are uniquely owned leaves, and every
@@ -745,6 +746,10 @@ appended leaf for a growth commit. Before that commit, the staged root refers
 to a page beyond the current file, so ordinary tree operations cannot validate
 the incomplete tree; use the resize verifier and commit. If planning or
 staging fails, the write set is unchanged, but work buffers may be modified.
+Operation 20 first checks whether the put fits the existing leaf and stages it
+in place if possible; otherwise it uses operation 18. The left, right and
+batch buffers are unused for an in-place put. A return of 1 requires the
+growth-commit workflow above; a return of 0 can use the normal fixed-size commit.
 Operations 14 and 15 plan an adjacent merge with optional deletion, reading
 all leaves—including any physical tail to relocate—through the write set.
 They mutate only the supplied buffers, not the set, and return the original
