@@ -55,15 +55,15 @@ Library 18 stages a bounded set of existing page replacements and can commit
 them with caller-supplied contiguous growth or shrinkage through the journal.
 It is not a general allocator.
 Library 19 provides a validated fixed-root tree view over those staged pages.
-Library 20 defines checked overflow-page fragments; it is not yet connected to
-the tree or an allocator.
+Library 20 defines checked overflow-page fragments; library 24 uses them in
+its restricted tree, but no general allocator exists.
 Library 21 reads and validates bounded chains of those existing pages.
 Library 22 plans contiguous appended overflow-page images.
 Library 23 provides provisional tagged inline and overflow value envelopes.
 Library 24 verifies a restricted fixed-root tree with uniquely owned overflow
 values.
 
-**Not implemented:** general overflow-chain allocation and large-value integration, a general transactional pager, complete database format, typed records, indexes, query
+**Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
 replacement of the current code database. The layout and algorithms below are
 proposals, not an established file-format specification.

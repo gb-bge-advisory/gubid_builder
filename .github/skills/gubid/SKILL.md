@@ -182,8 +182,8 @@ tests. Existing journals still fail closed.
 Library 20 provides provisional checksummed overflow-page fragments; library
 21 validates, reads and checks ownership of chains through a cache or write
 set, including proposed appended images, under the caller's lock; library 22
-plans contiguous appended chains. None allocates pages or integrates large
-values into trees.
+plans contiguous appended chains. They do not provide a general allocator;
+library 24 uses them for a restricted tagged-value tree.
 Library 23 encodes tagged inline and overflow references and can validate
 their chain lengths and claim ownership. Existing map/tree APIs still treat
 values as raw bytes.

@@ -82,10 +82,10 @@
   overflow-page fragments; library 21 reads bounded chains through a cache or
   write set, checks shared ownership and validates proposed appended images; library 22
   plans contiguous appended chains for journaled growth. General allocation
-  and large-value tree integration remain open.
+  and general large-value tree integration remain open.
 - Experimental source library 23 encodes tagged inline or referenced values,
-  validates chain lengths and can claim overflow ownership; map/tree automation
-  remains open.
+  validates chain lengths and can claim overflow ownership. Library 24 uses
+  these envelopes in a restricted tree; general map/tree automation remains open.
 - Experimental source library 24 verifies a restricted fixed-root tree with
   tagged values and unique, fully accounted overflow ownership, including
   validated journaled growth/shrink, value reads, fixed-leaf inline puts/deletes and
