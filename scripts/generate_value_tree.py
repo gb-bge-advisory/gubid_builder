@@ -25,7 +25,7 @@ def build():
     imports = {}
     for library, operations in (
         (9, ((11, 1), (12, 1), (14, 2), (15, 3))), (11, ((6, 1), (9, 1))),
-        (13, ((1, 1), (2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2), (11, 4), (12, 3))),
+        (13, ((1, 1), (2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2), (9, 2), (11, 4), (12, 3))),
         (14, ((2, 1), (3, 2), (6, 4), (7, 2), (8, 3))),
         (18, ((3, 1), (4, 3), (5, 3), (8, 1), (9, 1), (12, 3), (13, 4))),
         (20, ((1, 5), (2, 1), (3, 1), (5, 2))), (21, ((5, 5),)), (22, ((2, 5),)),
@@ -1575,6 +1575,34 @@ def build():
 
     g.function(30, ("int64",) * 12, "int64",
                "Stage growth of an overflow value using existing and appended fragments.", grow_overflow_value)
+
+    def bound(block, args, operation):
+        s = Steps(block)
+        state = s.declare(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, i) for i in range(2, 6)))),
+                          "Validate all tagged values and page ownership before scanning.")
+        s.require(le(c(0), a(args, 1)), state, "numeric_range_exception")
+        count = s.declare(call(14, 2, a(args, 2)), "Count the validated routes.")
+        cursor = s.declare(c(0), "Scan every leaf.")
+        best = s.declare(c(0), "Return zero when no key qualifies.")
+        scan = s.loop(op("less", v(cursor), v(count)))
+        child = scan.declare(call(9, 14, a(args, 2), op("add", entry(v(cursor)), c(8))), "Read the child.")
+        scan.edge(call(18, 4, a(args, 0), v(child), a(args, 3)))
+        candidate = scan.declare(call(13, operation, a(args, 3), a(args, 1)), "Find a qualifying key.")
+        present, _ = scan.branch(op("less", c(0), v(candidate)))
+        if operation == 7:
+            empty, previous = present.branch(eq(v(best), c(0)))
+            empty.edge(g.assign(best, v(candidate)))
+            better, _ = previous.branch(op("less", v(candidate), v(best)))
+        else:
+            better, _ = present.branch(op("less", v(best), v(candidate)))
+        better.edge(g.assign(best, v(candidate)))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        return v(best), s.position
+
+    g.function(31, ("int64",) * 6, "int64", "Find the least tagged-tree key strictly above a bound.",
+               lambda block, args: bound(block, args, 7))
+    g.function(32, ("int64",) * 6, "int64", "Find the greatest tagged-tree key at or below a bound.",
+               lambda block, args: bound(block, args, 9))
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

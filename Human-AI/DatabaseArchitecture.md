@@ -398,6 +398,11 @@ distinct. The write set must hold the rewritten chain and leaf, and leave
 room for the header in the journal. It returns the number of appended pages;
 the caller must prepare and commit growth using operations 2 and 3. Failure
 leaves the write set unchanged, but work and output buffers may change.
+Operations 31 and 32 take the write set, a nonnegative bound, and the root,
+leaf, overflow and ownership buffers. After validating the entire staged
+tree, they return respectively the least key strictly above the bound and
+the greatest key at or below it, or zero when no key qualifies. They scan
+all leaves and include staged edits; they are not efficient range cursors.
 
 This verifier accepts neither free pages nor other trees in the same file. It
 does not allocate from free pages, efficiently reclaim arbitrary chains or automatically integrate

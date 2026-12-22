@@ -77,7 +77,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 31)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 33)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -1417,6 +1417,48 @@ class ValueTreeTests(unittest.TestCase):
                             self.assertEqual(self.contents(destination, len(expected)), expected)
                     self.assertEqual(self.call(18, 2, write_set), (0, 0))
                 self.close_chain(database, cache)
+
+    def test_ordered_keys_include_staged_changes(self):
+        routing, left, right, scratch, source, inline, external = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(),
+            self.buffer(HEADER + 1), self.buffer(HEADER))
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        self.assertEqual(self.call(14, 6, routing, 0, 50, 3), (0, 0))
+        self.assertEqual(self.call(13, 10, left), (0, 0))
+        self.assertEqual(self.call(13, 10, right), (0, 0))
+        self.write(source, b"x")
+        self.assertEqual(self.call(23, 1, source, 0, 1, inline), (0, 0))
+        self.assertEqual(self.call(23, 2, 1, 4, external), (0, 0))
+        self.assertEqual(self.call(13, 5, left, 10, inline, 0, HEADER + 1, scratch), (0, 1))
+        self.assertEqual(self.call(13, 5, left, 30, external, 0, HEADER, scratch), (0, 1))
+        self.assertEqual(self.call(13, 5, right, 80, inline, 0, HEADER + 1, scratch), (0, 1))
+        database, cache = self.open_chain("value-tree-ordered",
+                                          [self.contents(routing), self.contents(left), self.contents(right),
+                                           self.fragment(0, b"y")])
+        _, write_set = self.call(18, 1, cache, 2)
+        root, leaf, overflow, ownership, encoded = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(5), self.buffer(HEADER + 1))
+        buffers = (root, leaf, overflow, ownership)
+        for bound, next_key, floor_key in ((0, 10, 0), (10, 30, 10), (29, 30, 10), (30, 80, 30),
+                                            (50, 80, 30), (80, 0, 80), (2**63 - 1, 0, 80)):
+            self.assertEqual(self.call(24, 31, write_set, bound, *buffers), (0, next_key))
+            self.assertEqual(self.call(24, 32, write_set, bound, *buffers), (0, floor_key))
+        self.assertNotEqual(self.call(24, 31, write_set, -1, *buffers)[0], 0)
+        self.assertNotEqual(self.call(24, 32, write_set, -1, *buffers)[0], 0)
+        self.assertEqual(self.call(24, 4, write_set, 60, source, 0, 1, *buffers, scratch, encoded), (0, 3))
+        self.assertEqual(self.call(24, 9, write_set, 10, *buffers), (0, 2))
+        self.assertEqual(self.call(24, 31, write_set, 0, *buffers), (0, 30))
+        self.assertEqual(self.call(24, 31, write_set, 50, *buffers), (0, 60))
+        self.assertEqual(self.call(24, 32, write_set, 79, *buffers), (0, 60))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        _, write_set = self.call(18, 1, cache, 1)
+        self.assertEqual(self.call(18, 4, write_set, 4, overflow), (0, 0))
+        self.write(overflow, b"X")
+        self.assertEqual(self.call(18, 5, write_set, 4, overflow), (0, 1))
+        self.assertNotEqual(self.call(24, 31, write_set, 0, *buffers)[0], 0)
+        self.assertNotEqual(self.call(24, 32, write_set, 80, *buffers)[0], 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
 
     def test_grow_existing_overflow_value_and_commit(self):
         database, cache, write_set, scratch, _, _ = self.make_value_tree("value-tree-grow-value")
