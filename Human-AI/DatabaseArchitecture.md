@@ -206,8 +206,8 @@ operations do not automatically encode, interpret or enforce it. Existing raw
 values are not silently reinterpreted. General allocation, reclamation and atomic value updates remain unfinished.
 
 Source library 24 verifies a dedicated fixed-root tree whose leaf values are
-all library 23 envelopes. Build with matching page, cache, map, routing and
-envelope manifests. Operation 1 takes a write set, three distinct 4096-byte
+all library 23 envelopes. Build with matching page, cache, map, routing,
+envelope and overflow-writer manifests. Operation 1 takes a write set, three distinct 4096-byte
 root, leaf and overflow work buffers, and a distinct ownership buffer with
 one byte per physical page. It returns the number of keys. It claims the
 header, fixed root and all uniquely routed leaves first, then validates every
@@ -240,9 +240,19 @@ buffers and returns the logical value length. Operation 7 additionally takes
 a distinct destination and offset and reads either inline bytes or the
 staged/original overflow chain. Both validate the whole tree first; an absent
 key fails. A later chain-read failure can partially modify the destination.
+Operation 8 takes the same arguments as operation 4, except that the envelope
+buffer is exactly 32 bytes and a final buffer holds contiguous overflow images.
+It stages a reference in the leaf and returns the positive number of appended
+pages, starting at the current page count. The caller sizes the image buffer
+using library 22, creates the growth header and replacement buffer, copies
+the images after the header and staged-page slots, then validates and commits
+with operations 2 and 3. It rejects replacement of an existing overflow
+reference until reclamation exists. A failed operation leaves the write set
+unchanged but may modify work and image buffers. After success, ordinary tree
+operations cannot validate the staged reference until growth is committed.
 
 This verifier accepts neither free pages nor other trees in the same file. It
-does not allocate, split, shrink, reclaim or automatically integrate
+does not allocate from free pages, split, shrink, reclaim or automatically integrate
 with library 19. Raw legacy map values fail envelope validation. It does not
 by itself prove durability or establish safe concurrent access. Linux tests
 cover inline edits, staged overflow, appended leaves and overflow, journaled growth, range

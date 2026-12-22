@@ -33,16 +33,22 @@ class ValueTreeTests(unittest.TestCase):
     def setUpClass(cls):
         envelope_tests.ValueEnvelopeTests.setUpClass.__func__(cls)
         import_source(24, cls.root / "value-tree.sqlite")
+        import_source(22, cls.root / "value-tree-overflow-writer.sqlite")
         cls.value_tree_manifests = {}
         for linkage in ("static", "shared"):
             manifests = cls.all_manifests[linkage]
+            _, _, writer_artifact, writer_manifest = build_library(
+                cls.root / "value-tree-overflow-writer.sqlite", f"value-tree-overflow-writer-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[cls.overflow_manifests[linkage]])
             _, _, artifact, manifest = build_library(
                 cls.root / "value-tree.sqlite", f"value-tree-{linkage}", cc=base.CC, ar=base.AR,
                 output_root=cls.root / "build", linkage=linkage,
                 libraries=[manifests["page"], manifests["cache"], manifests["map"], manifests["routing"],
-                           cls.envelope_manifests[linkage]])
+                           cls.envelope_manifests[linkage], writer_manifest])
             cls.value_tree_manifests[linkage] = manifest
             if linkage == "shared":
+                cls.loaded[22] = ctypes.CDLL(str(writer_artifact))
                 cls.loaded[24] = ctypes.CDLL(str(artifact))
 
     @classmethod
@@ -70,7 +76,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 8)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 9)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -257,6 +263,48 @@ class ValueTreeTests(unittest.TestCase):
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
+    def test_stage_and_commit_new_overflow_value(self):
+        database, cache, write_set, scratch, _, _ = self.make_value_tree("value-tree-large-put")
+        root, leaf, overflow, ownership, encoded = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(5), self.buffer(HEADER))
+        data = bytes(range(250)) * 20
+        source, images = self.buffer(len(data)), self.buffer(2 * PAGE_SIZE)
+        self.write(source, data)
+        self.assertEqual(self.call(24, 8, write_set, 2, source, 0, len(data), root, leaf,
+                                   overflow, ownership, scratch, encoded, images)[0], 16)
+        self.assertEqual(self.call(24, 8, write_set, 1, source, 0, len(data), root, leaf,
+                                   overflow, ownership, scratch, encoded, self.buffer())[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 0))
+        self.assertEqual(self.call(24, 8, write_set, 1, source, 0, len(data), root, leaf,
+                                   overflow, ownership, scratch, encoded, images), (0, 2))
+        self.assertEqual(self.call(18, 3, write_set), (0, 1))
+        indexes, replacements, new_ownership = self.buffer(16), self.buffer(4 * PAGE_SIZE), self.buffer(7)
+        self.write(replacements, header(123, 7))
+        self.assertEqual(self.call(6, 15, images, 0, replacements, 2 * PAGE_SIZE, 2 * PAGE_SIZE), (0, 0))
+        self.assertEqual(self.call(24, 2, write_set, 7, replacements, root, leaf, overflow, new_ownership), (0, 2))
+        journal = self.open_journal("value-tree-large-put-temp")
+        commit = self.loaded[24].gubid_lib_24_fn_3
+        commit.argtypes = [ctypes.c_int64] * 11 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        error = commit(write_set, journal, 2403, scratch, indexes, replacements, 7,
+                       root, leaf, overflow, new_ownership, value(str(self.root).encode()),
+                       value(b"value-tree-large-put"), value(b"value-tree-large-put-temp"),
+                       value(b"value-tree-large-put-journal"), ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if not error:
+            _, write_set = self.call(18, 1, cache, 1)
+            destination = self.buffer(len(data))
+            self.assertEqual(self.call(24, 7, write_set, 1, root, leaf, overflow, new_ownership, destination, 0),
+                             (0, len(data)))
+            self.assertEqual(self.contents(destination, len(data)), data)
+            self.assertEqual(self.call(24, 6, write_set, 2, root, leaf, overflow, new_ownership),
+                             (0, CAPACITY + 64))
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
     def test_cross_compiles_for_windows(self):
         manifests = {}
@@ -267,7 +315,8 @@ class ValueTreeTests(unittest.TestCase):
             ("routing", "routing", ("page",)), ("write-set", "value-tree-write-set", ("cache", "journal")),
             ("overflow", "overflow", ("page",)), ("reader", "overflow-reader", ("cache", "write-set", "overflow")),
             ("envelope", "value-envelope", ("page", "reader")),
-            ("value-tree", "value-tree", ("page", "cache", "map", "routing", "envelope")),
+            ("writer", "value-tree-overflow-writer", ("overflow",)),
+            ("value-tree", "value-tree", ("page", "cache", "map", "routing", "envelope", "writer")),
         ):
             _, _, artifact, manifest = build_library(
                 self.root / f"{database}.sqlite", f"{name}-value-tree-windows",
