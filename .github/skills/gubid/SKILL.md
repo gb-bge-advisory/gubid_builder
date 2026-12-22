@@ -162,6 +162,10 @@ Library 18 stages a bounded set of existing non-header pages and can commit
 them in one fixed-length journal transaction. It is not a general pager,
 allocator or tree transaction manager; callers must hold the exclusive lock
 continuously and coordinate all caches.
+Library 19 validates and edits the fixed-root tree through a write set, with
+read-your-writes and fixed-leaf batched mutations. It cannot allocate or split.
+Its commit validates immediately before journal publication; raw write-set
+commits do not enforce tree invariants.
 Windows journal publication remains unsupported. See
 `Human-AI/DatabaseArchitecture.md` for its safety and failure requirements.
 Windows journal discovery can detect an absent journal and has native Windows

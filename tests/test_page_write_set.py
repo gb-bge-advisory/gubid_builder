@@ -90,7 +90,7 @@ class PageWriteSetTests(unittest.TestCase):
     def test_registration_constructor_and_empty_commit(self):
         source = json.loads((ROOT / "gubid/data/stdlib/page-write-set.json").read_text(encoding="utf-8"))
         self.assertEqual(source, generate())
-        self.assertEqual(json.loads(self.write_manifests["shared"].read_text())["exports"], list(range(1, 9)))
+        self.assertEqual(json.loads(self.write_manifests["shared"].read_text())["exports"], list(range(1, 10)))
         path, pages, database, cache, _ = self.make_database()
         for capacity in (0, -1, MAX_CAPACITY + 1):
             self.assertEqual(self.call(18, 1, cache, capacity)[0], 18)
@@ -98,12 +98,14 @@ class PageWriteSetTests(unittest.TestCase):
         error, write_set = self.call(18, 1, cache, 2)
         self.assertEqual(error, 0)
         self.assertEqual(self.call(18, 8, write_set), (0, 2))
+        self.assertEqual(self.call(18, 9, write_set), (0, cache))
         self.assertEqual(self.call(18, 3, write_set), (0, 0))
         self.assertEqual(self.commit(write_set, -1, 0, -1, -1, -1, "unused", "unused")[0], 18)
         self.assertEqual(self.call(18, 3, write_set), (0, 0))
         self.assertEqual(self.commit(write_set, -1, 100, -1, -1, -1, "unused", "unused"), (0, 0))
         self.assertEqual(self.call(18, 3, write_set)[0], 12)
         self.assertEqual(self.call(18, 8, write_set)[0], 12)
+        self.assertEqual(self.call(18, 9, write_set)[0], 12)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.assertEqual(self.call(11, 8, cache), (0, database))
         self.assertEqual(self.read_locked(database), b"".join(pages))

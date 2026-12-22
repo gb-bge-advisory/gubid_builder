@@ -53,6 +53,7 @@ locking, page ownership, journal commits and cache coordination.
 Library 17 coordinates limited journaled single-tree writes and bootstrap.
 Library 18 stages a bounded set of existing page replacements and commits
 them together through the journal; it does not allocate or resize pages.
+Library 19 provides a validated fixed-root tree view over those staged pages.
 
 **Not implemented:** a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -596,6 +597,7 @@ database until commit. It does not integrate tree staging or support resizing.
 | 6 | unstage | write set, page index | 1 if removed, 0 if absent |
 | 7 | commit | write set, journal file, transaction ID, scratch, indexes, replacements, directory, database name, temporary name, published name | committed page count |
 | 8 | capacity | write set | maximum staged pages |
+| 9 | cache | write set | borrowed active cache handle |
 
 Capacity and transaction ID must be positive. The private write-set buffer
 uses `72 + capacity * 4104` bytes and must not be modified by callers. Page
@@ -629,6 +631,51 @@ recovery plus static/shared consumers. Native Windows staging, abort and
 fail-closed tests passed; successful commit and recovery tests were skipped.
 Windows journal publication and existing-journal recovery remain
 unsupported. This is not a general transaction manager or durability proof.
+
+## Experimental write-set-aware fixed-root tree
+
+Source library 19 composes libraries 9, 11, 13, 14 and 18. Import it with
+`gubid stdlib-source DB 19` and build it with matching write-set, map and
+routing manifests and their transitive dependencies. It reads staged pages
+before original pages and supports multiple fixed-leaf edits in one write
+set. It does not create, split, merge or allocate pages.
+
+| ID | Operation | Int64 parameters | Result |
+| --- | --- | --- | --- |
+| 1 | verify | write set, root buffer, leaf buffer | total keys |
+| 2 | find | write set, key, root buffer, leaf buffer | leaf page, or 0 if absent |
+| 3 | read | write set, key, root buffer, leaf buffer, destination, offset | bytes copied |
+| 4 | put | write set, key, source, offset, length, root buffer, leaf buffer, scratch | affected leaf page |
+| 5 | delete | write set, key, root buffer, leaf buffer | affected leaf page, or 0 if absent |
+| 6 | size | write set, key, root buffer, leaf buffer | value length |
+| 7 | next | write set, lower bound, root buffer, leaf buffer | least greater key, or 0 |
+| 8 | floor | write set, upper bound, root buffer, leaf buffer | greatest key at or below bound, or 0 |
+| 9 | commit | write set, journal file, transaction ID, scratch, indexes, replacements, root buffer, leaf buffer, directory, database name, temporary name, published name | committed page count |
+
+Every operation validates the complete staged fixed-root tree: the root is
+page 1, all remaining non-header pages are uniquely owned leaves, and every
+leaf key is within its root range. Keys are positive; scan bounds may be zero.
+Root, leaf and put
+scratch buffers must be distinct 4096-byte buffers; source or destination
+must also be distinct from them and from the write set and cache. All handles
+must belong to the same runtime. Work buffers can be modified on failure.
+Put compacts a private leaf image before staging it; an oversized value or
+full write set fails without publishing that leaf. Delete of an absent key
+does not stage a page. Repeated edits to a leaf see previous staged edits.
+
+The caller controls the write set and must satisfy its locking, cache,
+ownership and failure rules. Operation 9 validates the tree immediately
+before calling library 18 commit, with the same buffer, path and uncertain
+outcome requirements. Empty commits still validate the tree. Direct library
+18 writes can violate tree invariants; library 18 commit does not validate
+them. The exclusive lock must remain held
+throughout, and all other caches must be invalidated before commit. This
+prototype uses expensive full-tree validation on each operation and supports
+only changes that fit existing leaves. Linux tests exercise randomized
+read-your-writes, capacity and corruption failures, batch commit and reopen,
+simulated interrupted batch recovery, static/shared consumers and Windows
+cross-compilation. Native Windows staging, validation, fail-closed commit
+and consumer tests passed; successful journal publication is unsupported there.
 
 ## Experimental journal preparation, validation and limited replay
 

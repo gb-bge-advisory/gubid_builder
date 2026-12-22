@@ -309,6 +309,13 @@ def build():
         return field(a(args, 0), c(40)), s.position
 
     g.function(8, ("int64",), "int64", "Return the active write-set capacity.", capacity)
+
+    def cache_handle(block, args):
+        s = Steps(block)
+        s.edge(g.call(active_fn, active_args, (a(args, 0),)))
+        return field(a(args, 0), c(8)), s.position
+
+    g.function(9, ("int64",), "int64", "Return the active write set's borrowed cache.", cache_handle)
     document = g.document()
     document["metadata"][0]["library_id"] = 18
     return document
