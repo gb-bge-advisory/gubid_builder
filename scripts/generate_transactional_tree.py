@@ -1,7 +1,7 @@
 """Generate a checked fixed-geometry tree view over a page write set."""
 
 from gubid.spec import BUILTINS, NodeKind as K
-from scripts.generate_page_io import Graph, PAGE_SIZE, print_document
+from scripts.generate_page_io import Graph, MAX_PAGES, PAGE_SIZE, print_document
 from scripts.generate_record_page import HEADER as RECORD_HEADER, SLOT
 from scripts.generate_routing_page import ENTRY, HEADER as ROUTING_HEADER
 
@@ -9,13 +9,19 @@ from scripts.generate_routing_page import ENTRY, HEADER as ROUTING_HEADER
 def build():
     g = Graph()
     g.node(K.BUILTIN_TYPE, node_id=BUILTINS["text_type"])
+    function = g.node(K.EXTERNAL_FUNCTION, "Copy between positioned byte buffers.")
+    prototype, definitions = g.prototype(("int64",) * 5, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 6,
+                      "external_id": 15, "source": 1, "bundle_version": 7})
+    g.native[(6, 15)] = function, definitions
     imports = {}
     for library, operations in (
-        (9, ((14, 2),)),
-        (11, ((6, 1),)),
-        (13, ((1, 1), (2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2), (9, 2))),
-        (14, ((2, 1), (3, 2))),
-        (18, ((4, 3), (5, 3), (9, 1))),
+        (9, ((11, 1), (12, 1), (14, 2))),
+        (11, ((6, 1), (9, 1))),
+        (13, ((1, 1), (2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2), (9, 2), (11, 4), (12, 3))),
+        (14, ((2, 1), (3, 2), (6, 4), (7, 2), (8, 3))),
+        (18, ((3, 1), (4, 3), (5, 3), (9, 1))),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -30,6 +36,13 @@ def build():
     g.imports.append({"local_node_id": function, "library_id": 18,
                       "external_id": 7, "source": 0, "bundle_version": None})
     imports[(18, 7)] = function, definitions
+    for operation in (10, 11):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Commit resized page write set {operation}.")
+        prototype, definitions = g.prototype(("int64",) * 7 + ("text",) * 4, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 18,
+                          "external_id": operation, "source": 0, "bundle_version": None})
+        imports[(18, operation)] = function, definitions
 
     def c(number):
         return g.constant(number)
@@ -236,6 +249,305 @@ def build():
 
     g.function(9, ("int64",) * 8 + ("text",) * 4, "int64",
                "Validate the fixed-root tree and commit its write set.", commit)
+
+    def verify_resize(block, args):
+        s = Steps(block)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write set and borrow its cache.")
+        old_pages = s.declare(call(11, 6, v(cache)), "Read the original page count.")
+        staged = s.declare(call(18, 3, a(args, 0)), "Count staged existing pages.")
+        state = s.declare(c(0), "Check the proposed resized tree.")
+        s.require(op("less", c(2), a(args, 1)), state, "bounds_exception")
+        s.require(le(a(args, 1), c(MAX_PAGES)), state, "bounds_exception")
+        s.require(different(a(args, 1), v(old_pages)), state, "bounds_exception")
+        handles = (a(args, 0), v(cache), a(args, 2), a(args, 3), a(args, 4))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        for index in (2, 3):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        prefix = s.declare(op("add", v(staged), c(1)), "Reserve the header and staged-page slots.")
+        replacement_count = s.declare(v(prefix), "Count all replacement pages.")
+        grow, _ = s.branch(op("less", v(old_pages), a(args, 1)))
+        added = grow.declare(op("subtract", a(args, 1), v(old_pages)), "Count appended pages.")
+        grow.require(le(v(added), op("subtract", c(MAX_PAGES), v(prefix))), state, "bounds_exception")
+        grow.edge(g.assign(replacement_count, op("add", v(prefix), v(added))))
+        length = op("multiply", v(replacement_count), c(PAGE_SIZE))
+        s.require(eq(g.native_call(6, 11, a(args, 4)), length), state, "bounds_exception")
+        s.edge(g.native_call(6, 15, a(args, 4), c(0), a(args, 3), c(0), c(PAGE_SIZE)))
+        s.require(eq(call(9, 11, a(args, 3)), a(args, 1)), state, "binary_format_exception")
+        s.require(eq(call(9, 12, a(args, 3)), call(11, 9, v(cache))), state, "binary_format_exception")
+        s.edge(call(18, 4, a(args, 0), c(1), a(args, 2)))
+        count = s.declare(call(14, 2, a(args, 2)), "Validate the resulting root.")
+        s.require(eq(a(args, 1), op("add", v(count), c(2))), state, "binary_format_exception")
+        lower = s.declare(c(0), "Track the exclusive lower routing bound.")
+        total = s.declare(c(0), "Count all resulting keys.")
+        cursor = s.declare(c(0), "Inspect every child.")
+        loop = s.loop(op("less", v(cursor), v(count)))
+        upper = loop.declare(field(a(args, 2), route_entry(v(cursor))), "Read the inclusive bound.")
+        child = loop.declare(field(a(args, 2), op("add", route_entry(v(cursor)), c(8))), "Read the child.")
+        loop.require(op("less", c(1), v(child)), state, "binary_format_exception")
+        loop.require(op("less", v(child), a(args, 1)), state, "binary_format_exception")
+        existing, appended = loop.branch(op("less", v(child), v(old_pages)))
+        existing.edge(call(18, 4, a(args, 0), v(child), a(args, 3)))
+        offset = op("multiply", op("add", v(prefix), op("subtract", v(child), v(old_pages))), c(PAGE_SIZE))
+        appended.edge(g.native_call(6, 15, a(args, 4), offset, a(args, 3), c(0), c(PAGE_SIZE)))
+        live = loop.declare(call(13, 1, a(args, 3)), "Validate the resulting child map.")
+        loop.edge(g.assign(total, op("add", v(total), v(live))))
+        slots = loop.declare(field(a(args, 3), c(8)), "Inspect every live slot.")
+        index = loop.declare(c(0), "Visit leaf slots.")
+        scan = loop.loop(op("less", v(index), v(slots)))
+        offset = scan.declare(field(a(args, 3), record_entry(v(index))), "Read the record offset.")
+        used, _ = scan.branch(op("less", c(0), v(offset)))
+        key = used.declare(field(a(args, 3), v(offset)), "Read the checked key.")
+        used.require(op("less", v(lower), v(key)), state, "binary_format_exception")
+        used.require(le(v(key), v(upper)), state, "binary_format_exception")
+        scan.edge(g.assign(index, op("add", v(index), c(1))))
+        loop.edge(g.assign(lower, v(upper)))
+        loop.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        return v(total), s.position
+
+    resize_fn, resize_args = g.function(
+        10, ("int64",) * 5, "int64", "Validate a proposed resized fixed-root tree.", verify_resize)
+
+    def commit_resize(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Keep validation and journal buffers isolated.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (3, 4, 5, 7, 8)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        s.edge(g.call(resize_fn, resize_args, (a(args, 0), a(args, 6), a(args, 7), a(args, 8), a(args, 5))))
+        pages = s.declare(call(11, 6, v(cache)), "Select growth or shrinkage.")
+        result = s.declare(c(0), "Return the staged existing-page count.")
+        grow, shrink = s.branch(op("less", v(pages), a(args, 6)))
+        values = tuple(a(args, index) for index in (*range(7), *range(9, 13)))
+        grow.edge(g.assign(result, call(18, 10, *values)))
+        shrink.edge(g.assign(result, call(18, 11, *values)))
+        return v(result), s.position
+
+    g.function(11, ("int64",) * 9 + ("text",) * 4, "int64",
+               "Validate and commit a resized fixed-root tree.", commit_resize)
+
+    def split_put(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check isolated source and split buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        handles = (a(args, 0), v(cache), a(args, 2), *(a(args, index) for index in (6, 7, 8, 9, 10)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        for index in (6, 7, 8, 9, 10):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        _, child = locate(s, args, 1, 6, 7)
+        pages = s.declare(call(11, 6, v(cache)), "Use the next contiguous page for the right partition.")
+        s.require(op("less", v(pages), c(MAX_PAGES)), state, "bounds_exception")
+        count = s.declare(field(a(args, 6), c(8)), "Find the routed child entry.")
+        cursor = s.declare(c(0), "Scan the root entries.")
+        entry_index = s.declare(c(-1), "Record the routed entry index.")
+        scan = s.loop(op("less", v(cursor), v(count)))
+        entry_child = field(a(args, 6), op("add", route_entry(v(cursor)), c(8)))
+        match, _ = scan.branch(eq(entry_child, v(child)))
+        match.edge(g.assign(entry_index, v(cursor)))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        s.require(le(c(0), v(entry_index)), state, "binary_format_exception")
+        s.edge(call(13, 6, a(args, 7), a(args, 1)))
+        s.edge(call(13, 8, a(args, 7), a(args, 10)))
+        s.edge(call(13, 11, a(args, 7), a(args, 8), a(args, 9), a(args, 5)))
+        left, right = s.branch(le(a(args, 1), a(args, 5)))
+        left.edge(call(13, 5, a(args, 8), a(args, 1), a(args, 2), a(args, 3), a(args, 4), a(args, 10)))
+        right.edge(call(13, 5, a(args, 9), a(args, 1), a(args, 2), a(args, 3), a(args, 4), a(args, 10)))
+        s.edge(call(14, 6, a(args, 6), v(entry_index), a(args, 5), v(pages)))
+        return v(child), s.position
+
+    g.function(12, ("int64",) * 11, "int64",
+               "Plan a split and put from the staged tree without changing the write set.", split_put)
+
+    def choose_pivot(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the proposed value length.")
+        s.require(le(c(0), a(args, 2)), state, "bounds_exception")
+        s.require(le(a(args, 2), c(PAGE_SIZE)), state, "bounds_exception")
+        _, child = locate(s, args, 1, 3, 4)
+        count = s.declare(field(a(args, 3), c(8)), "Read the validated root entry count.")
+        s.require(op("less", v(count), c((PAGE_SIZE - ROUTING_HEADER) // ENTRY)), state, "bounds_exception")
+        cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
+        pages = s.declare(call(11, 6, v(cache)), "Require an addressable appended page.")
+        s.require(op("less", v(pages), c(MAX_PAGES)), state, "bounds_exception")
+        cursor = s.declare(c(0), "Find the routed root entry.")
+        index = s.declare(c(-1), "Record the routed entry.")
+        scan = s.loop(op("less", v(cursor), v(count)))
+        selected = field(a(args, 3), op("add", route_entry(v(cursor)), c(8)))
+        match, _ = scan.branch(eq(selected, v(child)))
+        match.edge(g.assign(index, v(cursor)))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        s.require(le(c(0), v(index)), state, "binary_format_exception")
+        upper = s.declare(field(a(args, 3), route_entry(v(index))), "Read the inclusive upper bound.")
+        lower = s.declare(c(0), "Find the exclusive lower bound.")
+        previous, _ = s.branch(op("less", c(0), v(index)))
+        previous.edge(g.assign(lower, field(a(args, 3), route_entry(op("subtract", v(index), c(1))))))
+        candidate = s.declare(op("add", v(lower), c(1)), "Start with the least legal separator.")
+        best = s.declare(c(0), "Return zero when no separator fits.")
+        best_load = s.declare(c(PAGE_SIZE + 1), "Minimize the larger compacted page.")
+        choices = s.loop(op("less", v(candidate), v(upper)))
+        left = choices.declare(c(RECORD_HEADER), "Measure the compacted left page.")
+        right = choices.declare(c(RECORD_HEADER), "Measure the compacted right page.")
+        new_left, new_right = choices.branch(le(a(args, 1), v(candidate)))
+        new_left.edge(g.assign(left, op("add", v(left), op("add", c(SLOT + 8), a(args, 2)))))
+        new_right.edge(g.assign(right, op("add", v(right), op("add", c(SLOT + 8), a(args, 2)))))
+        key = choices.declare(call(13, 7, a(args, 4), c(0)), "Visit existing keys in order.")
+        keys = choices.loop(op("less", c(0), v(key)))
+        other, _ = keys.branch(different(v(key), a(args, 1)))
+        record = other.declare(op("add", c(SLOT + 8), call(13, 3, a(args, 4), v(key))),
+                               "Count each retained slot, key and value.")
+        goes_left, goes_right = other.branch(le(v(key), v(candidate)))
+        goes_left.edge(g.assign(left, op("add", v(left), v(record))))
+        goes_right.edge(g.assign(right, op("add", v(right), v(record))))
+        keys.edge(g.assign(key, call(13, 7, a(args, 4), v(key))))
+        left_fits, _ = choices.branch(le(v(left), c(PAGE_SIZE)))
+        both_fit, _ = left_fits.branch(le(v(right), c(PAGE_SIZE)))
+        load = both_fit.declare(v(left), "Compare the larger page to the best candidate.")
+        larger, _ = both_fit.branch(op("less", v(left), v(right)))
+        larger.edge(g.assign(load, v(right)))
+        better, _ = both_fit.branch(op("less", v(load), v(best_load)))
+        better.edge(g.assign(best, v(candidate)))
+        better.edge(g.assign(best_load, v(load)))
+        next_key = choices.declare(call(13, 7, a(args, 4), v(candidate)), "Advance to the next candidate.")
+        proposed_later, _ = choices.branch(op("less", v(candidate), a(args, 1)))
+        missing, present = proposed_later.branch(eq(v(next_key), c(0)))
+        missing.edge(g.assign(next_key, a(args, 1)))
+        before, _ = present.branch(op("less", a(args, 1), v(next_key)))
+        before.edge(g.assign(next_key, a(args, 1)))
+        last, more = choices.branch(eq(v(next_key), c(0)))
+        last.edge(g.assign(candidate, v(upper)))
+        more.edge(g.assign(candidate, v(next_key)))
+        s.require(op("less", c(0), v(best)), state, "bounds_exception")
+        return v(best), s.position
+
+    g.function(13, ("int64",) * 5, "int64", "Choose a size-aware split pivot for a staged put.", choose_pivot)
+
+    def merge_plan(block, args, delete):
+        s = Steps(block)
+        state = s.declare(c(0), "Check isolated merge buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (2, 3, 4, 5, 6)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        for index in (2, 3, 4, 5, 6):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        _, child = locate(s, args, 1, 2, 3)
+        count = s.declare(field(a(args, 2), c(8)), "Read the checked root entry count.")
+        cursor = s.declare(c(0), "Find the routed child.")
+        index = s.declare(c(-1), "Record its root entry index.")
+        scan = s.loop(op("less", v(cursor), v(count)))
+        entry_child = field(a(args, 2), op("add", route_entry(v(cursor)), c(8)))
+        match, _ = scan.branch(eq(entry_child, v(child)))
+        match.edge(g.assign(index, v(cursor)))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        s.require(le(c(0), v(index)), state, "binary_format_exception")
+        next_index = s.declare(op("add", v(index), c(1)), "Select the adjacent right entry.")
+        s.require(op("less", v(next_index), v(count)), state, "bounds_exception")
+        right = s.declare(field(a(args, 2), op("add", route_entry(v(next_index)), c(8))),
+                          "Read the right child.")
+        pages = s.declare(call(11, 6, v(cache)), "Find the physical tail page.")
+        tail = s.declare(op("subtract", v(pages), c(1)), "Relocate or remove the tail.")
+        s.edge(call(18, 4, a(args, 0), v(right), a(args, 4)))
+        if delete:
+            removed_key = s.declare(call(13, 6, a(args, 3), a(args, 7)), "Delete from the left leaf.")
+            missing, _ = s.branch(eq(v(removed_key), c(0)))
+            missing.edge(g.assign(removed_key, call(13, 6, a(args, 4), a(args, 7))))
+            s.require(eq(v(removed_key), c(1)), state, "bounds_exception")
+        s.edge(call(13, 12, a(args, 3), a(args, 4), a(args, 6)))
+        removed = s.declare(call(14, 7, a(args, 2), v(index)), "Merge the adjacent routing entries.")
+        s.require(eq(v(removed), v(right)), state, "binary_format_exception")
+        left_tail, other = s.branch(eq(v(child), v(tail)))
+        replaced = left_tail.declare(call(14, 8, a(args, 2), v(index), v(right)),
+                                     "Retain the right page when the left is the tail.")
+        left_tail.require(eq(v(replaced), v(child)), state, "binary_format_exception")
+        _, relocated = other.branch(eq(v(right), v(tail)))
+        tail_count = relocated.declare(field(a(args, 2), c(8)), "Find the relocated tail entry.")
+        tail_cursor = relocated.declare(c(0), "Scan the remaining root.")
+        tail_index = relocated.declare(c(-1), "Record the tail's root entry.")
+        scan_tail = relocated.loop(op("less", v(tail_cursor), v(tail_count)))
+        candidate = field(a(args, 2), op("add", route_entry(v(tail_cursor)), c(8)))
+        found, _ = scan_tail.branch(eq(candidate, v(tail)))
+        found.edge(g.assign(tail_index, v(tail_cursor)))
+        scan_tail.edge(g.assign(tail_cursor, op("add", v(tail_cursor), c(1))))
+        relocated.require(le(c(0), v(tail_index)), state, "binary_format_exception")
+        relocated.edge(call(18, 4, a(args, 0), v(tail), a(args, 5)))
+        old = relocated.declare(call(14, 8, a(args, 2), v(tail_index), v(right)),
+                                "Move the tail into the removed right page.")
+        relocated.require(eq(v(old), v(tail)), state, "binary_format_exception")
+        return v(right), s.position
+
+    g.function(14, ("int64",) * 7, "int64", "Plan an adjacent merge using staged leaf images.",
+               lambda block, args: merge_plan(block, args, False))
+    g.function(15, ("int64",) * 8, "int64", "Plan an adjacent merge and deletion using staged images.",
+               lambda block, args: merge_plan(block, args, True))
+
+    def fits_put(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the proposed value length.")
+        s.require(le(c(0), a(args, 2)), state, "bounds_exception")
+        s.require(le(a(args, 2), c(PAGE_SIZE)), state, "bounds_exception")
+        locate(s, args, 1, 3, 4)
+        slots = s.declare(field(a(args, 4), c(8)), "Count the existing slot directory.")
+        live = s.declare(field(a(args, 4), c(16)), "Find whether a vacant slot is available.")
+        found = s.declare(call(13, 2, a(args, 4), a(args, 1)), "Locate any replaced key.")
+        total = s.declare(op("add", c(RECORD_HEADER), op("multiply", c(SLOT), v(slots))),
+                          "Measure the compacted leaf.")
+        s.edge(g.assign(total, op("add", v(total), op("add", c(8), a(args, 2)))))
+        missing, _ = s.branch(op("less", v(found), c(0)))
+        no_vacancy, _ = missing.branch(eq(v(slots), v(live)))
+        no_vacancy.edge(g.assign(total, op("add", v(total), c(SLOT))))
+        key = s.declare(call(13, 7, a(args, 4), c(0)), "Visit existing keys.")
+        scan = s.loop(op("less", c(0), v(key)))
+        retained, _ = scan.branch(different(v(key), a(args, 1)))
+        retained.edge(g.assign(total, op("add", v(total), op("add", c(8), call(13, 3, a(args, 4), v(key))))))
+        scan.edge(g.assign(key, call(13, 7, a(args, 4), v(key))))
+        return le(v(total), c(PAGE_SIZE)), s.position
+
+    g.function(16, ("int64",) * 5, "int64", "Check whether a staged put fits after compaction.", fits_put)
+
+    def merge_fits(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the proposed adjacent merge.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        handles = (a(args, 0), v(cache), a(args, 3), a(args, 4), a(args, 5))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 5)), c(PAGE_SIZE)), state, "bounds_exception")
+        _, child = locate(s, args, 1, 3, 4)
+        s.require(op("less", c(0), a(args, 2)), state, "numeric_range_exception")
+        count = s.declare(field(a(args, 3), c(8)), "Read the checked root entry count.")
+        cursor = s.declare(c(0), "Find the routed child.")
+        index = s.declare(c(-1), "Record its root entry index.")
+        scan = s.loop(op("less", v(cursor), v(count)))
+        entry_child = field(a(args, 3), op("add", route_entry(v(cursor)), c(8)))
+        match, _ = scan.branch(eq(entry_child, v(child)))
+        match.edge(g.assign(index, v(cursor)))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        s.require(le(c(0), v(index)), state, "binary_format_exception")
+        next_index = s.declare(op("add", v(index), c(1)), "Select the adjacent right entry.")
+        s.require(op("less", v(next_index), v(count)), state, "bounds_exception")
+        right = s.declare(field(a(args, 3), op("add", route_entry(v(next_index)), c(8))), "Read the right child.")
+        s.edge(call(18, 4, a(args, 0), v(right), a(args, 5)))
+        total = s.declare(c(RECORD_HEADER), "Measure the compacted merged page.")
+        found = s.declare(c(0), "Require the deleted key to exist in the pair.")
+        for buffer in (4, 5):
+            key = s.declare(call(13, 7, a(args, buffer), c(0)), "Visit live keys in order.")
+            loop = s.loop(op("less", c(0), v(key)))
+            removed, retained = loop.branch(eq(v(key), a(args, 2)))
+            removed.edge(g.assign(found, c(1)))
+            size = call(13, 3, a(args, buffer), v(key))
+            retained.edge(g.assign(total, op("add", v(total), op("add", c(SLOT + 8), size))))
+            loop.edge(g.assign(key, call(13, 7, a(args, buffer), v(key))))
+        s.require(eq(v(found), c(1)), state, "bounds_exception")
+        return le(v(total), c(PAGE_SIZE)), s.position
+
+    g.function(17, ("int64",) * 6, "int64", "Check whether staged neighbors fit after deletion.", merge_fits)
     document = g.document()
     document["metadata"][0]["library_id"] = 19
     return document

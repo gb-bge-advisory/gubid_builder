@@ -75,8 +75,8 @@
     {"id": "two-level-reader", "label": "GUBID-authored checked two-level page reader", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-checked-two-level-reader"},
     {"id": "two-level-staging", "label": "GUBID-authored staged two-level updates", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-staged-two-level-updates"},
     {"id": "single-tree-coordinator", "label": "Journaled single-tree coordinator with adjacent merge and tail relocation", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-journaled-single-tree-coordinator"},
-    {"id": "page-write-set", "label": "Bounded journaled write set for existing pages", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-bounded-page-write-set"},
-    {"id": "transactional-tree", "label": "Write-set-aware fixed-root tree edits", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-write-set-aware-fixed-root-tree"},
+    {"id": "page-write-set", "label": "Bounded journaled write set with atomic batch staging, growth and shrink", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-bounded-page-write-set"},
+    {"id": "transactional-tree", "label": "Write-set-aware fixed-root tree edits and validated resize", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-write-set-aware-fixed-root-tree"},
     {"id": "journal-replay", "label": "Experimental fixed-page and resize commits with open-lock recovery", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-journal-preparation-validation-and-limited-replay"},
     {"id": "graph-edit", "label": "Atomic ID-based graph editing and call-argument inspection", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"}
   ],

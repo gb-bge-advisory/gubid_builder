@@ -51,8 +51,9 @@ library 15 validates and reads a root plus map leaves. Neither manages a tree.
 Library 16 stages limited two-level updates in memory; callers still own
 locking, page ownership, journal commits and cache coordination.
 Library 17 coordinates limited journaled single-tree writes and bootstrap.
-Library 18 stages a bounded set of existing page replacements and commits
-them together through the journal; it does not allocate or resize pages.
+Library 18 stages a bounded set of existing page replacements and can commit
+them with caller-supplied contiguous growth or shrinkage through the journal.
+It is not a general allocator.
 Library 19 provides a validated fixed-root tree view over those staged pages.
 
 **Not implemented:** a general transactional pager, complete database format, typed records, indexes, query
@@ -585,7 +586,9 @@ Source library 18 composes libraries 9, 10 and 11. Import with `gubid
 stdlib-source DB 18` and build with matching journal and cache manifests,
 including their transitive dependencies. It borrows an active cache and
 stages a bounded number of existing non-header pages, without writing the
-database until commit. It does not integrate tree staging or support resizing.
+database until commit. Resize commits accept a caller-supplied header and,
+for growth, complete appended page images; new pages are not individually
+readable or stageable through the write set before commit.
 
 | ID | Operation | Parameters | Result |
 | --- | --- | --- | --- |
@@ -598,6 +601,9 @@ database until commit. It does not integrate tree staging or support resizing.
 | 7 | commit | write set, journal file, transaction ID, scratch, indexes, replacements, directory, database name, temporary name, published name | committed page count |
 | 8 | capacity | write set | maximum staged pages |
 | 9 | cache | write set | borrowed active cache handle |
+| 10 | commit growth | write set, journal file, transaction ID, scratch, indexes, replacements, new page count, directory, database name, temporary name, published name | staged existing-page count |
+| 11 | commit shrink | same as growth | staged existing-page count |
+| 12 | stage batch | write set, indexes, images | number of newly staged pages |
 
 Capacity and transaction ID must be positive. The private write-set buffer
 uses `72 + capacity * 4104` bytes and must not be modified by callers. Page
@@ -606,6 +612,14 @@ be exactly 4096 bytes and distinct from the cache and write set. Staging
 copies the image; repeated staging replaces it, and unstage discards it.
 Reads fall back to the cache and may modify the destination on failure.
 Release aborts without closing the cache.
+
+Batch staging takes a nonempty, strictly increasing list of 64-bit page
+indices and an equally ordered array of page images, exactly eight and 4096
+bytes per entry respectively. The buffers must be distinct from each other,
+the cache and the write set. Replacements and insertions are applied to a
+private copy; invalid input or insufficient capacity leaves the original set
+unchanged. Batch staging temporarily allocates another full write-set buffer
+and one 4096-byte page. It does not publish to the database.
 
 For a nonempty commit, scratch is exactly 4096 bytes, indexes exactly eight
 bytes per staged page, and replacements exactly 4096 bytes per staged page.
@@ -617,6 +631,20 @@ An empty commit requires a positive transaction ID but does not use or
 validate the journal, buffers or paths. Either successful commit consumes
 the set; release it afterward.
 
+For growth, the new page count must exceed the original count. Indexes must
+hold `8 * (1 + staged_count)` bytes; replacements must hold
+`4096 * (1 + staged_count + new_count - old_count)` bytes. The caller
+preloads a valid replacement header in the first page and contiguous appended
+page images after the header and staged-page slots. For shrink, the new count
+must be positive and smaller than the original. No staged page may be in the
+removed tail. Indexes must hold `8 * (1 + staged_count + old_count - new_count)`
+bytes, and replacements must hold `4096 * (1 + staged_count)` bytes; preload
+the replacement header. In both operations the header must declare the new
+count and the original identity. The implementation fills the indexes and
+staged-page slots, preserving growth images; shrinking journals every removed
+tail page. Journal entry and page limits apply. Resize always uses the journal,
+even when no existing non-header page is staged.
+
 The caller must recover first, hold the exclusive database lock continuously,
 prevent all direct or concurrent mutation, and invalidate every other cache
 before committing. The set binds the cache handle, file handle, identity,
@@ -626,9 +654,10 @@ invalidation. For a nonempty commit, the set becomes inactive before cache
 invalidation and journal publication; the cache refreshes only after success.
 After a failure at or after this point, discard caches, close and reopen, and
 recover before access. Buffer contents can change even on earlier failure.
-Linux tests cover staging, abort, randomized operations, commit and interrupted
-recovery plus static/shared consumers. Native Windows staging, abort and
-fail-closed tests passed; successful commit and recovery tests were skipped.
+Linux tests cover staging, abort, randomized operations, fixed and resize
+commits, interrupted recovery and static/shared consumers. Earlier native
+Windows staging, abort and fail-closed tests passed; the new resize and batch
+staging operations still need native validation. Successful commit and recovery tests are skipped.
 Windows journal publication and existing-journal recovery remain
 unsupported. This is not a general transaction manager or durability proof.
 
@@ -638,7 +667,8 @@ Source library 19 composes libraries 9, 11, 13, 14 and 18. Import it with
 `gubid stdlib-source DB 19` and build it with matching write-set, map and
 routing manifests and their transitive dependencies. It reads staged pages
 before original pages and supports multiple fixed-leaf edits in one write
-set. It does not create, split, merge or allocate pages.
+set. It can select a size-aware split pivot, plan a split-and-put and validate
+and commit staged split or merge resizes; it does not allocate pages.
 
 | ID | Operation | Int64 parameters | Result |
 | --- | --- | --- | --- |
@@ -651,6 +681,14 @@ set. It does not create, split, merge or allocate pages.
 | 7 | next | write set, lower bound, root buffer, leaf buffer | least greater key, or 0 |
 | 8 | floor | write set, upper bound, root buffer, leaf buffer | greatest key at or below bound, or 0 |
 | 9 | commit | write set, journal file, transaction ID, scratch, indexes, replacements, root buffer, leaf buffer, directory, database name, temporary name, published name | committed page count |
+| 10 | verify resize | write set, new page count, root buffer, leaf buffer, replacements | total resulting keys |
+| 11 | commit resize | write set, journal file, transaction ID, scratch, indexes, replacements, new page count, root buffer, leaf buffer, directory, database name, temporary name, published name | staged existing-page count |
+| 12 | plan split and put | write set, key, source, offset, length, pivot, root, leaf, left output, right output, scratch | original leaf page |
+| 13 | choose split pivot | write set, key, value length, root, leaf | inclusive pivot |
+| 14 | plan merge | write set, range key, root, left, right, tail, merged | original right leaf page |
+| 15 | plan merge and delete | write set, range key, root, left, right, tail, merged, delete key | original right leaf page |
+| 16 | fits put | write set, key, value length, root, leaf | 1 if it fits after compaction, otherwise 0 |
+| 17 | fits merge after delete | write set, range key, delete key, root, left, right | 1 if it fits after deletion, otherwise 0 |
 
 Every operation validates the complete staged fixed-root tree: the root is
 page 1, all remaining non-header pages are uniquely owned leaves, and every
@@ -670,12 +708,45 @@ outcome requirements. Empty commits still validate the tree. Direct library
 18 writes can violate tree invariants; library 18 commit does not validate
 them. The exclusive lock must remain held
 throughout, and all other caches must be invalidated before commit. This
-prototype uses expensive full-tree validation on each operation and supports
-only changes that fit existing leaves. Linux tests exercise randomized
+prototype uses expensive full-tree validation on each operation; ordinary
+put/delete operations must fit existing leaves.
+
+For resize, stage the resulting root and any changed retained leaves in the
+write set. Prepare the replacement header and, for growth, appended leaf pages
+in the library 18 resize layout. Operation 10 validates the proposed page
+count, header, complete resulting tree and key ranges, reading new leaves from
+the replacement buffer. Operation 11 performs that validation before calling
+the appropriate resize commit. In addition to library 18's buffer rules,
+root, leaf, scratch, indexes and replacements must be mutually distinct.
+The shrink commit rejects staged pages in the removed tail, even though
+operation 10 alone does not check the staged tail. This interface cannot
+stage or read appended pages individually or allocate pages.
+Operation 13 picks a size-aware pivot using the staged leaf and proposed value.
+Operation 12 plans a split and put from
+the current staged tree into caller-owned root, left and right buffers without
+modifying the write set. The caller stages the root and left image, places
+the right image in the appended-page slot, then uses operation 11 to validate
+and commit. The appended page index is the original page count. All source
+and work buffers must be distinct from each other, the set and the cache.
+Planning may modify work buffers on failure; staged pages remain unchanged.
+Operations 14 and 15 plan an adjacent merge with optional deletion, reading
+all leaves—including any physical tail to relocate—through the write set.
+They mutate only the supplied buffers, not the set, and return the original
+right leaf page. Let `L` and `R` be the original left and right pages and `T`
+the original last physical page. Stage the resulting root and merged leaf at
+`R` if `L == T`, otherwise at `L`. If neither leaf was `T`, also stage the
+tail buffer at `R`. Unstage `T` if it was previously staged, since the shrink
+commit rejects staged pages in the removed tail. Then prepare the shrink
+buffers and use operation 11. All work buffers must be distinct; failures
+may modify them without changing the set.
+
+Linux tests exercise randomized
 read-your-writes, capacity and corruption failures, batch commit and reopen,
-simulated interrupted batch recovery, static/shared consumers and Windows
-cross-compilation. Native Windows staging, validation, fail-closed commit
-and consumer tests passed; successful journal publication is unsupported there.
+simulated interrupted batch recovery, caller-staged split/merge commits,
+static/shared consumers and Windows cross-compilation. Native Windows
+staging, validation, fail-closed commit and consumer tests passed for the
+earlier fixed-size operations. Resize operations still need native Windows
+validation; successful journal publication is unsupported there.
 
 ## Experimental journal preparation, validation and limited replay
 

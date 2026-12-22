@@ -68,12 +68,16 @@
   physical-tail relocation, and size-checked automatic deletion for a dedicated
   single-tree file. It is not a general database or transaction manager.
 - Experimental source library 18 stages existing non-header page replacements
-  with read-your-writes and commits one bounded fixed-length journaled batch.
-  It does not support allocation or resizing. Cache generation
+  with read-your-writes, supports atomic ordered batch staging, and commits a
+  bounded journaled batch, including
+  caller-supplied contiguous growth or tail shrinkage. It does not allocate
+  pages or stage appended pages individually. Cache generation
   checks do not replace continuous locking or caller coordination.
 - Experimental source library 19 validates and edits a fixed-root tree over
   that write set, allowing multiple leaf updates in one journaled batch.
-  Existing leaves must have enough space; splitting and allocation remain open.
+  It can select a size-aware pivot, plan staged split-and-put or relocating
+  merge/delete, and validate and commit resizes. Automatic balancing
+  and general allocation remain open.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.

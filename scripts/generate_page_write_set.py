@@ -27,8 +27,9 @@ def build():
         g.native[(6, operation)] = function, definitions
     imports = {}
     for library, operations in (
-        (9, ((14, ("int64",) * 2), (15, ("int64",) * 3))),
-        (10, ((11, ("int64",) * 7 + ("text",) * 4),)),
+        (9, ((11, ("int64",)), (12, ("int64",)), (14, ("int64",) * 2), (15, ("int64",) * 3))),
+        (10, ((11, ("int64",) * 7 + ("text",) * 4),
+              (18, ("int64",) * 8 + ("text",) * 4), (19, ("int64",) * 8 + ("text",) * 4))),
         (11, ((3, ("int64",) * 3), (4, ("int64",) * 2), (6, ("int64",)),
               (7, ("int64",)), (8, ("int64",)), (9, ("int64",)), (10, ("int64",)))),
     ):
@@ -251,7 +252,8 @@ def build():
         s.edge(store(a(args, 0), 56, c(1)))
         return eq(v(present), c(0)), s.position
 
-    g.function(5, ("int64",) * 3, "int64", "Stage a page, replacing an earlier staged image.", stage)
+    stage_fn, stage_args = g.function(5, ("int64",) * 3, "int64",
+                                      "Stage a page, replacing an earlier staged image.", stage)
 
     def unstage(block, args):
         s = Steps(block)
@@ -316,6 +318,127 @@ def build():
         return field(a(args, 0), c(8)), s.position
 
     g.function(9, ("int64",), "int64", "Return the active write set's borrowed cache.", cache_handle)
+
+    def resize_commit(block, args, growth):
+        s = Steps(block)
+        count = s.declare(g.call(active_fn, active_args, (a(args, 0),)), "Validate the active write set.")
+        state = s.declare(c(0), "Check the resize and isolated caller buffers.")
+        cache = s.declare(field(a(args, 0), c(8)), "Use the borrowed cache.")
+        database = s.declare(field(a(args, 0), c(16)), "Use the bound database.")
+        pages = s.declare(field(a(args, 0), c(32)), "Use the original page count.")
+        s.require(op("less", c(0), a(args, 2)), state, "numeric_range_exception")
+        s.require(different(v(database), a(args, 1)), state, "other_io_exception")
+        s.require(op("less", c(0), a(args, 6)), state, "bounds_exception")
+        s.require(le(a(args, 6), c(MAX_PAGES)), state, "bounds_exception")
+        s.require(le(v(count), c(MAX_ENTRIES - 1)), state, "bounds_exception")
+        if growth:
+            s.require(op("less", v(pages), a(args, 6)), state, "bounds_exception")
+            delta = s.declare(op("subtract", a(args, 6), v(pages)), "Count appended pages.")
+            index_count = s.declare(op("add", v(count), c(1)), "Include the original header preimage.")
+            s.require(le(v(delta), op("subtract", c(MAX_PAGES), v(index_count))), state, "bounds_exception")
+            replacement_count = s.declare(op("add", v(index_count), v(delta)),
+                                          "Include all appended page images.")
+        else:
+            s.require(op("less", a(args, 6), v(pages)), state, "bounds_exception")
+            delta = s.declare(op("subtract", v(pages), a(args, 6)), "Count the removed tail pages.")
+            kept = s.declare(op("add", v(count), c(1)), "Include the replacement header.")
+            s.require(le(v(delta), op("subtract", c(MAX_ENTRIES), v(kept))), state, "bounds_exception")
+            index_count = s.declare(op("add", v(kept), v(delta)), "Journal every removed tail page.")
+            replacement_count = kept
+        for index, length in ((3, c(PAGE_SIZE)), (4, op("multiply", v(index_count), c(8))),
+                              (5, op("multiply", v(replacement_count), c(PAGE_SIZE)))):
+            s.require(eq(g.native_call(6, 11, a(args, index)), length), state, "bounds_exception")
+        handles = (a(args, 0), v(cache), a(args, 3), a(args, 4), a(args, 5))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        if not growth:
+            cursor = s.declare(c(0), "Reject staged images in the removed tail.")
+            check = s.loop(op("less", v(cursor), v(count)))
+            check.require(op("less", field(a(args, 0), slot(v(cursor))), a(args, 6)),
+                          state, "bounds_exception")
+            check.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        s.edge(g.native_call(6, 15, a(args, 5), c(0), a(args, 3), c(0), c(PAGE_SIZE)))
+        s.require(eq(call(9, 11, a(args, 3)), a(args, 6)), state, "binary_format_exception")
+        s.require(eq(call(9, 12, a(args, 3)), field(a(args, 0), c(24))), state, "binary_format_exception")
+        s.edge(call(9, 15, a(args, 4), c(0), c(0)))
+        cursor = s.declare(c(0), "Copy staged IDs and images after the header.")
+        copy = s.loop(op("less", v(cursor), v(count)))
+        output = op("add", v(cursor), c(1))
+        copy.edge(call(9, 15, a(args, 4), op("multiply", output, c(8)),
+                       field(a(args, 0), slot(v(cursor)))))
+        copy.edge(g.native_call(6, 15, a(args, 0), op("add", slot(v(cursor)), c(8)), a(args, 5),
+                                 op("multiply", output, c(PAGE_SIZE)), c(PAGE_SIZE)))
+        copy.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        if not growth:
+            tail = s.declare(c(0), "Append the complete removed tail to the preimage list.")
+            loop = s.loop(op("less", v(tail), v(delta)))
+            position = op("add", op("add", v(count), c(1)), v(tail))
+            loop.edge(call(9, 15, a(args, 4), op("multiply", position, c(8)),
+                           op("add", a(args, 6), v(tail))))
+            loop.edge(g.assign(tail, op("add", v(tail), c(1))))
+        s.edge(store(a(args, 0), 56, c(0)))
+        s.edge(call(11, 7, v(cache)))
+        s.edge(call(10, 18 if growth else 19, v(database), a(args, 1), a(args, 3),
+                    field(a(args, 0), c(24)), a(args, 2), a(args, 4), a(args, 5), a(args, 6),
+                    *(a(args, index) for index in (7, 8, 9, 10))))
+        s.edge(call(11, 4, v(cache), a(args, 3)))
+        return v(count), s.position
+
+    g.function(10, ("int64",) * 7 + ("text",) * 4, "int64",
+               "Commit staged pages and contiguous file growth.",
+               lambda block, args: resize_commit(block, args, True))
+    g.function(11, ("int64",) * 7 + ("text",) * 4, "int64",
+               "Commit staged retained pages and truncate a journaled tail.",
+               lambda block, args: resize_commit(block, args, False))
+
+    def stage_batch(block, args):
+        s = Steps(block)
+        s.edge(g.call(active_fn, active_args, (a(args, 0),)))
+        state = s.declare(c(0), "Check the ordered batch and isolated buffers.")
+        cache = s.declare(field(a(args, 0), c(8)), "Use the borrowed cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 2))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        length = s.declare(g.native_call(6, 11, a(args, 1)), "Measure the page index list.")
+        s.require(eq(op("remainder", v(length), c(8)), c(0)), state, "bounds_exception")
+        count = s.declare(op("divide", v(length), c(8)), "Count the input pages.")
+        s.require(op("less", c(0), v(count)), state, "bounds_exception")
+        s.require(le(v(count), c(MAX_CAPACITY)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 2)), op("multiply", v(count), c(PAGE_SIZE))),
+                  state, "bounds_exception")
+        private_size = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the private set.")
+        backup = s.declare(g.native_call(6, 10, v(private_size)), "Allocate a private working copy.")
+        page = s.declare(c(0), "Track the temporary page for cleanup.")
+        result = s.declare(c(0), "Count newly staged pages.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.assign(page, g.native_call(6, 10, c(PAGE_SIZE))))
+        body.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(private_size)))
+        cursor = body.declare(c(0), "Stage each page in the private copy.")
+        previous = body.declare(c(0), "Require strictly increasing non-header IDs.")
+        loop = body.loop(op("less", v(cursor), v(count)))
+        index = loop.declare(field(a(args, 1), op("multiply", v(cursor), c(8))), "Read the next page ID.")
+        loop.require(op("less", v(previous), v(index)), state, "bounds_exception")
+        loop.require(op("less", v(index), field(a(args, 0), c(32))), state, "bounds_exception")
+        loop.edge(g.native_call(6, 15, a(args, 2), op("multiply", v(cursor), c(PAGE_SIZE)),
+                                 v(page), c(0), c(PAGE_SIZE)))
+        inserted = loop.declare(g.call(stage_fn, stage_args, (v(backup), v(index), v(page))),
+                                "Apply the image only to the private copy.")
+        loop.edge(g.assign(result, op("add", v(result), v(inserted))))
+        loop.edge(g.assign(previous, v(index)))
+        loop.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        body.edge(g.native_call(6, 15, v(backup), c(0), a(args, 0), c(0), v(private_size)))
+        allocated, _ = cleanup.branch(op("less", c(0), v(page)))
+        allocated.edge(g.native_call(6, 17, v(page)))
+        cleanup.edge(g.native_call(6, 17, v(backup)))
+        scope = g.call(BUILTINS["scoped_cleanup"],
+                       (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                       (body.block, cleanup.block))
+        s.edge(scope)
+        return v(result), s.position
+
+    g.function(12, ("int64",) * 3, "int64", "Atomically stage an ordered batch of page images.", stage_batch)
     document = g.document()
     document["metadata"][0]["library_id"] = 18
     return document

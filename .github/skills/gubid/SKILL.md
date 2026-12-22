@@ -159,11 +159,16 @@ Library 17 coordinates bounded journaled single-tree writes and bootstrap,
 including planned splits and automatic deletion with adjacent tail-relocating
 merges; callers still own locks, handles and other caches.
 Library 18 stages a bounded set of existing non-header pages and can commit
-them in one fixed-length journal transaction. It is not a general pager,
+them with caller-supplied growth or tail shrinkage in one journal transaction.
+Its ordered batch staging copies the write set and publishes only on success.
+Appended pages cannot be staged individually. It is not a general pager,
 allocator or tree transaction manager; callers must hold the exclusive lock
 continuously and coordinate all caches.
 Library 19 validates and edits the fixed-root tree through a write set, with
-read-your-writes and fixed-leaf batched mutations. It cannot allocate or split.
+read-your-writes and fixed-leaf batched mutations. It can choose a size-aware
+split pivot, plan split-and-put and validate/commit caller-staged resizes;
+it also plans merges with staged-tail relocation. Automatic balancing and
+allocation remain open.
 Its commit validates immediately before journal publication; raw write-set
 commits do not enforce tree invariants.
 Windows journal publication remains unsupported. See

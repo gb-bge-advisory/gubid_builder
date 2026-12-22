@@ -11,8 +11,10 @@ from gubid.build import build, build_library
 from gubid.spec import BUILTINS, NodeKind, RESERVED_NODE_ID_MAX
 from gubid.stdlib import import_source
 from scripts.generate_page_io import PAGE_SIZE
+from scripts.generate_record_page import HEADER as RECORD_HEADER, SLOT
 from scripts.generate_transactional_tree import build as generate
 from tests.test_bytes import GraphBuilder
+from tests.test_page_cache import header
 from tests.test_page_io import Value, value
 import tests.test_page_write_set as writes
 import tests.test_two_level as base
@@ -66,11 +68,65 @@ class TransactionalTreeTests(unittest.TestCase):
                        value(temporary.encode()), value(published.encode()), ctypes.byref(result))
         return error, result.value
 
+    def commit_resized_tree(self, write_set, journal, transaction, scratch, indexes, replacements, page_count,
+                            root, leaf, temporary, published):
+        commit = self.loaded[19].gubid_lib_19_fn_11
+        commit.argtypes = [ctypes.c_int64] * 9 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        path = self.root / f"tree-{self._testMethodName}"
+        error = commit(write_set, journal, transaction, scratch, indexes, replacements, page_count, root, leaf,
+                       value(str(self.root).encode()), value(path.name.encode()),
+                       value(temporary.encode()), value(published.encode()), ctypes.byref(result))
+        return error, result.value
+
+    def stage_split(self):
+        database, cache, write_set, root, leaf, destination, source, scratch = self.setup_tree()
+        self.write(source, b"staged")
+        self.assertEqual(self.call(19, 4, write_set, 2, source, 0, 6, root, leaf, scratch), (0, 2))
+        left, right = self.buffer(), self.buffer()
+        error, pivot = self.call(19, 13, write_set, 2, 6, root, leaf)
+        self.assertEqual(error, 0)
+        self.assertEqual(self.call(19, 12, write_set, 2, source, 0, 6, pivot,
+                                   root, leaf, left, right, scratch), (0, 2))
+        self.assertEqual(self.call(18, 5, write_set, 1, root), (0, 1))
+        self.assertEqual(self.call(18, 5, write_set, 2, left), (0, 0))
+        indexes, replacements = self.buffer(24), self.buffer(4 * PAGE_SIZE)
+        self.write(replacements, header(123, 5))
+        self.assertEqual(self.call(6, 15, right, 0, replacements, 3 * PAGE_SIZE, PAGE_SIZE), (0, 0))
+        return database, cache, write_set, root, leaf, destination, scratch, indexes, replacements
+
+    def setup_three_leaf_tree(self, layout):
+        routing, source, scratch = self.buffer(), self.buffer(), self.buffer()
+        leaves = [self.buffer() for _ in layout]
+        self.assertEqual(self.call(14, 1, routing, layout[0]), (0, 0))
+        self.assertEqual(self.call(14, 6, routing, 0, 50, layout[1]), (0, 0))
+        self.assertEqual(self.call(14, 6, routing, 1, 75, layout[2]), (0, 0))
+        for leaf, key, data in zip(leaves, (1, 51, 99), (b"low", b"middle", b"high")):
+            self.assertEqual(self.call(13, 10, leaf), (0, 0))
+            self.write(source, data)
+            self.assertEqual(self.call(13, 5, leaf, key, source, 0, len(data), scratch), (0, 1))
+        by_page = {page: self.contents(leaf) for page, leaf in zip(layout, leaves)}
+        original = header(123, 5) + self.contents(routing) + b"".join(by_page[p] for p in (2, 3, 4))
+        path = self.root / f"tree-{self._testMethodName}"
+        path.write_bytes(original)
+        open_file = self.runtimes[6].gubid_lib_6_fn_1
+        open_file.argtypes = [Value, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64)]
+        open_file.restype = ctypes.c_int64
+        database = ctypes.c_int64()
+        self.assertEqual(open_file(value(str(path).encode()), 1, ctypes.byref(database)), 0)
+        self.assertEqual(self.call(6, 8, database.value, 2)[0], 0)
+        error, cache = self.call(11, 1, database.value, 1, 123, scratch)
+        self.assertEqual(error, 0)
+        error, write_set = self.call(18, 1, cache, 4)
+        self.assertEqual(error, 0)
+        return database.value, cache, write_set, source, scratch, original
+
     def test_registration_and_staged_reference(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/transactional-tree.json").read_text(
             encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.tree_manifests["shared"].read_text())["exports"], list(range(1, 10)))
+        self.assertEqual(json.loads(self.tree_manifests["shared"].read_text())["exports"], list(range(1, 18)))
         database, cache, write_set, root, leaf, destination, source, scratch = self.setup_tree()
         original = self.read_locked(database)
         expected = {1: b"one", 50: b"", 51: b"fifty-one", 99: b"ninety-nine"}
@@ -170,6 +226,230 @@ class TransactionalTreeTests(unittest.TestCase):
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, database)[0], 0)
+
+    def test_validate_resized_tree_rejects_bad_appended_page(self):
+        database, cache, write_set, root, leaf, _, scratch, indexes, replacements = self.stage_split()
+        original = self.read_locked(database)
+        self.assertEqual(self.call(19, 10, write_set, 5, root, leaf, replacements), (0, 5))
+        self.assertEqual(self.call(19, 10, write_set, 4, root, leaf, replacements)[0], 16)
+        self.assertEqual(self.call(19, 10, write_set, 5, root, root, replacements)[0], 16)
+        self.assertEqual(self.call(6, 14, replacements, 3 * PAGE_SIZE, PAGE_SIZE, 0), (0, 0))
+        self.assertEqual(self.call(19, 10, write_set, 5, root, leaf, replacements)[0], 17)
+        self.assertEqual(self.commit_resized_tree(write_set, -1, 2401, scratch, indexes, replacements, 5,
+                                                  root, leaf, "unused", "unused")[0], 17)
+        self.assertEqual(self.call(18, 3, write_set), (0, 2))
+        self.assertEqual(self.read_locked(database), original)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, database)[0], 0)
+
+    def test_split_planning_preserves_write_set_on_failure(self):
+        database, cache, write_set, root, leaf, destination, source, scratch = self.setup_tree()
+        self.write(source, b"staged")
+        self.assertEqual(self.call(19, 4, write_set, 2, source, 0, 6, root, leaf, scratch), (0, 2))
+        left, right = self.buffer(), self.buffer()
+        self.assertEqual(self.call(19, 12, write_set, 2, source, 0, 6, 0,
+                                   root, leaf, left, right, scratch)[0], 18)
+        self.assertEqual(self.call(19, 12, write_set, 2, source, 0, 6, 2,
+                                   root, leaf, left, left, scratch)[0], 16)
+        self.assertEqual(self.call(19, 12, write_set, 2, source, -1, 6, 2,
+                                   root, leaf, left, right, scratch)[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 1))
+        self.assertEqual(self.call(19, 3, write_set, 2, root, leaf, destination, 0), (0, 6))
+        self.assertEqual(self.contents(destination, 6), b"staged")
+        self.assertEqual(self.call(19, 12, write_set, 90, source, 0, 6, 80,
+                                   root, leaf, left, right, scratch), (0, 3))
+        self.assertEqual(self.call(14, 3, root, 51), (0, 3))
+        self.assertEqual(self.call(14, 3, root, 90), (0, 4))
+        self.assertGreaterEqual(self.call(13, 2, left, 51)[1], 0)
+        self.assertGreaterEqual(self.call(13, 2, right, 90)[1], 0)
+        self.assertEqual(self.call(18, 3, write_set), (0, 1))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, database)[0], 0)
+
+    def test_split_pivot_planner_uses_staged_values(self):
+        database, cache, write_set, root, leaf, _, source, scratch = self.setup_tree()
+        self.write(source, b"x" * 800)
+        self.assertEqual(self.call(19, 4, write_set, 2, source, 0, 800, root, leaf, scratch), (0, 2))
+        lengths = {1: 3, 2: 800, 50: 0}
+        for key in (1, 2, 3, 49, 50):
+            for size in (0, 200, 1500, 3000):
+                proposed = {**lengths, key: size}
+                choices = sorted({1, *lengths, key} - {50})
+                options = []
+                for pivot in choices:
+                    left = RECORD_HEADER + sum(SLOT + 8 + n for k, n in proposed.items() if k <= pivot)
+                    right = RECORD_HEADER + sum(SLOT + 8 + n for k, n in proposed.items() if k > pivot)
+                    if left <= PAGE_SIZE and right <= PAGE_SIZE:
+                        options.append((max(left, right), pivot))
+                error, pivot = self.call(19, 13, write_set, key, size, root, leaf)
+                self.assertEqual((error, pivot), (0, min(options)[1]))
+        self.assertEqual(self.call(19, 13, write_set, 3, PAGE_SIZE + 1, root, leaf)[0], 16)
+        self.assertEqual(self.call(19, 13, write_set, 3, -1, root, leaf)[0], 16)
+        self.assertEqual(self.call(19, 13, write_set, 3, PAGE_SIZE - 1, root, leaf)[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 1))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, database)[0], 0)
+
+    def test_fit_checks_use_staged_values_and_do_not_mutate_set(self):
+        database, cache, write_set, root, leaf, _, source, scratch = self.setup_tree()
+        self.assertEqual(self.call(19, 16, write_set, 2, 20, root, leaf), (0, 1))
+        self.assertEqual(self.call(19, 16, write_set, 2, PAGE_SIZE, root, leaf), (0, 0))
+        self.assertEqual(self.call(19, 16, write_set, 2, -1, root, leaf)[0], 16)
+        self.write(source, b"x" * 2500)
+        for key in (1, 51):
+            self.assertEqual(self.call(19, 4, write_set, key, source, 0, 2500, root, leaf, scratch)[0], 0)
+        right, tail, merged = self.buffer(), self.buffer(), self.buffer()
+        self.assertEqual(self.call(19, 17, write_set, 1, 50, root, leaf, right), (0, 0))
+        self.assertEqual(self.call(19, 17, write_set, 1, 51, root, leaf, right), (0, 1))
+        self.assertEqual(self.call(19, 17, write_set, 1, 42, root, leaf, right)[0], 16)
+        self.assertEqual(self.call(19, 15, write_set, 1, root, leaf, right, tail, merged, 50)[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 2))
+        self.assertEqual(self.call(19, 6, write_set, 1, root, leaf), (0, 2500))
+        self.assertEqual(self.call(19, 6, write_set, 51, root, leaf), (0, 2500))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, database)[0], 0)
+
+    def test_put_fit_predicts_actual_staged_updates(self):
+        database, cache, write_set, root, leaf, destination, source, scratch = self.setup_tree()
+        rng = random.Random(19016)
+        for key in range(2, 20):
+            size = rng.randrange(80)
+            self.write(source, rng.randbytes(size))
+            self.assertEqual(self.call(19, 4, write_set, key, source, 0, size, root, leaf, scratch)[0], 0)
+        for key in (3, 5, 7, 9):
+            self.assertEqual(self.call(19, 5, write_set, key, root, leaf), (0, 2))
+        for _ in range(24):
+            key = rng.randrange(1, 50)
+            size = rng.choice((0, 200, 1000, 3000, 4000))
+            error, fits = self.call(19, 16, write_set, key, size, root, leaf)
+            self.assertEqual(error, 0)
+            self.assertEqual(self.call(18, 4, write_set, 2, destination), (0, 1))
+            error, trial = self.call(18, 1, cache, 1)
+            self.assertEqual(error, 0)
+            self.assertEqual(self.call(18, 5, trial, 2, destination), (0, 1))
+            self.write(source, bytes([77]) * size)
+            actual, _ = self.call(19, 4, trial, key, source, 0, size, root, leaf, scratch)
+            self.assertEqual(actual, 0 if fits else 16, (key, size, fits))
+            self.assertEqual(self.call(18, 2, trial), (0, 0))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, database)[0], 0)
+
+    def test_merge_planner_preserves_staged_tail_across_physical_orders(self):
+        for case, layout in enumerate(((2, 3, 4), (3, 2, 4), (4, 2, 3), (2, 4, 3))):
+            with self.subTest(layout=layout):
+                database, cache, write_set, source, scratch, original = self.setup_three_leaf_tree(layout)
+                root, left, right, tail, merged, destination = (self.buffer() for _ in range(6))
+                self.write(source, b"staged")
+                self.assertEqual(self.call(19, 4, write_set, 99, source, 0, 6, root, left, scratch),
+                                 (0, layout[2]))
+                self.assertEqual(self.call(19, 14, write_set, 1, root, left, right, tail, merged),
+                                 (0, layout[1]))
+                self.assertEqual(self.call(19, 15, write_set, 1, root, left, right, tail, merged, 42)[0], 16)
+                self.assertEqual(self.call(19, 15, write_set, 1, root, left, right, tail, merged, 51),
+                                 (0, layout[1]))
+                self.assertEqual(self.call(18, 3, write_set), (0, 1))
+                self.assertEqual(self.call(18, 6, write_set, 4), (0, int(layout[2] == 4)))
+                retained = layout[1] if layout[0] == 4 else layout[0]
+                self.assertEqual(self.call(18, 5, write_set, 1, root), (0, 1))
+                self.assertEqual(self.call(18, 5, write_set, retained, merged), (0, 1))
+                if 4 not in layout[:2]:
+                    self.assertEqual(self.call(18, 5, write_set, layout[1], tail), (0, 1))
+                _, count = self.call(18, 3, write_set)
+                indexes, replacements = self.buffer((count + 2) * 8), self.buffer((count + 1) * PAGE_SIZE)
+                self.write(replacements, header(123, 4))
+                self.assertEqual(self.call(19, 10, write_set, 4, root, left, replacements), (0, 2))
+                temporary, published = f"merge-plan-{case}-temp", f"merge-plan-{case}-journal"
+                journal = self.open_journal(temporary)
+                error, result = self.commit_resized_tree(write_set, journal, 2500 + case, scratch, indexes,
+                                                         replacements, 4, root, left, temporary, published)
+                self.assertEqual(error, 12 if os.name == "nt" else 0)
+                self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                self.assertEqual(self.call(6, 2, journal)[0], 0)
+                if error:
+                    self.assertEqual(self.read_locked(database), original)
+                else:
+                    self.assertEqual(result, count)
+                    _, write_set = self.call(18, 1, cache, 1)
+                    self.assertEqual(self.call(19, 1, write_set, root, left), (0, 2))
+                    self.assertEqual(self.call(19, 2, write_set, 51, root, left), (0, 0))
+                    self.assertEqual(self.call(19, 3, write_set, 99, root, left, destination, 0), (0, 6))
+                    self.assertEqual(self.contents(destination, 6), b"staged")
+                    self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                self.assertEqual(self.call(11, 2, cache), (0, 0))
+                self.assertEqual(self.call(6, 2, database)[0], 0)
+
+    def test_commit_validated_split_and_merge(self):
+        database, cache, write_set, root, leaf, destination, scratch, indexes, replacements = self.stage_split()
+        original = self.read_locked(database)
+        self.assertEqual(self.call(19, 10, write_set, 5, root, leaf, replacements), (0, 5))
+        journal = self.open_journal("tree-split-resize-temp")
+        error, result = self.commit_resized_tree(write_set, journal, 2402, scratch, indexes, replacements, 5,
+                                                 root, leaf, "tree-split-resize-temp", "tree-split-resize-journal")
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if error:
+            self.assertEqual(self.call(11, 8, cache)[0], 12)
+            self.assertEqual(self.read_locked(database), original)
+            self.assertEqual(self.call(11, 2, cache), (0, 0))
+            self.assertEqual(self.call(6, 2, database)[0], 0)
+            return
+        self.assertEqual(result, 2)
+        _, write_set = self.call(18, 1, cache, 3)
+        self.assertEqual(self.call(19, 1, write_set, root, leaf), (0, 5))
+        self.assertEqual(self.call(19, 3, write_set, 2, root, leaf, destination, 0), (0, 6))
+        self.assertEqual(self.contents(destination, 6), b"staged")
+        self.assertEqual(self.call(18, 4, write_set, 1, root), (0, 0))
+        self.assertEqual(self.call(18, 4, write_set, 2, leaf), (0, 0))
+        right, merged = self.buffer(), self.buffer()
+        self.assertEqual(self.call(18, 4, write_set, 4, right), (0, 0))
+        self.assertEqual(self.call(13, 12, leaf, right, merged)[0], 0)
+        self.assertEqual(self.call(14, 7, root, 0), (0, 4))
+        self.assertEqual(self.call(18, 5, write_set, 1, root), (0, 1))
+        self.assertEqual(self.call(18, 5, write_set, 2, merged), (0, 1))
+        self.assertEqual(self.call(18, 5, write_set, 4, right), (0, 1))
+        indexes, replacements = self.buffer(40), self.buffer(4 * PAGE_SIZE)
+        self.write(replacements, header(123, 4))
+        self.assertEqual(self.call(19, 10, write_set, 4, root, leaf, replacements), (0, 5))
+        journal = self.open_journal("tree-merge-reject-temp")
+        self.assertEqual(self.commit_resized_tree(write_set, journal, 2403, scratch, indexes, replacements, 4,
+                                                  root, leaf, "tree-merge-reject-temp",
+                                                  "tree-merge-reject-journal")[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 3))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.assertEqual(self.call(18, 6, write_set, 4), (0, 1))
+        indexes, replacements = self.buffer(32), self.buffer(3 * PAGE_SIZE)
+        self.write(replacements, header(123, 4))
+        self.assertEqual(self.call(19, 10, write_set, 4, root, leaf, replacements), (0, 5))
+        journal = self.open_journal("tree-merge-resize-temp")
+        self.assertEqual(self.commit_resized_tree(write_set, journal, 2403, scratch, indexes, replacements, 4,
+                                                  root, leaf, "tree-merge-resize-temp",
+                                                  "tree-merge-resize-journal"), (0, 2))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, database)[0], 0)
+        path = self.root / f"tree-{self._testMethodName}"
+        open_file = self.runtimes[6].gubid_lib_6_fn_1
+        open_file.argtypes = [Value, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64)]
+        open_file.restype = ctypes.c_int64
+        reopened = ctypes.c_int64()
+        self.assertEqual(open_file(value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+        self.assertEqual(self.call(6, 8, reopened.value, 2)[0], 0)
+        error, cache = self.call(11, 1, reopened.value, 1, 123, scratch)
+        self.assertEqual(error, 0)
+        _, write_set = self.call(18, 1, cache, 2)
+        self.assertEqual(self.call(19, 1, write_set, root, leaf), (0, 5))
+        self.assertEqual(self.call(19, 3, write_set, 2, root, leaf, destination, 0), (0, 6))
+        self.assertEqual(self.contents(destination, 6), b"staged")
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
 
     @unittest.skipUnless(os.name == "nt", "Windows fail-closed behavior")
     def test_nonempty_commit_fails_closed_on_windows(self):
