@@ -153,6 +153,9 @@
   Library 42 validates references and non-NULL export uniqueness over locked
   staged stores. Enforcement on mutation and atomic graph-wide writes remain
   unfinished.
+- Experimental source library 43 validates shared allocation and page
+  ownership across caller-supplied tree roots in one staged view. Root
+  persistence, multi-tree mutations and graph transactions remain unfinished.
 - Experimental source library 31 validates node and edge records and their
   staged endpoint references and containment cycles across two caller-locked
   stores; it does not provide a shared graph transaction.

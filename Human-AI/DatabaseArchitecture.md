@@ -85,11 +85,35 @@ Library 39 encodes public-export and library-import bindings.
 Libraries 40 and 41 store them in separate restricted trees.
 Library 42 checks binding references and export external-ID uniqueness across
 caller-locked stores.
+Library 43 checks shared page ownership across multiple staged trees.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
 replacement of the current code database. The layout and algorithms below are
 proposals, not an established file-format specification.
+
+## Experimental shared multi-tree verifier
+
+Source library 43 operation 1 validates several tagged-value trees in one
+write set with a shared allocation bitmap. Build it with libraries 9, 11,
+13, 14, 18, 23 and 25. Arguments are `(write set, root list, root page,
+leaf page, overflow page, ownership, bitmap page ID, bitmap work)`. The root
+list is a nonempty exact array of strictly increasing little-endian positive
+page IDs. Work pages are 4096 bytes; ownership is exactly one byte per
+physical page. All handles including cache and root list must be distinct.
+The caller supplies the complete root list, holds the database lock and keeps
+the view stable. The result is the total number of checked keys.
+
+The verifier reserves the header, bitmap, free pages and all roots; claims
+all leaves across trees before following any overflow chains; validates
+routing bounds and value envelopes; rejects shared ownership and unowned
+pages; and verifies overflow-chain lengths. It does not derive or persist
+the root list, distinguish logical tables, check records or references,
+allocate pages, stage tree mutations, commit, or validate growth/shrink.
+Buffers may change on failure, but the write set does not. This is a
+foundation for shared transactions, not a transaction manager or migration
+path. It repeatedly scans bitmap bits and tree pages and has not been
+performance-qualified.
 
 ## Experimental binding record codecs
 

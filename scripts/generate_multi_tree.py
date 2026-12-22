@@ -1,0 +1,203 @@
+"""Generate a verifier for multiple tagged trees sharing one allocation map."""
+
+from gubid.spec import BUILTINS, NodeKind as K
+from scripts.generate_allocation_bitmap import HEADER as BITMAP_HEADER
+from scripts.generate_page_io import Graph, PAGE_SIZE, print_document
+from scripts.generate_routing_page import ENTRY, HEADER as ROUTING_HEADER
+
+
+def build():
+    g = Graph()
+    g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["scoped_cleanup"])
+    for name in ("scoped_body_argument", "scoped_finally_argument"):
+        g.node(K.ARGUMENT_DEFINITION, node_id=BUILTINS[name])
+    for operation in (10, 17):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call positioned-buffer operation {operation}.")
+        prototype, definitions = g.prototype(("int64",), "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 6,
+                          "external_id": operation, "source": 1, "bundle_version": 7})
+        g.native[(6, operation)] = function, definitions
+    imports = {}
+    for library, operations in (
+        (9, ((14, 2),)), (11, ((6, 1),)), (13, ((1, 1), (3, 2), (4, 4), (7, 2))),
+        (14, ((2, 1),)), (18, ((4, 3), (9, 1))), (23, ((3, 1), (10, 4))), (25, ((2, 1),)),
+    ):
+        for operation, count in operations:
+            function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
+            prototype, definitions = g.prototype(("int64",) * count, "int64")
+            g.edge(function, prototype, 1, 0)
+            g.imports.append({"local_node_id": function, "library_id": library,
+                              "external_id": operation, "source": 0, "bundle_version": None})
+            imports[(library, operation)] = function, definitions
+
+    def c(number):
+        return g.constant(number)
+
+    def v(variable):
+        return g.local_value(variable)
+
+    def a(args, position):
+        return g.argument_value(args[position])
+
+    def op(name, left, right):
+        return g.binary(name, left, right)
+
+    def eq(left, right):
+        return op("equal", left, right)
+
+    def le(left, right):
+        return eq(op("less", right, left), c(0))
+
+    def call(library, operation, *values):
+        function, definitions = imports[(library, operation)]
+        return g.call(function, definitions, values)
+
+    def entry(index):
+        return op("add", c(ROUTING_HEADER), op("multiply", index, c(ENTRY)))
+
+    class Steps:
+        def __init__(self, block):
+            self.block, self.position = block, 0
+
+        def edge(self, expression):
+            g.edge(self.block, expression, 1, self.position)
+            self.position += 1
+
+        def declare(self, expression, intention):
+            result = g.declare(self.block, self.position, expression, intention)
+            self.position += 1
+            return result
+
+        def require(self, condition, state, exception):
+            yes, no = g.node(K.BLOCK), g.node(K.BLOCK)
+            g.edge(no, g.assign(state, g.fail(exception)), 1, 0)
+            self.edge(g.branch(condition, yes, no))
+
+        def branch(self, condition):
+            yes, no = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            self.edge(g.branch(condition, yes.block, no.block))
+            return yes, no
+
+        def loop(self, condition):
+            body = Steps(g.node(K.BLOCK))
+            self.edge(g.loop(condition, body.block))
+            return body
+
+    def verify(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the shared staged view and isolated buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        pages = s.declare(call(11, 6, v(cache)), "Count physical pages.")
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in (1, 2, 3, 4, 5, 7)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(eq(eq(first, second), c(0)), state, "bounds_exception")
+        for i in (2, 3, 4, 7):
+            s.require(eq(g.native_call(6, 11, a(args, i)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 5)), v(pages)), state, "bounds_exception")
+        roots_size = s.declare(g.native_call(6, 11, a(args, 1)), "Measure the root list.")
+        s.require(op("less", c(0), v(roots_size)), state, "bounds_exception")
+        s.require(eq(op("remainder", v(roots_size), c(8)), c(0)), state, "bounds_exception")
+        root_count = s.declare(op("divide", v(roots_size), c(8)), "Count root page IDs.")
+        s.require(op("less", v(root_count), v(pages)), state, "bounds_exception")
+        s.require(le(c(2), a(args, 6)), state, "bounds_exception")
+        s.require(op("less", a(args, 6), v(pages)), state, "bounds_exception")
+        s.edge(call(18, 4, a(args, 0), a(args, 6), a(args, 7)))
+        s.edge(call(25, 2, a(args, 7)))
+        base = s.declare(call(9, 14, a(args, 7), c(8)), "Read the bitmap range start.")
+        count = s.declare(call(9, 14, a(args, 7), c(16)), "Read the bitmap range length.")
+        s.require(le(v(base), v(pages)), state, "binary_format_exception")
+        s.require(le(v(count), op("subtract", v(pages), v(base))), state, "binary_format_exception")
+        s.edge(g.native_call(6, 14, a(args, 5), c(0), v(pages), c(0)))
+        s.edge(g.native_call(6, 13, a(args, 5), c(0), c(1)))
+        s.edge(g.native_call(6, 13, a(args, 5), a(args, 6), c(1)))
+        bit_index = s.declare(c(0), "Reserve free pages before claiming roots.")
+        bits = s.loop(op("less", v(bit_index), v(count)))
+        offset = op("add", c(BITMAP_HEADER), op("divide", v(bit_index), c(8)))
+        byte = bits.declare(g.native_call(6, 12, a(args, 7), offset), "Read the bitmap byte.")
+        power = bits.declare(c(1), "Select the bitmap bit.")
+        shift = bits.declare(c(0), "Compute the bit mask.")
+        shifts = bits.loop(op("less", v(shift), op("remainder", v(bit_index), c(8))))
+        shifts.edge(g.assign(power, op("multiply", v(power), c(2))))
+        shifts.edge(g.assign(shift, op("add", v(shift), c(1))))
+        bit = bits.declare(op("remainder", op("divide", v(byte), v(power)), c(2)), "Read allocation state.")
+        free, _ = bits.branch(eq(v(bit), c(0)))
+        page = free.declare(op("add", v(base), v(bit_index)), "Find a free page.")
+        free.require(eq(g.native_call(6, 12, a(args, 5), v(page)), c(0)), state, "binary_format_exception")
+        free.edge(g.native_call(6, 13, a(args, 5), v(page), c(1)))
+        bits.edge(g.assign(bit_index, op("add", v(bit_index), c(1))))
+
+        cursor = s.declare(c(0), "Reserve every root before scanning leaves.")
+        previous = s.declare(c(0), "Require strictly increasing root IDs.")
+        roots = s.loop(op("less", v(cursor), v(root_count)))
+        root_id = roots.declare(call(9, 14, a(args, 1), op("multiply", v(cursor), c(8))), "Read a root ID.")
+        roots.require(op("less", v(previous), v(root_id)), state, "binary_format_exception")
+        roots.require(op("less", v(root_id), v(pages)), state, "binary_format_exception")
+        roots.require(eq(g.native_call(6, 12, a(args, 5), v(root_id)), c(0)), state, "binary_format_exception")
+        roots.edge(g.native_call(6, 13, a(args, 5), v(root_id), c(1)))
+        roots.edge(g.assign(previous, v(root_id)))
+        roots.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+
+        s.edge(g.assign(cursor, c(0)))
+        roots = s.loop(op("less", v(cursor), v(root_count)))
+        root_id = roots.declare(call(9, 14, a(args, 1), op("multiply", v(cursor), c(8))), "Load a root.")
+        roots.edge(call(18, 4, a(args, 0), v(root_id), a(args, 2)))
+        routes = roots.declare(call(14, 2, a(args, 2)), "Validate its routing page.")
+        index = roots.declare(c(0), "Claim each routed leaf before overflow traversal.")
+        leaves = roots.loop(op("less", v(index), v(routes)))
+        leaf_id = leaves.declare(call(9, 14, a(args, 2), op("add", entry(v(index)), c(8))), "Read a leaf ID.")
+        leaves.require(op("less", c(0), v(leaf_id)), state, "binary_format_exception")
+        leaves.require(op("less", v(leaf_id), v(pages)), state, "binary_format_exception")
+        leaves.require(eq(g.native_call(6, 12, a(args, 5), v(leaf_id)), c(0)), state, "binary_format_exception")
+        leaves.edge(g.native_call(6, 13, a(args, 5), v(leaf_id), c(1)))
+        leaves.edge(g.assign(index, op("add", v(index), c(1))))
+        roots.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+
+        total = s.declare(c(0), "Count all checked keys across all roots.")
+        s.edge(g.assign(cursor, c(0)))
+        roots = s.loop(op("less", v(cursor), v(root_count)))
+        root_id = roots.declare(call(9, 14, a(args, 1), op("multiply", v(cursor), c(8))), "Load a root.")
+        roots.edge(call(18, 4, a(args, 0), v(root_id), a(args, 2)))
+        routes = roots.declare(call(14, 2, a(args, 2)), "Validate its routing page.")
+        lower = roots.declare(c(0), "Track the exclusive lower bound.")
+        index = roots.declare(c(0), "Visit each leaf.")
+        leaves = roots.loop(op("less", v(index), v(routes)))
+        upper = leaves.declare(call(9, 14, a(args, 2), entry(v(index))), "Read the inclusive upper bound.")
+        leaf_id = leaves.declare(call(9, 14, a(args, 2), op("add", entry(v(index)), c(8))), "Read a leaf ID.")
+        leaves.edge(call(18, 4, a(args, 0), v(leaf_id), a(args, 3)))
+        leaves.edge(call(13, 1, a(args, 3)))
+        key = leaves.declare(call(13, 7, a(args, 3), c(0)), "Find the first key.")
+        records = leaves.loop(op("less", c(0), v(key)))
+        records.require(op("less", v(lower), v(key)), state, "binary_format_exception")
+        records.require(le(v(key), v(upper)), state, "binary_format_exception")
+        length = records.declare(call(13, 3, a(args, 3), v(key)), "Measure the value envelope.")
+        envelope = records.declare(g.native_call(6, 10, v(length)), "Allocate the envelope.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(call(13, 4, a(args, 3), v(key), v(envelope), c(0)))
+        kind = body.declare(call(23, 3, v(envelope)), "Validate the tagged value.")
+        external, _ = body.branch(eq(v(kind), c(1)))
+        external.edge(call(23, 10, v(envelope), a(args, 0), a(args, 4), a(args, 5)))
+        cleanup.edge(g.native_call(6, 17, v(envelope)))
+        records.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (body.block, cleanup.block)))
+        records.edge(g.assign(total, op("add", v(total), c(1))))
+        records.edge(g.assign(key, call(13, 7, a(args, 3), v(key))))
+        leaves.edge(g.assign(lower, v(upper)))
+        leaves.edge(g.assign(index, op("add", v(index), c(1))))
+        roots.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        cursor = s.declare(c(0), "Reject allocated pages not owned by any tree.")
+        owned = s.loop(op("less", v(cursor), v(pages)))
+        owned.require(eq(g.native_call(6, 12, a(args, 5), v(cursor)), c(1)), state, "binary_format_exception")
+        owned.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        return v(total), s.position
+
+    g.function(1, ("int64",) * 8, "int64", "Validate shared allocation across multiple staged trees.", verify)
+    document = g.document()
+    document["metadata"][0]["library_id"] = 43
+    return document
+
+
+if __name__ == "__main__":
+    print_document(build())

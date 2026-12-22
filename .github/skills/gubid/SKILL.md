@@ -249,6 +249,9 @@ Library 39 provides provisional export/import codecs; libraries 40 and 41
 store bindings in separate restricted trees without reference checks or
 export uniqueness enforcement. Library 42 checks both across stable locked
 views but does not enforce them during later edits.
+Library 43 validates allocation and unique ownership across multiple
+caller-supplied roots in one staged view; it does not persist roots, mutate
+trees or provide transactions.
 Library 31 validates edge endpoints against a separately locked node store;
 its second operation also rejects containment cycles using a caller workspace.
 It does not provide a shared transaction or semantic validation.
