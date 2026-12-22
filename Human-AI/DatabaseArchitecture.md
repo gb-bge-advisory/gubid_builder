@@ -380,6 +380,10 @@ by itself prove durability or establish safe concurrent access. Linux tests
 cover inline edits, staged overflow, appended leaves and overflow, journaled growth, range
 violations, malformed values, shared, leaf-referenced and unowned pages, plus
 Windows cross-compilation; native Windows execution remains pending.
+An additional deterministic reference-model test commits repeated inline
+inserts and deletes with an overflow value, exercises growth and shrinkage,
+and verifies the final values after reopening on POSIX. It is not a
+power-loss or concurrency test.
 
 Linux tests cover
 boundaries, noncontiguous chains, cycles, corruption and Windows

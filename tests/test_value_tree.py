@@ -1157,6 +1157,123 @@ class ValueTreeTests(unittest.TestCase):
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
+    @unittest.skipIf(os.name == "nt", "Windows journal publication is unsupported")
+    def test_randomized_tagged_edits_commit_and_reopen(self):
+        rng = random.Random(27024)
+        routing, leaf, scratch = self.buffer(), self.buffer(), self.buffer()
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        name = "value-tree-random-edits"
+        database, cache = self.open_chain(name, [self.contents(routing), self.contents(leaf)])
+        root, leaf, overflow, left, right, tail, owner_info, auxiliary, work, envelope = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(),
+            self.buffer(), self.buffer(24), self.buffer(), self.buffer(), self.buffer(HEADER))
+        model = {}
+        keys = list(range(1, 26))
+        rng.shuffle(keys)
+        actions = [("overflow", 50)] + [("put", key) for key in keys]
+        rng.shuffle(keys)
+        actions += [("delete", key) for key in keys[:20]]
+        growths = shrinks = 0
+        for step, (action, key) in enumerate(actions):
+            with self.subTest(step=step, action=action, key=key):
+                _, old_count = self.call(11, 6, cache)
+                _, write_set = self.call(18, 1, cache, 8)
+                ownership = self.buffer(old_count)
+                appended = b""
+                new_count = old_count
+                if action == "overflow":
+                    data = bytes(range(250)) * 20
+                    source, images = self.buffer(len(data)), self.buffer(2 * PAGE_SIZE)
+                    self.write(source, data)
+                    error, delta = self.call(24, 20, write_set, key, source, 0, len(data), root, leaf, overflow,
+                                             ownership, left, right, scratch, envelope, images)
+                    self.assertEqual(error, 0)
+                    self.assertIn(delta, (2, 3))
+                    appended = (self.contents(right) if delta == 3 else b"") + self.contents(images, 2 * PAGE_SIZE)
+                    new_count += delta
+                    model[key] = data
+                elif action == "put":
+                    data = bytes([key]) * 300
+                    source, encoded = self.buffer(len(data)), self.buffer(HEADER + len(data))
+                    self.write(source, data)
+                    error, appended_page = self.call(24, 18, write_set, key, source, 0, len(data), root, leaf,
+                                                     overflow, ownership, left, right, scratch, encoded)
+                    self.assertEqual(error, 0)
+                    if appended_page:
+                        self.assertEqual(appended_page, old_count)
+                        new_count += 1
+                        appended = self.contents(right)
+                    model[key] = data
+                else:
+                    error, outcome = self.call(24, 27, write_set, key, root, leaf, right, overflow, ownership,
+                                               left, tail, owner_info, auxiliary, work, envelope)
+                    self.assertEqual(error, 0)
+                    self.assertGreater(outcome, 0)
+                    if outcome > 1:
+                        new_count = outcome
+                    del model[key]
+                _, staged = self.call(18, 3, write_set)
+                growths += new_count > old_count
+                shrinks += new_count < old_count
+                journal_name = f"{name}-temp-{step}"
+                journal = self.open_journal(journal_name)
+                result = ctypes.c_int64(-1)
+                if new_count == old_count:
+                    indexes, replacements = self.buffer(8 * staged), self.buffer(PAGE_SIZE * staged)
+                    commit = self.loaded[24].gubid_lib_24_fn_5
+                    commit.argtypes = [ctypes.c_int64] * 10 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+                    commit.restype = ctypes.c_int64
+                    error = commit(write_set, journal, 3000 + step, scratch, indexes, replacements, root, leaf,
+                                   overflow, ownership, value(str(self.root).encode()), value(name.encode()),
+                                   value(journal_name.encode()), value(f"{name}-journal".encode()), ctypes.byref(result))
+                else:
+                    growing = new_count > old_count
+                    journal_entries = 1 + staged + (0 if growing else old_count - new_count)
+                    replacement_pages = 1 + staged + (new_count - old_count if growing else 0)
+                    indexes, replacements = self.buffer(8 * journal_entries), self.buffer(PAGE_SIZE * replacement_pages)
+                    self.write(replacements, header(123, new_count))
+                    if growing:
+                        self.write(replacements, appended, (1 + staged) * PAGE_SIZE)
+                    validation_ownership = self.buffer(new_count) if growing else ownership
+                    commit = self.loaded[24].gubid_lib_24_fn_3 if growing else self.loaded[24].gubid_lib_24_fn_11
+                    commit.argtypes = [ctypes.c_int64] * 11 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+                    commit.restype = ctypes.c_int64
+                    error = commit(write_set, journal, 3000 + step, scratch, indexes, replacements, new_count,
+                                   root, leaf, overflow, validation_ownership, value(str(self.root).encode()),
+                                   value(name.encode()), value(journal_name.encode()),
+                                   value(f"{name}-journal".encode()), ctypes.byref(result))
+                self.assertEqual(error, 0)
+                self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                self.assertEqual(self.call(6, 2, journal)[0], 0)
+                self.assertEqual(self.call(11, 6, cache), (0, new_count))
+                _, check_set = self.call(18, 1, cache, 1)
+                check_ownership = self.buffer(new_count)
+                self.assertEqual(self.call(24, 1, check_set, root, leaf, overflow, check_ownership), (0, len(model)))
+                for existing, expected in model.items():
+                    self.assertEqual(self.call(24, 6, check_set, existing, root, leaf, overflow, check_ownership),
+                                     (0, len(expected)))
+                self.assertEqual(self.call(18, 2, check_set), (0, 0))
+        self.assertGreater(growths, 1)
+        self.assertGreater(shrinks, 0)
+        self.close_chain(database, cache)
+        handle = ctypes.c_int64()
+        self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+            value(str(self.root / name).encode()), 1, ctypes.byref(handle)), 0)
+        database = handle.value
+        self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+        error, cache = self.call(11, 1, database, 1, 123, scratch)
+        self.assertEqual(error, 0)
+        _, check_set = self.call(18, 1, cache, 1)
+        _, pages = self.call(11, 6, cache)
+        ownership, destination = self.buffer(pages), self.buffer(5000)
+        for key, expected in model.items():
+            self.assertEqual(self.call(24, 7, check_set, key, root, leaf, overflow, ownership, destination, 0),
+                             (0, len(expected)))
+            self.assertEqual(self.contents(destination, len(expected)), expected)
+        self.assertEqual(self.call(18, 2, check_set), (0, 0))
+        self.close_chain(database, cache)
+
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
     def test_cross_compiles_for_windows(self):
         manifests = {}
