@@ -103,6 +103,10 @@
   next/floor lookups validate the tree and scan all staged leaves.
   General allocation, scalable reclamation
   and general overflow-value replacement remain open.
+- Experimental source library 25 implements validated single-page allocation
+  bitmaps, initializing every page as allocated and supporting explicit
+  release, claim and lowest-free allocation. It is not integrated into a
+  pager or tree; transactional ownership and reclamation remain open.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.

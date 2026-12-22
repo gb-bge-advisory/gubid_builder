@@ -62,6 +62,8 @@ Library 22 plans contiguous appended overflow-page images.
 Library 23 provides provisional tagged inline and overflow value envelopes.
 Library 24 verifies a restricted fixed-root tree with uniquely owned overflow
 values.
+Library 25 provides a standalone in-memory allocation-bitmap page; it is not
+integrated with any tree or pager.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -110,6 +112,37 @@ overflow, checksum algorithm, collation, key encoding and format upgrades by
 prototype measurements and compatibility tests before stabilizing the format.
 The provided LEB128/ZigZag utilities are general-purpose; they do not choose
 the eventual database format.
+
+## Experimental allocation bitmap pages
+
+Source library 25 uses library 9 and bundle 7 positioned buffers. Import with
+`gubid stdlib-source DB 25` and build with the page-library manifest. Each
+4096-byte page has magic `GUBIDA01`, little-endian first managed page at byte
+8, range length at byte 16, free count at byte 24, 4060 bitmap bytes at byte
+32 and the library 9 checksum in the last four bytes. Bits are low-to-high:
+one means allocated, zero means free. A page covers 1 to 32480 consecutive
+page IDs beginning at 2 or above; padding bits are always allocated. The
+entire bitmap and free count are validated on each operation.
+
+| ID | Operation | Parameters | Result |
+| --- | --- | --- | --- |
+| 1 | initialize | bitmap, first page, range length | 0; all pages allocated |
+| 2 | validate | bitmap | free count |
+| 3 | claim | bitmap, page ID | 0; fails if already allocated |
+| 4 | release | bitmap, page ID | 0; fails if already free |
+| 5 | is free | bitmap, page ID | 1 if free, otherwise 0 |
+| 6 | allocate | bitmap | lowest free ID, or 0 if full |
+| 7 | capacity | none | 32480 |
+
+This is a **page codec, not a transactional allocator**. It does not know
+whether a page is live, belongs to another bitmap, is within the actual file,
+or contains allocator metadata. The caller must enforce unique ownership,
+protect reserved/metadata pages, keep ranges disjoint, hold the appropriate
+lock, and journal bitmap changes atomically with every allocation, release and
+reference update. Initialization reserves all pages deliberately; releasing
+one without proving it is unused can corrupt data. No existing tree accepts
+bitmap or free pages. The implementation scans the full bitmap for validation
+and linearly searches for a free bit; it has not been performance-qualified.
 
 ## Experimental overflow pages
 

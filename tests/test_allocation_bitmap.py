@@ -1,0 +1,119 @@
+import ctypes
+import json
+import random
+import unittest
+
+from gubid.build import build_library
+from gubid.stdlib import import_source
+from scripts.generate_allocation_bitmap import CAPACITY, build as generate
+from scripts.generate_page_io import MAX_PAGES, PAGE_SIZE
+import tests.test_two_level as base
+
+
+@unittest.skipUnless(base.CC and base.AR, "C compiler and archiver required")
+class AllocationBitmapTests(unittest.TestCase):
+    buffer = base.TwoLevelTests.buffer
+    call = base.TwoLevelTests.call
+    contents = base.TwoLevelTests.contents
+    tearDown = base.TwoLevelTests.tearDown
+
+    @classmethod
+    def setUpClass(cls):
+        base.TwoLevelTests.setUpClass.__func__(cls)
+        import_source(25, cls.root / "allocation-bitmap.sqlite")
+        cls.bitmap_manifests = {}
+        for linkage in ("static", "shared"):
+            _, _, artifact, manifest = build_library(
+                cls.root / "allocation-bitmap.sqlite", f"allocation-bitmap-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[cls.all_manifests[linkage]["page"]])
+            cls.bitmap_manifests[linkage] = manifest
+            if linkage == "shared":
+                cls.loaded[25] = ctypes.CDLL(str(artifact))
+
+    @classmethod
+    def tearDownClass(cls):
+        base.TwoLevelTests.tearDownClass.__func__(cls)
+
+    def test_allocation_and_boundaries(self):
+        document = json.loads((base.ROOT / "gubid/data/stdlib/allocation-bitmap.json").read_text(encoding="utf-8"))
+        self.assertEqual(document, generate())
+        self.assertEqual(json.loads(self.bitmap_manifests["shared"].read_text())["exports"], list(range(1, 8)))
+        page = self.buffer()
+        self.assertEqual(self.call(25, 7), (0, CAPACITY))
+        self.assertEqual(self.call(25, 1, page, 10, 10), (0, 0))
+        self.assertEqual(self.call(25, 2, page), (0, 0))
+        self.assertEqual(self.call(25, 6, page), (0, 0))
+        for page_id in (19, 10, 17):
+            self.assertEqual(self.call(25, 4, page, page_id), (0, 0))
+            self.assertEqual(self.call(25, 5, page, page_id), (0, 1))
+        self.assertEqual(self.call(25, 2, page), (0, 3))
+        self.assertEqual(self.call(25, 3, page, 17), (0, 0))
+        self.assertEqual(self.call(25, 6, page), (0, 10))
+        self.assertEqual(self.call(25, 6, page), (0, 19))
+        self.assertEqual(self.call(25, 6, page), (0, 0))
+        before = self.contents(page)
+        for operation, page_id in ((3, 10), (4, 9), (4, 20)):
+            self.assertNotEqual(self.call(25, operation, page, page_id)[0], 0)
+            self.assertEqual(self.contents(page), before)
+        self.assertEqual(self.call(25, 4, page, 17), (0, 0))
+        before = self.contents(page)
+        self.assertNotEqual(self.call(25, 4, page, 17)[0], 0)
+        self.assertEqual(self.contents(page), before)
+        for first, count in ((1, 1), (2, 0), (2, CAPACITY + 1), (MAX_PAGES - 1, 2)):
+            self.assertNotEqual(self.call(25, 1, page, first, count)[0], 0)
+            self.assertEqual(self.contents(page), before)
+        self.assertEqual(self.call(25, 1, page, MAX_PAGES - 1, 1), (0, 0))
+        self.assertEqual(self.call(25, 4, page, MAX_PAGES - 1), (0, 0))
+        self.assertEqual(self.call(25, 6, page), (0, MAX_PAGES - 1))
+        self.assertEqual(self.call(25, 1, page, 2, CAPACITY), (0, 0))
+        self.assertEqual(self.call(25, 4, page, CAPACITY + 1), (0, 0))
+        self.assertEqual(self.call(25, 6, page), (0, CAPACITY + 1))
+
+    def test_corruption_and_padding_are_rejected(self):
+        page = self.buffer()
+        self.assertEqual(self.call(25, 1, page, 2, 9), (0, 0))
+        self.assertEqual(self.call(6, 13, page, 32, 0), (0, 0))
+        self.assertEqual(self.call(25, 2, page)[0], 17)
+        self.assertEqual(self.call(9, 8, page), (0, 0))
+        self.assertEqual(self.call(25, 2, page)[0], 17)
+        self.assertEqual(self.call(25, 1, page, 2, 9), (0, 0))
+        self.assertEqual(self.call(6, 13, page, 33, 1), (0, 0))
+        self.assertEqual(self.call(9, 8, page), (0, 0))
+        self.assertEqual(self.call(25, 2, page)[0], 17)
+        self.assertEqual(self.call(25, 1, page, 2, 9), (0, 0))
+        self.assertEqual(self.call(9, 15, page, 8, 1), (0, 0))
+        self.assertEqual(self.call(9, 8, page), (0, 0))
+        self.assertEqual(self.call(25, 2, page)[0], 17)
+        self.assertNotEqual(self.call(25, 2, self.buffer(PAGE_SIZE - 1))[0], 0)
+
+    def test_randomized_page_state_matches_reference(self):
+        page = self.buffer()
+        self.assertEqual(self.call(25, 1, page, 100, 24), (0, 0))
+        free = set()
+        randomizer = random.Random(1729)
+        for _ in range(60):
+            page_id = randomizer.randrange(100, 124)
+            if page_id in free:
+                self.assertEqual(self.call(25, 3, page, page_id), (0, 0))
+                free.remove(page_id)
+            else:
+                self.assertEqual(self.call(25, 4, page, page_id), (0, 0))
+                free.add(page_id)
+            self.assertEqual(self.call(25, 2, page), (0, len(free)))
+            if randomizer.randrange(4) == 0:
+                expected = min(free) if free else 0
+                self.assertEqual(self.call(25, 6, page), (0, expected))
+                free.discard(expected)
+        for page_id in range(100, 124):
+            self.assertEqual(self.call(25, 5, page, page_id), (0, int(page_id in free)))
+
+    @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
+    def test_cross_compiles_for_windows(self):
+        _, _, _, page_manifest = build_library(
+            self.root / "page.sqlite", "bitmap-page-windows", cc=base.MINGW, ar=base.MINGW_AR,
+            output_root=self.root / "windows-build", linkage="static")
+        _, _, artifact, _ = build_library(
+            self.root / "allocation-bitmap.sqlite", "bitmap-windows", cc=base.MINGW, ar=base.MINGW_AR,
+            output_root=self.root / "windows-build", linkage="static", libraries=[page_manifest])
+        self.assertTrue(artifact.exists())

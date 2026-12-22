@@ -1,0 +1,205 @@
+"""Generate experimental checksummed allocation-bitmap pages."""
+
+from gubid.spec import NodeKind as K
+from scripts.generate_page_io import Graph, MAX_PAGES, PAGE_SIZE, print_document
+
+
+MAGIC = b"GUBIDA01"
+HEADER = 32
+CAPACITY = (PAGE_SIZE - HEADER - 4) * 8
+
+
+def build():
+    g = Graph()
+    imports = {}
+    for operation, count in ((8, 1), (9, 1), (14, 2), (15, 3)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call page-library operation {operation}.")
+        prototype, definitions = g.prototype(("int64",) * count, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 9,
+                          "external_id": operation, "source": 0, "bundle_version": None})
+        imports[operation] = function, definitions
+
+    def c(number):
+        return g.constant(number)
+
+    def v(variable):
+        return g.local_value(variable)
+
+    def a(args, position):
+        return g.argument_value(args[position])
+
+    def op(name, left, right):
+        return g.binary(name, left, right)
+
+    def eq(left, right):
+        return op("equal", left, right)
+
+    def le(left, right):
+        return eq(op("less", right, left), c(0))
+
+    def call(operation, *values):
+        function, definitions = imports[operation]
+        return g.call(function, definitions, values)
+
+    class Steps:
+        def __init__(self, block):
+            self.block, self.position = block, 0
+
+        def edge(self, expression):
+            g.edge(self.block, expression, 1, self.position)
+            self.position += 1
+
+        def declare(self, expression, intention):
+            result = g.declare(self.block, self.position, expression, intention)
+            self.position += 1
+            return result
+
+        def require(self, condition, state, exception):
+            valid, invalid = g.node(K.BLOCK), g.node(K.BLOCK)
+            g.edge(invalid, g.assign(state, g.fail(exception)), 1, 0)
+            self.edge(g.branch(condition, valid, invalid))
+
+        def branch(self, condition):
+            yes, no = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            self.edge(g.branch(condition, yes.block, no.block))
+            return yes, no
+
+        def loop(self, condition):
+            body = Steps(g.node(K.BLOCK))
+            self.edge(g.loop(condition, body.block))
+            return body
+
+    def validate(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Reject malformed allocation maps.")
+        s.require(eq(g.native_call(6, 11, a(args, 0)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.edge(call(9, a(args, 0)))
+        for index, byte in enumerate(MAGIC):
+            s.require(eq(g.native_call(6, 12, a(args, 0), c(index)), c(byte)),
+                      state, "binary_format_exception")
+        base = s.declare(call(14, a(args, 0), c(8)), "Read the first managed page.")
+        count = s.declare(call(14, a(args, 0), c(16)), "Read the managed page count.")
+        available = s.declare(call(14, a(args, 0), c(24)), "Read the stored free count.")
+        s.require(le(c(2), v(base)), state, "binary_format_exception")
+        s.require(op("less", v(base), c(MAX_PAGES)), state, "binary_format_exception")
+        s.require(op("less", c(0), v(count)), state, "binary_format_exception")
+        s.require(le(v(count), c(CAPACITY)), state, "binary_format_exception")
+        s.require(le(v(count), op("subtract", c(MAX_PAGES), v(base))), state, "binary_format_exception")
+        s.require(le(v(available), v(count)), state, "binary_format_exception")
+        position = s.declare(c(0), "Inspect every bit including padding.")
+        free = s.declare(c(0), "Count free managed pages.")
+        scan = s.loop(op("less", v(position), c(CAPACITY)))
+        byte_offset = op("add", c(HEADER), op("divide", v(position), c(8)))
+        byte = scan.declare(g.native_call(6, 12, a(args, 0), byte_offset), "Read the bitmap byte.")
+        power = scan.declare(c(1), "Select the bit within the byte.")
+        bit_index = scan.declare(c(0), "Build a power of two.")
+        shift = scan.loop(op("less", v(bit_index), op("remainder", v(position), c(8))))
+        shift.edge(g.assign(power, op("multiply", v(power), c(2))))
+        shift.edge(g.assign(bit_index, op("add", v(bit_index), c(1))))
+        bit = scan.declare(op("remainder", op("divide", v(byte), v(power)), c(2)), "Read the selected bit.")
+        managed, padding = scan.branch(op("less", v(position), v(count)))
+        unused, _ = managed.branch(eq(v(bit), c(0)))
+        unused.edge(g.assign(free, op("add", v(free), c(1))))
+        padding.require(eq(v(bit), c(1)), state, "binary_format_exception")
+        scan.edge(g.assign(position, op("add", v(position), c(1))))
+        s.require(eq(v(free), v(available)), state, "binary_format_exception")
+        return v(free), s.position
+
+    validate_fn, validate_args = g.function(
+        2, ("int64",), "int64", "Validate an allocation bitmap and return the free-page count.", validate)
+
+    def initialize(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Validate the range before touching the page.")
+        s.require(eq(g.native_call(6, 11, a(args, 0)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.require(le(c(2), a(args, 1)), state, "numeric_range_exception")
+        s.require(op("less", a(args, 1), c(MAX_PAGES)), state, "numeric_range_exception")
+        s.require(op("less", c(0), a(args, 2)), state, "numeric_range_exception")
+        s.require(le(a(args, 2), c(CAPACITY)), state, "numeric_range_exception")
+        s.require(le(a(args, 2), op("subtract", c(MAX_PAGES), a(args, 1))), state, "numeric_range_exception")
+        s.edge(g.native_call(6, 14, a(args, 0), c(0), c(PAGE_SIZE), c(255)))
+        for index, byte in enumerate(MAGIC):
+            s.edge(g.native_call(6, 13, a(args, 0), c(index), c(byte)))
+        s.edge(call(15, a(args, 0), c(8), a(args, 1)))
+        s.edge(call(15, a(args, 0), c(16), a(args, 2)))
+        s.edge(call(15, a(args, 0), c(24), c(0)))
+        return call(8, a(args, 0)), s.position
+
+    g.function(1, ("int64",) * 3, "int64", "Initialize a range with every page marked allocated.", initialize)
+
+    def bit_position(s, args, state):
+        base = s.declare(call(14, a(args, 0), c(8)), "Read the range start.")
+        count = s.declare(call(14, a(args, 0), c(16)), "Read the range length.")
+        s.require(le(v(base), a(args, 1)), state, "bounds_exception")
+        index = s.declare(op("subtract", a(args, 1), v(base)), "Find the page in the range.")
+        s.require(op("less", v(index), v(count)), state, "bounds_exception")
+        return v(index)
+
+    def inspect_bit(s, page, index):
+        offset = s.declare(op("add", c(HEADER), op("divide", index, c(8))), "Locate the bitmap byte.")
+        byte = s.declare(g.native_call(6, 12, page, v(offset)), "Read the bitmap byte.")
+        power = s.declare(c(1), "Select the bit.")
+        shift = s.declare(c(0), "Compute the bit mask.")
+        loop = s.loop(op("less", v(shift), op("remainder", index, c(8))))
+        loop.edge(g.assign(power, op("multiply", v(power), c(2))))
+        loop.edge(g.assign(shift, op("add", v(shift), c(1))))
+        bit = s.declare(op("remainder", op("divide", v(byte), v(power)), c(2)), "Read allocation state.")
+        return offset, byte, power, bit
+
+    def update(block, args, release):
+        s = Steps(block)
+        free = s.declare(g.call(validate_fn, validate_args, (a(args, 0),)), "Validate the bitmap.")
+        index = bit_position(s, args, free)
+        offset, byte, power, bit = inspect_bit(s, a(args, 0), index)
+        s.require(eq(v(bit), c(1 if release else 0)), free, "bounds_exception")
+        new_byte = op("subtract" if release else "add", v(byte), v(power))
+        new_free = op("add" if release else "subtract", v(free), c(1))
+        s.edge(g.native_call(6, 13, a(args, 0), v(offset), new_byte))
+        s.edge(call(15, a(args, 0), c(24), new_free))
+        return call(8, a(args, 0)), s.position
+
+    g.function(3, ("int64",) * 2, "int64", "Claim a free page in the range.",
+               lambda block, args: update(block, args, False))
+    g.function(4, ("int64",) * 2, "int64", "Release an allocated page in the range.",
+               lambda block, args: update(block, args, True))
+
+    def is_free(block, args):
+        s = Steps(block)
+        state = s.declare(g.call(validate_fn, validate_args, (a(args, 0),)), "Validate the bitmap.")
+        index = bit_position(s, args, state)
+        _, _, _, bit = inspect_bit(s, a(args, 0), index)
+        return eq(v(bit), c(0)), s.position
+
+    g.function(5, ("int64",) * 2, "int64", "Return whether a managed page is free.", is_free)
+
+    def allocate(block, args):
+        s = Steps(block)
+        free = s.declare(g.call(validate_fn, validate_args, (a(args, 0),)), "Validate the bitmap.")
+        result = s.declare(c(0), "Return zero when the bitmap is full.")
+        has_free, _ = s.branch(op("less", c(0), v(free)))
+        count = has_free.declare(call(14, a(args, 0), c(16)), "Read the range length.")
+        base = has_free.declare(call(14, a(args, 0), c(8)), "Read the range start.")
+        index = has_free.declare(c(0), "Find the first free page.")
+        searching = has_free.declare(c(1), "Stop when a free bit is found.")
+        loop = has_free.loop(eq(v(searching), c(1)))
+        loop.require(op("less", v(index), v(count)), free, "binary_format_exception")
+        offset, byte, power, bit = inspect_bit(loop, a(args, 0), v(index))
+        found, next_bit = loop.branch(eq(v(bit), c(0)))
+        found.edge(g.native_call(6, 13, a(args, 0), v(offset), op("add", v(byte), v(power))))
+        found.edge(call(15, a(args, 0), c(24), op("subtract", v(free), c(1))))
+        found.edge(call(8, a(args, 0)))
+        found.edge(g.assign(result, op("add", v(base), v(index))))
+        found.edge(g.assign(searching, c(0)))
+        next_bit.edge(g.assign(index, op("add", v(index), c(1))))
+        return v(result), s.position
+
+    g.function(6, ("int64",), "int64", "Claim the lowest free page, or return zero if none.", allocate)
+    g.function(7, (), "int64", "Return the bitmap page capacity.", lambda block, args: (c(CAPACITY), 0))
+    document = g.document()
+    document["metadata"][0]["library_id"] = 25
+    return document
+
+
+if __name__ == "__main__":
+    print_document(build())

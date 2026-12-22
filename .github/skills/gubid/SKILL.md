@@ -204,6 +204,9 @@ It can grow an existing overflow value by rewriting its chain and appending
 fragments, but cannot allocate free pages or perform all replacement forms.
 Its next/floor key lookups validate ownership and scan every leaf. It does
 not replace library 19's raw-value interface.
+Library 25 provides a standalone checked allocation bitmap, initially all
+allocated. It is not a transactional allocator and does not verify ownership,
+protect metadata pages or integrate free pages into existing trees.
 Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not
 overwrite earlier versions. Exceptions have types and hierarchies but no payloads;
