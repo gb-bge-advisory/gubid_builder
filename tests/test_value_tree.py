@@ -77,7 +77,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 28)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 29)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -1273,6 +1273,133 @@ class ValueTreeTests(unittest.TestCase):
             self.assertEqual(self.contents(destination, len(expected)), expected)
         self.assertEqual(self.call(18, 2, check_set), (0, 0))
         self.close_chain(database, cache)
+
+    def test_compact_delete_non_tail_overflow_chain(self):
+        routing, left, right, scratch, source, external, inline = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(),
+            self.buffer(HEADER), self.buffer(HEADER + 1))
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        self.assertEqual(self.call(14, 6, routing, 0, 50, 7), (0, 0))
+        self.assertEqual(self.call(13, 10, left), (0, 0))
+        self.assertEqual(self.call(13, 10, right), (0, 0))
+        for key, first in ((1, 3), (2, 4)):
+            self.assertEqual(self.call(23, 2, 2, first, external), (0, 0))
+            self.assertEqual(self.call(13, 5, left, key, external, 0, HEADER, scratch), (0, 1))
+        self.write(source, b"z")
+        self.assertEqual(self.call(23, 1, source, 0, 1, inline), (0, 0))
+        self.assertEqual(self.call(13, 5, right, 51, inline, 0, HEADER + 1, scratch), (0, 1))
+        database, cache = self.open_chain(
+            "value-tree-compact-delete", [self.contents(routing), self.contents(left),
+                                          self.fragment(5, b"a"), self.fragment(6, b"x"),
+                                          self.fragment(0, b"b"), self.fragment(0, b"r"),
+                                          self.contents(right)])
+        _, write_set = self.call(18, 1, cache, 4)
+        root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(8)
+        self.assertEqual(self.call(24, 28, write_set, 1, root, leaf, overflow, ownership, scratch)[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 0))
+        self.assertEqual(self.call(24, 6, write_set, 1, root, leaf, overflow, ownership), (0, 2))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        _, write_set = self.call(18, 1, cache, 5)
+        self.write(source, b"q")
+        self.assertEqual(self.call(20, 1, overflow, 6, source, 0, 1), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 4, overflow), (0, 1))
+        self.assertEqual(self.call(18, 4, write_set, 7, leaf), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 7, leaf), (0, 1))
+        self.assertEqual(self.call(24, 28, write_set, 1, root, leaf, overflow, ownership, scratch), (0, 6))
+        self.assertEqual(self.call(18, 3, write_set), (0, 5))
+        indexes, replacements = self.buffer(64), self.buffer(6 * PAGE_SIZE)
+        self.write(replacements, header(123, 6))
+        self.assertEqual(self.call(24, 10, write_set, 6, replacements, root, leaf, overflow, ownership), (0, 2))
+        journal = self.open_journal("value-tree-compact-delete-temp")
+        commit = self.loaded[24].gubid_lib_24_fn_11
+        commit.argtypes = [ctypes.c_int64] * 11 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        error = commit(write_set, journal, 2415, scratch, indexes, replacements, 6, root, leaf,
+                       overflow, ownership, value(str(self.root).encode()), value(b"value-tree-compact-delete"),
+                       value(b"value-tree-compact-delete-temp"), value(b"value-tree-compact-delete-journal"),
+                       ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if not error:
+            _, write_set = self.call(18, 1, cache, 1)
+            new_ownership, destination = self.buffer(6), self.buffer(2)
+            for key, expected in ((2, b"qr"), (51, b"z")):
+                self.assertEqual(self.call(24, 7, write_set, key, root, leaf, overflow, new_ownership,
+                                           destination, 0), (0, len(expected)))
+                self.assertEqual(self.contents(destination, len(expected)), expected)
+            self.assertEqual(self.call(24, 6, write_set, 1, root, leaf, overflow, new_ownership)[0], 16)
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_compact_delete_randomized_page_ownership(self):
+        rng = random.Random(282824)
+        values = {1: b"ab", 2: b"cde", 51: b"f"}
+        for iteration in range(6):
+            with self.subTest(iteration=iteration):
+                slots = list(range(2, 10))
+                rng.shuffle(slots)
+                leaf_ids, chains = slots[:2], {1: slots[2:4], 2: slots[4:7], 51: slots[7:8]}
+                routing, scratch, external = self.buffer(), self.buffer(), self.buffer(HEADER)
+                leaves = [self.buffer(), self.buffer()]
+                self.assertEqual(self.call(14, 1, routing, leaf_ids[0]), (0, 0))
+                self.assertEqual(self.call(14, 6, routing, 0, 50, leaf_ids[1]), (0, 0))
+                for leaf in leaves:
+                    self.assertEqual(self.call(13, 10, leaf), (0, 0))
+                images = {leaf_ids[index]: leaf for index, leaf in enumerate(leaves)}
+                for key, data in values.items():
+                    self.assertEqual(self.call(23, 2, len(data), chains[key][0], external), (0, 0))
+                    self.assertEqual(self.call(13, 5, leaves[0 if key < 50 else 1], key,
+                                               external, 0, HEADER, scratch), (0, 1))
+                page_bytes = {page: self.contents(buffer) for page, buffer in images.items()}
+                for key, pages in chains.items():
+                    for index, page in enumerate(pages):
+                        following = pages[index + 1] if index + 1 < len(pages) else 0
+                        page_bytes[page] = self.fragment(following, values[key][index:index + 1])
+                name = f"value-tree-compact-random-{iteration}"
+                database, cache = self.open_chain(
+                    name, [self.contents(routing), *(page_bytes[page] for page in range(2, 10))])
+                deleted = (1, 2, 51)[iteration % 3]
+                old_count, new_count = 10, 10 - len(chains[deleted])
+                _, write_set = self.call(18, 1, cache, new_count - 1)
+                root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(old_count)
+                for page in rng.sample(list(range(2, old_count)), 2):
+                    self.assertEqual(self.call(18, 4, write_set, page, overflow), (0, 0))
+                    self.assertEqual(self.call(18, 5, write_set, page, overflow), (0, 1))
+                self.assertEqual(self.call(24, 28, write_set, deleted, root, leaf, overflow, ownership, scratch),
+                                 (0, new_count))
+                staged = new_count - 1
+                self.assertEqual(self.call(18, 3, write_set), (0, staged))
+                indexes, replacements = self.buffer(8 * old_count), self.buffer(PAGE_SIZE * new_count)
+                self.write(replacements, header(123, new_count))
+                self.assertEqual(self.call(24, 10, write_set, new_count, replacements, root, leaf, overflow, ownership),
+                                 (0, 2))
+                journal = self.open_journal(f"{name}-temp")
+                commit = self.loaded[24].gubid_lib_24_fn_11
+                commit.argtypes = [ctypes.c_int64] * 11 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+                commit.restype = ctypes.c_int64
+                result = ctypes.c_int64(-1)
+                error = commit(write_set, journal, 2500 + iteration, scratch, indexes, replacements, new_count,
+                               root, leaf, overflow, ownership, value(str(self.root).encode()), value(name.encode()),
+                               value(f"{name}-temp".encode()), value(f"{name}-journal".encode()),
+                               ctypes.byref(result))
+                self.assertEqual(error, 12 if os.name == "nt" else 0)
+                self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                self.assertEqual(self.call(6, 2, journal)[0], 0)
+                if not error:
+                    _, write_set = self.call(18, 1, cache, 1)
+                    new_ownership, destination = self.buffer(new_count), self.buffer(3)
+                    for key, expected in values.items():
+                        if key == deleted:
+                            self.assertEqual(self.call(24, 6, write_set, key, root, leaf, overflow, new_ownership)[0],
+                                             16)
+                        else:
+                            self.assertEqual(self.call(24, 7, write_set, key, root, leaf, overflow, new_ownership,
+                                                       destination, 0), (0, len(expected)))
+                            self.assertEqual(self.contents(destination, len(expected)), expected)
+                    self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                self.close_chain(database, cache)
 
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
     def test_cross_compiles_for_windows(self):

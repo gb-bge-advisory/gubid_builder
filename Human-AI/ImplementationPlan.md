@@ -96,8 +96,9 @@
   insert split staging and merging with physical-tail leaf reclamation or
   relocation, including reference updates for a tail-overflow fragment and
   automatic relocation selection and atomic inline deletion with automatic
-  fitting-neighbor selection.
-  General allocation, arbitrary reclamation
+  fitting-neighbor selection. Arbitrary overflow deletion is supported by a
+  bounded whole-file compaction, not a free-list allocator.
+  General allocation, scalable reclamation
   and general overflow-value replacement remain open.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;

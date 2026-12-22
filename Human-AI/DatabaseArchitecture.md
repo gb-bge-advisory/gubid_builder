@@ -370,11 +370,23 @@ the left-route key. It returns zero if absent, one for an in-place inline
 deletion, or the reduced page count if it selects and stages a merge. It
 tries the right neighbor, then the left, based on compacted size; if neither
 fits it deletes in place. A selected merge uses operation 26 and can still
-fail on capacity or journal limits without changing the write set. Overflow
-deletion remains subject to operation 12's tail restriction.
+fail on capacity or journal limits without changing the write set. Operation
+27 itself rejects overflow deletion.
+Operation 28 takes the write set, key, root, leaf, overflow, ownership and
+scratch-page buffers. It validates the complete tree, deletes any uniquely
+owned overflow chain, and compacts retained pages by moving tail pages into
+the holes. It updates routing, envelope and overflow links and atomically
+stages the resulting images, returning the new page count. The caller must
+then prepare and commit shrinkage with operations 10 and 11. All handles
+must be distinct; failures leave the write set unchanged, though work buffers
+may change. This conservative implementation stages **every** retained
+non-header page and journals every original page: capacity must cover all
+retained pages and the original page count must fit the journal-entry limit.
+It uses memory proportional to the file size and is not a general free-list
+allocator. Operation 12 remains the cheaper restricted tail-only path.
 
 This verifier accepts neither free pages nor other trees in the same file. It
-does not allocate from free pages, reclaim arbitrary chains or automatically integrate
+does not allocate from free pages, efficiently reclaim arbitrary chains or automatically integrate
 with library 19. Raw legacy map values fail envelope validation. It does not
 by itself prove durability or establish safe concurrent access. Linux tests
 cover inline edits, staged overflow, appended leaves and overflow, journaled growth, range
