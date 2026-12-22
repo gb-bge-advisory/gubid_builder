@@ -250,9 +250,10 @@ library 45. Only put and read validate record contents.
 The catalog inherits fixed-leaf inline mutation and journal restrictions
 from library 45. A POSIX test stages records in all seven tables, commits
 them together and reads them after reopening. This is not a validated graph
-transaction: referential integrity, containment cycles, export uniqueness,
-indexes, allocation, splits, overflow mutation, migration, and native Windows
-journal publication remain unsupported. SQLite remains authoritative.
+transaction: it does not itself enforce referential integrity, containment
+cycles or export uniqueness. Indexes, allocation, splits, overflow mutation,
+migration, and native Windows journal publication remain unsupported.
+SQLite remains authoritative.
 
 ## Experimental shared catalog validation
 
@@ -267,13 +268,20 @@ source zero. Temporary record buffers are scoped and freed on failure.
 The write set is not modified; work buffers may change. The caller must
 hold the exclusive lock and keep the view unchanged during validation.
 
-The check repeatedly scans and validates trees, and compares export IDs
-quadratically; it is not performance-qualified. It does not check
-containment cycles, complete language semantics, reverse constant
-completeness, or guarantee validation remains true after later mutation.
-It is not integrated into a commit, and callers can bypass it. It inherits
-library 46's positive-edge-ID and fixed-leaf limitations and does not make
-the replacement database ready to use.
+Operation 2 takes the same arguments plus a distinct workspace of exactly
+17 bytes per node. It first performs operation 1, then rejects containment
+cycles by repeatedly removing zero-indegree nodes. Root edges and
+non-containment references do not contribute to the indegree. It returns
+the same record count. The workspace may change on failure; the write set
+does not.
+
+The checks repeatedly scan and validate trees, compare export IDs
+quadratically and scan edges for every removed node; they are not
+performance-qualified. They do not check complete language semantics,
+reverse constant completeness, or guarantee validation remains true after
+later mutation. They are not integrated into a commit, and callers can
+bypass them. They inherit library 46's positive-edge-ID and fixed-leaf
+limitations and do not make the replacement database ready to use.
 
 ## Experimental binding record codecs
 

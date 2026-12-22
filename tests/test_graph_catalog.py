@@ -59,7 +59,7 @@ class GraphCatalogTests(unittest.TestCase):
             _, _, validation_artifact, _ = build_library(
                 cls.root / "catalog-validation.sqlite", f"catalog-validation-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
-                libraries=[manifests[27], manifests[36], manifests[39],
+                libraries=[page, cls.write_manifests[linkage], manifests[27], manifests[36], manifests[39],
                            cls.directory_tree_manifests[linkage], catalog])
             if linkage == "shared":
                 cls.loaded[46] = ctypes.CDLL(str(artifact))
@@ -201,6 +201,9 @@ class GraphCatalogTests(unittest.TestCase):
         metadata, node, edge, integer, string, export, binding = (
             self.buffer(size) for size in (METADATA_SIZE, NODE_HEADER + 1, EDGE_SIZE, INTEGER_SIZE,
                                             TEXT_HEADER + 1, EXPORT_SIZE, IMPORT_SIZE))
+        self.assertEqual(self.call(36, 1, 0, 0, 0, 0, 0, 0, metadata), (0, 0))
+        put(1, 1, metadata)
+        self.assertEqual(self.call(47, 2, *common, *work_buffers, self.buffer(0)), (0, 1))
         self.assertEqual(self.call(36, 1, 1, 3, 0, 0, 0, 0, metadata), (0, 0))
         put(1, 1, metadata)
         for key, kind in ((1, K.INTEGER_CONSTANT), (2, K.TEXT_CONSTANT), (3, 1)):
@@ -262,5 +265,37 @@ class GraphCatalogTests(unittest.TestCase):
         self.assertEqual(self.call(32, 1, -1, integer), (0, 0))
         put(4, 1, integer)
         check(True, 10)
+        workspace = self.buffer(3 * 17)
+
+        def check_cycles(valid, expected=None, buffer=workspace):
+            before = self.contents(write_set, self.call(6, 11, write_set)[1])
+            error, count = self.call(47, 2, *common, *work_buffers, buffer)
+            self.assertEqual(error == 0, valid)
+            if expected is not None:
+                self.assertEqual(count, expected)
+            self.assertEqual(self.contents(write_set, len(before)), before)
+
+        check_cycles(True, 10)
+        check_cycles(False, buffer=self.buffer(50))
+        check_cycles(False, buffer=root)
+        for edge_id, source, target in ((2, 1, 2), (3, 2, 3)):
+            self.assertEqual(self.call(27, 6, edge_id, source, target, 1, 0, edge), (0, 0))
+            put(3, edge_id, edge)
+        check_cycles(True, 12)
+        self.assertEqual(self.call(27, 6, 4, 3, 1, 1, 0, edge), (0, 0))
+        put(3, 4, edge)
+        check(True, 13)
+        check_cycles(False)
+        self.assertEqual(self.call(27, 6, 4, 3, 1, 2, 0, edge), (0, 0))
+        put(3, 4, edge)
+        check_cycles(True, 13)
+        self.assertEqual(self.call(27, 6, 4, 3, 3, 1, 0, edge), (0, 0))
+        put(3, 4, edge)
+        check_cycles(False)
+        self.assertEqual(self.call(27, 6, 4, 1, 2, 1, 0, edge), (0, 0))
+        put(3, 4, edge)
+        check_cycles(True, 13)
+        delete(3, 4)
+        check_cycles(True, 12)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)

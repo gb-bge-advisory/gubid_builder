@@ -486,7 +486,8 @@ class NodeStoreTests(unittest.TestCase):
                  ("write-set", "graph-records", "constant-records", "metadata-records", "binding-records",
                   "directory-tree")),
                 ("catalog-validation", "catalog-validation",
-                 ("graph-records", "metadata-records", "binding-records", "directory-tree", "graph-catalog")),
+                 ("page", "write-set", "graph-records", "metadata-records", "binding-records",
+                  "directory-tree", "graph-catalog")),
         ):
             _, _, artifact, manifest = build_library(
                 self.root / f"{database}.sqlite", f"{name}-node-windows",
