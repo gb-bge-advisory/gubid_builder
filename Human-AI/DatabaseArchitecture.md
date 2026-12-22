@@ -71,6 +71,8 @@ Library 29 provides restricted insert/read/delete operations for node records
 in a dedicated bitmap-backed tree, not a complete graph store.
 Library 30 offers analogous operations for positive-ID edge records in a
 separate dedicated tree; the two stores do not share graph transactions.
+Library 31 checks node and edge records and endpoint references across two
+caller-locked stores; it does not make their commits atomic.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -169,6 +171,22 @@ them. Operation 9 validates every edge record and checks its ID against its
 key, with the same full-record allocation and repeated tree scans as the node
 store. Node and edge stores are not yet coordinated by one transaction and
 cannot replace SQLite or provide safe graph-wide edits or migration.
+
+## Experimental graph endpoint validation
+
+Source library 31 operation 1 accepts the seven store-validation arguments
+from library 29, then the seven from library 30, then a distinct 56-byte edge
+record work buffer. It validates every stored record and checks that every
+edge target and every nonzero source refers to a node in the supplied staged
+node view. Source zero is allowed for containment edges. It returns the edge
+count or raises an error and does not change either write set. All buffers,
+both write sets and their caches must be distinct.
+
+The caller must hold appropriate locks and keep both views stable throughout
+validation. This check is not a shared transaction or snapshot, does not
+detect containment cycles, validate metadata or constants, maintain indexes,
+or enforce references during later edits. It repeatedly scans and validates
+both stores and is not performance-qualified.
 
 ## Design and alternatives
 

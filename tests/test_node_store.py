@@ -5,6 +5,7 @@ import unittest
 
 from gubid.build import build_library
 from gubid.stdlib import import_source
+from scripts.generate_graph_validation import build as generate_validation
 from scripts.generate_graph_records import EDGE_SIZE, NODE_HEADER
 from scripts.generate_node_store import MAX_INLINE, build as generate
 from scripts.generate_page_io import PAGE_SIZE
@@ -29,7 +30,8 @@ class NodeStoreTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         tree.ValueTreeTests.setUpClass.__func__(cls)
-        for library, name in ((27, "graph-records"), (28, "utf8"), (29, "node-store"), (30, "edge-store")):
+        for library, name in ((27, "graph-records"), (28, "utf8"), (29, "node-store"),
+                              (30, "edge-store"), (31, "graph-validation")):
             import_source(library, cls.root / f"{name}.sqlite")
         cls.node_manifests = {}
         for linkage in ("static", "shared"):
@@ -52,10 +54,16 @@ class NodeStoreTests(unittest.TestCase):
                 libraries=[manifests["map"], manifests["routing"], cls.write_manifests[linkage],
                            cls.envelope_manifests[linkage], cls.value_tree_manifests[linkage], records])
             cls.node_manifests[f"edge-{linkage}"] = edge_manifest
+            _, _, graph_artifact, graph_manifest = build_library(
+                cls.root / "graph-validation.sqlite", f"graph-validation-{linkage}", cc=base.CC, ar=base.AR,
+                output_root=cls.root / "build", linkage=linkage,
+                libraries=[cls.write_manifests[linkage], records, manifest, edge_manifest])
+            cls.node_manifests[f"validation-{linkage}"] = graph_manifest
             if linkage == "shared":
                 cls.loaded[27] = ctypes.CDLL(str(records_artifact))
                 cls.loaded[29] = ctypes.CDLL(str(artifact))
                 cls.loaded[30] = ctypes.CDLL(str(edge_artifact))
+                cls.loaded[31] = ctypes.CDLL(str(graph_artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -346,6 +354,64 @@ class NodeStoreTests(unittest.TestCase):
                 self.assertEqual(self.call(18, 2, write_set), (0, 0))
                 self.close_chain(database, cache)
 
+    def test_validate_graph_checks_staged_endpoints_without_mutation(self):
+        source = json.loads((base.ROOT / "gubid/data/stdlib/graph-validation.json").read_text(encoding="utf-8"))
+        self.assertEqual(source, generate_validation())
+        self.assertEqual(json.loads(self.node_manifests["validation-shared"].read_text())["exports"], [1])
+        stores = []
+        for name in ("graph-nodes", "graph-edges"):
+            routing, leaf, bitmap = self.buffer(), self.buffer(), self.buffer()
+            self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+            self.assertEqual(self.call(13, 10, leaf), (0, 0))
+            self.assertEqual(self.call(25, 1, bitmap, 2, 2), (0, 0))
+            database, cache = self.open_chain(name, [self.contents(routing), self.contents(leaf),
+                                                      self.contents(bitmap)])
+            _, write_set = self.call(18, 1, cache, 2)
+            root, leaf, overflow, ownership, left, right, scratch, work, target, indexes, images = (
+                self.buffer(), self.buffer(), self.buffer(), self.buffer(4), self.buffer(), self.buffer(),
+                self.buffer(), self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
+            stores.append((database, cache, write_set, root, leaf, overflow, ownership, left, right,
+                           scratch, work, target, indexes, images))
+        nodes, edges = stores
+
+        def insertion(store):
+            return (store[3], store[4], store[5], store[6], store[7], store[8], store[9],
+                    3, store[10], store[11], store[12], store[13])
+
+        def validation(store):
+            return (store[2], store[3], store[4], store[5], store[6], 3, store[10])
+
+        node_source, node = self.buffer(1), self.buffer(NODE_HEADER + 1)
+        self.write(node_source, b"x")
+        self.assertEqual(self.call(27, 14, 1, 1, node_source, 0, 1, node), (0, 0))
+        self.assertEqual(self.call(29, 1, nodes[2], 1, node, *insertion(nodes)), (0, 1))
+        edge = self.buffer(EDGE_SIZE)
+        self.assertEqual(self.call(27, 6, 1, 0, 1, 1, 0, edge), (0, 0))
+        self.assertEqual(self.call(30, 1, edges[2], 1, edge, *insertion(edges)), (0, 1))
+        self.assertEqual(self.call(27, 6, 2, 1, 2, 2, 1, edge), (0, 0))
+        self.assertEqual(self.call(30, 1, edges[2], 2, edge, *insertion(edges)), (0, 1))
+        work = self.buffer(EDGE_SIZE)
+        args = (*validation(nodes), *validation(edges), work)
+        snapshots = [self.contents(store[2], self.call(6, 11, store[2])[1]) for store in stores]
+        self.assertNotEqual(self.call(31, 1, *args)[0], 0)
+        for store, before in zip(stores, snapshots):
+            self.assertEqual(self.contents(store[2], len(before)), before)
+        self.assertEqual(self.call(29, 1, nodes[2], 2, node, *insertion(nodes)), (0, 1))
+        self.assertEqual(self.call(31, 1, *args), (0, 2))
+        self.assertEqual(self.call(27, 6, 2, 99, 2, 2, 1, edge), (0, 0))
+        self.assertEqual(self.call(30, 5, edges[2], 2, edge, *insertion(edges)), (0, 1))
+        self.assertNotEqual(self.call(31, 1, *args)[0], 0)
+        self.assertEqual(self.call(27, 6, 2, 1, 2, 2, 1, edge), (0, 0))
+        self.assertEqual(self.call(30, 5, edges[2], 2, edge, *insertion(edges)), (0, 1))
+        self.assertEqual(self.call(31, 1, *args), (0, 2))
+        self.assertNotEqual(self.call(31, 1, *validation(nodes), *validation(nodes), work)[0], 0)
+        self.assertEqual(self.call(29, 4, nodes[2], 1, nodes[3], nodes[4], nodes[8], nodes[5], nodes[6],
+                                   nodes[9], 3, nodes[10]), (0, 1))
+        self.assertNotEqual(self.call(31, 1, *args)[0], 0)
+        for database, cache, write_set, *_ in stores:
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+            self.close_chain(database, cache)
+
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
     def test_cross_compiles_for_windows(self):
         manifests = {}
@@ -364,6 +430,7 @@ class NodeStoreTests(unittest.TestCase):
                 ("utf8", "utf8", ()), ("graph-records", "graph-records", ("page", "utf8")),
                 ("node-store", "node-store", ("map", "routing", "write-set", "envelope", "value-tree", "graph-records")),
                 ("edge-store", "edge-store", ("map", "routing", "write-set", "envelope", "value-tree", "graph-records")),
+                ("graph-validation", "graph-validation", ("write-set", "graph-records", "node-store", "edge-store")),
         ):
             _, _, artifact, manifest = build_library(
                 self.root / f"{database}.sqlite", f"{name}-node-windows",
