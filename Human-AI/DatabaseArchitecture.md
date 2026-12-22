@@ -87,11 +87,32 @@ Library 42 checks binding references and export external-ID uniqueness across
 caller-locked stores.
 Library 43 checks shared page ownership across multiple staged trees and can
 stage restricted inline edits and journal them together.
+Library 44 encodes a provisional table-root directory page.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
 replacement of the current code database. The layout and algorithms below are
 proposals, not an established file-format specification.
+
+## Experimental root directory page
+
+Source library 44 uses library 9 to initialize and check a 4096-byte
+checksummed directory page. The provisional layout has magic `GUBIDD01`,
+an entry count, a bitmap page ID, a reserved zero field, then up to 253
+16-byte `(table ID, root page ID)` entries and the page checksum. Table IDs
+are positive and strictly increasing; root IDs are distinct, at least 2 and
+different from the bitmap page. The directory is intended for page 1, but
+the codec does not read or write files or verify that IDs exist in a database.
+The checksum is a non-cryptographic corruption check, not authentication.
+
+Operations 1–8 initialize `(page, bitmap ID)`, validate/count, insert or
+replace `(page, table ID, root ID)` returning 0 for insertion or 1 for
+replacement, find a root or zero, read table ID by index, read root ID by
+index, delete a table returning 1 or 0, and read the bitmap ID. Mutators
+validate their inputs before changing the page; duplicate roots, full pages,
+and invalid IDs leave it unchanged. The page can be staged via a write set,
+but no code yet binds it to library 43's root list or coordinates directory
+changes with page allocation.
 
 ## Experimental shared multi-tree operations
 

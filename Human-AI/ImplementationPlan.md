@@ -155,8 +155,9 @@
   unfinished.
 - Experimental source library 43 validates shared allocation and ownership
   across caller-supplied roots, stages fixed-leaf inline edits, and journals
-  them together. Root persistence, allocation, splits, graph validation and
-  full transactions remain unfinished.
+  them together. Library 44 defines a root directory page; integrating it
+  with verification, allocation, splits, graph validation and full
+  transactions remains unfinished.
 - Experimental source library 31 validates node and edge records and their
   staged endpoint references and containment cycles across two caller-locked
   stores; it does not provide a shared graph transaction.
