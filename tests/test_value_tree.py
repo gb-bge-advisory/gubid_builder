@@ -77,7 +77,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 18)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 19)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -701,8 +701,8 @@ class ValueTreeTests(unittest.TestCase):
             self.buffer(), self.buffer(), self.buffer(HEADER + 400))
         self.write(source, b"v" * 400)
         for key in range(3, 11):
-            self.assertEqual(self.call(24, 4, write_set, key, source, 0, 400, root, leaf,
-                                       overflow, ownership, scratch, encoded), (0, 2))
+            self.assertEqual(self.call(24, 18, write_set, key, source, 0, 400, root, leaf,
+                                       overflow, ownership, left, right, scratch, encoded), (0, 0))
         self.assertEqual(self.call(24, 4, write_set, 11, source, 0, 400, root, leaf,
                                    overflow, ownership, scratch, encoded)[0], 16)
         self.assertEqual(self.call(24, 17, write_set, 2, 400, root, leaf, overflow, ownership)[0], 16)
@@ -710,13 +710,33 @@ class ValueTreeTests(unittest.TestCase):
         self.assertEqual(error, 0)
         self.assertGreater(pivot, 0)
         self.assertEqual(self.call(18, 3, write_set), (0, 1))
-        self.assertEqual(self.call(24, 16, write_set, 11, source, 0, 400, pivot,
+        self.assertEqual(self.call(24, 18, write_set, 11, source, 0, 400,
                                    root, leaf, overflow, ownership, left, right, scratch, encoded), (0, 5))
         replacements, new_ownership = self.buffer(4 * PAGE_SIZE), self.buffer(6)
         self.write(replacements, header(123, 6))
         self.write(replacements, self.contents(right), 3 * PAGE_SIZE)
         self.assertEqual(self.call(24, 2, write_set, 6, replacements, root, leaf, overflow, new_ownership),
                          (0, 11))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_automatic_inline_put_reuses_deleted_slot(self):
+        database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree-auto-inline")
+        root, leaf, overflow, ownership, left, right, encoded = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(5),
+            self.buffer(), self.buffer(), self.buffer(HEADER + 1))
+        self.write(source, b"z")
+        self.assertEqual(self.call(24, 9, write_set, 1, root, leaf, overflow, ownership), (0, 2))
+        self.assertEqual(self.call(24, 18, write_set, 2, source, 0, 1, root, leaf,
+                                   overflow, ownership, left, right, scratch, encoded)[0], 16)
+        self.assertEqual(self.call(24, 18, write_set, 3, source, 0, 1, root, leaf,
+                                   overflow, ownership, left, left, scratch, encoded)[0], 16)
+        self.assertEqual(self.call(24, 18, write_set, 3, source, 0, 1, root, leaf,
+                                   overflow, ownership, left, right, scratch, encoded), (0, 0))
+        self.assertEqual(self.call(24, 18, write_set, 3, source, 0, 1, root, leaf,
+                                   overflow, ownership, left, right, scratch, encoded), (0, 0))
+        self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
+        self.assertEqual(self.call(18, 3, write_set), (0, 1))
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
