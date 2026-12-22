@@ -38,8 +38,12 @@ reusable mutable byte buffers and direct buffered I/O; see
 Experimental source library 10 implements limited rollback-journal commits
 and recovery, including file growth and shrinkage, as described below.
 Experimental source library 11 implements a bounded read-only page cache.
+Experimental source library 12 implements variable-length slotted record
+pages in memory; it is not an index or transaction manager.
+Experimental source library 13 provides a single-page numeric-key map on
+those records; it is not a multi-page index.
 
-**Not implemented:** a general transactional pager, complete database format, records, indexes, query
+**Not implemented:** a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
 replacement of the current code database. The layout and algorithms below are
 proposals, not an established file-format specification.
@@ -183,6 +187,119 @@ failed refresh and read, multiple cache instances, and coordinated journaled
 writes and growth, with static and shared GUBID consumers. The user reported
 that native Windows validation passed for this milestone. Journal publication
 and automatic recovery still fail closed on Windows.
+
+## Experimental slotted record pages
+
+Source library 12 provides an in-memory page format for variable-length byte
+records. Import it with `gubid stdlib-source PATH 12` and build it with the
+library 9 manifest; its positioned-buffer handles must come from the same
+loaded runtime. It is not automatically bound by the standard catalog.
+
+| ID | Operation | Int64 parameters | Result |
+| --- | --- | --- | --- |
+| 1 | initialize | page | 0 |
+| 2 | validate | page | live record count |
+| 3 | insert | page, source, source offset, length | slot ID |
+| 4 | size | page, slot ID | record length |
+| 5 | read | page, slot ID, destination, destination offset | bytes copied |
+| 6 | delete | page, slot ID | 0 |
+| 7 | compact | page, scratch page | 0 |
+| 8 | slots | page | allocated slot count |
+| 9 | free | page | contiguous free bytes |
+| 10 | replace | page, slot ID, source, source offset, length | 0 |
+| 11 | is live | page, slot ID | 1 if live, 0 if vacant |
+
+Pages and compaction scratch buffers are exactly 4096 bytes; source and
+destination buffers must be distinct from the page. A 32-byte header contains
+the `GUBIDS01` marker, slot count, live count and data boundary. Each 16-byte
+slot contains nonnegative little-endian int64 offset and length; offset zero denotes a
+vacant slot. The directory grows upward and data downward. Empty records are
+valid. Validation checks bounds, counts, vacant slots and pairwise overlap of
+nonempty records, with quadratic worst-case work across at most 254 slots.
+
+Slot IDs survive replacement and compaction but are reused after deletion:
+they are not durable identities or generation-checked references. Iterate
+allocated IDs using `slots` and `is live`; out-of-range IDs are errors. Deletion and
+shorter replacement leave holes; compaction reclaims them using a distinct
+scratch page. Free space excludes potential reclamation and a new slot needs
+16 bytes of directory space, though a vacant slot can be reused. A growing
+replacement needs contiguous space for the entire new record, even if its old
+space could otherwise be reclaimed. Delete and compaction do not promise
+secure erasure.
+
+The page has no checksum, schema, overflow records, ordering or index. All
+operations are single-threaded and work only on caller-owned buffers; they do
+not write files or provide atomicity, crash recovery or cache coordination.
+Before persisting a modified page, invalidate every bound cache and use an
+appropriate journaled transaction. As with other experimental formats, do not
+use it to replace the SQLite code store. Linux tests exercise malformed pages,
+slot boundaries, randomized insert/replace/delete/compact sequences, direct
+page-I/O reopen, a journaled update with cache invalidation, and static/shared
+consumers. The user reported native Windows validation passed for this library
+and the single-page map milestone (`20261222-130118-b428c115`).
+
+## Experimental single-page numeric-key map
+
+Source library 13 implements a checked map using library 12's slotted record
+format. Import it with `gubid stdlib-source PATH 13` and build it with the
+library 12 manifest and its transitive dependencies. It is not automatically
+bound by the standard catalog. All buffers must belong to the same loaded
+positioned-file runtime.
+
+| ID | Operation | Int64 parameters | Result |
+| --- | --- | --- | --- |
+| 1 | validate | page | key count |
+| 2 | find | page, key | slot ID, or -1 if absent |
+| 3 | size | page, key | value length |
+| 4 | read | page, key, destination, destination offset | bytes copied |
+| 5 | put | page, key, source, source offset, length, scratch | 1 if inserted, 0 if replaced |
+| 6 | delete | page, key | 1 if deleted, 0 if absent |
+| 7 | next | page, lower bound | least key strictly above bound, or 0 |
+| 8 | compact | page, scratch | 0 |
+| 9 | floor | page, upper bound | greatest key at or below bound, or 0 |
+| 10 | initialize | page | 0 |
+| 11 | partition | source, left, right, positive pivot | number of keys on left |
+| 12 | merge | left, right, output | number of merged keys |
+
+Keys are positive signed int64 values; zero is reserved as the iteration
+sentinel. Values are arbitrary bytes and may be empty. `next(page, 0)` starts
+ascending iteration. Descending iteration can start at `floor(page,
+INT64_MAX)`, then use `floor(page, previous_key - 1)` until zero. `find`
+returns an implementation slot, not a durable identity; slots can be reused.
+`size` and `read` reject missing keys. Page and scratch are 4096-byte buffers;
+put's page, source and scratch must be distinct, and read's destination must
+differ from the page. Put stages the key and value in scratch before modifying
+the page; scratch contents can change even if insertion subsequently fails.
+
+Each map record consists of an eight-byte little-endian positive int64 key
+followed by value bytes. Map validation checks the slotted page, minimum record
+length, positive keys and duplicates. It is a view over the record-page format:
+empty record pages have no separate map type tag, and direct record operations
+can create records that are invalid maps. Lookup and ordered iteration scan
+slots rather than maintaining a sorted directory; validation itself can take
+quadratic time. Consequently repeated iteration is expensive and this is
+neither a B-tree nor a multi-page index. Record-page fragmentation, slot reuse,
+compaction and growth limitations apply.
+
+Partition copies keys at or below the pivot to the left output and greater keys
+to the right; either side may be empty. Merge accepts two valid maps with
+disjoint keys whose combined records fit one page. It checks conflicts and
+capacity before changing its output. Inputs and outputs must all be distinct
+4096-byte buffers; input maps are unchanged. Outputs are overwritten, and
+callers must discard them after an unexpected failure during copying. These
+operations do not allocate disk pages, choose tree separators, update parent
+indexes or make multi-page changes atomic.
+
+There is no schema, checksum, concurrency control, transaction or automatic
+cache coordination. The caller must invalidate all bound caches and use the
+existing journal protocol before persisting changes. Linux tests compare
+randomized operations and bidirectional bounds with a reference map, reject
+corrupt keys, test partition/merge boundaries, exercise journaled updates,
+partition growth and merge shrink, and recover deliberately interrupted growth
+and shrink. Static/shared consumers are tested. These simulated interruptions
+do not establish power-loss durability. The user reported native Windows
+validation passed for this milestone (`20261222-130118-b428c115`); journal
+publication and automatic recovery remain unsupported there.
 
 ## Experimental journal preparation, validation and limited replay
 

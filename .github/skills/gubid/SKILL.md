@@ -139,6 +139,11 @@ Experimental source library 11 provides a bounded read-only page cache; callers
 must invalidate it before file mutations or unlocking and refresh it before
 reading again. It does not automatically coordinate with transactions.
 See `Human-AI/DatabaseArchitecture.md`.
+Experimental source library 12 implements checked slotted record pages in
+caller-owned buffers, without transactions or an index; slot IDs can be reused
+after deletion. See `Human-AI/DatabaseArchitecture.md`.
+Experimental source library 13 adds a single-page numeric-key map with ordered
+scans and partition/merge on those records; it does not implement a B-tree or transactions.
 Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not
 overwrite earlier versions. Exceptions have types and hierarchies but no payloads;
