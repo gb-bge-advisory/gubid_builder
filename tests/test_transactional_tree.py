@@ -353,13 +353,18 @@ class TransactionalTreeTests(unittest.TestCase):
                 self.assertEqual(self.call(19, 15, write_set, 1, root, left, right, tail, merged, 51),
                                  (0, layout[1]))
                 self.assertEqual(self.call(18, 3, write_set), (0, 1))
-                self.assertEqual(self.call(18, 6, write_set, 4), (0, int(layout[2] == 4)))
                 retained = layout[1] if layout[0] == 4 else layout[0]
-                self.assertEqual(self.call(18, 5, write_set, 1, root), (0, 1))
-                self.assertEqual(self.call(18, 5, write_set, retained, merged), (0, 1))
+                staged_images = {1: self.contents(root), retained: self.contents(merged)}
                 if 4 not in layout[:2]:
-                    self.assertEqual(self.call(18, 5, write_set, layout[1], tail), (0, 1))
-                _, count = self.call(18, 3, write_set)
+                    staged_images[layout[1]] = self.contents(tail)
+                removals = self.buffer(8)
+                batch_indexes, batch_images = self.buffer(8 * len(staged_images)), self.buffer(
+                    PAGE_SIZE * len(staged_images))
+                self.write(removals, (4).to_bytes(8, "little"))
+                self.write(batch_indexes, b"".join(page.to_bytes(8, "little") for page in sorted(staged_images)))
+                self.write(batch_images, b"".join(staged_images[page] for page in sorted(staged_images)))
+                count = len(({layout[2]} - {4}) | staged_images.keys())
+                self.assertEqual(self.call(18, 13, write_set, removals, batch_indexes, batch_images), (0, count))
                 indexes, replacements = self.buffer((count + 2) * 8), self.buffer((count + 1) * PAGE_SIZE)
                 self.write(replacements, header(123, 4))
                 self.assertEqual(self.call(19, 10, write_set, 4, root, left, replacements), (0, 2))

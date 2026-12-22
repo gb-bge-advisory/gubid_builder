@@ -160,7 +160,8 @@ including planned splits and automatic deletion with adjacent tail-relocating
 merges; callers still own locks, handles and other caches.
 Library 18 stages a bounded set of existing non-header pages and can commit
 them with caller-supplied growth or tail shrinkage in one journal transaction.
-Its ordered batch staging copies the write set and publishes only on success.
+Its ordered batch operations copy the write set and publish only on success;
+operation 13 combines removals and staging atomically.
 Appended pages cannot be staged individually. It is not a general pager,
 allocator or tree transaction manager; callers must hold the exclusive lock
 continuously and coordinate all caches.

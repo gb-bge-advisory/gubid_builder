@@ -68,7 +68,7 @@
   physical-tail relocation, and size-checked automatic deletion for a dedicated
   single-tree file. It is not a general database or transaction manager.
 - Experimental source library 18 stages existing non-header page replacements
-  with read-your-writes, supports atomic ordered batch staging, and commits a
+  with read-your-writes, supports atomic ordered batch removals and staging, and commits a
   bounded journaled batch, including
   caller-supplied contiguous growth or tail shrinkage. It does not allocate
   pages or stage appended pages individually. Cache generation

@@ -268,7 +268,8 @@ def build():
         found.edge(store(a(args, 0), 56, c(1)))
         return v(present), s.position
 
-    g.function(6, ("int64",) * 2, "int64", "Discard one staged page if present.", unstage)
+    unstage_fn, unstage_args = g.function(
+        6, ("int64",) * 2, "int64", "Discard one staged page if present.", unstage)
 
     def commit(block, args):
         s = Steps(block)
@@ -392,21 +393,32 @@ def build():
                "Commit staged retained pages and truncate a journaled tail.",
                lambda block, args: resize_commit(block, args, False))
 
-    def stage_batch(block, args):
+    def stage_batch(block, args, with_removals):
         s = Steps(block)
         s.edge(g.call(active_fn, active_args, (a(args, 0),)))
         state = s.declare(c(0), "Check the ordered batch and isolated buffers.")
         cache = s.declare(field(a(args, 0), c(8)), "Use the borrowed cache.")
-        handles = (a(args, 0), v(cache), a(args, 1), a(args, 2))
+        indexes = a(args, 2 if with_removals else 1)
+        images = a(args, 3 if with_removals else 2)
+        handles = (a(args, 0), v(cache), indexes, images)
+        if with_removals:
+            handles += (a(args, 1),)
         for position, first in enumerate(handles):
             for second in handles[position + 1:]:
                 s.require(different(first, second), state, "bounds_exception")
-        length = s.declare(g.native_call(6, 11, a(args, 1)), "Measure the page index list.")
+        length = s.declare(g.native_call(6, 11, indexes), "Measure the page index list.")
         s.require(eq(op("remainder", v(length), c(8)), c(0)), state, "bounds_exception")
         count = s.declare(op("divide", v(length), c(8)), "Count the input pages.")
-        s.require(op("less", c(0), v(count)), state, "bounds_exception")
         s.require(le(v(count), c(MAX_CAPACITY)), state, "bounds_exception")
-        s.require(eq(g.native_call(6, 11, a(args, 2)), op("multiply", v(count), c(PAGE_SIZE))),
+        if with_removals:
+            remove_length = s.declare(g.native_call(6, 11, a(args, 1)), "Measure the removal list.")
+            s.require(eq(op("remainder", v(remove_length), c(8)), c(0)), state, "bounds_exception")
+            remove_count = s.declare(op("divide", v(remove_length), c(8)), "Count the removals.")
+            s.require(le(v(remove_count), c(MAX_CAPACITY)), state, "bounds_exception")
+            s.require(op("less", c(0), op("add", v(count), v(remove_count))), state, "bounds_exception")
+        else:
+            s.require(op("less", c(0), v(count)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, images), op("multiply", v(count), c(PAGE_SIZE))),
                   state, "bounds_exception")
         private_size = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the private set.")
         backup = s.declare(g.native_call(6, 10, v(private_size)), "Allocate a private working copy.")
@@ -415,19 +427,32 @@ def build():
         body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
         body.edge(g.assign(page, g.native_call(6, 10, c(PAGE_SIZE))))
         body.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(private_size)))
+        if with_removals:
+            cursor = body.declare(c(0), "Remove pages from the working copy first.")
+            previous = body.declare(c(0), "Require strictly increasing removal IDs.")
+            loop = body.loop(op("less", v(cursor), v(remove_count)))
+            index = loop.declare(field(a(args, 1), op("multiply", v(cursor), c(8))),
+                                 "Read the next removal ID.")
+            loop.require(op("less", v(previous), v(index)), state, "bounds_exception")
+            loop.require(op("less", v(index), field(a(args, 0), c(32))), state, "bounds_exception")
+            loop.edge(g.call(unstage_fn, unstage_args, (v(backup), v(index))))
+            loop.edge(g.assign(previous, v(index)))
+            loop.edge(g.assign(cursor, op("add", v(cursor), c(1))))
         cursor = body.declare(c(0), "Stage each page in the private copy.")
         previous = body.declare(c(0), "Require strictly increasing non-header IDs.")
         loop = body.loop(op("less", v(cursor), v(count)))
-        index = loop.declare(field(a(args, 1), op("multiply", v(cursor), c(8))), "Read the next page ID.")
+        index = loop.declare(field(indexes, op("multiply", v(cursor), c(8))), "Read the next page ID.")
         loop.require(op("less", v(previous), v(index)), state, "bounds_exception")
         loop.require(op("less", v(index), field(a(args, 0), c(32))), state, "bounds_exception")
-        loop.edge(g.native_call(6, 15, a(args, 2), op("multiply", v(cursor), c(PAGE_SIZE)),
+        loop.edge(g.native_call(6, 15, images, op("multiply", v(cursor), c(PAGE_SIZE)),
                                  v(page), c(0), c(PAGE_SIZE)))
         inserted = loop.declare(g.call(stage_fn, stage_args, (v(backup), v(index), v(page))),
                                 "Apply the image only to the private copy.")
         loop.edge(g.assign(result, op("add", v(result), v(inserted))))
         loop.edge(g.assign(previous, v(index)))
         loop.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        if with_removals:
+            body.edge(g.assign(result, g.call(active_fn, active_args, (v(backup),))))
         body.edge(g.native_call(6, 15, v(backup), c(0), a(args, 0), c(0), v(private_size)))
         allocated, _ = cleanup.branch(op("less", c(0), v(page)))
         allocated.edge(g.native_call(6, 17, v(page)))
@@ -438,7 +463,10 @@ def build():
         s.edge(scope)
         return v(result), s.position
 
-    g.function(12, ("int64",) * 3, "int64", "Atomically stage an ordered batch of page images.", stage_batch)
+    g.function(12, ("int64",) * 3, "int64", "Atomically stage an ordered batch of page images.",
+               lambda block, args: stage_batch(block, args, False))
+    g.function(13, ("int64",) * 4, "int64", "Atomically remove and stage ordered batches of pages.",
+               lambda block, args: stage_batch(block, args, True))
     document = g.document()
     document["metadata"][0]["library_id"] = 18
     return document

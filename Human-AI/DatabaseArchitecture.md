@@ -604,6 +604,7 @@ readable or stageable through the write set before commit.
 | 10 | commit growth | write set, journal file, transaction ID, scratch, indexes, replacements, new page count, directory, database name, temporary name, published name | staged existing-page count |
 | 11 | commit shrink | same as growth | staged existing-page count |
 | 12 | stage batch | write set, indexes, images | number of newly staged pages |
+| 13 | update batch | write set, removal indexes, indexes, images | resulting staged-page count |
 
 Capacity and transaction ID must be positive. The private write-set buffer
 uses `72 + capacity * 4104` bytes and must not be modified by callers. Page
@@ -620,6 +621,12 @@ the cache and the write set. Replacements and insertions are applied to a
 private copy; invalid input or insufficient capacity leaves the original set
 unchanged. Batch staging temporarily allocates another full write-set buffer
 and one 4096-byte page. It does not publish to the database.
+Batch update uses the same isolation and memory requirements, first removing
+the strictly increasing removal IDs and then staging the ordered images.
+Both lists may be empty individually, but not together; their buffers must
+all be distinct. Removing an unstaged valid page is a no-op, and an ID may
+appear in both lists to replace it. Any validation or capacity failure leaves
+the original set unchanged.
 
 For a nonempty commit, scratch is exactly 4096 bytes, indexes exactly eight
 bytes per staged page, and replacements exactly 4096 bytes per staged page.
@@ -736,7 +743,9 @@ right leaf page. Let `L` and `R` be the original left and right pages and `T`
 the original last physical page. Stage the resulting root and merged leaf at
 `R` if `L == T`, otherwise at `L`. If neither leaf was `T`, also stage the
 tail buffer at `R`. Unstage `T` if it was previously staged, since the shrink
-commit rejects staged pages in the removed tail. Then prepare the shrink
+commit rejects staged pages in the removed tail. Library 18 operation 13 can
+apply that removal and the resulting retained-page images atomically, so a
+capacity or validation failure cannot leave a partially staged merge. Then prepare the shrink
 buffers and use operation 11. All work buffers must be distinct; failures
 may modify them without changing the set.
 
