@@ -1516,6 +1516,63 @@ class ValueTreeTests(unittest.TestCase):
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
+    def test_grow_scattered_overflow_with_multiple_appended_pages(self):
+        routing, leaf, scratch, external = self.buffer(), self.buffer(), self.buffer(), self.buffer(HEADER)
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        for key, first, length in ((1, 5, 2), (2, 4, 1)):
+            self.assertEqual(self.call(23, 2, length, first, external), (0, 0))
+            self.assertEqual(self.call(13, 5, leaf, key, external, 0, HEADER, scratch), (0, 1))
+        name = "value-tree-grow-scattered"
+        database, cache = self.open_chain(
+            name, [self.contents(routing), self.contents(leaf), self.fragment(0, b"b"),
+                   self.fragment(0, b"x"), self.fragment(3, b"a")])
+        _, write_set = self.call(18, 1, cache, 3)
+        root, leaf, overflow, ownership, encoded, images = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(6), self.buffer(HEADER),
+            self.buffer(2 * PAGE_SIZE))
+        data = (bytes(range(251)) * ((3 * CAPACITY + 1) // 251 + 1))[:3 * CAPACITY + 1]
+        source = self.buffer(len(data))
+        self.write(source, data)
+        self.assertEqual(self.call(24, 30, write_set, 1, root, leaf, overflow, ownership, source, 0,
+                                   len(data), scratch, encoded, images), (0, 2))
+        self.assertEqual(self.call(18, 3, write_set), (0, 3))
+        indexes, replacements, new_ownership = self.buffer(32), self.buffer(6 * PAGE_SIZE), self.buffer(8)
+        self.write(replacements, header(123, 8))
+        self.write(replacements, self.contents(images, 2 * PAGE_SIZE), 4 * PAGE_SIZE)
+        self.assertEqual(self.call(24, 2, write_set, 8, replacements, root, leaf, overflow, new_ownership), (0, 2))
+        journal = self.open_journal(f"{name}-temp")
+        commit = self.loaded[24].gubid_lib_24_fn_3
+        commit.argtypes = [ctypes.c_int64] * 11 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        error = commit(write_set, journal, 2417, scratch, indexes, replacements, 8, root, leaf,
+                       overflow, new_ownership, value(str(self.root).encode()), value(name.encode()),
+                       value(f"{name}-temp".encode()), value(f"{name}-journal".encode()),
+                       ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.close_chain(database, cache)
+        if not error:
+            handle = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(self.root / name).encode()), 1, ctypes.byref(handle)), 0)
+            database = handle.value
+            self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+            error, cache = self.call(11, 1, database, 1, 123, scratch)
+            self.assertEqual(error, 0)
+            _, write_set = self.call(18, 1, cache, 1)
+            destination = self.buffer(len(data))
+            self.assertEqual(self.call(24, 7, write_set, 1, root, leaf, overflow, new_ownership, destination, 0),
+                             (0, len(data)))
+            self.assertEqual(self.contents(destination, len(data)), data)
+            self.assertEqual(self.call(24, 7, write_set, 2, root, leaf, overflow, new_ownership, destination, 0),
+                             (0, 1))
+            self.assertEqual(self.contents(destination, 1), b"x")
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+            self.close_chain(database, cache)
+
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
     def test_cross_compiles_for_windows(self):
         manifests = {}
