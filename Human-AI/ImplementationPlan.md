@@ -89,9 +89,10 @@
 - Experimental source library 24 verifies a restricted fixed-root tree with
   tagged values and unique, fully accounted overflow ownership, including
   validated journaled growth/shrink, value reads, fixed-leaf inline puts/deletes and
-  append-only overflow inserts and staged contiguous-tail overflow deletion.
+  append-only overflow inserts, plus staged deletion or inline replacement of
+  contiguous-tail overflow values.
   General allocation, splitting, arbitrary reclamation
-  and overflow-value replacement remain open.
+  and general overflow-value replacement remain open.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.

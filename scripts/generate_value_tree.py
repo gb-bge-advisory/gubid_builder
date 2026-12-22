@@ -385,11 +385,17 @@ def build():
     g.function(11, ("int64",) * 11 + ("text",) * 4, "int64",
                "Validate and commit a shrinking tree with overflow values.", commit_shrink)
 
-    def delete_tail_overflow(block, args):
+    def edit_tail_overflow(block, args, replace):
         s = Steps(block)
         state = s.declare(c(0), "Require an exclusively owned contiguous overflow tail.")
-        s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(2, 6)))))
         cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
+        if replace:
+            handles = (a(args, 0), v(cache), *(a(args, index) for index in (2, 3, 4, 5, 6, 9, 10)))
+            for position, first_handle in enumerate(handles):
+                for second_handle in handles[position + 1:]:
+                    s.require(different(first_handle, second_handle), state, "bounds_exception")
+            s.require(eq(g.native_call(6, 11, a(args, 9)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(2, 6)))))
         pages = s.declare(call(11, 6, v(cache)), "Find the current file tail.")
         child = s.declare(call(14, 3, a(args, 2), a(args, 1)), "Locate the target leaf.")
         leaf_staged = s.declare(call(18, 4, a(args, 0), v(child), a(args, 3)), "Load the target leaf.")
@@ -433,6 +439,11 @@ def build():
         fill.edge(call(9, 15, v(removals), op("multiply", v(cursor2), c(8)), op("add", v(lowest), v(cursor2))))
         fill.edge(g.assign(cursor2, op("add", v(cursor2), c(1))))
         apply.edge(call(13, 6, a(args, 3), a(args, 1)))
+        if replace:
+            apply.edge(call(23, 1, a(args, 6), a(args, 7), a(args, 8), a(args, 10)))
+            apply.edge(call(13, 8, a(args, 3), a(args, 9)))
+            size = apply.declare(g.native_call(6, 11, a(args, 10)), "Measure the inline envelope.")
+            apply.edge(call(13, 5, a(args, 3), a(args, 1), a(args, 10), c(0), v(size), a(args, 9)))
         apply.edge(call(9, 15, v(indexes), c(0), v(child)))
         apply.edge(g.native_call(6, 15, a(args, 3), c(0), v(images), c(0), c(PAGE_SIZE)))
         apply.edge(call(18, 13, a(args, 0), v(removals), v(indexes), v(images)))
@@ -450,7 +461,11 @@ def build():
         return v(new_pages), s.position
 
     g.function(12, ("int64",) * 6, "int64",
-               "Stage deletion of a value whose chain is the contiguous file tail.", delete_tail_overflow)
+               "Stage deletion of a value whose chain is the contiguous file tail.",
+               lambda block, args: edit_tail_overflow(block, args, False))
+    g.function(13, ("int64",) * 11, "int64",
+               "Stage inline replacement of a value whose chain is the contiguous file tail.",
+               lambda block, args: edit_tail_overflow(block, args, True))
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

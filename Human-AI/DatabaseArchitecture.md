@@ -228,8 +228,8 @@ the set active; later failures follow library 18's fail-closed recovery rules.
 Operation 4 takes the write set, key, source, source offset and length, root,
 leaf, overflow, ownership, scratch and exactly sized inline-envelope buffers.
 It validates the tree and atomically stages an inline insertion or replacement
-that fits the current leaf. It rejects replacement of an overflow reference
-because reclamation is not implemented. Operation 5 takes the write set,
+that fits the current leaf. It rejects replacement of an overflow reference;
+operation 13 supports a restricted replacement. Operation 5 takes the write set,
 journal, transaction ID, scratch, indexes, replacements, the four
 root/leaf/overflow/ownership buffers and the four journal path arguments; it
 validates the full tree before a fixed-size journal commit. All input and work
@@ -247,13 +247,13 @@ pages, starting at the current page count. The caller sizes the image buffer
 using library 22, creates the growth header and replacement buffer, copies
 the images after the header and staged-page slots, then validates and commits
 with operations 2 and 3. It rejects replacement of an existing overflow
-reference until reclamation exists. A failed operation leaves the write set
+reference. A failed operation leaves the write set
 unchanged but may modify work and image buffers. After success, ordinary tree
 operations cannot validate the staged reference until growth is committed.
 Operation 9 takes the write set, key and the four root/leaf/overflow/ownership
 buffers. It stages deletion of an inline value and returns its leaf page, or
-zero if absent. Deletion of an overflow reference is rejected until
-reclamation exists; no merge is attempted.
+zero if absent. Deletion of an overflow reference is rejected by this
+operation; no merge is attempted.
 Operations 10 and 11 validate and commit shrinkage with the same argument
 layouts as operations 2 and 3. The ownership buffer must still have one byte
 per **original** page: validation reserves the removed tail, rejects staged
@@ -269,6 +269,11 @@ commit the shrink with operations 10 and 11; until then the staged tree cannot
 pass ordinary full-tree validation. Failure leaves the write set unchanged,
 though work buffers can change. Absent or inline keys, non-tail chains and
 insufficient staging or journal capacity are rejected.
+Operation 13 takes the same arguments as operation 12, followed by source,
+source offset, length, scratch page and exactly sized inline-envelope buffer.
+It stages inline replacement rather than deletion, with the same tail and
+subsequent shrink requirements. All handles must be distinct; invalid input or
+a replacement that does not fit leaves the write set unchanged.
 
 This verifier accepts neither free pages nor other trees in the same file. It
 does not allocate from free pages, split, reclaim arbitrary chains or automatically integrate
