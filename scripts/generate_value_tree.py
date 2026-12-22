@@ -33,12 +33,13 @@ def build():
             g.imports.append({"local_node_id": function, "library_id": library,
                               "external_id": operation, "source": 0, "bundle_version": None})
             imports[(library, operation)] = function, definitions
-    function = g.node(K.EXTERNAL_FUNCTION, "Commit a growing write set.")
-    prototype, definitions = g.prototype(("int64",) * 7 + ("text",) * 4, "int64")
-    g.edge(function, prototype, 1, 0)
-    g.imports.append({"local_node_id": function, "library_id": 18,
-                      "external_id": 10, "source": 0, "bundle_version": None})
-    imports[(18, 10)] = function, definitions
+    for operation in (10, 11):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Commit resized write set {operation}.")
+        prototype, definitions = g.prototype(("int64",) * 7 + ("text",) * 4, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 18,
+                          "external_id": operation, "source": 0, "bundle_version": None})
+        imports[(18, operation)] = function, definitions
     function = g.node(K.EXTERNAL_FUNCTION, "Commit a fixed-size write set.")
     prototype, definitions = g.prototype(("int64",) * 6 + ("text",) * 4, "int64")
     g.edge(function, prototype, 1, 0)
@@ -103,16 +104,18 @@ def build():
             self.edge(g.loop(condition, body.block))
             return body
 
-    def verify(block, args, growth):
+    def verify(block, args, growth, shrink=False):
         s = Steps(block)
+        resizing = growth or shrink
         cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
         old_pages = s.declare(call(11, 6, v(cache)), "Count physical pages.")
         pages = s.declare(a(args, 1) if growth else v(old_pages), "Count resulting pages.")
+        target = s.declare(a(args, 1) if shrink else v(pages), "Count retained pages.")
         state = s.declare(c(0), "Check isolated work and ownership buffers.")
         root, leaf, overflow, ownership = (a(args, index) for index in
-                                           ((3, 4, 5, 6) if growth else (1, 2, 3, 4)))
+                                           ((3, 4, 5, 6) if resizing else (1, 2, 3, 4)))
         handles = (a(args, 0), v(cache), root, leaf, overflow, ownership)
-        if growth:
+        if resizing:
             handles += (a(args, 2),)
         for position, first in enumerate(handles):
             for second in handles[position + 1:]:
@@ -120,32 +123,45 @@ def build():
         for buffer in (root, leaf, overflow):
             s.require(eq(g.native_call(6, 11, buffer), c(PAGE_SIZE)), state, "bounds_exception")
         s.require(eq(g.native_call(6, 11, ownership), v(pages)), state, "bounds_exception")
-        s.require(op("less", c(2), v(pages)), state, "binary_format_exception")
-        if growth:
-            s.require(op("less", v(old_pages), v(pages)), state, "bounds_exception")
-            s.require(le(v(pages), c(MAX_PAGES)), state, "bounds_exception")
+        s.require(op("less", c(2), v(target)), state, "binary_format_exception")
+        if resizing:
+            if growth:
+                s.require(op("less", v(old_pages), v(pages)), state, "bounds_exception")
+                s.require(le(v(pages), c(MAX_PAGES)), state, "bounds_exception")
+            else:
+                s.require(op("less", v(target), v(old_pages)), state, "bounds_exception")
             staged = s.declare(call(18, 3, a(args, 0)), "Find appended image slots.")
             first_append = s.declare(op("add", v(staged), c(1)), "Skip header and staged-page images.")
-            delta = s.declare(op("subtract", v(pages), v(old_pages)), "Count appended pages.")
             s.require(le(v(first_append), c(MAX_PAGES)), state, "bounds_exception")
-            s.require(le(v(delta), op("subtract", c(MAX_PAGES), v(first_append))), state, "bounds_exception")
-            image_count = s.declare(op("add", v(first_append), v(delta)), "Count replacement images.")
+            if growth:
+                delta = s.declare(op("subtract", v(pages), v(old_pages)), "Count appended pages.")
+                s.require(le(v(delta), op("subtract", c(MAX_PAGES), v(first_append))), state, "bounds_exception")
+                image_count = s.declare(op("add", v(first_append), v(delta)), "Count replacement images.")
+            else:
+                image_count = first_append
             s.require(eq(g.native_call(6, 11, a(args, 2)), op("multiply", v(image_count), c(PAGE_SIZE))),
                       state, "bounds_exception")
             s.edge(g.native_call(6, 15, a(args, 2), c(0), root, c(0), c(PAGE_SIZE)))
-            s.require(eq(call(9, 11, root), v(pages)), state, "binary_format_exception")
+            s.require(eq(call(9, 11, root), v(target)), state, "binary_format_exception")
             s.require(eq(call(9, 12, root), call(11, 9, v(cache))), state, "binary_format_exception")
         s.edge(call(18, 4, a(args, 0), c(1), root))
         count = s.declare(call(14, 2, root), "Validate the root routing page.")
         s.edge(g.native_call(6, 14, ownership, c(0), v(pages), c(0)))
         s.edge(g.native_call(6, 13, ownership, c(0), c(1)))
         s.edge(g.native_call(6, 13, ownership, c(1), c(1)))
+        if shrink:
+            tail = s.declare(v(target), "Reserve and reject staged pages in the removed tail.")
+            removed = s.loop(op("less", v(tail), v(old_pages)))
+            removed.require(eq(call(18, 4, a(args, 0), v(tail), overflow), c(0)),
+                            state, "bounds_exception")
+            removed.edge(g.native_call(6, 13, ownership, v(tail), c(1)))
+            removed.edge(g.assign(tail, op("add", v(tail), c(1))))
         cursor = s.declare(c(0), "Claim every leaf before examining overflow references.")
         leaves = s.loop(op("less", v(cursor), v(count)))
         child = leaves.declare(call(9, 14, root, op("add", entry(v(cursor)), c(8))),
                                "Read the leaf page ID.")
         leaves.require(op("less", c(1), v(child)), state, "binary_format_exception")
-        leaves.require(op("less", v(child), v(pages)), state, "binary_format_exception")
+        leaves.require(op("less", v(child), v(target)), state, "binary_format_exception")
         leaves.require(eq(g.native_call(6, 12, ownership, v(child)), c(0)), state, "binary_format_exception")
         leaves.edge(g.native_call(6, 13, ownership, v(child), c(1)))
         leaves.edge(g.assign(cursor, op("add", v(cursor), c(1))))
@@ -348,6 +364,25 @@ def build():
 
     g.function(9, ("int64",) * 6, "int64",
                "Stage an inline deletion without orphaning an overflow chain.", delete_inline)
+
+    shrink_fn, shrink_args = g.function(
+        10, ("int64",) * 7, "int64", "Validate a proposed shrinking tree with overflow values.",
+        lambda block, args: verify(block, args, False, True))
+
+    def commit_shrink(block, args):
+        s = Steps(block)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        state = s.declare(c(0), "Keep validation and commit buffers isolated.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (3, 4, 5, 7, 8, 9, 10)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        s.edge(g.call(shrink_fn, shrink_args,
+                      (a(args, 0), a(args, 6), a(args, 5), a(args, 7), a(args, 8), a(args, 9), a(args, 10))))
+        return call(18, 11, *(a(args, index) for index in (*range(7), *range(11, 15)))), s.position
+
+    g.function(11, ("int64",) * 11 + ("text",) * 4, "int64",
+               "Validate and commit a shrinking tree with overflow values.", commit_shrink)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

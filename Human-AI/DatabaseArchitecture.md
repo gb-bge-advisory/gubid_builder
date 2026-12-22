@@ -254,9 +254,15 @@ Operation 9 takes the write set, key and the four root/leaf/overflow/ownership
 buffers. It stages deletion of an inline value and returns its leaf page, or
 zero if absent. Deletion of an overflow reference is rejected until
 reclamation exists; no merge is attempted.
+Operations 10 and 11 validate and commit shrinkage with the same argument
+layouts as operations 2 and 3. The ownership buffer must still have one byte
+per **original** page: validation reserves the removed tail, rejects staged
+or still-referenced tail pages, and verifies all retained pages. The caller
+must size the journal index buffer and prepare the replacement header according
+to library 18's shrink contract.
 
 This verifier accepts neither free pages nor other trees in the same file. It
-does not allocate from free pages, split, shrink, reclaim or automatically integrate
+does not allocate from free pages, split, reclaim or automatically integrate
 with library 19. Raw legacy map values fail envelope validation. It does not
 by itself prove durability or establish safe concurrent access. Linux tests
 cover inline edits, staged overflow, appended leaves and overflow, journaled growth, range
