@@ -7,10 +7,12 @@ import unittest
 from gubid.build import build_library
 from gubid.stdlib import import_source
 from scripts.generate_graph_records import EDGE_SIZE, NODE_HEADER
+from scripts.generate_growing_catalog import build as generate_growing
 from scripts.generate_metadata_records import SIZE as METADATA_SIZE
 from scripts.generate_page_io import PAGE_SIZE
 from scripts.generate_signed_graph_validation import build as generate_validation
 from scripts.generate_signed_edges import MIN_ID, build as generate
+from scripts.generate_value_envelope import HEADER as VALUE_HEADER
 import tests.test_graph_catalog as catalog
 import tests.test_two_level as base
 from tests.test_page_io import Value, value
@@ -32,6 +34,8 @@ class SignedEdgesTests(unittest.TestCase):
         catalog.GraphCatalogTests.setUpClass.__func__(cls)
         import_source(48, cls.root / "signed-edges.sqlite")
         import_source(49, cls.root / "signed-graph-validation.sqlite")
+        for library, name in ((26, "bitmap-staging"), (50, "shared-splits"), (51, "growing-catalog")):
+            import_source(library, cls.root / f"{name}.sqlite")
         for linkage in ("static", "shared"):
             manifests = cls.all_manifests[linkage]
             graph = cls.graph_manifests[linkage][27]
@@ -46,9 +50,26 @@ class SignedEdgesTests(unittest.TestCase):
                 libraries=[manifests["page"], cls.write_manifests[linkage], graph,
                            cls.root_directory_manifests[linkage], cls.directory_tree_manifests[linkage],
                            cls.catalog_manifests[linkage], cls.validation_manifests[linkage], signed])
+            _, _, _, staging = build_library(
+                cls.root / "bitmap-staging.sqlite", f"signed-bitmap-staging-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[manifests["page"], manifests["cache"], cls.write_manifests[linkage],
+                           cls.bitmap_manifests[linkage]])
+            _, _, _, splits = build_library(
+                cls.root / "shared-splits.sqlite", f"signed-shared-splits-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[manifests["page"], manifests["map"], manifests["routing"],
+                           cls.write_manifests[linkage], cls.envelope_manifests[linkage], staging,
+                           cls.multi_tree_manifests[linkage], cls.root_directory_manifests[linkage],
+                           cls.directory_tree_manifests[linkage]])
+            _, _, growing_artifact, _ = build_library(
+                cls.root / "growing-catalog.sqlite", f"growing-catalog-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[*cls.graph_manifests[linkage].values(), splits])
             if linkage == "shared":
                 cls.loaded[48] = ctypes.CDLL(str(artifact))
                 cls.loaded[49] = ctypes.CDLL(str(validation_artifact))
+                cls.loaded[51] = ctypes.CDLL(str(growing_artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -225,3 +246,59 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertEqual(self.call(49, 1, write_set, directory, roots, *work_buffers, workspace), (0, 8))
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
             self.close_chain(database, cache)
+
+    def test_checked_catalog_put_automatically_splits(self):
+        source = json.loads((base.ROOT / "gubid/data/stdlib/growing-catalog.json").read_text(encoding="utf-8"))
+        self.assertEqual(source, generate_growing())
+        directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
+        self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 20), (0, 0))
+        self.assertEqual(self.call(25, 4, bitmap, 21), (0, 0))
+        pages = [None] * 21
+        pages[1], pages[20] = self.contents(bitmap), bytes(PAGE_SIZE)
+        for table in range(1, 10):
+            root_id, leaf_id = 2 * table + 1, 2 * table + 2
+            self.assertEqual(self.call(44, 3, directory, table, root_id), (0, 0))
+            self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
+            self.assertEqual(self.call(13, 10, leaf), (0, 0))
+            pages[root_id - 1], pages[leaf_id - 1] = self.contents(root), self.contents(leaf)
+        pages[0] = self.contents(directory)
+        database, cache = self.open_chain("growing-catalog", pages)
+        _, write_set = self.call(18, 1, cache, 9)
+        roots, root, leaf, overflow, ownership, work = (
+            self.buffer(72), self.buffer(), self.buffer(), self.buffer(), self.buffer(22), self.buffer())
+        left, right, scratch, page, indexes, images = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
+        common = (write_set, directory, roots)
+        work_buffers = (root, leaf, overflow, ownership)
+        metadata, text, node, edge = (
+            self.buffer(size) for size in (METADATA_SIZE, 1200, NODE_HEADER + 1200, EDGE_SIZE))
+        self.write(text, b"x" * 1200)
+        self.assertEqual(self.call(36, 1, 0, 0, 0, 0, 0, 0, metadata), (0, 0))
+        self.assertEqual(self.call(27, 14, 1, 1, text, 0, 1200, node), (0, 0))
+        metadata_envelope = self.buffer(VALUE_HEADER + METADATA_SIZE)
+        node_envelope = self.buffer(VALUE_HEADER + NODE_HEADER + 1200)
+        edge_envelope = self.buffer(VALUE_HEADER + EDGE_SIZE)
+
+        def put(table, key, record, envelope):
+            return self.call(51, 1, *common, table, key, record, *work_buffers, left, right, scratch,
+                             envelope, work, page, indexes, images)
+
+        self.assertEqual(put(1, 1, metadata, metadata_envelope), (0, 0))
+        for node_id in (1, 2, 3):
+            self.assertEqual(put(2, node_id, node, node_envelope), (0, 0))
+        self.assertEqual(put(2, 4, node, node_envelope), (0, 21))
+        self.assertEqual(put(2, 5, node, node_envelope), (0, 0))
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        self.assertEqual(put(2, 6, node, node_envelope), (0, -1))
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        for edge_id, target in ((MIN_ID, 1), (0, 2), (3, 3)):
+            self.assertEqual(self.call(27, 6, edge_id, 0, target, 1, 0, edge), (0, 0))
+            self.assertEqual(self.call(51, 2, *common, edge_id, edge, *work_buffers, left, right, scratch,
+                                       edge_envelope, work, page, indexes, images), (0, 0))
+        self.assertNotEqual(self.call(51, 2, *common, -1, edge, *work_buffers, left, right, scratch,
+                                      edge_envelope, work, page, indexes, images)[0], 0)
+        self.assertNotEqual(put(1, 2, metadata, metadata_envelope)[0], 0)
+        self.assertEqual(self.call(49, 1, *common, *work_buffers, work, self.buffer(5 * 17)), (0, 9))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)

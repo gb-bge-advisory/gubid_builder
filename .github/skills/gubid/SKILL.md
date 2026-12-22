@@ -268,8 +268,9 @@ the resulting nine-table graph before a restricted commit. Library 47 rejects
 that layout except for its explicitly partial operation 4. Allocation,
 splitting, migration and native Windows journal publication remain open.
 Library 50 stages inline puts and automatic leaf splits using free shared
-bitmap pages; typed catalog puts do not yet use it. It cannot grow files,
-split routing pages or mutate overflow values.
+bitmap pages. Library 51 checks typed catalog records and signed edges before
+using those puts. Neither grows files, splits routing pages or mutates
+overflow values.
 Library 31 validates edge endpoints against a separately locked node store;
 its second operation also rejects containment cycles using a caller workspace.
 It does not provide a shared transaction or semantic validation.

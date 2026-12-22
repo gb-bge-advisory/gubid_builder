@@ -177,6 +177,9 @@
   size-aware leaf splits using free bitmap pages, with atomic write-set
   updates and ownership checks. Higher-level catalog integration, larger
   trees, overflow mutations and growth remain unfinished.
+- Experimental source library 51 applies those puts to checked code-table
+  records and full signed-ID edges. It does not enforce graph-wide integrity
+  per edit; library 49 validates before its restricted commit.
 - Experimental source library 31 validates node and edge records and their
   staged endpoint references and containment cycles across two caller-locked
   stores; it does not provide a shared graph transaction.

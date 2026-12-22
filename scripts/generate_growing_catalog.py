@@ -1,0 +1,112 @@
+"""Generate checked catalog puts with shared inline leaf splitting."""
+
+from gubid.spec import NodeKind as K
+from scripts.generate_page_io import Graph, print_document
+from scripts.generate_signed_edges import MIN_ID
+
+
+def build():
+    g = Graph()
+    imports = {}
+    for library, operations in (
+        (27, ((7, 1), (8, 1), (13, 1))), (32, ((2, 1), (4, 1))),
+        (36, ((2, 1),)), (39, ((2, 1), (6, 1))), (50, ((2, 20),)),
+    ):
+        for operation, count in operations:
+            function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
+            prototype, definitions = g.prototype(("int64",) * count, "int64")
+            g.edge(function, prototype, 1, 0)
+            g.imports.append({"local_node_id": function, "library_id": library,
+                              "external_id": operation, "source": 0, "bundle_version": None})
+            imports[(library, operation)] = function, definitions
+
+    def c(number):
+        return g.constant(number)
+
+    def v(variable):
+        return g.local_value(variable)
+
+    def a(args, position):
+        return g.argument_value(args[position])
+
+    def op(name, left, right):
+        return g.binary(name, left, right)
+
+    def eq(left, right):
+        return op("equal", left, right)
+
+    def call(library, operation, *values):
+        function, definitions = imports[(library, operation)]
+        return g.call(function, definitions, values)
+
+    class Steps:
+        def __init__(self, block):
+            self.block, self.position = block, 0
+
+        def edge(self, expression):
+            g.edge(self.block, expression, 1, self.position)
+            self.position += 1
+
+        def declare(self, expression, intention):
+            result = g.declare(self.block, self.position, expression, intention)
+            self.position += 1
+            return result
+
+        def require(self, condition, state, exception):
+            yes, no = g.node(K.BLOCK), g.node(K.BLOCK)
+            g.edge(no, g.assign(state, g.fail(exception)), 1, 0)
+            self.edge(g.branch(condition, yes, no))
+
+        def branch(self, condition):
+            yes, no = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            self.edge(g.branch(condition, yes.block, no.block))
+            return yes, no
+
+    def put(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the table, key and record before staging.")
+        s.require(op("less", c(0), a(args, 3)), state, "numeric_range_exception")
+        s.require(op("less", a(args, 3), c(8)), state, "numeric_range_exception")
+        s.require(op("less", c(0), a(args, 4)), state, "numeric_range_exception")
+        metadata, _ = s.branch(eq(a(args, 3), c(1)))
+        metadata.require(eq(a(args, 4), c(1)), state, "numeric_range_exception")
+        for table, library, operation in ((1, 36, 2), (2, 27, 13), (3, 27, 7),
+                                          (4, 32, 2), (5, 32, 4), (6, 39, 2), (7, 39, 6)):
+            matched, _ = s.branch(eq(a(args, 3), c(table)))
+            matched.edge(call(library, operation, a(args, 5)))
+            if table == 3:
+                matched.require(eq(call(27, 8, a(args, 5)), a(args, 4)), state, "binary_format_exception")
+        length = s.declare(g.native_call(6, 11, a(args, 5)), "Measure the checked record.")
+        return call(50, 2, *(a(args, i) for i in range(6)), c(0), v(length),
+                    *(a(args, i) for i in range(6, 18))), s.position
+
+    g.function(1, ("int64",) * 18, "int64", "Stage a checked code-table put with automatic splitting.", put)
+
+    def put_edge(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the edge and map its signed ID.")
+        s.edge(call(27, 7, a(args, 4)))
+        s.require(eq(call(27, 8, a(args, 4)), a(args, 3)), state, "binary_format_exception")
+        table = s.declare(c(3), "Use table 3 for positive edges.")
+        key = s.declare(a(args, 3), "Use the positive ID directly.")
+        minimum, nonminimum = s.branch(eq(a(args, 3), c(MIN_ID)))
+        minimum.edge(g.assign(table, c(9)))
+        minimum.edge(g.assign(key, c(1)))
+        zero, nonzero = nonminimum.branch(eq(a(args, 3), c(0)))
+        zero.edge(g.assign(table, c(9)))
+        zero.edge(g.assign(key, c(2)))
+        negative, _ = nonzero.branch(op("less", a(args, 3), c(0)))
+        negative.edge(g.assign(table, c(8)))
+        negative.edge(g.assign(key, op("subtract", c(0), a(args, 3))))
+        length = s.declare(g.native_call(6, 11, a(args, 4)), "Measure the checked record.")
+        return call(50, 2, *(a(args, i) for i in range(3)), v(table), v(key), a(args, 4), c(0), v(length),
+                    *(a(args, i) for i in range(5, 17))), s.position
+
+    g.function(2, ("int64",) * 17, "int64", "Stage any signed-ID edge with automatic splitting.", put_edge)
+    document = g.document()
+    document["metadata"][0]["library_id"] = 51
+    return document
+
+
+if __name__ == "__main__":
+    print_document(build())

@@ -94,6 +94,7 @@ Library 47 checks their staged records and selected cross-table constraints.
 Libraries 48 and 49 add a separate full-signed-edge representation and
 validated commit over nine shared trees.
 Library 50 stages shared-tree inline puts and leaf splits using free pages.
+Library 51 applies those puts to checked code-table records and signed edges.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -377,10 +378,30 @@ none exists; -1 leaves the write set unchanged. It has the same buffer,
 lock and overflow-replacement restrictions. Linux tests cover in-place puts,
 replacement, automatic splitting and free-page exhaustion.
 
-Windows cross-compilation is not native runtime validation. Higher-level
-typed catalog puts do not automatically invoke operation 2. Splitting full
+Windows cross-compilation is not native runtime validation. Splitting full
 routing pages, overflow mutation, growth, merge and general transactional
 allocation remain open.
+
+## Experimental growing inline code-table puts
+
+Source library 51 operation 1 validates a record for tables 1–7 using the
+same checks as library 46, then stages an inline put using library 50
+operation 2. Its arguments are `(write set, directory, roots, table ID, key,
+record, root, leaf, overflow, ownership, left, right, scratch, envelope,
+bitmap work, page work, indexes, images)`. The envelope size must be
+exactly 32 bytes plus the record size. Operation 2 omits the table ID,
+accepts any signed edge ID, checks that the edge record matches, and routes
+it to the appropriate physical tree in the nine-table layout.
+
+Both operations return 0 for an in-place put, the new leaf page ID for a
+split, or -1 without changing the write set when a split needs a free page
+and none exists. The same lock, buffer isolation, inline-size and
+overflow-replacement restrictions as library 50 apply. Individual puts do
+not check graph-wide references or cycles; validate and commit a nine-table
+graph with library 49. Linux tests exercise typed node splitting, free-page
+exhaustion, signed edge placement and subsequent graph validation. Windows
+has cross-compilation only. This is not file growth, overflow support or
+SQLite migration.
 
 ## Experimental binding record codecs
 
