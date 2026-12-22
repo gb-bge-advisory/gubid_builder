@@ -121,6 +121,11 @@ imports. It follows explicit calls to local functions and groups calls by
 containing function; it is a static graph view, not a control-flow or
 side-effect analysis. It queries only reached nodes. For published external
 intention graphs, use `intention-graph` with the relevant `--library` files.
+Each call also reports contained argument lists and their argument nodes in
+edge-position/edge-ID order, including edge IDs, positions, definition
+references and value children. Multiple or missing bindings are preserved as
+arrays rather than interpreted as valid; this does not perform type checking
+or define execution order for ties. Calls still require exactly one target.
 
 `python -m gubid graph-apply DB BATCH.json` applies a JSON batch atomically;
 use `-` instead of the filename to read standard input. Example:

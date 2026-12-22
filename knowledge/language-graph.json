@@ -73,8 +73,9 @@
     {"id": "routing-page", "label": "GUBID-authored numeric-key routing page", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-key-range-routing-pages"},
     {"id": "two-level-reader", "label": "GUBID-authored checked two-level page reader", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-checked-two-level-reader"},
     {"id": "two-level-staging", "label": "GUBID-authored staged two-level updates", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-staged-two-level-updates"},
+    {"id": "single-tree-coordinator", "label": "GUBID-authored journaled single-tree coordinator", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-journaled-single-tree-coordinator"},
     {"id": "journal-replay", "label": "Experimental fixed-page and resize commits with open-lock recovery", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-journal-preparation-validation-and-limited-replay"},
-    {"id": "graph-edit", "label": "Atomic ID-based graph editing with variable and argument builders and function inspection", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"}
+    {"id": "graph-edit", "label": "Atomic ID-based graph editing and call-argument inspection", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"}
   ],
   "edges": [
     {"from": "language", "relation": "represented_by", "to": "code-tables"},
@@ -169,6 +170,10 @@
     {"from": "two-level-staging", "relation": "depends_on", "to": "page-map"},
     {"from": "two-level-staging", "relation": "depends_on", "to": "page-cache"},
     {"from": "database-engine", "relation": "may_use", "to": "two-level-staging"},
+    {"from": "single-tree-coordinator", "relation": "depends_on", "to": "two-level-staging"},
+    {"from": "single-tree-coordinator", "relation": "depends_on", "to": "page-cache"},
+    {"from": "single-tree-coordinator", "relation": "depends_on", "to": "journal-replay"},
+    {"from": "database-engine", "relation": "may_use", "to": "single-tree-coordinator"},
     {"from": "journal-replay", "relation": "depends_on", "to": "page-io"},
     {"from": "database-engine", "relation": "may_use", "to": "journal-replay"},
     {"from": "database-engine", "relation": "may_use", "to": "page-io"},

@@ -2,6 +2,10 @@
 
 ## Goal and status
 
+**Proposed working name:** GUBID Loom, reflecting how it will connect code
+entities and their relationships. This is a proposal, not an approved name
+or a claim that the name is available.
+
 The user wants an embedded, SQLite-like database **implemented incrementally
 in GUBID**, using native platform primitives when necessary. It should eventually
 support GUBID's own code tables, but the existing Python/SQLite code database
@@ -46,6 +50,7 @@ Experimental source library 14 adds numeric key-range routing pages, and
 library 15 validates and reads a root plus map leaves. Neither manages a tree.
 Library 16 stages limited two-level updates in memory; callers still own
 locking, page ownership, journal commits and cache coordination.
+Library 17 coordinates limited journaled single-tree writes and bootstrap.
 
 **Not implemented:** a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -158,6 +163,8 @@ standard-library catalog.
 | 5 | capacity | cache | number of slots |
 | 6 | page count | cache | last validated database page count |
 | 7 | invalidate | cache | 0 |
+| 8 | database handle | cache | bound file handle |
+| 9 | database identity | cache | validated database identity |
 
 Creation requires an already opened, exclusively locked database that has
 been recovered, a positive capacity and identity, and a 4096-byte scratch
@@ -166,6 +173,8 @@ one private byte buffer of `56 + capacity * 4104` bytes and borrows the file
 handle; releasing the cache does not close the file. The file, cache, scratch
 and destination handles must belong to the same loaded positioned-file runtime.
 Do not access or modify the cache's underlying buffer directly.
+Operations 8 and 9 require an active cache and the bound file's exclusive
+lock. The returned file handle is borrowed, not a new handle or lock.
 
 Reads require the bound file still to hold its exclusive lock and use a
 distinct 4096-byte destination. Hits copy from the cache; misses read through
@@ -391,9 +400,13 @@ page, commits a journal or updates a cache.
 | 4 | merge | cache, root page, key, root buffer, left buffer, right buffer, root output, leaf output | retained left child |
 | 5 | split and put | cache, root page, key, source, source offset, length, pivot, new child, root buffer, leaf buffer, left output, right output, root output, scratch | original leaf page |
 | 6 | merge and delete | cache, root page, range key, root buffer, left buffer, right buffer, root output, leaf output, delete key | retained left child |
+| 7 | initialize | cache, root output, leaf output | root page 1 |
+| 8 | choose split pivot | cache, root page, key, value length, root buffer, leaf buffer | inclusive pivot |
+| 9 | verify complete fixed-root tree | cache, root buffer, leaf buffer | total key count |
+| 10 | fits put | cache, root page, key, value length, root buffer, leaf buffer | 1 if it fits after compaction, otherwise 0 |
 
-Each operation first verifies the entire root and its referenced leaves using
-library 15. Put removes any previous value from a copy of the routed leaf,
+Operations 1–6 and 8–10 first verify the entire root and its referenced leaves
+using library 15. Put removes any previous value from a copy of the routed leaf,
 then compacts the copy before inserting the new value. It can still fail if
 the new value does not fit, and does not automatically split. Delete returns
 0 when absent. Split
@@ -410,6 +423,35 @@ reclaimed, and prepares both changes for one shrink commit. A missing delete
 key, including one outside the selected pair, is an error. Empty leaves are
 valid. The selection key determines a range and need not be present for split
 or merge.
+
+Initialize requires an active, exclusively locked cache for a dedicated
+header-only database with exactly one page. It stages an empty routing root
+for page 1 and empty map leaf for page 2; it does not reserve or write those
+pages. The caller must journal a growth from one to three pages with the new
+header and both outputs before using the tree. Root page 1 is a bootstrap
+convention, not an on-disk root catalog or evidence of exclusive ownership.
+
+Choose split pivot considers the proposed insert or replacement and compacted
+record sizes, selects a valid separator that minimizes the larger resulting
+page, and chooses the smallest pivot on ties. Empty sides are permitted. It
+rejects an unsplittable range, full routing root, exhausted append limit, or
+an update that cannot fit either page. The caller must still supply valid
+source and output buffers and use split-and-put under the same lock and stable
+database state. The planner verifies the whole tree and repeatedly scans the
+leaf; it is deliberately expensive and is not general tree balancing.
+
+Verify complete fixed-root tree validates the root at page 1 and every
+referenced leaf, then requires their distinct page indexes to account for every
+page except the header and root. It rejects orphan pages and is suitable only
+for this dedicated single-tree layout. It cannot establish that external
+metadata or another file does not refer to these pages, and is not a general
+catalog or allocator. Other staging operations do not invoke this stricter
+check automatically.
+
+Fits put computes the required compacted space, including retained slot
+directory entries and reuse of vacant slots. It validates the value length but
+does not validate a source buffer or reserve space. Its result is only valid
+while the database and lock remain stable.
 
 All listed page and scratch buffers must be distinct 4096-byte buffers and
 distinct from the cache's private buffer. The source of put or split and put
@@ -436,12 +478,68 @@ reopen and recover before reading again. Journal publication and automatic
 discovery/recovery fail closed on Windows.
 
 Linux tests cover staged and journaled updates, split and put in one growth
-commit, merge and delete in one shrink commit, capacity and alias failures,
+commit, merge and delete in one shrink commit, empty-tree bootstrap and reopen,
+space-aware pivot selection, orphan detection, capacity and alias failures,
 repeated reopen against a reference map, static and shared consumers, and
 simulated interrupted growth and shrink recovery. These are not power-loss
 durability proofs. Native Windows execution of library 16 has not yet been
 validated. This is not a full B-tree, allocator, root catalog, pager or
 transaction manager; verification remains deliberately expensive.
+
+## Experimental journaled single-tree coordinator
+
+Source library 17 composes libraries 9, 10, 11 and 16 and their transitive
+dependencies. Import it with `gubid stdlib-source DB 17` and build it with
+matching staging and journal manifests. It operates on one dedicated fixed-root
+tree, rooted at page 1, using caller-supplied handles and work buffers.
+
+In the table, `C` is the int64 prefix `(cache, database file, journal file,
+database identity, transaction ID)`; `P` is the text suffix `(directory,
+database name, temporary journal name, published journal name)`. All
+remaining arguments are int64 handles, lengths or keys.
+
+| ID | Operation | Parameters between C and P | Result |
+| --- | --- | --- | --- |
+| 1 | put | key, source, offset, length, page, root, leaf, staged leaf, scratch, index8 | affected leaf |
+| 2 | delete | key, page, root, leaf, staged leaf, index8 | affected leaf, or 0 if absent |
+| 3 | split and put | key, source, offset, length, page, root, leaf, left output, right output, root output, scratch, index24, replacement16k | original leaf |
+| 4 | merge and delete | range key, delete key, page, root, left, right, root output, leaf output, index32, replacement12k | retained leaf |
+| 5 | initialize | page, root output, leaf output, index8, replacement12k | root page 1 |
+| 6 | automatic put | key, source, offset, length, page, root, leaf, staged/left output, right output, root output, scratch, index8, index24, replacement16k | original leaf |
+
+Initialization requires a dedicated header-only file and journals growth to
+three pages. The other operations validate the complete single-tree layout,
+including absence of orphan pages. Put and delete journal one existing leaf.
+Split and put chooses a size-aware pivot and journals root, leaf, header and
+one appended leaf in a single growth commit. Merge and delete journals the
+root, retained leaf, header and final physical leaf in one shrink commit;
+the range key must select the left neighbor of that final leaf. Automatic put
+uses the fit check to choose the fixed-page or split path. It does not catch
+unrelated errors as capacity failures. A missing delete returns 0 without
+using the journal or invalidating the cache.
+
+Page and scratch buffers are exactly 4096 bytes; index buffers are exactly
+8, 24 or 32 bytes as named, and replacement buffers are exactly three or four
+pages. Every buffer, including the source and private cache, must be distinct
+and come from the same runtime. The file handles must be distinct and exclusively locked;
+the database handle and identity must match the active cache. The caller must
+recover before starting, provide a unique private empty temporary journal and
+stable designated journal name in a trusted directory, and invalidate all
+*other* caches before invoking a mutating operation. There must be no concurrent
+changes. Library 17 invalidates its own cache just before journal publication
+and refreshes it after success. On a journal or refresh error the outcome may
+be uncertain: discard caches, close and reopen, and perform journal recovery
+before access. The caller still owns all handles and buffers.
+
+Linux tests cover bootstrap, fixed and automatic writes, split and merge
+commits, repeated reopen against a reference map, mismatched handles and
+identities, aliases, orphan pages, publication failure and static/shared
+consumers. Windows cross-compilation is tested; journal publication and
+automatic recovery fail closed on Windows, so native Windows writes are not
+supported. These limited operations do not constitute a general pager,
+multi-operation transaction manager, arbitrary allocator, balanced multi-level
+tree, typed record store or migration-ready code database. They do not prove
+power-loss durability.
 
 ## Experimental journal preparation, validation and limited replay
 

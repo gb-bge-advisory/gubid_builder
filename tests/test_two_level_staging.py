@@ -51,7 +51,152 @@ class TwoLevelStagingTests(unittest.TestCase):
     def test_source_registration(self):
         source = json.loads((ROOT / "gubid/data/stdlib/two-level-staging.json").read_text(encoding="utf-8"))
         self.assertEqual(source, generate())
-        self.assertEqual(json.loads(self.staging_manifests["shared"].read_text())["exports"], [1, 2, 3, 4, 5, 6])
+        self.assertEqual(json.loads(self.staging_manifests["shared"].read_text())["exports"],
+                         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+
+    def test_initialize_requires_empty_locked_active_cache(self):
+        _, cache, root, leaf, *_ = self.make_tree()
+        self.assertEqual(self.call(16, 7, cache, root, leaf)[0], 16)
+        self.assertEqual(self.call(16, 7, cache, root, root)[0], 16)
+        self.assertEqual(self.call(11, 7, cache), (0, 0))
+        self.assertEqual(self.call(16, 7, cache, root, leaf)[0], 12)
+
+    def test_initialize_empty_tree_with_journaled_growth(self):
+        path = self.root / f"tree-{self._testMethodName}"
+        original = header(123, 1)
+        path.write_bytes(original)
+        open_file = self.runtimes[6].gubid_lib_6_fn_1
+        open_file.argtypes = [Value, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64)]
+        open_file.restype = ctypes.c_int64
+        database = ctypes.c_int64()
+        self.assertEqual(open_file(value(str(path).encode()), 1, ctypes.byref(database)), 0)
+        self.assertEqual(self.call(6, 8, database.value, 2)[0], 0)
+        scratch, root_output, leaf_output = self.buffer(), self.buffer(), self.buffer()
+        error, cache = self.call(11, 1, database.value, 1, 123, scratch)
+        self.assertEqual(error, 0)
+        self.assertEqual(self.call(16, 7, cache, root_output, leaf_output), (0, 1))
+        self.assertEqual(self.call(14, 2, root_output), (0, 1))
+        self.assertEqual(self.call(14, 3, root_output, 1), (0, 2))
+        self.assertEqual(self.call(13, 1, leaf_output), (0, 0))
+        self.assertEqual(self.call(6, 5, database.value), (0, PAGE_SIZE))
+
+        indexes, replacement = self.buffer(8), self.buffer(3 * PAGE_SIZE)
+        self.write(indexes, (0).to_bytes(8, "little"))
+        self.write(replacement, header(123, 3))
+        for index, buffer in enumerate((root_output, leaf_output), 1):
+            self.assertEqual(self.call(6, 15, buffer, 0, replacement, index * PAGE_SIZE, PAGE_SIZE)[0], 0)
+        temporary, published = self.root / "init-temp", self.root / "init-journal"
+        temporary.write_bytes(b"")
+        journal = ctypes.c_int64()
+        self.assertEqual(open_file(value(str(temporary).encode()), 1, ctypes.byref(journal)), 0)
+        self.assertEqual(self.call(6, 8, journal.value, 2)[0], 0)
+        self.assertEqual(self.call(11, 7, cache), (0, 0))
+        commit = self.loaded[10].gubid_lib_10_fn_18
+        commit.argtypes = [ctypes.c_int64] * 8 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        error = commit(database.value, journal.value, scratch, 123, 621, indexes, replacement, 3,
+                       value(str(self.root).encode()), value(path.name.encode()),
+                       value(temporary.name.encode()), value(published.name.encode()), ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(6, 2, journal.value)[0], 0)
+        if not error:
+            self.assertEqual(self.call(11, 4, cache, scratch), (0, 0))
+            root, leaf = self.buffer(), self.buffer()
+            self.assertEqual(self.call(15, 1, cache, 1, root, leaf), (0, 0))
+            self.assertEqual(self.call(15, 2, cache, 1, 1, root, leaf), (0, 0))
+            self.assertEqual(self.call(16, 9, cache, root, leaf), (0, 0))
+            self.assertEqual(self.call(16, 8, cache, 1, 1, 11, root, leaf), (0, 1))
+            source, staged, workspace = self.buffer(), self.buffer(), self.buffer()
+            self.write(source, b"first value")
+            self.assertEqual(self.call(16, 1, cache, 1, 1, source, 0, 11,
+                                       root, leaf, staged, workspace), (0, 2))
+            temporary, published = self.root / "init-put-temp", self.root / "init-put-journal"
+            temporary.write_bytes(b"")
+            journal = ctypes.c_int64()
+            self.assertEqual(open_file(value(str(temporary).encode()), 1, ctypes.byref(journal)), 0)
+            self.assertEqual(self.call(6, 8, journal.value, 2)[0], 0)
+            self.write(indexes, (2).to_bytes(8, "little"))
+            self.assertEqual(self.call(11, 7, cache), (0, 0))
+            commit = self.loaded[10].gubid_lib_10_fn_11
+            commit.argtypes = [ctypes.c_int64] * 7 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+            commit.restype = ctypes.c_int64
+            self.assertEqual(commit(database.value, journal.value, scratch, 123, 622, indexes, staged,
+                                    value(str(self.root).encode()), value(path.name.encode()),
+                                    value(temporary.name.encode()), value(published.name.encode()),
+                                    ctypes.byref(result)), 0)
+            self.assertEqual(self.call(6, 2, journal.value)[0], 0)
+            self.assertEqual(self.call(11, 4, cache, scratch), (0, 0))
+            self.assertEqual(self.call(15, 1, cache, 1, root, leaf), (0, 1))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, database.value)[0], 0)
+        if error:
+            self.assertEqual(path.read_bytes(), original)
+            return
+
+        reopened = ctypes.c_int64()
+        self.assertEqual(open_file(value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+        self.assertEqual(self.call(6, 8, reopened.value, 2)[0], 0)
+        error, cache = self.call(11, 1, reopened.value, 1, 123, scratch)
+        self.assertEqual(error, 0)
+        self.assertEqual(self.call(15, 1, cache, 1, root, leaf), (0, 1))
+        destination = self.buffer()
+        self.assertEqual(self.call(15, 4, cache, 1, 1, root, leaf, destination, 0), (0, 11))
+        self.assertEqual(self.contents(destination, 11), b"first value")
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+
+    @unittest.skipIf(os.name == "nt", "Journal publication and automatic recovery are unsupported on Windows")
+    def test_interrupted_initialization_restores_header_only_database(self):
+        path = self.root / f"tree-{self._testMethodName}"
+        original = header(123, 1)
+        path.write_bytes(original)
+        open_file = self.runtimes[6].gubid_lib_6_fn_1
+        open_file.argtypes = [Value, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64)]
+        open_file.restype = ctypes.c_int64
+        database = ctypes.c_int64()
+        self.assertEqual(open_file(value(str(path).encode()), 1, ctypes.byref(database)), 0)
+        self.assertEqual(self.call(6, 8, database.value, 2)[0], 0)
+        scratch, root_output, leaf_output = self.buffer(), self.buffer(), self.buffer()
+        error, cache = self.call(11, 1, database.value, 1, 123, scratch)
+        self.assertEqual(error, 0)
+        self.assertEqual(self.call(16, 7, cache, root_output, leaf_output), (0, 1))
+        indexes, replacement = self.buffer(8), self.buffer(3 * PAGE_SIZE)
+        self.write(indexes, (0).to_bytes(8, "little"))
+        self.write(replacement, header(123, 3))
+        for index, page in enumerate((root_output, leaf_output), 1):
+            self.assertEqual(self.call(6, 15, page, 0, replacement, index * PAGE_SIZE, PAGE_SIZE)[0], 0)
+        temporary, published = self.root / "init-recovery-temp", self.root / "init-recovery-journal"
+        temporary.write_bytes(b"")
+        journal = ctypes.c_int64()
+        self.assertEqual(open_file(value(str(temporary).encode()), 1, ctypes.byref(journal)), 0)
+        self.assertEqual(self.call(6, 8, journal.value, 2)[0], 0)
+        self.assertEqual(self.call(11, 7, cache), (0, 0))
+        publish = self.loaded[10].gubid_lib_10_fn_17
+        publish.argtypes = [ctypes.c_int64] * 6 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        publish.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        self.assertEqual(publish(database.value, journal.value, scratch, 123, 623, indexes,
+                                 value(str(self.root).encode()), value(path.name.encode()),
+                                 value(temporary.name.encode()), value(published.name.encode()),
+                                 ctypes.byref(result)), 0)
+        self.assertEqual(self.call(6, 19, database.value, 0, replacement, 0, PAGE_SIZE + 17)[0], 0)
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, journal.value)[0], 0)
+        self.assertEqual(self.call(6, 2, database.value)[0], 0)
+        reopened = ctypes.c_int64()
+        self.assertEqual(open_file(value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+        self.assertEqual(self.call(6, 8, reopened.value, 2)[0], 0)
+        recover = self.loaded[10].gubid_lib_10_fn_12
+        recover.argtypes = [ctypes.c_int64] * 3 + [Value] * 3 + [ctypes.POINTER(ctypes.c_int64)]
+        recover.restype = ctypes.c_int64
+        self.assertEqual(recover(reopened.value, scratch, 123, value(str(self.root).encode()),
+                                 value(path.name.encode()), value(published.name.encode()),
+                                 ctypes.byref(result)), 0)
+        self.assertEqual(result.value, 1)
+        self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+        self.assertFalse(published.exists())
+        self.assertEqual(path.read_bytes(), original)
 
     def test_stage_put_and_delete_without_changing_database(self):
         _, cache, root, leaf, destination, _, _, _, source, scratch = self.make_tree()
@@ -162,6 +307,7 @@ class TwoLevelStagingTests(unittest.TestCase):
             self.assertEqual(self.call(6, 15, buffer, 0, replacement, index * PAGE_SIZE, PAGE_SIZE)[0], 0)
         self.assertEqual(commit(18, 602, [0, 1, 3], replacement, 5), 0)
         self.assertEqual(self.call(15, 1, cache, 1, root, leaf), (0, 5))
+        self.assertEqual(self.call(16, 9, cache, root, leaf), (0, 5))
         self.assertEqual(self.call(15, 2, cache, 1, 99, root, leaf), (0, 4))
         self.assertEqual(self.call(15, 4, cache, 1, 90, root, leaf, destination, 0), (0, 6))
         self.assertEqual(self.contents(destination, 6), b"ninety")
@@ -177,6 +323,7 @@ class TwoLevelStagingTests(unittest.TestCase):
         self.assertEqual(self.call(6, 15, stage, 0, replacement, 2 * PAGE_SIZE, PAGE_SIZE)[0], 0)
         self.assertEqual(commit(19, 603, [0, 1, 3, 4], replacement, 4), 0)
         self.assertEqual(self.call(15, 1, cache, 1, root, leaf), (0, 4))
+        self.assertEqual(self.call(16, 9, cache, root, leaf), (0, 4))
         self.assertEqual(self.call(15, 2, cache, 1, 99, root, leaf), (0, 3))
         self.assertEqual(self.call(15, 2, cache, 1, 90, root, leaf), (0, 0))
 
@@ -298,6 +445,99 @@ class TwoLevelStagingTests(unittest.TestCase):
                 self.assertEqual(self.call(13, 7, page, cursor), (0, 0))
             self.assertEqual(self.call(15, 1, cache, 1, root, leaf), (0, 4))
 
+    def test_pivot_planner_matches_compacted_page_reference(self):
+        _, cache, root, leaf, _, _, _, _, source, _ = self.make_tree()
+        left, right, updated_root, scratch = (self.buffer() for _ in range(4))
+        existing = {1: b"one", 50: b"", 51: b"fifty-one", 99: b"ninety-nine"}
+        cases = [(1, 0), (25, 100), (50, 3500), (51, 3000), (60, 4050),
+                 (90, 2000), (99, 0), (2**63 - 1, 100)]
+        rng = random.Random(1608)
+        cases += [(rng.randint(1, 150), rng.randint(0, 4050)) for _ in range(30)]
+        for key, length in cases:
+            with self.subTest(key=key, length=length):
+                lower, upper = (0, 50) if key <= 50 else (50, 2**63 - 1)
+                entries = {item: len(value) for item, value in existing.items()
+                           if lower < item <= upper}
+                entries[key] = length
+                candidates = {lower + 1, *entries}
+                valid = []
+                for pivot in candidates:
+                    if not lower < pivot < upper:
+                        continue
+                    low = 32 + sum(24 + size for item, size in entries.items() if item <= pivot)
+                    high = 32 + sum(24 + size for item, size in entries.items() if item > pivot)
+                    if max(low, high) <= PAGE_SIZE:
+                        valid.append((max(low, high), pivot))
+                error, pivot = self.call(16, 8, cache, 1, key, length, root, leaf)
+                if not valid:
+                    self.assertEqual(error, 16)
+                    continue
+                self.assertEqual((error, pivot), (0, min(valid)[1]))
+                self.write(source, b"x" * length)
+                child = 2 if key <= 50 else 3
+                self.assertEqual(self.call(16, 5, cache, 1, key, source, 0, length, pivot, 4,
+                                           root, leaf, left, right, updated_root, scratch), (0, child))
+                self.assertEqual(self.call(13, 1, left)[1] + self.call(13, 1, right)[1], len(entries))
+        self.assertEqual(self.call(16, 8, cache, 1, 1, -1, root, leaf)[0], 16)
+        self.assertEqual(self.call(16, 8, cache, 1, 1, 1, root, root)[0], 16)
+        self.assertEqual(self.call(15, 1, cache, 1, root, leaf), (0, 4))
+
+    def test_pivot_planner_handles_full_leaf_and_unsplittable_range(self):
+        database, cache, root, leaf, _, routing, left, right, source, scratch = self.make_tree()
+        self.assertEqual(self.call(13, 10, right), (0, 0))
+        for key in (51, 99):
+            self.write(source, b"x" * 2000)
+            self.assertEqual(self.call(13, 5, right, key, source, 0, 2000, scratch), (0, 1))
+        low, high, updated_root, workspace = (self.buffer() for _ in range(4))
+        self.assertEqual(self.call(11, 7, cache), (0, 0))
+        self.assertEqual(self.call(6, 19, database, 3 * PAGE_SIZE, right, 0, PAGE_SIZE), (0, 0))
+        self.assertEqual(self.call(11, 4, cache, scratch), (0, 0))
+        self.assertEqual(self.call(16, 10, cache, 1, 99, 2000, root, leaf), (0, 1))
+        self.assertEqual(self.call(16, 10, cache, 1, 99, 2100, root, leaf), (0, 0))
+        self.assertEqual(self.call(16, 10, cache, 1, 80, 0, root, leaf), (0, 0))
+        self.assertEqual(self.call(16, 8, cache, 1, 99, 2100, root, leaf), (0, 51))
+        self.write(source, b"z" * 2100)
+        self.assertEqual(self.call(16, 5, cache, 1, 99, source, 0, 2100, 51, 4,
+                                   root, leaf, low, high, updated_root, workspace), (0, 3))
+        self.assertEqual(self.call(13, 3, high, 99), (0, 2100))
+        self.assertEqual(self.call(16, 8, cache, 1, 80, 500, root, leaf), (0, 51))
+        self.write(source, b"y" * 500)
+        self.assertEqual(self.call(16, 5, cache, 1, 80, source, 0, 500, 51, 4,
+                                   root, leaf, low, high, updated_root, workspace), (0, 3))
+        self.assertEqual(self.call(13, 1, low), (0, 1))
+        self.assertEqual(self.call(13, 1, high), (0, 2))
+        self.assertEqual(self.call(13, 3, high, 80), (0, 500))
+
+        self.assertEqual(self.call(13, 11, left, low, high, 1), (0, 1))
+        self.assertEqual(self.call(14, 6, routing, 0, 1, 4), (0, 0))
+        self.assertEqual(self.call(11, 7, cache), (0, 0))
+        self.write(scratch, header(123, 5))
+        for index, page in ((0, scratch), (1, routing), (2, low), (4, high)):
+            self.assertEqual(self.call(6, 19, database, index * PAGE_SIZE, page, 0, PAGE_SIZE), (0, 0))
+        self.assertEqual(self.call(11, 4, cache, scratch), (0, 0))
+        self.assertEqual(self.call(15, 1, cache, 1, root, leaf), (0, 4))
+        self.assertEqual(self.call(16, 8, cache, 1, 1, 0, root, leaf)[0], 16)
+
+    def test_fit_check_reuses_vacant_slots_and_matches_staging(self):
+        database, cache, root, leaf, _, _, _, right, source, scratch = self.make_tree()
+        self.assertEqual(self.call(13, 10, right), (0, 0))
+        self.write(source, b"x" * 2000)
+        for key in (51, 99):
+            self.assertEqual(self.call(13, 5, right, key, source, 0, 2000, scratch), (0, 1))
+        self.assertEqual(self.call(13, 6, right, 99), (0, 1))
+        self.assertEqual(self.call(11, 7, cache), (0, 0))
+        self.assertEqual(self.call(6, 19, database, 3 * PAGE_SIZE, right, 0, PAGE_SIZE), (0, 0))
+        self.assertEqual(self.call(11, 4, cache, scratch), (0, 0))
+        staged, work = self.buffer(), self.buffer()
+        for key, size, expected in ((80, 2000, 1), (80, 2020, 0), (51, 4024, 1), (51, 4025, 0)):
+            with self.subTest(key=key, size=size):
+                self.assertEqual(self.call(16, 10, cache, 1, key, size, root, leaf), (0, expected))
+                self.write(source, b"y" * size)
+                error, _ = self.call(16, 1, cache, 1, key, source, 0, size, root, leaf, staged, work)
+                self.assertEqual(error, 0 if expected else 16)
+        self.assertEqual(self.call(16, 10, cache, 1, 51, -1, root, leaf)[0], 16)
+        self.assertEqual(self.call(16, 10, cache, 1, 51, 1, root, root)[0], 16)
+
     def test_all_updates_reject_corruption_in_unselected_leaf(self):
         database, cache, root, leaf, _, _, _, right, source, scratch = self.make_tree()
         self.write(right, b"badmagic")
@@ -318,6 +558,9 @@ class TwoLevelStagingTests(unittest.TestCase):
         self.assertEqual(self.call(16, 5, cache, 1, 1, source, 0, 1, 25, 4,
                                    root, leaf, first, second, third, fourth)[0], 17)
         self.assertEqual(self.call(16, 6, cache, 1, 1, root, leaf, first, second, third, 1)[0], 17)
+        self.assertEqual(self.call(16, 8, cache, 1, 1, 1, root, leaf)[0], 17)
+        self.assertEqual(self.call(16, 9, cache, root, leaf)[0], 17)
+        self.assertEqual(self.call(16, 10, cache, 1, 1, 1, root, leaf)[0], 17)
         self.assertEqual(self.call(6, 18, database, 0, snapshot, 0, 4 * PAGE_SIZE), (0, 0))
         self.assertEqual(self.contents(snapshot, 4 * PAGE_SIZE), before)
 
@@ -371,6 +614,8 @@ class TwoLevelStagingTests(unittest.TestCase):
 
     def test_tail_merge_rejects_non_tail_neighbor(self):
         database, cache, root, leaf, _, _, _, _, _, scratch = self.make_tree()
+        self.assertEqual(self.call(16, 9, cache, root, leaf), (0, 4))
+        self.assertEqual(self.call(16, 9, cache, root, root)[0], 16)
         self.assertEqual(self.call(11, 7, cache), (0, 0))
         self.write(scratch, header(123, 5))
         self.assertEqual(self.call(6, 19, database, 0, scratch, 0, PAGE_SIZE)[0], 0)
@@ -383,6 +628,7 @@ class TwoLevelStagingTests(unittest.TestCase):
         self.assertEqual(self.call(16, 6, cache, 1, 1, root, leaf, right_buffer,
                                    root_output, merged, 1)[0], 16)
         self.assertEqual(self.call(15, 1, cache, 1, root, leaf), (0, 4))
+        self.assertEqual(self.call(16, 9, cache, root, leaf)[0], 17)
 
     @unittest.skipIf(os.name == "nt", "Journal publication and automatic recovery are unsupported on Windows")
     def test_interrupted_staged_split_restores_original_tree(self):

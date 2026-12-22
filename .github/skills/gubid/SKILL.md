@@ -148,9 +148,16 @@ Library 14 adds routing pages, and library 15 validates and reads one routing
 root with map leaves. Neither manages a full index or transactions.
 Library 16 stages limited two-level leaf updates, append-only split and
 split-and-put, and tail-only merge and merge-and-delete in caller buffers.
+It can also stage an empty root and leaf for a header-only database and choose
+a size-aware split pivot. A separate verifier checks complete page ownership
+only in the restricted single-tree layout.
 The caller must enforce locking and exclusive page ownership,
 coordinate every cache and explicitly journal changes; it is not a pager or
 transaction manager. See `Human-AI/DatabaseArchitecture.md`.
+Library 17 coordinates bounded journaled single-tree writes and bootstrap,
+including planned splits; callers still own locks, handles and other caches.
+Windows journal publication remains unsupported. See
+`Human-AI/DatabaseArchitecture.md` for its safety and failure requirements.
 Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not
 overwrite earlier versions. Exceptions have types and hierarchies but no payloads;
@@ -158,8 +165,8 @@ pointer execution and a full editing helper
 are not implemented. The initial `graph-apply` command supports atomic
 ID-based graph batches with optional compiler-subset validation and builds
 initialized locals, additional variable and argument references, and assignments;
-`function-inspect` summarizes local
-call graphs and intentions. See `Human-AI/Architecture.md` for limits.
+`function-inspect` summarizes local call graphs, argument bindings and
+intentions. See `Human-AI/Architecture.md` for limits.
 The numeric handle API does not implement a final pointer type or
 object-reference family. Shared and static GUBID libraries and local bindings are
 implemented for this subset; see `Human-AI/Libraries.md`. See

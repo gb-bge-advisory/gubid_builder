@@ -95,9 +95,10 @@ An additional experimental GUBID-authored vector source library is installed
 with the compiler and can be imported and built explicitly; see
 [MemoryArchitecture.md](MemoryArchitecture.md#experimental-gubid-int64-vectors).
 Experimental page I/O, journal, page-cache, record, map, routing,
-two-level-reader and staged-update sources are installed as library IDs
-9 through 16; they must be imported and built explicitly with their matching
-dependency manifests. See [DatabaseArchitecture.md](DatabaseArchitecture.md).
+two-level-reader, staged-update and single-tree coordinator sources are
+installed as library IDs 9 through 17; they must be imported and built
+explicitly with their matching dependency manifests. See
+[DatabaseArchitecture.md](DatabaseArchitecture.md).
 Bundle 6 also includes storage-path library ID 8; see [FileIO.md](FileIO.md#storage-path-primitives).
 Bundle 7 adds reusable byte buffers and direct buffered I/O to library 6.
 

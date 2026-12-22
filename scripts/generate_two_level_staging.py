@@ -2,6 +2,7 @@
 
 from gubid.spec import NodeKind as K
 from scripts.generate_page_io import Graph, MAX_PAGES, PAGE_SIZE, print_document
+from scripts.generate_record_page import HEADER as RECORD_HEADER, SLOT
 from scripts.generate_routing_page import ENTRY, HEADER
 
 
@@ -17,8 +18,8 @@ def build():
     for library, operations in (
         (9, ((14, 2),)),
         (11, ((3, 3), (6, 1))),
-        (13, ((5, 6), (6, 2), (8, 2), (11, 4), (12, 3))),
-        (14, ((3, 2), (6, 4), (7, 2))),
+        (13, ((2, 2), (3, 2), (5, 6), (6, 2), (7, 2), (8, 2), (10, 1), (11, 4), (12, 3))),
+        (14, ((1, 2), (2, 1), (3, 2), (6, 4), (7, 2))),
         (15, ((1, 4),)),
     ):
         for operation, count in operations:
@@ -217,6 +218,120 @@ def build():
 
     g.function(6, ("int64",) * 9, "int64",
                "Stage deletion and an adjacent leaf merge with tail-only removal.", merge_delete)
+
+    def initialize(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check isolated staging buffers and an empty database.")
+        buffers(s, args, (1, 2), state)
+        pages = s.declare(external(11, 6, a(args, 0)), "Check the locked database page count.")
+        s.require(eq(v(pages), c(1)), state, "bounds_exception")
+        s.edge(external(14, 1, a(args, 1), c(2)))
+        s.edge(external(13, 10, a(args, 2)))
+        return c(1), s.position
+
+    g.function(7, ("int64",) * 3, "int64",
+               "Stage an empty root and leaf for a header-only database.", initialize)
+
+    def choose_pivot(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check isolated buffers and the proposed value length.")
+        buffers(s, args, (4, 5), state)
+        s.require(le(c(0), a(args, 3)), state, "bounds_exception")
+        s.require(le(a(args, 3), c(PAGE_SIZE)), state, "bounds_exception")
+        child = checked_route(s, args, 4, 5, state)
+        count, index = entry_index(s, args, 4, child, state)
+        s.require(op("less", v(count), c((PAGE_SIZE - HEADER) // ENTRY)), state, "bounds_exception")
+        pages = s.declare(external(11, 6, a(args, 0)), "Check that an appended child is addressable.")
+        s.require(op("less", v(pages), c(MAX_PAGES)), state, "bounds_exception")
+        upper = s.declare(field(a(args, 4), entry(v(index))), "Read the inclusive range upper bound.")
+        lower = s.declare(c(0), "Find the exclusive range lower bound.")
+        has_previous, _ = s.branch(op("less", c(0), v(index)))
+        has_previous.edge(g.assign(lower, field(a(args, 4), entry(op("subtract", v(index), c(1))))))
+        candidate = s.declare(op("add", v(lower), c(1)), "Start with the least legal separator.")
+        s.edge(external(11, 3, a(args, 0), v(child), a(args, 5)))
+        best = s.declare(c(0), "Use zero when no separator fits.")
+        best_load = s.declare(c(PAGE_SIZE + 1), "Minimize the larger resulting page.")
+        choices = s.loop(op("less", v(candidate), v(upper)))
+        left = choices.declare(c(RECORD_HEADER), "Measure the compacted left page.")
+        right = choices.declare(c(RECORD_HEADER), "Measure the compacted right page.")
+        new_left, new_right = choices.branch(le(a(args, 2), v(candidate)))
+        new_left.edge(g.assign(left, op("add", v(left), op("add", c(SLOT + 8), a(args, 3)))))
+        new_right.edge(g.assign(right, op("add", v(right), op("add", c(SLOT + 8), a(args, 3)))))
+        cursor = choices.declare(external(13, 7, a(args, 5), c(0)), "Visit existing keys in order.")
+        scan = choices.loop(op("less", c(0), v(cursor)))
+        other, _ = scan.branch(eq(eq(v(cursor), a(args, 2)), c(0)))
+        record = other.declare(op("add", c(SLOT + 8), external(13, 3, a(args, 5), v(cursor))),
+                               "Count each retained slot, key and value.")
+        goes_left, goes_right = other.branch(le(v(cursor), v(candidate)))
+        goes_left.edge(g.assign(left, op("add", v(left), v(record))))
+        goes_right.edge(g.assign(right, op("add", v(right), v(record))))
+        scan.edge(g.assign(cursor, external(13, 7, a(args, 5), v(cursor))))
+        left_fits, _ = choices.branch(le(v(left), c(PAGE_SIZE)))
+        both_fit, _ = left_fits.branch(le(v(right), c(PAGE_SIZE)))
+        load = both_fit.declare(v(left), "Compare the larger page to the best candidate.")
+        larger, _ = both_fit.branch(op("less", v(left), v(right)))
+        larger.edge(g.assign(load, v(right)))
+        better, _ = both_fit.branch(op("less", v(load), v(best_load)))
+        better.edge(g.assign(best, v(candidate)))
+        better.edge(g.assign(best_load, v(load)))
+        next_key = choices.declare(external(13, 7, a(args, 5), v(candidate)),
+                                   "Advance to the next existing or proposed key.")
+        proposed_later, _ = choices.branch(op("less", v(candidate), a(args, 2)))
+        missing, present = proposed_later.branch(eq(v(next_key), c(0)))
+        missing.edge(g.assign(next_key, a(args, 2)))
+        before, _ = present.branch(op("less", a(args, 2), v(next_key)))
+        before.edge(g.assign(next_key, a(args, 2)))
+        last, more = choices.branch(eq(v(next_key), c(0)))
+        last.edge(g.assign(candidate, v(upper)))
+        more.edge(g.assign(candidate, v(next_key)))
+        s.require(op("less", c(0), v(best)), state, "bounds_exception")
+        return v(best), s.position
+
+    g.function(8, ("int64",) * 6, "int64",
+               "Choose a compacted-size-aware separator for a staged put.", choose_pivot)
+
+    def verify_complete(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check isolated buffers for the fixed-root tree.")
+        buffers(s, args, (1, 2), state)
+        keys = s.declare(external(15, 1, a(args, 0), c(1), a(args, 1), a(args, 2)),
+                         "Validate the root, leaves and key ranges.")
+        children = s.declare(external(14, 2, a(args, 1)), "Count the distinct child pages.")
+        pages = s.declare(external(11, 6, a(args, 0)), "Check every non-header page is owned.")
+        s.require(eq(v(pages), op("add", v(children), c(2))), state, "binary_format_exception")
+        return v(keys), s.position
+
+    g.function(9, ("int64",) * 3, "int64",
+               "Verify a fixed-root tree accounts for every page.", verify_complete)
+
+    def fits_put(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check isolated buffers and the proposed value length.")
+        buffers(s, args, (4, 5), state)
+        s.require(le(c(0), a(args, 3)), state, "bounds_exception")
+        s.require(le(a(args, 3), c(PAGE_SIZE)), state, "bounds_exception")
+        child = checked_route(s, args, 4, 5, state)
+        s.edge(external(11, 3, a(args, 0), v(child), a(args, 5)))
+        slots = s.declare(field(a(args, 5), c(8)), "Count allocated slots after compaction.")
+        live = s.declare(field(a(args, 5), c(16)), "Find whether a vacant slot is available.")
+        found = s.declare(external(13, 2, a(args, 5), a(args, 2)), "Find the replaced key, if any.")
+        total = s.declare(op("add", c(RECORD_HEADER), op("multiply", c(SLOT), v(slots))),
+                          "Measure the retained slot directory.")
+        total_value = op("add", c(8), a(args, 3))
+        s.edge(g.assign(total, op("add", v(total), total_value)))
+        missing, _ = s.branch(op("less", v(found), c(0)))
+        no_vacancy, _ = missing.branch(eq(v(slots), v(live)))
+        no_vacancy.edge(g.assign(total, op("add", v(total), c(SLOT))))
+        cursor = s.declare(external(13, 7, a(args, 5), c(0)), "Visit existing keys in order.")
+        scan = s.loop(op("less", c(0), v(cursor)))
+        retained, _ = scan.branch(eq(eq(v(cursor), a(args, 2)), c(0)))
+        retained.edge(g.assign(total, op("add", v(total),
+                                         op("add", c(8), external(13, 3, a(args, 5), v(cursor))))))
+        scan.edge(g.assign(cursor, external(13, 7, a(args, 5), v(cursor))))
+        return le(v(total), c(PAGE_SIZE)), s.position
+
+    g.function(10, ("int64",) * 6, "int64",
+               "Check whether a staged insert or replacement fits after compaction.", fits_put)
     document = g.document()
     document["metadata"][0]["library_id"] = 16
     return document

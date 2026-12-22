@@ -236,7 +236,8 @@ def build():
         require(block, 2, graph.binary("equal", mode, graph.constant(2)), state, "other_io_exception")
         return field(value(args, 0), 32), 3
 
-    graph.function(6, ("int64",), "int64", "Return the last validated database page count.", page_count)
+    count_fn, count_args = graph.function(6, ("int64",), "int64",
+                                           "Return the last validated database page count.", page_count)
 
     def invalidate(block, args):
         graph.edge(block, call(validate_fn, validate_args, value(args, 0)), 1, 0)
@@ -244,6 +245,20 @@ def build():
 
     graph.function(7, ("int64",), "int64",
                    "Disable cached reads before the database lock or contents can change.", invalidate)
+
+    def database_handle(block, args):
+        graph.edge(block, call(count_fn, count_args, value(args, 0)), 1, 0)
+        return field(value(args, 0), 8), 1
+
+    graph.function(8, ("int64",), "int64",
+                   "Return the bound database handle while the cache and lock are active.", database_handle)
+
+    def database_identity(block, args):
+        graph.edge(block, call(count_fn, count_args, value(args, 0)), 1, 0)
+        return field(value(args, 0), 16), 1
+
+    graph.function(9, ("int64",), "int64",
+                   "Return the validated database identity while the cache and lock are active.", database_identity)
     document = graph.document()
     document["metadata"][0]["library_id"] = 11
     return document

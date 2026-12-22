@@ -322,7 +322,10 @@ def _set_constant(connection, node_id, value):
 
 
 def inspect_function(path, node_id):
-    """Describe reachable functions and their directly contained calls from one snapshot."""
+    """Describe reachable functions, calls and ordered argument bindings from one snapshot.
+
+    Binding IDs are arrays so incomplete or ambiguous draft graphs remain inspectable.
+    """
     _integer(node_id, "Function node ID", 1)
     with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
         connection.execute("BEGIN")
@@ -347,6 +350,13 @@ def inspect_function(path, node_id):
                         (identifier,))
                 ]
             return outgoing[identifier]
+
+        def contained_edges(identifier):
+            return connection.execute(
+                "SELECT id, target_id, position FROM edges "
+                "WHERE source_id = ? AND kind = ? ORDER BY position, id",
+                (identifier, CONTAINMENT),
+            )
 
         if node(node_id)["kind"] != K.FUNCTION_DEFINITION:
             raise ValueError(f"Node {node_id} is not a function definition")
@@ -405,9 +415,26 @@ def inspect_function(path, node_id):
                                        "source": "standard" if row[2] else "external",
                                        "bundle_version": row[3]}
                             imports[target] = binding
+                    argument_lists = []
+                    for list_edge, list_id, list_position in contained_edges(current):
+                        if node(list_id)["kind"] != K.ARGUMENT_LIST:
+                            continue
+                        arguments = []
+                        for edge_id, argument_id, position in contained_edges(list_id):
+                            arguments.append({
+                                "node_id": argument_id, "kind": node(argument_id)["kind"],
+                                "edge_id": edge_id, "position": position,
+                                "definition_ids": [target for target, role in children(argument_id)
+                                                   if role == REFERENCE],
+                                "value_ids": [target for target, role in children(argument_id)
+                                              if role == CONTAINMENT],
+                            })
+                        argument_lists.append({"node_id": list_id, "edge_id": list_edge,
+                                               "position": list_position, "arguments": arguments})
                     calls.append({"node_id": current, "target_id": target,
                                   "target_kind": target_kind, "intention": item["intention"],
-                                  "activated": item["activated"], "import": binding})
+                                  "activated": item["activated"], "import": binding,
+                                  "argument_lists": argument_lists})
                 if current != blocks[0] and item["kind"] == K.FUNCTION_DEFINITION:
                     continue
                 pending.extend(target for target, kind in children(current) if kind == CONTAINMENT)

@@ -56,8 +56,14 @@
   validates and reads a root with map leaves, but does not manage a tree.
 - Experimental source library 16 stages leaf put/delete, append-only split
   and split-and-put, and tail-only merge and merge-and-delete in caller-owned
-  buffers. Locking, ownership, journal
+  buffers. It can also stage an empty root and leaf for a header-only file
+  and choose a size-aware split pivot. A separate verifier rejects unowned
+  pages in the restricted single-tree layout.
+  Locking, ownership, journal
   commits and cache coordination remain the caller's responsibility.
+- Experimental source library 17 coordinates journaled bootstrap, fixed-page
+  and planned split writes, and tail-only merge/delete for a dedicated
+  single-tree file. It is not a general database or transaction manager.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.
@@ -69,7 +75,8 @@
 - The helper can inspect node intention graphs and resolve explicitly supplied
   library metadata; GUBID-built libraries embed reachable public-function
   graphs. See `Intentions.md` for disclosure, native-library and dependency limits.
-- `function-inspect` summarizes reachable local call graphs and `graph-apply`
+- `function-inspect` summarizes reachable local call graphs and ordered
+  argument bindings, and `graph-apply`
   applies structurally checked edits atomically, including call, initialized
   local, variable-reference, argument-reference and assignment builders, optionally checking the
   executable compiler subset. See `Architecture.md`;

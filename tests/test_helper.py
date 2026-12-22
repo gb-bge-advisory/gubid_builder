@@ -62,6 +62,51 @@ class HelperTests(unittest.TestCase):
         binding = next(call["import"] for call in calls if call["import"])
         self.assertEqual((binding["library_id"], binding["external_id"]), (1234, 77))
 
+    def test_function_inspection_reports_ordered_call_bindings_and_drafts(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE edges SET position = 8 WHERE source_id = ? AND target_id = ?",
+                               (self.base + 15, self.base + 16))
+            connection.execute("UPDATE edges SET position = 3 WHERE source_id = ? AND target_id = ?",
+                               (self.base + 15, self.base + 17))
+            connection.execute("DELETE FROM edges WHERE source_id = ? AND kind = 2",
+                               (self.base + 17,))
+            connection.execute("INSERT INTO edges (source_id, target_id, kind, position) "
+                               "VALUES (?, ?, 1, 2)", (self.base + 17, self.base + 18))
+            connection.execute("INSERT INTO edges (source_id, target_id, kind, position) "
+                               "VALUES (?, ?, 2, 4)",
+                               (self.base + 16, BUILTINS["add_right_argument"]))
+            edge_ids = dict(connection.execute(
+                "SELECT target_id, id FROM edges WHERE source_id = ? AND kind = 1",
+                (self.base + 15,)))
+            list_edge = connection.execute(
+                "SELECT id FROM edges WHERE source_id = ? AND target_id = ? AND kind = 1",
+                (self.base + 14, self.base + 15)).fetchone()[0]
+        result = inspect_function(self.path, self.base)
+        functions = {item["node_id"]: item for item in result["functions"]}
+        calls = {item["node_id"]: item for item in functions[self.base + 20]["calls"]}
+        self.assertEqual(calls[self.base + 14]["argument_lists"], [{
+            "node_id": self.base + 15, "edge_id": list_edge, "position": 1,
+            "arguments": [
+                {"node_id": self.base + 17, "kind": int(K.ARGUMENT),
+                 "edge_id": edge_ids[self.base + 17], "position": 3,
+                 "definition_ids": [], "value_ids": [self.base + 19, self.base + 18]},
+                {"node_id": self.base + 16, "kind": int(K.ARGUMENT),
+                 "edge_id": edge_ids[self.base + 16], "position": 8,
+                 "definition_ids": [BUILTINS["add_left_argument"],
+                                    BUILTINS["add_right_argument"]],
+                 "value_ids": [self.base + 18]},
+            ],
+        }])
+        entry_calls = {item["node_id"]: item for item in functions[self.base]["calls"]}
+        self.assertEqual(entry_calls[self.base + 34]["argument_lists"][0]["arguments"], [])
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("DELETE FROM edges WHERE source_id = ? AND target_id = ?",
+                               (self.base + 34, self.base + 35))
+        result = inspect_function(self.path, self.base)
+        entry = next(item for item in result["functions"] if item["node_id"] == self.base)
+        call = next(item for item in entry["calls"] if item["node_id"] == self.base + 34)
+        self.assertEqual(call["argument_lists"], [])
+
     @unittest.skipUnless(CC, "C compiler required")
     def test_atomic_edit_with_forward_alias_and_semantic_validation(self):
         document = self.batch([
@@ -308,7 +353,10 @@ class HelperTests(unittest.TestCase):
         run = subprocess.run([sys.executable, "-m", "gubid", "function-inspect",
                               str(self.path), str(self.base)], capture_output=True, text=True,
                              cwd=ROOT, check=True)
-        self.assertEqual(json.loads(run.stdout)["root_node_id"], self.base)
+        result = json.loads(run.stdout)
+        self.assertEqual(result["root_node_id"], self.base)
+        self.assertTrue(any(call["argument_lists"] for function in result["functions"]
+                            for call in function["calls"]))
 
 
 if __name__ == "__main__":
