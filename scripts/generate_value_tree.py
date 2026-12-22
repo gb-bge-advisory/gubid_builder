@@ -27,11 +27,11 @@ def build():
         (9, ((11, 1), (12, 1), (14, 2), (15, 3))), (11, ((6, 1), (9, 1))),
         (13, ((1, 1), (2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2), (9, 2), (11, 4), (12, 3))),
         (14, ((2, 1), (3, 2), (6, 4), (7, 2), (8, 3))),
-        (18, ((3, 1), (4, 3), (5, 3), (8, 1), (9, 1), (12, 3), (13, 4))),
+        (18, ((3, 1), (4, 3), (5, 3), (6, 2), (8, 1), (9, 1), (12, 3), (13, 4))),
         (20, ((1, 5), (2, 1), (3, 1), (5, 2))), (21, ((5, 5),)), (22, ((2, 5),)),
         (23, ((1, 4), (2, 3), (3, 1), (4, 1), (5, 1), (6, 5), (10, 4), (11, 6))),
         (25, ((2, 1),)),
-        (26, ((1, 7),)),
+        (26, ((1, 7), (2, 4))),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -1737,6 +1737,67 @@ def build():
 
     g.function(41, ("int64",) * 16, "int64",
                "Atomically stage a one-page overflow value using a free bitmap page.", put_reused_overflow)
+
+    def reclaim_overflow(block, args, replace=False):
+        s = Steps(block)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        state = s.declare(c(0), "Keep work buffers and replacement source isolated.")
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in range(2, 7)), a(args, 8))
+        if replace:
+            handles += (a(args, 9), a(args, 12))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        for index in (2, 3, 4, 6, 8):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.edge(g.call(bitmap_verify_fn, bitmap_verify_args,
+                      (a(args, 0), *(a(args, i) for i in range(2, 6)), a(args, 7), a(args, 8))))
+        child = s.declare(call(14, 3, a(args, 2), a(args, 1)), "Locate the target leaf.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 3)))
+        envelope = s.declare(g.native_call(6, 10, c(VALUE_HEADER)), "Allocate the existing overflow envelope.")
+        result = s.declare(c(0), "Count reclaimed pages.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(call(13, 4, a(args, 3), a(args, 1), v(envelope), c(0)))
+        body.require(eq(call(23, 3, v(envelope)), c(1)), state, "bounds_exception")
+        first = body.declare(call(23, 5, v(envelope)), "Read the existing chain.")
+        if replace:
+            body.edge(call(23, 1, a(args, 9), a(args, 10), a(args, 11), a(args, 12)))
+        body.edge(call(13, 6, a(args, 3), a(args, 1)))
+        if replace:
+            body.edge(call(13, 8, a(args, 3), a(args, 6)))
+            encoded_size = body.declare(g.native_call(6, 11, a(args, 12)), "Measure the inline envelope.")
+            body.edge(call(13, 5, a(args, 3), a(args, 1), a(args, 12), c(0), v(encoded_size), a(args, 6)))
+        size = body.declare(g.native_call(6, 11, a(args, 0)), "Measure the write set.")
+        backup = body.declare(g.native_call(6, 10, v(size)), "Allocate a private working copy.")
+        apply, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        apply.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(size)))
+        cursor = apply.declare(v(first), "Release every fragment.")
+        chain = apply.loop(op("less", c(0), v(cursor)))
+        chain.edge(call(18, 4, v(backup), v(cursor), a(args, 4)))
+        following = chain.declare(call(20, 3, a(args, 4)), "Read the next fragment before releasing.")
+        chain.edge(call(18, 6, v(backup), v(cursor)))
+        chain.edge(call(26, 2, v(backup), a(args, 7), v(cursor), a(args, 8)))
+        chain.edge(g.assign(result, op("add", v(result), c(1))))
+        chain.edge(g.assign(cursor, v(following)))
+        apply.edge(call(18, 5, v(backup), v(child), a(args, 3)))
+        apply.edge(g.call(bitmap_verify_fn, bitmap_verify_args,
+                          (v(backup), *(a(args, i) for i in range(2, 6)), a(args, 7), a(args, 8))))
+        apply.edge(g.native_call(6, 15, v(backup), c(0), a(args, 0), c(0), v(size)))
+        release.edge(g.native_call(6, 17, v(backup)))
+        body.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (apply.block, release.block)))
+        cleanup.edge(g.native_call(6, 17, v(envelope)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(result), s.position
+
+    g.function(42, ("int64",) * 9, "int64", "Delete an overflow value and reclaim its bitmap pages.",
+               lambda block, args: reclaim_overflow(block, args))
+    g.function(43, ("int64",) * 13, "int64",
+               "Replace an overflow value inline and reclaim its bitmap pages.",
+               lambda block, args: reclaim_overflow(block, args, True))
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

@@ -89,7 +89,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 42)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 44)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -1619,6 +1619,117 @@ class ValueTreeTests(unittest.TestCase):
         self.assertEqual(self.call(24, 40, write_set, 1, root, leaf, overflow, ownership, destination, 0, 3, work),
                          (0, CAPACITY))
         self.assertEqual(self.contents(destination, CAPACITY), data)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_reclaims_noncontiguous_overflow_chains_atomically(self):
+        for replace in (False, True):
+            with self.subTest(replace=replace):
+                routing, leaf, scratch, source, external, bitmap = (
+                    self.buffer(), self.buffer(), self.buffer(), self.buffer(),
+                    self.buffer(HEADER), self.buffer())
+                self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+                self.assertEqual(self.call(13, 10, leaf), (0, 0))
+                for key, first, length in ((1, 6, 2), (2, 5, 1)):
+                    self.assertEqual(self.call(23, 2, length, first, external), (0, 0))
+                    self.assertEqual(self.call(13, 5, leaf, key, external, 0, HEADER, scratch), (0, 1))
+                self.assertEqual(self.call(25, 1, bitmap, 2, 5), (0, 0))
+                name = f"value-tree-reclaim-{int(replace)}"
+                database, cache = self.open_chain(
+                    name, [self.contents(routing), self.contents(leaf), self.contents(bitmap),
+                           self.fragment(0, b"b"), self.fragment(0, b"x"), self.fragment(4, b"a")])
+                _, write_set = self.call(18, 1, cache, 3)
+                root, leaf, overflow, ownership, work = (
+                    self.buffer(), self.buffer(), self.buffer(), self.buffer(7), self.buffer())
+                self.assertEqual(self.call(18, 4, write_set, 4, overflow), (0, 0))
+                self.assertEqual(self.call(18, 5, write_set, 4, overflow), (0, 1))
+                base_args = (root, leaf, overflow, ownership, scratch, 3, work)
+                self.write(source, b"hey")
+                size = self.call(6, 11, write_set)[1]
+                before = self.contents(write_set, size)
+                self.assertEqual(self.call(24, 43, write_set, 1, *base_args, source, 0, 3,
+                                           self.buffer(HEADER + 2))[0], 16)
+                self.assertEqual(self.contents(write_set, size), before)
+                if replace:
+                    self.assertEqual(self.call(24, 43, write_set, 1, *base_args, source, 0, 3,
+                                               self.buffer(HEADER + 3)), (0, 2))
+                else:
+                    self.assertEqual(self.call(24, 42, write_set, 1, *base_args), (0, 2))
+                self.assertEqual(self.call(18, 3, write_set), (0, 2))
+                self.assertEqual(self.call(18, 4, write_set, 4, overflow), (0, 0))
+                self.assertEqual(self.call(24, 33, write_set, root, leaf, overflow, ownership, 3, work),
+                                 (0, 2 if replace else 1))
+                destination = self.buffer(3)
+                if replace:
+                    self.assertEqual(self.call(24, 40, write_set, 1, root, leaf, overflow, ownership,
+                                               destination, 0, 3, work), (0, 3))
+                    self.assertEqual(self.contents(destination, 3), b"hey")
+                else:
+                    self.assertNotEqual(self.call(24, 39, write_set, 1, root, leaf, overflow, ownership, 3, work)[0], 0)
+                self.assertEqual(self.call(24, 40, write_set, 2, root, leaf, overflow, ownership,
+                                           destination, 0, 3, work), (0, 1))
+                self.assertEqual(self.contents(destination, 1), b"x")
+                target, indexes, images, encoded = self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE), self.buffer(HEADER)
+                self.assertEqual(self.call(24, 41, write_set, 3, source, 0, 3, root, leaf, overflow, ownership,
+                                           scratch, encoded, 3, work, target, indexes, images), (0, 4))
+                self.assertEqual(self.call(24, 40, write_set, 3, root, leaf, overflow, ownership,
+                                           destination, 0, 3, work), (0, 3))
+                self.assertEqual(self.contents(destination, 3), b"hey")
+                journal = self.open_journal(f"{name}-temp")
+                commit = self.loaded[24].gubid_lib_24_fn_34
+                commit.argtypes = [ctypes.c_int64] * 12 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+                commit.restype = ctypes.c_int64
+                result = ctypes.c_int64(-1)
+                error = commit(write_set, journal, 2420 + int(replace), scratch, self.buffer(24),
+                               self.buffer(3 * PAGE_SIZE), root, leaf, overflow, ownership, 3, work,
+                               value(str(self.root).encode()), value(name.encode()), value(f"{name}-temp".encode()),
+                               value(f"{name}-journal".encode()), ctypes.byref(result))
+                self.assertEqual(error, 12 if os.name == "nt" else 0)
+                self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                self.assertEqual(self.call(6, 2, journal)[0], 0)
+                self.close_chain(database, cache)
+                if not error:
+                    handle = ctypes.c_int64()
+                    self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                        value(str(self.root / name).encode()), 1, ctypes.byref(handle)), 0)
+                    database = handle.value
+                    self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+                    error, cache = self.call(11, 1, database, 1, 123, scratch)
+                    self.assertEqual(error, 0)
+                    _, write_set = self.call(18, 1, cache, 1)
+                    self.assertEqual(self.call(24, 33, write_set, root, leaf, overflow, ownership, 3, work),
+                                     (0, 3 if replace else 2))
+                    self.assertEqual(self.call(25, 5, work, 6), (0, 1))
+                    self.assertEqual(self.call(24, 40, write_set, 3, root, leaf, overflow, ownership,
+                                               destination, 0, 3, work), (0, 3))
+                    self.assertEqual(self.contents(destination, 3), b"hey")
+                    self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                    self.close_chain(database, cache)
+
+    def test_reclaim_rejects_chain_outside_bitmap_without_staging(self):
+        routing, leaf, scratch, external, bitmap = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(HEADER), self.buffer())
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        self.assertEqual(self.call(23, 2, 2, 4, external), (0, 0))
+        self.assertEqual(self.call(13, 5, leaf, 1, external, 0, HEADER, scratch), (0, 1))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 3), (0, 0))
+        database, cache = self.open_chain(
+            "value-tree-reclaim-outside",
+            [self.contents(routing), self.contents(leaf), self.contents(bitmap),
+             self.fragment(5, b"a"), self.fragment(0, b"b")])
+        _, write_set = self.call(18, 1, cache, 2)
+        root, leaf, overflow, ownership, work = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(6), self.buffer())
+        self.assertEqual(self.call(24, 33, write_set, root, leaf, overflow, ownership, 3, work), (0, 1))
+        size = self.call(6, 11, write_set)[1]
+        before = self.contents(write_set, size)
+        self.assertEqual(self.call(24, 42, write_set, 1, root, leaf, overflow, ownership, scratch, 3, work)[0], 16)
+        self.assertEqual(self.contents(write_set, size), before)
+        destination = self.buffer(2)
+        self.assertEqual(self.call(24, 40, write_set, 1, root, leaf, overflow, ownership, destination, 0, 3, work),
+                         (0, 2))
+        self.assertEqual(self.contents(destination, 2), b"ab")
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 

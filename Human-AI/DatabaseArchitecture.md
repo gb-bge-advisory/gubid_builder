@@ -486,6 +486,16 @@ and leaf must all fit the write set. Failures leave the write set unchanged,
 though work buffers may change; operation 34 validates and commits it.
 Multi-page reuse, overflow replacement, splitting, merging and resize
 operations remain restricted or unsupported in bitmap-backed trees.
+Operation 42 takes a write set, key, root, leaf, overflow, ownership, scratch,
+bitmap ID and bitmap work page. It deletes an overflow value and atomically
+releases every fragment in its chain, returning the number released.
+Operation 43 adds source, offset, length and an exactly sized inline-envelope
+buffer to replace the value inline instead. Every fragment must lie in the
+bitmap range, and the replacement must fit its leaf. Freed fragments are
+removed from the write set before release, allowing reuse in the same
+transaction. The operations validate the resulting ownership and leave the
+original write set unchanged on failure; work buffers may change. Commit
+the resulting fixed-size transaction with operation 34.
 
 The original verifier and editing operations accept neither free pages nor other trees in the same file. They
 does not allocate from free pages, efficiently reclaim arbitrary chains or automatically integrate
