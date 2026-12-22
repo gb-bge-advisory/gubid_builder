@@ -606,9 +606,10 @@ def build():
 
     g.function(14, ("int64",) * 9, "int64",
                "Atomically stage an equal-length overwrite of an overflow chain.", overwrite_overflow)
-    g.function(15, ("int64",) * 9, "int64",
-               "Atomically stage an overflow replacement using its existing pages.",
-               lambda block, args: overwrite_overflow(block, args, True))
+    resize_value_fn, resize_value_args = g.function(
+        15, ("int64",) * 9, "int64",
+        "Atomically stage an overflow replacement using its existing pages.",
+        lambda block, args: overwrite_overflow(block, args, True))
 
     def split_value(block, args, external=False):
         s = Steps(block)
@@ -1510,6 +1511,70 @@ def build():
     g.function(29, ("int64",) * 11, "int64",
                "Stage inline replacement and full-file compaction of an arbitrary overflow chain.",
                lambda block, args: compact_edit_overflow(block, args, True))
+
+    def grow_overflow_value(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Grow an overflow value by appending its remaining fragments.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (2, 3, 4, 5, 6, 9, 10, 11)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        for index in (2, 3, 4, 9):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 10)), c(VALUE_HEADER)), state, "bounds_exception")
+        source_size = s.declare(g.native_call(6, 11, a(args, 6)), "Validate the source slice.")
+        s.require(le(c(0), a(args, 7)), state, "bounds_exception")
+        s.require(le(a(args, 7), v(source_size)), state, "bounds_exception")
+        s.require(le(c(0), a(args, 8)), state, "bounds_exception")
+        s.require(le(a(args, 8), op("subtract", v(source_size), a(args, 7))), state, "bounds_exception")
+        s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(2, 6)))))
+        pages = s.declare(call(11, 6, v(cache)), "Append after the current file.")
+        child = s.declare(call(14, 3, a(args, 2), a(args, 1)), "Locate the target leaf.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 3)))
+        s.edge(call(13, 4, a(args, 3), a(args, 1), a(args, 10), c(0)))
+        s.require(eq(call(23, 3, a(args, 10)), c(1)), state, "bounds_exception")
+        first = s.declare(call(23, 5, a(args, 10)), "Read the existing first page.")
+        cursor = s.declare(v(first), "Count the existing chain.")
+        last = s.declare(c(0), "Remember its final page.")
+        count = s.declare(c(0), "Count reusable fragments.")
+        scan = s.loop(op("less", c(0), v(cursor)))
+        scan.edge(call(18, 4, a(args, 0), v(cursor), a(args, 4)))
+        scan.edge(g.assign(last, v(cursor)))
+        scan.edge(g.assign(count, op("add", v(count), c(1))))
+        scan.edge(g.assign(cursor, call(20, 3, a(args, 4))))
+        capacity = s.declare(op("multiply", v(count), c(CAPACITY)), "Measure existing chain capacity.")
+        s.require(op("less", v(capacity), a(args, 8)), state, "bounds_exception")
+        s.edge(call(23, 2, a(args, 8), v(first), a(args, 10)))
+        extra_length = s.declare(op("subtract", a(args, 8), v(capacity)), "Measure the appended suffix.")
+        appended = s.declare(call(22, 2, v(pages), a(args, 6), op("add", a(args, 7), v(capacity)),
+                                  v(extra_length), a(args, 11)),
+                             "Plan appended overflow images.")
+        size = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the write set.")
+        backup = s.declare(g.native_call(6, 10, v(size)), "Allocate a private copy.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(size)))
+        body.edge(g.call(resize_value_fn, resize_value_args,
+                         (v(backup), a(args, 1), a(args, 2), a(args, 3), a(args, 4), a(args, 5),
+                          a(args, 6), a(args, 7), v(capacity))))
+        body.require(op("less", call(18, 3, v(backup)), c(MAX_ENTRIES)), state, "bounds_exception")
+        body.edge(call(18, 4, v(backup), v(last), a(args, 4)))
+        body.require(eq(call(20, 3, a(args, 4)), c(0)), state, "binary_format_exception")
+        body.edge(call(20, 5, a(args, 4), v(pages)))
+        body.edge(call(18, 5, v(backup), v(last), a(args, 4)))
+        body.edge(call(18, 4, v(backup), v(child), a(args, 3)))
+        body.edge(call(23, 2, a(args, 8), v(first), a(args, 10)))
+        body.edge(call(13, 5, a(args, 3), a(args, 1), a(args, 10), c(0), c(VALUE_HEADER), a(args, 9)))
+        body.edge(call(18, 5, v(backup), v(child), a(args, 3)))
+        body.edge(g.native_call(6, 15, v(backup), c(0), a(args, 0), c(0), v(size)))
+        cleanup.edge(g.native_call(6, 17, v(backup)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(appended), s.position
+
+    g.function(30, ("int64",) * 12, "int64",
+               "Stage growth of an overflow value using existing and appended fragments.", grow_overflow_value)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

@@ -98,7 +98,8 @@
   automatic relocation selection and atomic inline deletion with automatic
   fitting-neighbor selection. Arbitrary overflow deletion is supported by a
   bounded whole-file compaction, with inline replacement also supported;
-  neither is a free-list allocator.
+  neither is a free-list allocator. Existing overflow chains can also grow
+  by rewriting their pages and appending contiguous fragments.
   General allocation, scalable reclamation
   and general overflow-value replacement remain open.
 - The installable Python CLI bundles provisional int64, text-file, byte and

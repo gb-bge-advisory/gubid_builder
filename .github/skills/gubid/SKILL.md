@@ -200,8 +200,8 @@ the owning envelope or predecessor of a tail overflow page.
 It can atomically stage an inline deletion and select a fitting adjacent merge.
 It can delete arbitrary overflow chains or replace them inline by bounded
 whole-file compaction, with write-set and journal space for the whole file.
-It cannot generally replace overflow values with larger overflow values or
-allocate free pages;
+It can grow an existing overflow value by rewriting its chain and appending
+fragments, but cannot allocate free pages or perform all replacement forms;
 it does not replace library 19's raw-value interface.
 Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not

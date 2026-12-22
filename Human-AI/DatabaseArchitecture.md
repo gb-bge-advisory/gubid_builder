@@ -389,6 +389,15 @@ offset, length and exactly sized inline-envelope buffer. It replaces the
 overflow value with that inline value during the same bounded compaction.
 The replacement must fit its compacted leaf. Failure leaves the write set
 unchanged. Operation 13 remains the cheaper restricted tail-only path.
+Operation 30 takes the write set, key, root, leaf, overflow, ownership,
+source, offset, length, scratch page, envelope buffer and appended-images
+buffer. It replaces an existing overflow value longer than its current chain
+capacity by rewriting that chain and appending contiguous fragments. The
+images buffer must exactly fit the appended pages; all handles must be
+distinct. The write set must hold the rewritten chain and leaf, and leave
+room for the header in the journal. It returns the number of appended pages;
+the caller must prepare and commit growth using operations 2 and 3. Failure
+leaves the write set unchanged, but work and output buffers may change.
 
 This verifier accepts neither free pages nor other trees in the same file. It
 does not allocate from free pages, efficiently reclaim arbitrary chains or automatically integrate
