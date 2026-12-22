@@ -85,12 +85,9 @@ class TransactionalTreeTests(unittest.TestCase):
         self.write(source, b"staged")
         self.assertEqual(self.call(19, 4, write_set, 2, source, 0, 6, root, leaf, scratch), (0, 2))
         left, right = self.buffer(), self.buffer()
-        error, pivot = self.call(19, 13, write_set, 2, 6, root, leaf)
-        self.assertEqual(error, 0)
-        self.assertEqual(self.call(19, 12, write_set, 2, source, 0, 6, pivot,
-                                   root, leaf, left, right, scratch), (0, 2))
-        self.assertEqual(self.call(18, 5, write_set, 1, root), (0, 1))
-        self.assertEqual(self.call(18, 5, write_set, 2, left), (0, 0))
+        batch_indexes, batch_images = self.buffer(16), self.buffer(2 * PAGE_SIZE)
+        self.assertEqual(self.call(19, 18, write_set, 2, source, 0, 6, root, leaf,
+                                   left, right, scratch, batch_indexes, batch_images), (0, 2))
         indexes, replacements = self.buffer(24), self.buffer(4 * PAGE_SIZE)
         self.write(replacements, header(123, 5))
         self.assertEqual(self.call(6, 15, right, 0, replacements, 3 * PAGE_SIZE, PAGE_SIZE), (0, 0))
@@ -126,7 +123,7 @@ class TransactionalTreeTests(unittest.TestCase):
         document = json.loads((base.ROOT / "gubid/data/stdlib/transactional-tree.json").read_text(
             encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.tree_manifests["shared"].read_text())["exports"], list(range(1, 18)))
+        self.assertEqual(json.loads(self.tree_manifests["shared"].read_text())["exports"], list(range(1, 19)))
         database, cache, write_set, root, leaf, destination, source, scratch = self.setup_tree()
         original = self.read_locked(database)
         expected = {1: b"one", 50: b"", 51: b"fifty-one", 99: b"ninety-nine"}
@@ -289,6 +286,26 @@ class TransactionalTreeTests(unittest.TestCase):
         self.assertEqual(self.call(19, 13, write_set, 3, -1, root, leaf)[0], 16)
         self.assertEqual(self.call(19, 13, write_set, 3, PAGE_SIZE - 1, root, leaf)[0], 16)
         self.assertEqual(self.call(18, 3, write_set), (0, 1))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, database)[0], 0)
+
+    def test_automatic_split_staging_failure_preserves_existing_tree(self):
+        database, cache, write_set, root, leaf, destination, source, scratch = self.setup_tree(capacity=1)
+        original = self.read_locked(database)
+        self.write(source, b"before")
+        self.assertEqual(self.call(19, 4, write_set, 2, source, 0, 6, root, leaf, scratch), (0, 2))
+        left, right, indexes, images = self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE)
+        self.write(source, b"after")
+        self.assertEqual(self.call(19, 18, write_set, 2, source, 0, 5, root, leaf,
+                                   left, right, scratch, indexes, images)[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 1))
+        self.assertEqual(self.call(19, 3, write_set, 2, root, leaf, destination, 0), (0, 6))
+        self.assertEqual(self.contents(destination, 6), b"before")
+        self.assertEqual(self.call(19, 18, write_set, 2, source, 0, 5, root, leaf,
+                                   left, right, scratch, indexes, root)[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 1))
+        self.assertEqual(self.read_locked(database), original)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, database)[0], 0)

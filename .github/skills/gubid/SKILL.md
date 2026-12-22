@@ -168,6 +168,7 @@ continuously and coordinate all caches.
 Library 19 validates and edits the fixed-root tree through a write set, with
 read-your-writes and fixed-leaf batched mutations. It can choose a size-aware
 split pivot, plan split-and-put and validate/commit caller-staged resizes;
+it can also atomically stage a split-and-put while returning the appended leaf;
 it also plans merges with staged-tail relocation. Automatic balancing and
 allocation remain open.
 Its commit validates immediately before journal publication; raw write-set

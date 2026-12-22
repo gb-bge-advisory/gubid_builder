@@ -17,11 +17,11 @@ def build():
     g.native[(6, 15)] = function, definitions
     imports = {}
     for library, operations in (
-        (9, ((11, 1), (12, 1), (14, 2))),
+        (9, ((11, 1), (12, 1), (14, 2), (15, 3))),
         (11, ((6, 1), (9, 1))),
         (13, ((1, 1), (2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2), (9, 2), (11, 4), (12, 3))),
         (14, ((2, 1), (3, 2), (6, 4), (7, 2), (8, 3))),
-        (18, ((3, 1), (4, 3), (5, 3), (9, 1))),
+        (18, ((3, 1), (4, 3), (5, 3), (9, 1), (12, 3))),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -360,8 +360,9 @@ def build():
         s.edge(call(14, 6, a(args, 6), v(entry_index), a(args, 5), v(pages)))
         return v(child), s.position
 
-    g.function(12, ("int64",) * 11, "int64",
-               "Plan a split and put from the staged tree without changing the write set.", split_put)
+    split_fn, split_args = g.function(
+        12, ("int64",) * 11, "int64",
+        "Plan a split and put from the staged tree without changing the write set.", split_put)
 
     def choose_pivot(block, args):
         s = Steps(block)
@@ -424,7 +425,8 @@ def build():
         s.require(op("less", c(0), v(best)), state, "bounds_exception")
         return v(best), s.position
 
-    g.function(13, ("int64",) * 5, "int64", "Choose a size-aware split pivot for a staged put.", choose_pivot)
+    pivot_fn, pivot_args = g.function(
+        13, ("int64",) * 5, "int64", "Choose a size-aware split pivot for a staged put.", choose_pivot)
 
     def merge_plan(block, args, delete):
         s = Steps(block)
@@ -548,6 +550,33 @@ def build():
         return le(v(total), c(PAGE_SIZE)), s.position
 
     g.function(17, ("int64",) * 6, "int64", "Check whether staged neighbors fit after deletion.", merge_fits)
+
+    def stage_split(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Keep batch buffers separate from the split inputs and outputs.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        handles = (a(args, 0), v(cache), a(args, 2), *(a(args, index) for index in range(5, 12)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 10)), c(16)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 11)), c(2 * PAGE_SIZE)), state, "bounds_exception")
+        pivot = s.declare(g.call(pivot_fn, pivot_args,
+                                 (a(args, 0), a(args, 1), a(args, 4), a(args, 5), a(args, 6))),
+                          "Choose a size-aware split point.")
+        child = s.declare(g.call(split_fn, split_args,
+                                 (*(a(args, index) for index in range(5)), v(pivot),
+                                  *(a(args, index) for index in range(5, 10)))),
+                          "Plan the new root and both leaf images.")
+        s.edge(call(9, 15, a(args, 10), c(0), c(1)))
+        s.edge(call(9, 15, a(args, 10), c(8), v(child)))
+        s.edge(g.native_call(6, 15, a(args, 5), c(0), a(args, 11), c(0), c(PAGE_SIZE)))
+        s.edge(g.native_call(6, 15, a(args, 7), c(0), a(args, 11), c(PAGE_SIZE), c(PAGE_SIZE)))
+        s.edge(call(18, 12, a(args, 0), a(args, 10), a(args, 11)))
+        return v(child), s.position
+
+    g.function(18, ("int64",) * 12, "int64",
+               "Choose, plan and atomically stage a split and put.", stage_split)
     document = g.document()
     document["metadata"][0]["library_id"] = 19
     return document

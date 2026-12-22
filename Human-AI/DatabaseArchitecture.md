@@ -696,6 +696,7 @@ and commit staged split or merge resizes; it does not allocate pages.
 | 15 | plan merge and delete | write set, range key, root, left, right, tail, merged, delete key | original right leaf page |
 | 16 | fits put | write set, key, value length, root, leaf | 1 if it fits after compaction, otherwise 0 |
 | 17 | fits merge after delete | write set, range key, delete key, root, left, right | 1 if it fits after deletion, otherwise 0 |
+| 18 | stage split and put | write set, key, source, offset, length, root, leaf, left, right, scratch, indexes, images | original leaf page |
 
 Every operation validates the complete staged fixed-root tree: the root is
 page 1, all remaining non-header pages are uniquely owned leaves, and every
@@ -736,6 +737,13 @@ the right image in the appended-page slot, then uses operation 11 to validate
 and commit. The appended page index is the original page count. All source
 and work buffers must be distinct from each other, the set and the cache.
 Planning may modify work buffers on failure; staged pages remain unchanged.
+Operation 18 chooses the pivot and plans a split-and-put, then atomically
+stages the root and left image using library 18 operation 12. Its distinct
+batch buffers must be exactly 16 and 8192 bytes. The right buffer contains the
+appended leaf for a growth commit. Before that commit, the staged root refers
+to a page beyond the current file, so ordinary tree operations cannot validate
+the incomplete tree; use the resize verifier and commit. If planning or
+staging fails, the write set is unchanged, but work buffers may be modified.
 Operations 14 and 15 plan an adjacent merge with optional deletion, reading
 all leaves—including any physical tail to relocate—through the write set.
 They mutate only the supplied buffers, not the set, and return the original
