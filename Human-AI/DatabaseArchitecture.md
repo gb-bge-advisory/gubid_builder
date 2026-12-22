@@ -77,6 +77,7 @@ their commits atomic.
 Library 32 encodes integer and UTF-8 text constants, but does not store them
 or enforce links to nodes. Libraries 33 and 34 provide separate restricted
 integer and text constant stores, without graph-wide integrity or transactions.
+Library 35 checks typed constant references across separately locked stores.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -120,6 +121,24 @@ the other constant store has the same ID. Their writes and graph edits cannot
 be committed atomically together. Whole-store validation repeatedly scans the
 tree and allocates an entire record, so it is not performance-qualified.
 These stores are not a complete code database or a SQLite migration path.
+
+## Experimental constant reference validation
+
+Source library 35 takes the seven store-validation arguments from library 29
+followed by the seven from library 33 (operation 1) or 34 (operation 2).
+Build it with the manifests for libraries 18, 27, 29, 33 and 34. It validates
+both stores, then requires each constant's key to reference a node of kind
+`INTEGER_CONSTANT` or `TEXT_CONSTANT`, respectively, and returns the constant
+count. Missing values on constant nodes are permitted for drafts. This is
+stricter than the SQLite structural validator, which checks existence but
+not the node kind. All write sets, caches and work-buffer handles must be
+distinct; the caller must lock and stabilize both views throughout the call.
+Work buffers may change; write sets do not.
+
+The check allocates a complete node record per constant and repeatedly scans
+and validates trees. It does not validate edges, require every constant node
+to have a value, coordinate commits, prevent later invalid edits, or enable
+migration. It is not performance-qualified.
 
 ## Experimental graph record codecs
 

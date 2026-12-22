@@ -141,8 +141,9 @@
   provide a bounded-by-available-memory full-record validation scan.
 - Experimental source library 32 encodes and validates signed int64 and
   UTF-8 text constant records. Libraries 33 and 34 store them in separate
-  bounded trees; cross-store references, graph transactions and migration
-  remain unfinished.
+  bounded trees. Library 35 validates their node references and types across
+  separately locked staged views; graph transactions and migration remain
+  unfinished.
 - Experimental source library 31 validates node and edge records and their
   staged endpoint references and containment cycles across two caller-locked
   stores; it does not provide a shared graph transaction.
