@@ -384,6 +384,11 @@ non-header page and journals every original page: capacity must cover all
 retained pages and the original page count must fit the journal-entry limit.
 It uses memory proportional to the file size and is not a general free-list
 allocator. Operation 12 remains the cheaper restricted tail-only path.
+Operation 29 takes operation 28's arguments followed by a distinct source,
+offset, length and exactly sized inline-envelope buffer. It replaces the
+overflow value with that inline value during the same bounded compaction.
+The replacement must fit its compacted leaf. Failure leaves the write set
+unchanged. Operation 13 remains the cheaper restricted tail-only path.
 
 This verifier accepts neither free pages nor other trees in the same file. It
 does not allocate from free pages, efficiently reclaim arbitrary chains or automatically integrate

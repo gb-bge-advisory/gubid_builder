@@ -1342,11 +1342,13 @@ def build():
     g.function(27, ("int64",) * 13, "int64",
                "Stage inline deletion and choose a fitting adjacent merge.", automatic_delete)
 
-    def compact_delete_overflow(block, args):
+    def compact_edit_overflow(block, args, replace=False):
         s = Steps(block)
         state = s.declare(c(0), "Compact a uniquely owned overflow chain in one shrink.")
         cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
         handles = (a(args, 0), v(cache), *(a(args, index) for index in range(2, 7)))
+        if replace:
+            handles += (a(args, 7), a(args, 10))
         for position, first in enumerate(handles):
             for second in handles[position + 1:]:
                 s.require(different(first, second), state, "bounds_exception")
@@ -1362,6 +1364,8 @@ def build():
         body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
         body.edge(call(13, 4, a(args, 3), a(args, 1), v(envelope), c(0)))
         body.require(eq(call(23, 3, v(envelope)), c(1)), state, "bounds_exception")
+        if replace:
+            body.edge(call(23, 1, a(args, 7), a(args, 8), a(args, 9), a(args, 10)))
         current = body.declare(call(23, 5, v(envelope)), "Mark the chain pages for removal.")
         removed = body.declare(c(0), "Count removed pages.")
         chain = body.loop(op("less", c(0), v(current)))
@@ -1434,6 +1438,10 @@ def build():
                                      "Find the deleted key's leaf.")
         deleting, _ = leaves.branch(eq(v(leaf_id), v(target_leaf)))
         deleting.edge(call(13, 6, a(args, 3), a(args, 1)))
+        if replace:
+            deleting.edge(call(13, 8, a(args, 3), a(args, 6)))
+            encoded_size = deleting.declare(g.native_call(6, 11, a(args, 10)), "Measure the inline envelope.")
+            deleting.edge(call(13, 5, a(args, 3), a(args, 1), a(args, 10), c(0), v(encoded_size), a(args, 6)))
         key = leaves.declare(call(13, 7, a(args, 3), c(0)), "Update retained overflow references.")
         keys = leaves.loop(op("less", c(0), v(key)))
         length = keys.declare(call(13, 3, a(args, 3), v(key)), "Measure the stored envelope.")
@@ -1497,7 +1505,11 @@ def build():
         return v(result), s.position
 
     g.function(28, ("int64",) * 7, "int64",
-               "Stage deletion and full-file compaction of an arbitrary overflow chain.", compact_delete_overflow)
+               "Stage deletion and full-file compaction of an arbitrary overflow chain.",
+               lambda block, args: compact_edit_overflow(block, args, False))
+    g.function(29, ("int64",) * 11, "int64",
+               "Stage inline replacement and full-file compaction of an arbitrary overflow chain.",
+               lambda block, args: compact_edit_overflow(block, args, True))
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

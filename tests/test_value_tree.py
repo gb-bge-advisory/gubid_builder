@@ -77,7 +77,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 29)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 30)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -1305,6 +1305,11 @@ class ValueTreeTests(unittest.TestCase):
         self.assertEqual(self.call(18, 5, write_set, 4, overflow), (0, 1))
         self.assertEqual(self.call(18, 4, write_set, 7, leaf), (0, 0))
         self.assertEqual(self.call(18, 5, write_set, 7, leaf), (0, 1))
+        large, encoded = self.buffer(PAGE_SIZE), self.buffer(HEADER + PAGE_SIZE)
+        self.assertEqual(self.call(24, 29, write_set, 1, root, leaf, overflow, ownership, scratch,
+                                   large, 0, PAGE_SIZE, encoded)[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 2))
+        self.assertEqual(self.call(24, 6, write_set, 1, root, leaf, overflow, ownership), (0, 2))
         self.assertEqual(self.call(24, 28, write_set, 1, root, leaf, overflow, ownership, scratch), (0, 6))
         self.assertEqual(self.call(18, 3, write_set), (0, 5))
         indexes, replacements = self.buffer(64), self.buffer(6 * PAGE_SIZE)
@@ -1367,14 +1372,21 @@ class ValueTreeTests(unittest.TestCase):
                 for page in rng.sample(list(range(2, old_count)), 2):
                     self.assertEqual(self.call(18, 4, write_set, page, overflow), (0, 0))
                     self.assertEqual(self.call(18, 5, write_set, page, overflow), (0, 1))
-                self.assertEqual(self.call(24, 28, write_set, deleted, root, leaf, overflow, ownership, scratch),
-                                 (0, new_count))
+                replace = iteration % 2 == 1
+                if replace:
+                    replacement, encoded = self.buffer(3), self.buffer(HEADER + 3)
+                    self.write(replacement, b"new")
+                    self.assertEqual(self.call(24, 29, write_set, deleted, root, leaf, overflow, ownership,
+                                               scratch, replacement, 0, 3, encoded), (0, new_count))
+                else:
+                    self.assertEqual(self.call(24, 28, write_set, deleted, root, leaf, overflow, ownership, scratch),
+                                     (0, new_count))
                 staged = new_count - 1
                 self.assertEqual(self.call(18, 3, write_set), (0, staged))
                 indexes, replacements = self.buffer(8 * old_count), self.buffer(PAGE_SIZE * new_count)
                 self.write(replacements, header(123, new_count))
                 self.assertEqual(self.call(24, 10, write_set, new_count, replacements, root, leaf, overflow, ownership),
-                                 (0, 2))
+                                 (0, 3 if replace else 2))
                 journal = self.open_journal(f"{name}-temp")
                 commit = self.loaded[24].gubid_lib_24_fn_11
                 commit.argtypes = [ctypes.c_int64] * 11 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
@@ -1392,8 +1404,13 @@ class ValueTreeTests(unittest.TestCase):
                     new_ownership, destination = self.buffer(new_count), self.buffer(3)
                     for key, expected in values.items():
                         if key == deleted:
-                            self.assertEqual(self.call(24, 6, write_set, key, root, leaf, overflow, new_ownership)[0],
-                                             16)
+                            if replace:
+                                self.assertEqual(self.call(24, 7, write_set, key, root, leaf, overflow, new_ownership,
+                                                           destination, 0), (0, 3))
+                                self.assertEqual(self.contents(destination, 3), b"new")
+                            else:
+                                self.assertEqual(self.call(24, 6, write_set, key, root, leaf, overflow,
+                                                           new_ownership)[0], 16)
                         else:
                             self.assertEqual(self.call(24, 7, write_set, key, root, leaf, overflow, new_ownership,
                                                        destination, 0), (0, len(expected)))
