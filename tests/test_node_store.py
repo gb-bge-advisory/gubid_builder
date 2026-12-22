@@ -57,7 +57,7 @@ class NodeStoreTests(unittest.TestCase):
     def test_insert_read_reclaim_and_reopen(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/node-store.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.node_manifests["shared"].read_text())["exports"], list(range(1, 6)))
+        self.assertEqual(json.loads(self.node_manifests["shared"].read_text())["exports"], list(range(1, 9)))
         routing, leaf, bitmap, scratch = (self.buffer() for _ in range(4))
         self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
         self.assertEqual(self.call(13, 10, leaf), (0, 0))
@@ -83,14 +83,22 @@ class NodeStoreTests(unittest.TestCase):
                        bitmap_work, target, indexes, images)
         exists_args = (root, leaf, overflow, ownership, 3, bitmap_work)
         self.assertEqual(self.call(29, 3, write_set, 1, *exists_args), (0, 0))
+        self.assertEqual(self.call(29, 6, write_set, 1, *exists_args), (0, 0))
         for node_id, record in enumerate(records, 1):
             self.assertEqual(self.call(29, 1, write_set, node_id, record, *insert_args), (0, 1))
             self.assertEqual(self.call(29, 3, write_set, node_id, *exists_args), (0, 1))
             size = self.call(6, 11, record)[1]
+            self.assertEqual(self.call(29, 6, write_set, node_id, *exists_args), (0, size))
             destination = self.buffer(size)
             self.assertEqual(self.call(29, 2, write_set, node_id, root, leaf, overflow, ownership,
                                        destination, 3, bitmap_work), (0, size))
             self.assertEqual(self.contents(destination, size), self.contents(record, size))
+        self.assertEqual(self.call(29, 7, write_set, 0, *exists_args), (0, 1))
+        self.assertEqual(self.call(29, 7, write_set, 1, *exists_args), (0, 2))
+        self.assertEqual(self.call(29, 7, write_set, 2, *exists_args), (0, 0))
+        self.assertEqual(self.call(29, 8, write_set, 0, *exists_args), (0, 0))
+        self.assertEqual(self.call(29, 8, write_set, 2, *exists_args), (0, 2))
+        self.assertNotEqual(self.call(29, 7, write_set, -1, *exists_args)[0], 0)
         self.assertEqual(self.call(29, 5, write_set, 1, records[1], *insert_args), (0, 1))
         destination = self.buffer(NODE_HEADER + len(large_text))
         self.assertEqual(self.call(29, 2, write_set, 1, root, leaf, overflow, ownership,

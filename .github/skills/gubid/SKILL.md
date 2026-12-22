@@ -230,7 +230,7 @@ byte-oriented operations do not. Graph indexes, transactions and migration
 are not implemented.
 Library 28 validates UTF-8 byte-buffer ranges and encodes or decodes Unicode
 scalars; it does not normalize or perform grapheme segmentation.
-Library 29 inserts, reads, deletes and atomically replaces checked node
+Library 29 inserts, reads, deletes, atomically replaces and scans IDs of node
 records in a dedicated bitmap-backed tree; it is not a graph database.
 Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not

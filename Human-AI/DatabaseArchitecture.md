@@ -128,6 +128,8 @@ lock, owns the write set and commits through library 24 operation 34.
 | 3 | exists | write set, ID, root, leaf, overflow, ownership, bitmap ID, bitmap work | 1 or 0 |
 | 4 | delete | write set, ID, root, leaf, right leaf, overflow, ownership, scratch, bitmap ID, bitmap work | 1 removed or 0 absent |
 | 5 | replace | same as insert | 1 staged; 0 insufficient free pages |
+| 6 | size | same as exists | record byte length, or 0 if absent |
+| 7–8 | next / floor | write set, nonnegative bound, root, leaf, overflow, ownership, bitmap ID, bitmap work | node ID or 0 if none |
 
 Insertion rejects duplicate IDs and invalid node records before staging. It
 chooses inline storage for records up to 4008 bytes and overflow storage for
@@ -139,7 +141,8 @@ replacement requires an existing node and uses a private write-set copy to
 delete and insert atomically, allowing old overflow pages to be reused. The
 intermediate deletion and insertion must fit write-set capacity, and work
 buffers may change on failure. This prototype has no edge storage, referential integrity,
-transaction manager or indexes. Certain arrangements cannot be split into
+transaction manager or graph indexes. Ordered lookups validate tree ownership
+and scan leaves; they do not validate every node record. Certain arrangements cannot be split into
 only two leaves even when free pages exist. It is not a migration-ready graph
 database, and SQLite remains authoritative.
 

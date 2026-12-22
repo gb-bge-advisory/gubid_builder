@@ -212,6 +212,27 @@ def build():
 
     g.function(5, ("int64",) * 15, "int64",
                "Atomically replace a checked node using reclaimed and free pages.", replace)
+
+    def size(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the node ID and work buffers.")
+        isolate(s, args, (2, 3, 4, 5, 7), state)
+        found = present(s, args, (2, 3, 4, 5, 6, 7), state)
+        result = s.declare(c(0), "Return zero when the node is absent.")
+        exists, _ = s.branch(found)
+        exists.edge(g.assign(result, call(24, 39, *(a(args, index) for index in range(8)))))
+        return v(result), s.position
+
+    g.function(6, ("int64",) * 8, "int64", "Measure a stored node record, or return zero if absent.", size)
+
+    def bound(block, args, operation):
+        s = Steps(block)
+        return call(24, operation, *(a(args, index) for index in range(8))), s.position
+
+    g.function(7, ("int64",) * 8, "int64", "Find the least node ID greater than a bound.",
+               lambda block, args: bound(block, args, 37))
+    g.function(8, ("int64",) * 8, "int64", "Find the greatest node ID at or below a bound.",
+               lambda block, args: bound(block, args, 38))
     document = g.document()
     document["metadata"][0]["library_id"] = 29
     return document
