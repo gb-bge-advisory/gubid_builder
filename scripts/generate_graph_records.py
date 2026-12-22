@@ -26,6 +26,12 @@ def build():
         g.imports.append({"local_node_id": function, "library_id": 9,
                           "external_id": operation, "source": 0, "bundle_version": None})
         imports[operation] = function, definitions
+    function = g.node(K.EXTERNAL_FUNCTION, "Validate a UTF-8 byte-buffer range.")
+    prototype, definitions = g.prototype(("int64",) * 3, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 28,
+                      "external_id": 1, "source": 0, "bundle_version": None})
+    utf8_fn, utf8_args = function, definitions
 
     def c(number):
         return g.constant(number)
@@ -138,7 +144,8 @@ def build():
         s.edge(g.native_call(6, 15, a(args, 2), a(args, 3), a(args, 5), c(NODE_HEADER), a(args, 4)))
         return c(0), s.position
 
-    g.function(1, ("int64",) * 6, "int64", "Encode a node record and its intention bytes.", write_node)
+    write_node_fn, write_node_args = g.function(
+        1, ("int64",) * 6, "int64", "Encode a node record and its intention bytes.", write_node)
 
     def node_kind(block, args):
         s = Steps(block)
@@ -222,6 +229,22 @@ def build():
     for index, label in enumerate(("ID", "source ID", "target ID", "kind", "position")):
         g.function(8 + index, ("int64",), "int64", f"Read an edge {label}.",
                    lambda block, args, index=index: edge_read(block, args, index))
+
+    def validate_node_text(block, args):
+        s = Steps(block)
+        length = s.declare(g.call(node_fn, node_args, (a(args, 0),)), "Validate the node structure.")
+        return g.call(utf8_fn, utf8_args, (a(args, 0), c(NODE_HEADER), v(length))), s.position
+
+    g.function(13, ("int64",), "int64", "Validate node intention UTF-8 and return its scalar count.",
+               validate_node_text)
+
+    def write_node_text(block, args):
+        s = Steps(block)
+        s.edge(g.call(utf8_fn, utf8_args, (a(args, 2), a(args, 3), a(args, 4))))
+        return g.call(write_node_fn, write_node_args, tuple(a(args, i) for i in range(6))), s.position
+
+    g.function(14, ("int64",) * 6, "int64", "Encode a node after validating intention UTF-8.",
+               write_node_text)
     document = g.document()
     document["metadata"][0]["library_id"] = 27
     return document

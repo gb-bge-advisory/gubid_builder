@@ -77,6 +77,7 @@ proposals, not an established file-format specification.
 
 Source library 27 provides byte-buffer codecs for raw nodes and edges. Import
 with `gubid stdlib-source DB 27` and build with the page-library manifest.
+Also provide the source library 28 UTF-8 manifest.
 This provisional representation is not the final database schema.
 
 Node records use magic `GUBIDN01`, a signed kind, a Boolean activation flag,
@@ -87,8 +88,8 @@ kind 1 or 2; source 0 requires kind 1. Signed values use a sign byte and an
 eight-byte nonnegative magnitude: negative `n` stores `-(n + 1)`, supporting
 the entire signed 64-bit range. Numeric fields are little-endian, reserved
 bytes must be zero and lengths must match exactly. Intention bytes are not
-validated as UTF-8 by this codec; the graph store and interchange layer must
-validate text before accepting it as text.
+validated as UTF-8 by the byte-oriented operations; the text-specific
+operations below validate it explicitly.
 
 | ID | Operation | Parameters | Result |
 | --- | --- | --- | --- |
@@ -99,6 +100,8 @@ validate text before accepting it as text.
 | 6 | encode edge | ID, source, target, kind, position, record | 0 |
 | 7 | validate edge | record | 0 |
 | 8–12 | edge ID / source / target / kind / position | record | field value |
+| 13 | validate node text | record | intention Unicode scalar count |
+| 14 | encode text node | kind, activated, source, offset, length, record | 0; validates UTF-8 first |
 
 Encoding validates fields, ranges, buffer sizes and isolation before writing;
 invalid input leaves the output unchanged. Record validation rejects malformed

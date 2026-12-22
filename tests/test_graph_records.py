@@ -25,12 +25,16 @@ class GraphRecordTests(unittest.TestCase):
     def setUpClass(cls):
         base.TwoLevelTests.setUpClass.__func__(cls)
         import_source(27, cls.root / "graph-records.sqlite")
+        import_source(28, cls.root / "utf8.sqlite")
         cls.graph_manifests = {}
         for linkage in ("static", "shared"):
+            _, _, _, utf8_manifest = build_library(
+                cls.root / "utf8.sqlite", f"graph-records-utf8-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage)
             _, _, artifact, manifest = build_library(
                 cls.root / "graph-records.sqlite", f"graph-records-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
-                libraries=[cls.all_manifests[linkage]["page"]])
+                libraries=[cls.all_manifests[linkage]["page"], utf8_manifest])
             cls.graph_manifests[linkage] = manifest
             if linkage == "shared":
                 cls.loaded[27] = ctypes.CDLL(str(artifact))
@@ -42,7 +46,7 @@ class GraphRecordTests(unittest.TestCase):
     def test_nodes_round_trip_signed_kind_and_intention(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/graph-records.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.graph_manifests["shared"].read_text())["exports"], list(range(1, 13)))
+        self.assertEqual(json.loads(self.graph_manifests["shared"].read_text())["exports"], list(range(1, 15)))
         data = "GUBID café".encode() + b"\x00tail"
         source, node, destination = self.buffer(32), self.buffer(NODE_HEADER + len(data)), self.buffer(32)
         self.write(source, data, 2)
@@ -65,6 +69,19 @@ class GraphRecordTests(unittest.TestCase):
         empty = self.buffer(NODE_HEADER)
         self.assertEqual(self.call(27, 1, 0, 1, source, 32, 0, empty), (0, 0))
         self.assertEqual(self.call(27, 2, empty), (0, 0))
+
+    def test_checked_intention_text_rejects_malformed_utf8_without_writing(self):
+        source, node = self.buffer(8), self.buffer(NODE_HEADER + 3)
+        self.write(source, "€".encode())
+        self.assertEqual(self.call(27, 14, 7, 1, source, 0, 3, node), (0, 0))
+        self.assertEqual(self.call(27, 13, node), (0, 1))
+        before = self.contents(node, NODE_HEADER + 3)
+        self.write(source, b"\xed\xa0\x80")
+        self.assertNotEqual(self.call(27, 14, 7, 1, source, 0, 3, node)[0], 0)
+        self.assertEqual(self.contents(node, NODE_HEADER + 3), before)
+        self.assertEqual(self.call(27, 1, 7, 1, source, 0, 3, node), (0, 0))
+        self.assertEqual(self.call(27, 2, node), (0, 3))
+        self.assertNotEqual(self.call(27, 13, node)[0], 0)
 
     def test_edge_round_trip_and_constraints(self):
         record = self.buffer(EDGE_SIZE)
@@ -116,8 +133,11 @@ class GraphRecordTests(unittest.TestCase):
         _, _, _, page_manifest = build_library(
             self.root / "page.sqlite", "graph-page-windows", cc=base.MINGW, ar=base.MINGW_AR,
             output_root=self.root / "windows-build", linkage="static")
+        _, _, _, utf8_manifest = build_library(
+            self.root / "utf8.sqlite", "graph-utf8-windows", cc=base.MINGW, ar=base.MINGW_AR,
+            output_root=self.root / "windows-build", linkage="static")
         _, _, artifact, _ = build_library(
             self.root / "graph-records.sqlite", "graph-records-windows",
             cc=base.MINGW, ar=base.MINGW_AR, output_root=self.root / "windows-build",
-            linkage="static", libraries=[page_manifest])
+            linkage="static", libraries=[page_manifest, utf8_manifest])
         self.assertTrue(artifact.exists())

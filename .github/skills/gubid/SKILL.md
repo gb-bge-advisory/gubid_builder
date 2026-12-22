@@ -225,8 +225,9 @@ or protect metadata pages; library 24 integrates it in a restricted tree.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full
-signed 64-bit fields. Intention bytes are not UTF-8-validated; graph indexes,
-transactions and migration are not implemented.
+signed 64-bit fields. Operations 13 and 14 validate intention UTF-8; the
+byte-oriented operations do not. Graph indexes, transactions and migration
+are not implemented.
 Library 28 validates UTF-8 byte-buffer ranges and encodes or decodes Unicode
 scalars; it does not normalize or perform grapheme segmentation.
 Build data belongs in `build/compiled-data/` and uniquely named test

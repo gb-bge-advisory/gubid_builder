@@ -197,6 +197,7 @@
     {"from": "bitmap-staging", "relation": "depends_on", "to": "page-write-set"},
     {"from": "database-engine", "relation": "may_use", "to": "bitmap-staging"},
     {"from": "graph-records", "relation": "depends_on", "to": "page-io"},
+    {"from": "graph-records", "relation": "depends_on", "to": "utf8-buffers"},
     {"from": "database-engine", "relation": "may_use", "to": "graph-records"},
     {"from": "standard-library", "relation": "includes", "to": "utf8-buffers"},
     {"from": "transactional-tree", "relation": "depends_on", "to": "page-write-set"},
