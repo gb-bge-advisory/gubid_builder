@@ -132,6 +132,9 @@
   transactions, indexes and migration remain open.
 - Experimental source library 28 validates UTF-8 buffers and decodes and
   encodes individual Unicode scalar values.
+- Experimental source library 29 stores checked node records by positive ID
+  in one dedicated bitmap-backed tree, with insert/read/delete and overflow
+  reclamation. Node replacement, edges and graph transactions remain open.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.

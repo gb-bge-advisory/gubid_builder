@@ -67,6 +67,8 @@ Library 25 provides a standalone in-memory allocation-bitmap page. Library
 for restricted single-bitmap trees, not general transaction management.
 Library 27 encodes and validates provisional node and edge records; it does
 not yet provide a graph store, indexes or transactions.
+Library 29 provides restricted insert/read/delete operations for node records
+in a dedicated bitmap-backed tree, not a complete graph store.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -109,6 +111,33 @@ magic, flags, reserved bytes and numeric fields. The codecs neither check node
 existence nor maintain adjacency indexes and have no independent checksum.
 They can be stored as values by a numeric-key map, but that is not a graph
 transaction or a validated SQLite migration.
+
+## Experimental node store
+
+Source library 29 uses libraries 13, 14, 18, 23, 24 and 27. Import their source
+databases and provide the corresponding dependency manifests when building it.
+It treats one dedicated bitmap-backed tagged tree as a node-ID-to-record map.
+IDs must be positive; inserted and returned records must have valid UTF-8
+intentions. The caller supplies distinct work buffers, maintains the exclusive
+lock, owns the write set and commits through library 24 operation 34.
+
+| ID | Operation | Parameters | Result |
+| --- | --- | --- | --- |
+| 1 | insert | write set, ID, record, root, leaf, overflow, ownership, left, right, scratch, bitmap ID, bitmap work, target work, indexes, images | 1 staged; 0 insufficient free pages |
+| 2 | read | write set, ID, root, leaf, overflow, ownership, exact-size output, bitmap ID, bitmap work | record byte length, or 0 if absent |
+| 3 | exists | write set, ID, root, leaf, overflow, ownership, bitmap ID, bitmap work | 1 or 0 |
+| 4 | delete | write set, ID, root, leaf, right leaf, overflow, ownership, scratch, bitmap ID, bitmap work | 1 removed or 0 absent |
+
+Insertion rejects duplicate IDs and invalid node records before staging. It
+chooses inline storage for records up to 4008 bytes and overflow storage for
+larger records, splitting when supported by the underlying tree. Deletion
+reclaims overflow pages or merges a fitting inline neighbor. Insufficient
+space and errors leave the write set unchanged; work buffers may change. The
+read output can change before a malformed stored record is rejected. This
+prototype has no node replacement, edge storage, referential integrity,
+transaction manager or indexes. Certain arrangements cannot be split into
+only two leaves even when free pages exist. It is not a migration-ready graph
+database, and SQLite remains authoritative.
 
 ## Design and alternatives
 

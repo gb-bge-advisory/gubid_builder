@@ -1,0 +1,224 @@
+import ctypes
+import json
+import os
+import unittest
+
+from gubid.build import build_library
+from gubid.stdlib import import_source
+from scripts.generate_graph_records import NODE_HEADER
+from scripts.generate_node_store import MAX_INLINE, build as generate
+from scripts.generate_page_io import PAGE_SIZE
+from tests.test_page_io import Value, value
+import tests.test_overflow_reader as reader
+import tests.test_page_write_set as writes
+import tests.test_two_level as base
+import tests.test_value_tree as tree
+
+
+@unittest.skipUnless(base.CC and base.AR, "C compiler and archiver required")
+class NodeStoreTests(unittest.TestCase):
+    buffer = base.TwoLevelTests.buffer
+    call = base.TwoLevelTests.call
+    contents = base.TwoLevelTests.contents
+    tearDown = base.TwoLevelTests.tearDown
+    write = base.TwoLevelTests.write
+    open_chain = reader.OverflowReaderTests.open_chain
+    close_chain = reader.OverflowReaderTests.close_chain
+    open_journal = writes.PageWriteSetTests.open_journal
+
+    @classmethod
+    def setUpClass(cls):
+        tree.ValueTreeTests.setUpClass.__func__(cls)
+        for library, name in ((27, "graph-records"), (28, "utf8"), (29, "node-store")):
+            import_source(library, cls.root / f"{name}.sqlite")
+        cls.node_manifests = {}
+        for linkage in ("static", "shared"):
+            manifests = cls.all_manifests[linkage]
+            _, _, _, utf8 = build_library(
+                cls.root / "utf8.sqlite", f"node-utf8-{linkage}", cc=base.CC, ar=base.AR,
+                output_root=cls.root / "build", linkage=linkage)
+            _, _, records_artifact, records = build_library(
+                cls.root / "graph-records.sqlite", f"node-records-{linkage}", cc=base.CC, ar=base.AR,
+                output_root=cls.root / "build", linkage=linkage, libraries=[manifests["page"], utf8])
+            _, _, artifact, manifest = build_library(
+                cls.root / "node-store.sqlite", f"node-store-{linkage}", cc=base.CC, ar=base.AR,
+                output_root=cls.root / "build", linkage=linkage,
+                libraries=[manifests["map"], manifests["routing"], cls.write_manifests[linkage],
+                           cls.envelope_manifests[linkage], cls.value_tree_manifests[linkage], records])
+            cls.node_manifests[linkage] = manifest
+            if linkage == "shared":
+                cls.loaded[27] = ctypes.CDLL(str(records_artifact))
+                cls.loaded[29] = ctypes.CDLL(str(artifact))
+
+    @classmethod
+    def tearDownClass(cls):
+        base.TwoLevelTests.tearDownClass.__func__(cls)
+
+    def test_insert_read_reclaim_and_reopen(self):
+        document = json.loads((base.ROOT / "gubid/data/stdlib/node-store.json").read_text(encoding="utf-8"))
+        self.assertEqual(document, generate())
+        self.assertEqual(json.loads(self.node_manifests["shared"].read_text())["exports"], list(range(1, 5)))
+        routing, leaf, bitmap, scratch = (self.buffer() for _ in range(4))
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 8), (0, 0))
+        for page_id in range(4, 10):
+            self.assertEqual(self.call(25, 4, bitmap, page_id), (0, 0))
+        name = "node-store-roundtrip"
+        database, cache = self.open_chain(name, [self.contents(routing), self.contents(leaf),
+                                                  self.contents(bitmap)] + [bytes(PAGE_SIZE)] * 6)
+        _, write_set = self.call(18, 1, cache, 6)
+        root, leaf, overflow, ownership, left, right, bitmap_work, target, indexes, images = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(10), self.buffer(), self.buffer(),
+            self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
+        small_text = "café".encode()
+        large_text = b"x" * (MAX_INLINE + 1)
+        records = []
+        for kind, data in ((-7, small_text), (10, large_text)):
+            source, record = self.buffer(len(data)), self.buffer(NODE_HEADER + len(data))
+            self.write(source, data)
+            self.assertEqual(self.call(27, 14, kind, 1, source, 0, len(data), record), (0, 0))
+            records.append(record)
+        insert_args = (root, leaf, overflow, ownership, left, right, scratch, 3,
+                       bitmap_work, target, indexes, images)
+        exists_args = (root, leaf, overflow, ownership, 3, bitmap_work)
+        self.assertEqual(self.call(29, 3, write_set, 1, *exists_args), (0, 0))
+        for node_id, record in enumerate(records, 1):
+            self.assertEqual(self.call(29, 1, write_set, node_id, record, *insert_args), (0, 1))
+            self.assertEqual(self.call(29, 3, write_set, node_id, *exists_args), (0, 1))
+            size = self.call(6, 11, record)[1]
+            destination = self.buffer(size)
+            self.assertEqual(self.call(29, 2, write_set, node_id, root, leaf, overflow, ownership,
+                                       destination, 3, bitmap_work), (0, size))
+            self.assertEqual(self.contents(destination, size), self.contents(record, size))
+        delete_args = (root, leaf, right, overflow, ownership, scratch, 3, bitmap_work)
+        self.assertEqual(self.call(29, 4, write_set, 2, *delete_args), (0, 1))
+        self.assertEqual(self.call(24, 33, write_set, *exists_args), (0, 1))
+        self.assertEqual(self.call(25, 2, bitmap_work), (0, 6))
+        self.assertEqual(self.call(29, 1, write_set, 2, records[1], *insert_args), (0, 1))
+        size = self.call(6, 11, write_set)[1]
+        before = self.contents(write_set, size)
+        self.assertNotEqual(self.call(29, 1, write_set, 1, records[0], *insert_args)[0], 0)
+        self.assertNotEqual(self.call(29, 1, write_set, 0, records[0], *insert_args)[0], 0)
+        self.assertNotEqual(self.call(29, 1, write_set, 3, records[0], root, root, overflow, ownership,
+                                      left, right, scratch, 3, bitmap_work, target, indexes, images)[0], 0)
+        invalid_source, invalid_record = self.buffer(1), self.buffer(NODE_HEADER + 1)
+        self.write(invalid_source, b"\xff")
+        self.assertEqual(self.call(27, 1, 1, 1, invalid_source, 0, 1, invalid_record), (0, 0))
+        self.assertNotEqual(self.call(29, 1, write_set, 3, invalid_record, *insert_args)[0], 0)
+        self.assertNotEqual(self.call(29, 2, write_set, 1, root, leaf, overflow, ownership,
+                                      self.buffer(1), 3, bitmap_work)[0], 0)
+        self.assertEqual(self.contents(write_set, size), before)
+        self.assertEqual(self.call(29, 2, write_set, 3, root, leaf, overflow, ownership,
+                                   self.buffer(1), 3, bitmap_work), (0, 0))
+        journal = self.open_journal(f"{name}-temp")
+        commit = self.loaded[24].gubid_lib_24_fn_34
+        commit.argtypes = [ctypes.c_int64] * 12 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        count = self.call(18, 3, write_set)[1]
+        error = commit(write_set, journal, 2901, scratch, self.buffer(count * 8),
+                       self.buffer(count * PAGE_SIZE), root, leaf, overflow, ownership,
+                       3, bitmap_work, value(str(self.root).encode()), value(name.encode()),
+                       value(f"{name}-temp".encode()), value(f"{name}-journal".encode()), ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if not error:
+            self.close_chain(database, cache)
+            handle = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(self.root / name).encode()), 1, ctypes.byref(handle)), 0)
+            database = handle.value
+            self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+            error, cache = self.call(11, 1, database, 1, 123, scratch)
+            self.assertEqual(error, 0)
+            _, write_set = self.call(18, 1, cache, 6)
+            size = NODE_HEADER + len(large_text)
+            destination = self.buffer(size)
+            self.assertEqual(self.call(29, 2, write_set, 2, root, leaf, overflow, ownership,
+                                       destination, 3, bitmap_work), (0, size))
+            self.assertEqual(self.contents(destination, size), self.contents(records[1], size))
+            delete_args = (root, leaf, right, overflow, ownership, scratch, 3, bitmap_work)
+            self.assertEqual(self.call(29, 4, write_set, 2, *delete_args), (0, 1))
+            self.assertEqual(self.call(29, 4, write_set, 2, *delete_args), (0, 0))
+            self.assertEqual(self.call(29, 4, write_set, 1, *delete_args), (0, 1))
+            self.assertEqual(self.call(24, 33, write_set, *exists_args), (0, 0))
+            self.assertEqual(self.call(25, 2, bitmap_work), (0, 6))
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_insert_split_and_no_free_page_rollback(self):
+        for free in (False, True):
+            with self.subTest(free=free):
+                routing, leaf, bitmap, scratch = (self.buffer() for _ in range(4))
+                self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+                self.assertEqual(self.call(13, 10, leaf), (0, 0))
+                pages = 5 if free else 4
+                self.assertEqual(self.call(25, 1, bitmap, 2, pages - 2), (0, 0))
+                if free:
+                    self.assertEqual(self.call(25, 4, bitmap, 4), (0, 0))
+                database, cache = self.open_chain(
+                    f"node-store-split-{int(free)}",
+                    [self.contents(routing), self.contents(leaf), self.contents(bitmap)]
+                    + ([bytes(PAGE_SIZE)] if free else []))
+                _, write_set = self.call(18, 1, cache, 5)
+                root, leaf, overflow, ownership, left, right, work, target, indexes, images = (
+                    self.buffer(), self.buffer(), self.buffer(), self.buffer(pages), self.buffer(), self.buffer(),
+                    self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
+                args = (root, leaf, overflow, ownership, left, right, scratch, 3, work, target, indexes, images)
+                source, first = self.buffer(3900), self.buffer(3900)
+                self.write(source, b"a" * (3900 - NODE_HEADER))
+                self.assertEqual(self.call(27, 14, 2, 1, source, 0, 3900 - NODE_HEADER, first), (0, 0))
+                self.assertEqual(self.call(29, 1, write_set, 1, first, *args), (0, 1))
+                second_source, second = self.buffer(200 - NODE_HEADER), self.buffer(200)
+                self.write(second_source, b"b" * (200 - NODE_HEADER))
+                self.assertEqual(self.call(27, 14, 3, 1, second_source, 0, 200 - NODE_HEADER, second), (0, 0))
+                size = self.call(6, 11, write_set)[1]
+                before = self.contents(write_set, size)
+                self.assertEqual(self.call(29, 1, write_set, 2, second, *args), (0, int(free)))
+                if not free:
+                    self.assertEqual(self.contents(write_set, size), before)
+                    large_source = self.buffer(MAX_INLINE + 1)
+                    large_record = self.buffer(NODE_HEADER + MAX_INLINE + 1)
+                    self.write(large_source, b"x" * (MAX_INLINE + 1))
+                    self.assertEqual(self.call(27, 14, 4, 1, large_source, 0,
+                                               MAX_INLINE + 1, large_record), (0, 0))
+                    self.assertEqual(self.call(29, 1, write_set, 3, large_record, *args), (0, 0))
+                    self.assertEqual(self.contents(write_set, size), before)
+                self.assertEqual(self.call(24, 33, write_set, root, leaf, overflow, ownership, 3, work),
+                                 (0, 2 if free else 1))
+                self.assertEqual(self.call(25, 2, work), (0, 0))
+                self.assertEqual(self.call(29, 4, write_set, 1, root, leaf, right, overflow, ownership,
+                                           scratch, 3, work), (0, 1))
+                self.assertEqual(self.call(24, 33, write_set, root, leaf, overflow, ownership, 3, work),
+                                 (0, 1 if free else 0))
+                self.assertEqual(self.call(25, 2, work), (0, int(free)))
+                self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                self.close_chain(database, cache)
+
+    @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
+    def test_cross_compiles_for_windows(self):
+        manifests = {}
+        import_source(18, self.root / "node-write-set.sqlite")
+        for name, database, dependencies in (
+                ("page", "page", ()), ("journal", "journal", ("page",)), ("cache", "cache", ("page",)),
+                ("records", "records", ("page",)), ("map", "map", ("records",)),
+                ("routing", "routing", ("page",)), ("write-set", "node-write-set", ("cache", "journal")),
+                ("overflow", "overflow", ("page",)), ("reader", "overflow-reader", ("cache", "write-set", "overflow")),
+                ("envelope", "value-envelope", ("page", "reader")),
+                ("writer", "value-tree-overflow-writer", ("overflow",)),
+                ("bitmap", "value-tree-bitmap", ("page",)),
+                ("bitmap-staging", "value-tree-bitmap-staging", ("page", "cache", "write-set", "bitmap")),
+                ("value-tree", "value-tree",
+                 ("page", "cache", "map", "routing", "envelope", "writer", "bitmap", "bitmap-staging")),
+                ("utf8", "utf8", ()), ("graph-records", "graph-records", ("page", "utf8")),
+                ("node-store", "node-store", ("map", "routing", "write-set", "envelope", "value-tree", "graph-records")),
+        ):
+            _, _, artifact, manifest = build_library(
+                self.root / f"{database}.sqlite", f"{name}-node-windows",
+                cc=base.MINGW, ar=base.MINGW_AR, output_root=self.root / "windows-build",
+                linkage="static", libraries=[manifests[item] for item in dependencies])
+            manifests[name] = manifest
+        self.assertTrue(artifact.exists())
+
