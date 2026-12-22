@@ -126,6 +126,9 @@
 - Experimental source library 26 atomically stages a bitmap claim with its
   reused page image, or stages a bitmap release, through library 18. Callers
   still own reference updates, ownership validation and the journal commit.
+- Experimental source library 27 encodes and validates provisional graph node
+  and edge records, including signed 64-bit fields and node intention bytes.
+  Graph transactions, indexes, UTF-8 validation and migration remain open.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.

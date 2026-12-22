@@ -65,11 +65,47 @@ values.
 Library 25 provides a standalone in-memory allocation-bitmap page. Library
 26 stages bitmap changes through a bounded write set; library 24 uses both
 for restricted single-bitmap trees, not general transaction management.
+Library 27 encodes and validates provisional node and edge records; it does
+not yet provide a graph store, indexes or transactions.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
 replacement of the current code database. The layout and algorithms below are
 proposals, not an established file-format specification.
+
+## Experimental graph record codecs
+
+Source library 27 provides byte-buffer codecs for raw nodes and edges. Import
+with `gubid stdlib-source DB 27` and build with the page-library manifest.
+This provisional representation is not the final database schema.
+
+Node records use magic `GUBIDN01`, a signed kind, a Boolean activation flag,
+an intention byte length and the intention bytes. The node ID is supplied
+separately as the storage key. Edge records use magic `GUBIDE01` and store
+signed edge ID and position, nonnegative source ID, positive target ID and
+kind 1 or 2; source 0 requires kind 1. Signed values use a sign byte and an
+eight-byte nonnegative magnitude: negative `n` stores `-(n + 1)`, supporting
+the entire signed 64-bit range. Numeric fields are little-endian, reserved
+bytes must be zero and lengths must match exactly. Intention bytes are not
+validated as UTF-8 by this codec; the graph store and interchange layer must
+validate text before accepting it as text.
+
+| ID | Operation | Parameters | Result |
+| --- | --- | --- | --- |
+| 1 | encode node | kind, activated, source, offset, length, record | 0 |
+| 2 | validate node | record | intention byte length |
+| 3–4 | node kind / activation | record | field value |
+| 5 | copy intention | record, source offset, destination, destination offset, length | bytes copied |
+| 6 | encode edge | ID, source, target, kind, position, record | 0 |
+| 7 | validate edge | record | 0 |
+| 8–12 | edge ID / source / target / kind / position | record | field value |
+
+Encoding validates fields, ranges, buffer sizes and isolation before writing;
+invalid input leaves the output unchanged. Record validation rejects malformed
+magic, flags, reserved bytes and numeric fields. The codecs neither check node
+existence nor maintain adjacency indexes and have no independent checksum.
+They can be stored as values by a numeric-key map, but that is not a graph
+transaction or a validated SQLite migration.
 
 ## Design and alternatives
 
