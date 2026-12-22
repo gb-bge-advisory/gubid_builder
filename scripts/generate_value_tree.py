@@ -977,6 +977,58 @@ def build():
 
     g.function(22, ("int64",) * 9, "int64",
                "Merge tagged leaves and relocate an unrelated tail leaf.", merge_relocate_leaf)
+
+    def find_tail_owner(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Locate the unique owner of a tail overflow page.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(1, 6)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 5)), c(24)), state, "bounds_exception")
+        s.edge(g.call(verify_fn, verify_args, tuple(a(args, index) for index in range(5))))
+        tail = s.declare(op("subtract", call(11, 6, v(cache)), c(1)), "Find the physical tail.")
+        count = s.declare(call(14, 2, a(args, 1)), "Enumerate routed leaves.")
+        route = s.declare(c(0), "Scan all leaf values.")
+        owner = s.declare(c(0), "Record the owning leaf.")
+        owner_key = s.declare(c(0), "Record the owning key.")
+        previous = s.declare(c(0), "Record the predecessor, or zero when the tail is first.")
+        leaves = s.loop(op("less", v(route), v(count)))
+        leaf_id = leaves.declare(call(9, 14, a(args, 1), op("add", entry(v(route)), c(8))),
+                                 "Read the routed leaf.")
+        leaves.edge(call(18, 4, a(args, 0), v(leaf_id), a(args, 2)))
+        key = leaves.declare(call(13, 7, a(args, 2), c(0)), "Visit the leaf's keys.")
+        records = leaves.loop(op("less", c(0), v(key)))
+        size = records.declare(call(13, 3, a(args, 2), v(key)), "Measure the value envelope.")
+        envelope = records.declare(g.native_call(6, 10, v(size)), "Allocate the envelope.")
+        inspect, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        inspect.edge(call(13, 4, a(args, 2), v(key), v(envelope), c(0)))
+        external, _ = inspect.branch(eq(call(23, 3, v(envelope)), c(1)))
+        current = external.declare(call(23, 5, v(envelope)), "Follow the validated chain.")
+        prior = external.declare(c(0), "Track the previous overflow page.")
+        chain = external.loop(op("less", c(0), v(current)))
+        found, advance = chain.branch(eq(v(current), v(tail)))
+        found.edge(g.assign(owner, v(leaf_id)))
+        found.edge(g.assign(owner_key, v(key)))
+        found.edge(g.assign(previous, v(prior)))
+        found.edge(g.assign(current, c(0)))
+        advance.edge(call(18, 4, a(args, 0), v(current), a(args, 3)))
+        advance.edge(g.assign(prior, v(current)))
+        advance.edge(g.assign(current, call(20, 3, a(args, 3))))
+        cleanup.edge(g.native_call(6, 17, v(envelope)))
+        records.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (inspect.block, cleanup.block)))
+        records.edge(g.assign(key, call(13, 7, a(args, 2), v(key))))
+        leaves.edge(g.assign(route, op("add", v(route), c(1))))
+        s.require(op("less", c(0), v(owner)), state, "bounds_exception")
+        for offset, result in ((0, owner), (8, owner_key), (16, previous)):
+            s.edge(call(9, 15, a(args, 5), c(offset), v(result)))
+        return v(tail), s.position
+
+    g.function(23, ("int64",) * 6, "int64",
+               "Locate the owner and predecessor of a physical-tail overflow page.", find_tail_owner)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

@@ -77,7 +77,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 23)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 24)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -933,6 +933,43 @@ class ValueTreeTests(unittest.TestCase):
                         self.assertEqual(self.contents(destination, 1), expected)
                     self.assertEqual(self.call(18, 2, write_set), (0, 0))
                 self.close_chain(database, cache)
+
+    def test_find_tail_overflow_owner_and_predecessor(self):
+        database, cache, write_set, _, _, _ = self.make_value_tree("value-tree-tail-owner")
+        root, leaf, overflow, ownership, output = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(5), self.buffer(24))
+        self.assertEqual(self.call(24, 23, write_set, root, leaf, overflow, ownership, output), (0, 4))
+        for offset, expected in ((0, 2), (8, 2), (16, 3)):
+            self.assertEqual(self.call(9, 14, output, offset), (0, expected))
+        self.assertEqual(self.call(18, 3, write_set), (0, 0))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_find_tail_first_fragment_or_reject_tail_leaf(self):
+        routing, leaf, scratch, external = self.buffer(), self.buffer(), self.buffer(), self.buffer(HEADER)
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        self.assertEqual(self.call(23, 2, 1, 3, external), (0, 0))
+        self.assertEqual(self.call(13, 5, leaf, 7, external, 0, HEADER, scratch), (0, 1))
+        database, cache = self.open_chain("value-tree-first-tail",
+                                          [self.contents(routing), self.contents(leaf), self.fragment(0, b"x")])
+        _, write_set = self.call(18, 1, cache, 1)
+        root, leaf, overflow, ownership, output = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(4), self.buffer(24))
+        self.assertEqual(self.call(24, 23, write_set, root, leaf, overflow, ownership, output), (0, 3))
+        for offset, expected in ((0, 2), (8, 7), (16, 0)):
+            self.assertEqual(self.call(9, 14, output, offset), (0, expected))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        database, cache = self.open_chain("value-tree-leaf-tail", [self.contents(routing), self.contents(leaf)])
+        _, write_set = self.call(18, 1, cache, 1)
+        ownership = self.buffer(3)
+        before = self.contents(output, 24)
+        self.assertEqual(self.call(24, 23, write_set, root, leaf, overflow, ownership, output)[0], 16)
+        self.assertEqual(self.contents(output, 24), before)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
 
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
     def test_cross_compiles_for_windows(self):

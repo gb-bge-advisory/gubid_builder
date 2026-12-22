@@ -338,6 +338,13 @@ atomically stages the root, merged leaf and relocated leaf, unstages the
 tail, and returns the reduced page count for operations 10 and 11. It rejects
 an overflow tail or a tail in the merged pair; use operation 21 for the latter.
 Failure leaves the write set unchanged.
+Operation 23 takes the write set, root, leaf, overflow, ownership and a
+distinct 24-byte output buffer. It validates the full tree and locates the
+unique owner of the physical-tail overflow page. It returns the tail page ID
+and writes three little-endian 64-bit integers: owning leaf, key and
+predecessor page (zero if the tail is the first fragment). It rejects a
+non-overflow tail, leaves the write set unchanged and writes the output only
+after a successful lookup. This is a lookup, not a relocation.
 
 This verifier accepts neither free pages nor other trees in the same file. It
 does not allocate from free pages, reclaim arbitrary chains or automatically integrate
