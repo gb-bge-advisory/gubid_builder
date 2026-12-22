@@ -890,8 +890,9 @@ def build():
                       (apply.block, cleanup.block)))
         return v(tail), s.position
 
-    g.function(21, ("int64",) * 8, "int64",
-               "Merge adjacent tagged leaves when one is the physical tail.", merge_tail_leaves)
+    merge_tail_fn, merge_tail_args = g.function(
+        21, ("int64",) * 8, "int64",
+        "Merge adjacent tagged leaves when one is the physical tail.", merge_tail_leaves)
 
     def merge_relocate_leaf(block, args):
         s = Steps(block)
@@ -975,8 +976,9 @@ def build():
                       (apply.block, cleanup.block)))
         return v(tail), s.position
 
-    g.function(22, ("int64",) * 9, "int64",
-               "Merge tagged leaves and relocate an unrelated tail leaf.", merge_relocate_leaf)
+    merge_leaf_fn, merge_leaf_args = g.function(
+        22, ("int64",) * 9, "int64",
+        "Merge tagged leaves and relocate an unrelated tail leaf.", merge_relocate_leaf)
 
     def find_tail_owner(block, args):
         s = Steps(block)
@@ -1147,8 +1149,54 @@ def build():
                       (apply.block, cleanup.block)))
         return v(tail), s.position
 
-    g.function(24, ("int64",) * 13, "int64",
-               "Merge tagged leaves while relocating the physical-tail overflow page.", merge_relocate_overflow)
+    merge_overflow_fn, merge_overflow_args = g.function(
+        24, ("int64",) * 13, "int64",
+        "Merge tagged leaves while relocating the physical-tail overflow page.", merge_relocate_overflow)
+
+    def merge_automatic(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Select a safe tail relocation strategy.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(2, 13)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        for index in (2, 3, 4, 5, 7, 8, 10, 11):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 9)), c(24)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 12)), c(VALUE_HEADER)), state, "bounds_exception")
+        s.edge(g.call(verify_fn, verify_args, (a(args, 0), a(args, 2), a(args, 3), a(args, 5), a(args, 6))))
+        tail = s.declare(op("subtract", call(11, 6, v(cache)), c(1)), "Find the physical tail.")
+        left = s.declare(call(14, 3, a(args, 2), a(args, 1)), "Locate the selected left leaf.")
+        count = s.declare(call(14, 2, a(args, 2)), "Scan routed leaves.")
+        cursor = s.declare(c(0), "Visit each route.")
+        selected = s.declare(c(-1), "Record the selected route.")
+        tail_route = s.declare(c(-1), "Record the tail route when it is a leaf.")
+        scan = s.loop(op("less", v(cursor), v(count)))
+        child = scan.declare(call(9, 14, a(args, 2), op("add", entry(v(cursor)), c(8))), "Read a child.")
+        chosen, _ = scan.branch(eq(v(child), v(left)))
+        chosen.edge(g.assign(selected, v(cursor)))
+        last, _ = scan.branch(eq(v(child), v(tail)))
+        last.edge(g.assign(tail_route, v(cursor)))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        s.require(le(c(0), v(selected)), state, "binary_format_exception")
+        s.require(op("less", op("add", v(selected), c(1)), v(count)), state, "bounds_exception")
+        right = s.declare(call(9, 14, a(args, 2), op("add", entry(op("add", v(selected), c(1))), c(8))),
+                          "Read the adjacent right leaf.")
+        result = s.declare(c(0), "Return the retained page count.")
+        tail_is_leaf, tail_is_overflow = s.branch(le(c(0), v(tail_route)))
+        in_pair, elsewhere = tail_is_leaf.branch(
+            eq(op("add", eq(v(left), v(tail)), eq(v(right), v(tail))), c(1)))
+        in_pair.edge(g.assign(result, g.call(merge_tail_fn, merge_tail_args,
+                                               tuple(a(args, index) for index in range(8)))))
+        elsewhere.edge(g.assign(result, g.call(merge_leaf_fn, merge_leaf_args,
+                                                 tuple(a(args, index) for index in range(9)))))
+        tail_is_overflow.edge(g.assign(result, g.call(merge_overflow_fn, merge_overflow_args,
+                                                       tuple(a(args, index) for index in range(13)))))
+        return v(result), s.position
+
+    g.function(25, ("int64",) * 13, "int64",
+               "Merge adjacent tagged leaves using the appropriate tail relocation.", merge_automatic)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

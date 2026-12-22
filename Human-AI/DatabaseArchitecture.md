@@ -354,6 +354,10 @@ reduced page count for operations 10 and 11. The write set needs capacity for
 the root, merged leaf, relocated fragment and, where needed, an additional
 owner or predecessor page. Failures leave the write set unchanged; all work
 buffers may change.
+Operation 25 accepts the same arguments as operation 24 and selects
+operation 21, 22 or 24 based on the physical-tail owner. It returns the new
+page count and has the same atomic staging and caller-supplied shrink
+requirements. It does not choose which adjacent pair to merge.
 
 This verifier accepts neither free pages nor other trees in the same file. It
 does not allocate from free pages, reclaim arbitrary chains or automatically integrate

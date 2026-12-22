@@ -77,7 +77,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 25)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 26)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -825,8 +825,13 @@ class ValueTreeTests(unittest.TestCase):
                 self.assertEqual(self.call(24, 21, write_set, 51, root, left, right, overflow, ownership, merged)[0],
                                  16)
                 self.assertEqual(self.call(18, 3, write_set), (0, 1))
-                self.assertEqual(self.call(24, 21, write_set, 1, root, left, right, overflow, ownership, merged),
-                                 (0, 4))
+                if tail_is_left:
+                    self.assertEqual(self.call(24, 25, write_set, 1, root, left, right, overflow, ownership,
+                                               merged, self.buffer(), self.buffer(24), self.buffer(),
+                                               self.buffer(), self.buffer(HEADER)), (0, 4))
+                else:
+                    self.assertEqual(self.call(24, 21, write_set, 1, root, left, right, overflow, ownership,
+                                               merged), (0, 4))
                 self.assertEqual(self.call(18, 3, write_set), (0, 2))
                 indexes, replacements = self.buffer(32), self.buffer(3 * PAGE_SIZE)
                 self.write(replacements, header(123, 4))
@@ -905,8 +910,13 @@ class ValueTreeTests(unittest.TestCase):
                 self.assertEqual(self.call(18, 4, write_set, 5, tail), (0, 0))
                 self.assertEqual(self.call(18, 5, write_set, 5, tail), (0, 1))
                 left_key = 51 if route_ids[0] == 5 else 1
-                self.assertEqual(self.call(24, 22, write_set, left_key, root, left, right, overflow,
-                                           ownership, merged, tail), (0, 5))
+                if route_ids == (5, 2, 3):
+                    self.assertEqual(self.call(24, 25, write_set, left_key, root, left, right, overflow, ownership,
+                                               merged, tail, self.buffer(24), self.buffer(), self.buffer(),
+                                               self.buffer(HEADER)), (0, 5))
+                else:
+                    self.assertEqual(self.call(24, 22, write_set, left_key, root, left, right, overflow,
+                                               ownership, merged, tail), (0, 5))
                 self.assertEqual(self.call(18, 3, write_set), (0, 3))
                 indexes, replacements = self.buffer(40), self.buffer(4 * PAGE_SIZE)
                 self.write(replacements, header(123, 5))
@@ -1013,7 +1023,8 @@ class ValueTreeTests(unittest.TestCase):
                 if has_predecessor:
                     self.assertEqual(self.call(18, 4, write_set, 5, auxiliary), (0, 0))
                     self.assertEqual(self.call(18, 5, write_set, 5, auxiliary), (0, 1))
-                self.assertEqual(self.call(24, 24, write_set, 1, root, left, right, overflow, ownership,
+                operation = 25 if owner_index == 2 else 24
+                self.assertEqual(self.call(24, operation, write_set, 1, root, left, right, overflow, ownership,
                                            merged, tail, owner_info, auxiliary, work, envelope), (0, old_count - 1))
                 staged_count = 4 if has_predecessor or owner_index == 2 else 3
                 self.assertEqual(self.call(18, 3, write_set), (0, staged_count))
