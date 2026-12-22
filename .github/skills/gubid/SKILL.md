@@ -207,6 +207,8 @@ not replace library 19's raw-value interface.
 Library 25 provides a standalone checked allocation bitmap, initially all
 allocated. It is not a transactional allocator and does not verify ownership,
 protect metadata pages or integrate free pages into existing trees.
+Library 26 can stage bitmap claims with page images and stage releases in a
+write set; the caller must coordinate reference changes, ownership and commit.
 Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not
 overwrite earlier versions. Exceptions have types and hierarchies but no payloads;

@@ -63,7 +63,8 @@ Library 23 provides provisional tagged inline and overflow value envelopes.
 Library 24 verifies a restricted fixed-root tree with uniquely owned overflow
 values.
 Library 25 provides a standalone in-memory allocation-bitmap page; it is not
-integrated with any tree or pager.
+integrated with any tree. Library 26 stages bitmap changes through a bounded
+write set without supplying ownership or transaction management.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -143,6 +144,25 @@ reference update. Initialization reserves all pages deliberately; releasing
 one without proving it is unused can corrupt data. No existing tree accepts
 bitmap or free pages. The implementation scans the full bitmap for validation
 and linearly searches for a free bit; it has not been performance-qualified.
+
+Source library 26 stages bitmap edits using library 18. Operation 1 takes a
+write set, bitmap page ID, new-page image, bitmap work page, target work page,
+16-byte index buffer and 8192-byte image buffer. It claims the lowest free
+page and atomically stages the bitmap and supplied image as a sorted batch,
+returning the page ID or zero if full. The chosen page must not already be
+staged. Operation 2 takes a write set, bitmap page ID, page ID to release and
+bitmap work page; it stages the bitmap and returns 1 for a new staged image
+or 0 for a replacement. Both require distinct buffers, an in-file bitmap and
+managed range, and reject a free bitmap page or releasing the bitmap itself.
+Failures leave the write set unchanged, though work buffers may change.
+
+The caller still proves that free pages are unreferenced and that all metadata
+and bitmap ranges are protected. Release does not remove any references or
+staged page images. The caller must stage those changes and commit the entire
+write set together; directly committing an inconsistent batch can corrupt
+data. Library 26 does not establish a general allocator, concurrency control,
+multi-bitmap ownership validation, or compatibility with library 24's
+fully-accounted tree.
 
 ## Experimental overflow pages
 

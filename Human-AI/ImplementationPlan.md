@@ -107,6 +107,9 @@
   bitmaps, initializing every page as allocated and supporting explicit
   release, claim and lowest-free allocation. It is not integrated into a
   pager or tree; transactional ownership and reclamation remain open.
+- Experimental source library 26 atomically stages a bitmap claim with its
+  reused page image, or stages a bitmap release, through library 18. Callers
+  still own reference updates, ownership validation and the journal commit.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.
