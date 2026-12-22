@@ -2,7 +2,6 @@
 
 import os
 import json
-import filecmp
 from pathlib import Path
 import re
 import shutil
@@ -77,12 +76,22 @@ def _runtime_flags(target):
     ]
 
 
+def _identical_files(first, second):
+    with first.open("rb") as left, second.open("rb") as right:
+        while True:
+            data = left.read(1024 * 1024)
+            if data != right.read(1024 * 1024):
+                return False
+            if not data:
+                return True
+
+
 def _deploy_shared(source, directory):
     destination = directory / source.name
     if destination.is_symlink():
         raise ValueError(f"Shared library destination is a symbolic link: {destination}")
     if destination.exists():
-        if not destination.is_file() or not filecmp.cmp(source, destination, shallow=False):
+        if not destination.is_file() or not _identical_files(source, destination):
             raise ValueError(f"Conflicting shared library: {destination}")
         return
     try:
@@ -188,11 +197,22 @@ def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=
                         or item["signature"]["result"] not in _TYPE_NAMES.values()))):
                 raise ValueError(f"Invalid or incompatible library manifest: {path}")
         library_id = document["library_id"]
-        if library_id in available:
-            raise ValueError(f"Duplicate library ID: {library_id}")
         archive = manifest_path.parent / document["archive"]
         if not archive.is_file():
             raise ValueError(f"Library archive not found: {archive}")
+        if library_id in available:
+            previous, previous_archive = available[library_id]
+            native = {"gubid-text-io-v1", "gubid-bytes-v1", "gubid-binary-file-v1",
+                      "gubid-numeric-buffer-v1", "gubid-positioned-file-v1", "gubid-storage-path-v1"}
+            current_metadata = {key: value for key, value in document.items() if key != "archive"}
+            previous_metadata = {key: value for key, value in previous.items() if key != "archive"}
+            if (document["abi"] in native and document.get("bundle_version") is not None
+                    and not dependencies and not needed and current_metadata == previous_metadata
+                    and _identical_files(archive, previous_archive)):
+                visiting.remove(canonical)
+                visited.add(canonical)
+                return
+            raise ValueError(f"Duplicate library ID: {library_id}")
         available[library_id] = (document, archive)
         requirements.extend(needed)
         for dependency in dependencies:
@@ -255,6 +275,39 @@ def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=
     return (artifacts, requirements) if include_requirements else artifacts
 
 
+def _unresolved_standard_imports(imports, manifests):
+    if not manifests or not any(source == 1 for _, _, source, _ in imports):
+        return imports
+    available, visited = {}, set()
+
+    def visit(path):
+        path = Path(path).resolve()
+        if path in visited:
+            return
+        visited.add(path)
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(document, dict):
+            return
+        version = document.get("bundle_version")
+        library_id, exports = document.get("library_id"), document.get("exports")
+        if (type(version) is int and type(library_id) is int and isinstance(exports, list)
+                and all(type(item) is int for item in exports)):
+            available[(library_id, version)] = set(exports)
+        dependencies = document.get("dependencies", [])
+        if isinstance(dependencies, list):
+            for dependency in dependencies:
+                if isinstance(dependency, str) and dependency and not Path(dependency).is_absolute():
+                    visit(path.parent / dependency)
+
+    for path in manifests:
+        visit(path)
+    return [item for item in imports
+            if item[2] != 1 or item[1] not in available.get((item[0], item[3]), set())]
+
+
 def build(database, name, cc="cc", windows=False, output_root=None, libraries=(), ar="ar",
           linkage="static"):
     """Generate C and a test executable without replacing previous versions."""
@@ -275,7 +328,8 @@ def build(database, name, cc="cc", windows=False, output_root=None, libraries=()
             raise ValueError(f"Conflicting library sources for ID {library_id}")
         identities[library_id] = identity
     from .stdlib import catalog, resolve
-    automatic = resolve(imports, root, cc, ar, linkage=linkage)
+    automatic = resolve(_unresolved_standard_imports(imports, libraries),
+                        root, cc, ar, linkage=linkage)
     expected_abis = {
         library_id: next(
             item.get("abi", ABI)
@@ -355,7 +409,8 @@ def build_library(database, name, cc="cc", ar="ar", output_root=None, linkage="s
     if any(path.exists() or path.is_symlink() for path in (source, object_file, manifest, archive)):
         raise FileExistsError(f"Build version {name!r} already exists")
     from .stdlib import catalog, resolve
-    automatic = resolve(imports, root, cc, ar, linkage=linkage)
+    automatic = resolve(_unresolved_standard_imports(imports, libraries),
+                        root, cc, ar, linkage=linkage)
     expected_abis = {
         dependency_id: next(item.get("abi", ABI)
                             for item in catalog(version)["libraries"]

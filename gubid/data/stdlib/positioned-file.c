@@ -39,14 +39,33 @@ typedef struct allocation {
     struct allocation *next;
 } allocation;
 
+typedef struct byte_buffer {
+    int64_t id;
+    size_t length;
+    unsigned char *data;
+    struct byte_buffer *next;
+} byte_buffer;
+
 static file_handle *files;
 static allocation *allocations;
+static byte_buffer *buffers;
 static int64_t next_id = 1;
 
 static file_handle *find(int64_t id) {
     for (file_handle *item = files; item; item = item->next)
         if (item->id == id) return item;
     return NULL;
+}
+
+static byte_buffer *find_buffer(int64_t id) {
+    for (byte_buffer *item = buffers; item; item = item->next)
+        if (item->id == id) return item;
+    return NULL;
+}
+
+static int buffer_range(byte_buffer *item, int64_t start, int64_t count) {
+    return item && start >= 0 && count >= 0 && (uint64_t)start <= item->length &&
+           (uint64_t)count <= item->length - (size_t)start;
 }
 
 static int error_code(void) {
@@ -180,6 +199,12 @@ void gubid_positioned_file_cleanup(void) {
         free(item->data);
         free(item);
     }
+    while (buffers) {
+        byte_buffer *item = buffers;
+        buffers = item->next;
+        free(item->data);
+        free(item);
+    }
 }
 
 int64_t gubid_lib_6_fn_1(gubid_text path, int64_t mode, int64_t *result) {
@@ -284,7 +309,7 @@ int64_t gubid_lib_6_fn_8(int64_t id, int64_t mode, int64_t *result) {
     if (!item) return BOUNDS;
     if (mode != 1 && mode != 2) return RANGE;
     if (item->locked || lock_file(item->fd, (int)mode)) return IO_ERROR;
-    item->locked = 1;
+    item->locked = (int)mode;
     *result = 0;
     return 0;
 }
@@ -296,4 +321,272 @@ int64_t gubid_lib_6_fn_9(int64_t id, int64_t *result) {
     item->locked = 0;
     *result = 0;
     return 0;
+}
+
+int64_t gubid_lib_6_fn_10(int64_t length, int64_t *result) {
+    if (length < 0 || (uint64_t)length > SIZE_MAX || !next_id) return RANGE;
+    byte_buffer *item = malloc(sizeof(*item));
+    if (!item) return ALLOCATION;
+    item->length = (size_t)length;
+    item->data = calloc(item->length ? item->length : 1, 1);
+    if (!item->data) { free(item); return ALLOCATION; }
+    item->id = next_id;
+    next_id = next_id == INT64_MAX ? 0 : next_id + 1;
+    item->next = buffers;
+    buffers = item;
+    *result = item->id;
+    return 0;
+}
+
+int64_t gubid_lib_6_fn_11(int64_t id, int64_t *result) {
+    byte_buffer *item = find_buffer(id);
+    if (!item) return BOUNDS;
+    *result = (int64_t)item->length;
+    return 0;
+}
+
+int64_t gubid_lib_6_fn_12(int64_t id, int64_t index, int64_t *result) {
+    byte_buffer *item = find_buffer(id);
+    if (!buffer_range(item, index, 1)) return BOUNDS;
+    *result = item->data[(size_t)index];
+    return 0;
+}
+
+int64_t gubid_lib_6_fn_13(int64_t id, int64_t index, int64_t value, int64_t *result) {
+    byte_buffer *item = find_buffer(id);
+    if (!buffer_range(item, index, 1)) return BOUNDS;
+    if (value < 0 || value > 255) return RANGE;
+    item->data[(size_t)index] = (unsigned char)value;
+    *result = 0;
+    return 0;
+}
+
+int64_t gubid_lib_6_fn_14(int64_t id, int64_t start, int64_t count,
+                          int64_t value, int64_t *result) {
+    byte_buffer *item = find_buffer(id);
+    if (!buffer_range(item, start, count)) return BOUNDS;
+    if (value < 0 || value > 255) return RANGE;
+    if (count) memset(item->data + (size_t)start, (int)value, (size_t)count);
+    *result = 0;
+    return 0;
+}
+
+int64_t gubid_lib_6_fn_15(int64_t source, int64_t source_start, int64_t destination,
+                          int64_t destination_start, int64_t count, int64_t *result) {
+    byte_buffer *src = find_buffer(source), *dst = find_buffer(destination);
+    if (!buffer_range(src, source_start, count) || !buffer_range(dst, destination_start, count))
+        return BOUNDS;
+    if (count) memmove(dst->data + (size_t)destination_start, src->data + (size_t)source_start,
+                       (size_t)count);
+    *result = 0;
+    return 0;
+}
+
+int64_t gubid_lib_6_fn_16(int64_t id, int64_t length, int64_t *result) {
+    byte_buffer *item = find_buffer(id);
+    if (!item) return BOUNDS;
+    if (length < 0 || (uint64_t)length > SIZE_MAX) return RANGE;
+    size_t size = (size_t)length;
+    unsigned char *data = realloc(item->data, size ? size : 1);
+    if (!data) return ALLOCATION;
+    if (size > item->length) memset(data + item->length, 0, size - item->length);
+    item->data = data;
+    item->length = size;
+    *result = 0;
+    return 0;
+}
+
+int64_t gubid_lib_6_fn_17(int64_t id, int64_t *result) {
+    byte_buffer **link = &buffers;
+    while (*link && (*link)->id != id) link = &(*link)->next;
+    if (!*link) return BOUNDS;
+    byte_buffer *item = *link;
+    *link = item->next;
+    free(item->data);
+    free(item);
+    *result = 0;
+    return 0;
+}
+
+int64_t gubid_lib_6_fn_18(int64_t file, int64_t offset, int64_t buffer,
+                          int64_t start, int64_t count, int64_t *result) {
+    file_handle *file_item = find(file);
+    byte_buffer *item = find_buffer(buffer);
+    if (!file_item || !buffer_range(item, start, count) ||
+        offset < 0 || count > INT64_MAX - offset) return BOUNDS;
+    size_t used = 0;
+    while (used < (size_t)count) {
+        int n = read_file(file_item->fd, item->data + (size_t)start + used,
+                          (size_t)count - used, offset + (int64_t)used);
+        if (n < 0) return IO_ERROR;
+        if (!n) return BOUNDS;
+        used += (size_t)n;
+    }
+    *result = 0;
+    return 0;
+}
+
+int64_t gubid_lib_6_fn_19(int64_t file, int64_t offset, int64_t buffer,
+                          int64_t start, int64_t count, int64_t *result) {
+    file_handle *file_item = find(file);
+    byte_buffer *item = find_buffer(buffer);
+    if (!file_item || !buffer_range(item, start, count) ||
+        offset < 0 || count > INT64_MAX - offset) return BOUNDS;
+    if (!file_item->writable) return IO_ERROR;
+    size_t used = 0;
+    while (used < (size_t)count) {
+        int n = write_file(file_item->fd, item->data + (size_t)start + used,
+                           (size_t)count - used, offset + (int64_t)used);
+        if (n <= 0) return IO_ERROR;
+        used += (size_t)n;
+    }
+    *result = 0;
+    return 0;
+}
+
+int64_t gubid_lib_6_fn_20(int64_t buffer, int64_t start, gubid_bytes data, int64_t *result) {
+    byte_buffer *item = find_buffer(buffer);
+    if (data.length > INT64_MAX || !buffer_range(item, start, (int64_t)data.length)) return BOUNDS;
+    if (data.length) memcpy(item->data + (size_t)start, data.data, data.length);
+    *result = 0;
+    return 0;
+}
+
+int64_t gubid_lib_6_fn_21(int64_t id, int64_t *result) {
+    file_handle *item = find(id);
+    if (!item) return BOUNDS;
+    *result = item->locked;
+    return 0;
+}
+
+#ifndef _WIN32
+static int copy_publication_path(gubid_text text, int name, char **out) {
+    if (!text.length || memchr(text.data, 0, text.length)) return INVALID_PATH;
+    if (text.length == SIZE_MAX) return ALLOCATION;
+    if (name && (memchr(text.data, '/', text.length) || memchr(text.data, '\\', text.length) ||
+                 (text.length == 1 && text.data[0] == '.') ||
+                 (text.length == 2 && text.data[0] == '.' && text.data[1] == '.')))
+        return INVALID_PATH;
+    char *copy = malloc(text.length + 1);
+    if (!copy) return ALLOCATION;
+    memcpy(copy, text.data, text.length);
+    copy[text.length] = 0;
+    *out = copy;
+    return 0;
+}
+
+static int checked_journal_names(file_handle *db, file_handle *item, gubid_text directory,
+                                 gubid_text database_name, gubid_text journal_name,
+                                 int *directory_fd, char **name) {
+    char *dir = NULL, *db_name = NULL, *src = NULL;
+    int error = copy_publication_path(directory, 0, &dir);
+    if (!error) error = copy_publication_path(database_name, 1, &db_name);
+    if (!error) error = copy_publication_path(journal_name, 1, &src);
+    int fd = -1;
+    if (!error) {
+        fd = open(dir, O_RDONLY);
+        if (fd < 0) error = error_code();
+    }
+    struct stat folder, opened, named, db_opened, db_named;
+    if (!error && (fcntl(fd, F_SETFD, FD_CLOEXEC) || fstat(fd, &folder) ||
+                   !S_ISDIR(folder.st_mode) || fstat(item->fd, &opened) ||
+                   fstat(db->fd, &db_opened)))
+        error = IO_ERROR;
+    if (!error && fstatat(fd, db_name, &db_named, AT_SYMLINK_NOFOLLOW)) error = error_code();
+    if (!error && (!S_ISREG(db_named.st_mode) || db_opened.st_dev != db_named.st_dev ||
+                   db_opened.st_ino != db_named.st_ino ||
+                   (db_opened.st_dev == opened.st_dev && db_opened.st_ino == opened.st_ino)))
+        error = IO_ERROR;
+    if (!error && fstatat(fd, src, &named, AT_SYMLINK_NOFOLLOW)) error = error_code();
+    if (!error && (!S_ISREG(named.st_mode) || opened.st_dev != named.st_dev ||
+                   opened.st_ino != named.st_ino))
+        error = IO_ERROR;
+    free(dir);
+    free(db_name);
+    if (error) {
+        if (fd >= 0) close(fd);
+        free(src);
+        return error;
+    }
+    *directory_fd = fd;
+    *name = src;
+    return 0;
+}
+#endif
+
+static int checked_journal_handles(int64_t database, int64_t journal,
+                                   file_handle **db, file_handle **item) {
+    *db = find(database);
+    *item = find(journal);
+    if (!*db || !*item) return BOUNDS;
+    if (!(*db)->writable || (*db)->locked != 2 ||
+        !(*item)->writable || (*item)->locked != 2 || *db == *item)
+        return IO_ERROR;
+    return 0;
+}
+
+int64_t gubid_lib_6_fn_22(int64_t database, int64_t journal, gubid_text directory,
+                          gubid_text database_name, gubid_text temporary,
+                          gubid_text published, int64_t *result) {
+    file_handle *db, *item;
+    int error = checked_journal_handles(database, journal, &db, &item);
+    if (error) return error;
+#ifdef _WIN32
+    (void)directory;
+    (void)database_name;
+    (void)temporary;
+    (void)published;
+    (void)result;
+    return IO_ERROR;
+#else
+    char *src = NULL, *dst = NULL;
+    int fd = -1;
+    error = copy_publication_path(published, 1, &dst);
+    if (!error) error = checked_journal_names(db, item, directory, database_name, temporary, &fd, &src);
+    if (!error && fsync(item->fd)) error = IO_ERROR;
+    if (!error && linkat(fd, src, fd, dst, 0)) error = error_code();
+    if (!error && unlinkat(fd, src, 0)) error = IO_ERROR;
+    if (!error && fsync(fd)) error = IO_ERROR;
+    if (fd >= 0 && close(fd) && !error) error = IO_ERROR;
+    free(src);
+    free(dst);
+    if (!error) *result = 0;
+    return error;
+#endif
+}
+
+static int64_t checked_journal_operation(int64_t database, int64_t journal, gubid_text directory,
+                                         gubid_text database_name, gubid_text journal_name,
+                                         int remove, int64_t *result) {
+    file_handle *db, *item;
+    int error = checked_journal_handles(database, journal, &db, &item);
+    if (error) return error;
+#ifdef _WIN32
+    (void)directory;
+    (void)database_name;
+    (void)journal_name;
+    (void)remove;
+    (void)result;
+    return IO_ERROR;
+#else
+    char *name = NULL;
+    int fd = -1;
+    error = checked_journal_names(db, item, directory, database_name, journal_name, &fd, &name);
+    if (!error && remove && unlinkat(fd, name, 0)) error = error_code();
+    if (!error && remove && fsync(fd)) error = IO_ERROR;
+    if (fd >= 0 && close(fd) && !error) error = IO_ERROR;
+    free(name);
+    if (!error) *result = 0;
+    return error;
+#endif
+}
+
+int64_t gubid_lib_6_fn_23(int64_t database, int64_t journal, gubid_text directory,
+                          gubid_text database_name, gubid_text journal_name, int64_t *result) {
+    return checked_journal_operation(database, journal, directory, database_name, journal_name, 0, result);
+}
+
+int64_t gubid_lib_6_fn_24(int64_t database, int64_t journal, gubid_text directory,
+                          gubid_text database_name, gubid_text journal_name, int64_t *result) {
+    return checked_journal_operation(database, journal, directory, database_name, journal_name, 1, result);
 }

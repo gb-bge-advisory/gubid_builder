@@ -59,11 +59,15 @@
     {"id": "typed-library-abi", "label": "Signature-checked typed user-library calls", "status": "prototype", "source": "Human-AI/Libraries.md#identity-and-bindings"},
     {"id": "numeric-buffer-library", "label": "Checked mutable int64 buffer handles", "status": "prototype", "source": "Human-AI/MemoryArchitecture.md#implemented-interim-int64-buffers"},
     {"id": "positioned-file-library", "label": "Positioned file handles, sync and locks", "status": "prototype", "source": "Human-AI/FileIO.md#checked-positioned-file-handles"},
+    {"id": "byte-buffer", "label": "Reusable byte buffers and direct positioned I/O", "status": "prototype", "source": "Human-AI/FileIO.md#reusable-byte-buffers"},
     {"id": "storage-path-library", "label": "No-replace file publication and directory-sync requests", "status": "prototype", "source": "Human-AI/FileIO.md#storage-path-primitives"},
+    {"id": "locked-file-publication", "label": "POSIX handle-checked publication and sync", "status": "prototype", "source": "Human-AI/FileIO.md#reusable-byte-buffers"},
     {"id": "scoped-cleanup", "label": "Scoped cleanup on completion, errors and control transfer", "status": "prototype", "source": "Human-AI/IntegerSubset.md#scoped-cleanup-version-6"},
     {"id": "library-dependencies", "label": "Transitive library dependencies and built-in error propagation", "status": "prototype", "source": "Human-AI/Libraries.md"},
     {"id": "int64-vector", "label": "GUBID-authored experimental int64 vectors", "status": "prototype", "source": "Human-AI/MemoryArchitecture.md#experimental-gubid-int64-vectors"},
     {"id": "page-io", "label": "GUBID-authored experimental fixed-page I/O", "status": "prototype", "source": "Human-AI/FileIO.md#experimental-gubid-page-io"},
+    {"id": "page-header", "label": "Experimental checksummed page header", "status": "prototype", "source": "Human-AI/FileIO.md#experimental-gubid-page-io"},
+    {"id": "journal-replay", "label": "Experimental fixed-page journal commit and recovery", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-journal-preparation-validation-and-limited-replay"},
     {"id": "graph-edit", "label": "Atomic ID-based graph editing and function inspection", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"}
   ],
   "edges": [
@@ -131,6 +135,8 @@
     {"from": "standard-library", "relation": "includes", "to": "numeric-buffer-library"},
     {"from": "numeric-buffer-library", "relation": "experiments_with", "to": "memory-model"},
     {"from": "standard-library", "relation": "includes", "to": "positioned-file-library"},
+    {"from": "positioned-file-library", "relation": "implements", "to": "locked-file-publication"},
+    {"from": "database-engine", "relation": "may_use", "to": "locked-file-publication"},
     {"from": "database-engine", "relation": "depends_on", "to": "positioned-file-library"},
     {"from": "database-engine", "relation": "depends_on", "to": "storage-path-library"},
     {"from": "c-backend", "relation": "supports", "to": "scoped-cleanup"},
@@ -139,6 +145,10 @@
     {"from": "int64-vector", "relation": "depends_on", "to": "numeric-buffer-library"},
     {"from": "database-engine", "relation": "may_use", "to": "int64-vector"},
     {"from": "page-io", "relation": "depends_on", "to": "positioned-file-library"},
+    {"from": "page-io", "relation": "uses", "to": "byte-buffer"},
+    {"from": "page-io", "relation": "implements", "to": "page-header"},
+    {"from": "journal-replay", "relation": "depends_on", "to": "page-io"},
+    {"from": "database-engine", "relation": "may_use", "to": "journal-replay"},
     {"from": "database-engine", "relation": "may_use", "to": "page-io"},
     {"from": "helper", "relation": "supports", "to": "graph-edit"}
   ]

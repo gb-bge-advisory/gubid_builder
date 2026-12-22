@@ -31,17 +31,28 @@
   truncation and nonblocking whole-file locks; see `FileIO.md` for limits.
 - Bundle 6 adds no-replace publication and directory synchronization
   primitives; Windows directory synchronization remains unsupported.
+- Bundle 7 adds explicitly freed byte buffers and direct positioned I/O
+  into them, with partial failure semantics. It also provides POSIX-only
+  handle-checked same-directory publication with file and directory sync;
+  trusted-directory and uncertain-outcome limitations still apply.
 - Experimental source library 7 implements int64 vectors in GUBID using
   library 5. It is built explicitly rather than automatically catalog-resolved.
-- Experimental source library 9 implements checked fixed-page I/O in GUBID;
-  it does not provide a transactional pager or a database format.
+- Experimental source library 9 implements checked fixed-page I/O and a
+  provisional checksummed header in GUBID; it is not a transactional pager.
+- Experimental source library 10 prepares ordered multi-page temporary journals,
+  validates journal metadata, preimages and completion footers, and replays
+  only locked, fixed-length non-header pages. It can publish a prepared
+  journal alongside the checked locked database on POSIX. It also offers
+  experimental fixed-length non-header page commit and checked recovery;
+  automatic recovery-on-open, growth and general transactions remain future work.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.
   `Distribution.md` describes toolchain requirements and version pinning.
 - Database foundations and a phased roadmap are in `DatabaseArchitecture.md`.
-  Bytes and whole-file/range I/O are implemented; the database engine itself,
-  SQL, transactions, durability and migration are not.
+  Bytes, whole-file/range I/O and a restricted page-transaction prototype
+  are implemented; the database engine itself, general transactions, SQL,
+  proven durability and migration are not.
 - The helper can inspect node intention graphs and resolve explicitly supplied
   library metadata; GUBID-built libraries embed reachable public-function
   graphs. See `Intentions.md` for disclosure, native-library and dependency limits.

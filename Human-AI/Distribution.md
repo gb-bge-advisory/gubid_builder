@@ -94,6 +94,7 @@ An additional experimental GUBID-authored vector source library is installed
 with the compiler and can be imported and built explicitly; see
 [MemoryArchitecture.md](MemoryArchitecture.md#experimental-gubid-int64-vectors).
 Bundle 6 also includes storage-path library ID 8; see [FileIO.md](FileIO.md#storage-path-primitives).
+Bundle 7 adds reusable byte buffers and direct buffered I/O to library 6.
 
 To generate and build a program using the maximum:
 
@@ -118,7 +119,7 @@ version is an error; no silent upgrade or fallback occurs.
 
 Builds automatically compile and link required bundled libraries on first use,
 then reuse them from
-`build/compiled-data/stdlib/<compiler-target>/toolchain-v3/bundle-<version>/shared-library-<id>/`
+`build/compiled-data/stdlib/<compiler-target>/toolchain-v6/bundle-<version>/shared-library-<id>/`
 (or `library-<id>/` for static builds).
 The generated program C is in `build/compiled-data/` and its executable in
 `build/test-versions/`, relative to the current working directory. Build names
@@ -126,7 +127,7 @@ cannot overwrite previous versions. The linker selects libraries, not
 necessarily individual functions. Artifacts and cache are trusted local data;
 the manifest is not an authenticity check. Rebuild the cache if it is damaged.
 Changing bundled library contents requires a new bundle version. Bundles 1
-through 5 remain available alongside bundle 6; imports are not automatically upgraded.
+through 6 remain available alongside bundle 7; imports are not automatically upgraded.
 Runtime filenames include the toolchain ABI, bundle and library IDs so pinned bundles can
 coexist. A different file already using a required runtime name is an error,
 not silently replaced. Cached and runtime libraries are provisional and have

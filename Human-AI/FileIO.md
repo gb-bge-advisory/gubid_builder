@@ -138,12 +138,86 @@ Windows paths use UTF-16 conversion. Source checks assume a trusted directory
 and do not prevent path substitution races. Atomicity and durability depend
 on the operating system and filesystem; neither operation implements a journal.
 
+## Reusable byte buffers
+
+Bundle 7 extends positioned-file library 6 with explicitly released, mutable
+byte buffers. These are native runtime handles, not a new GUBID pointer type.
+They share an ID counter with file handles; other libraries' numeric handles
+are unrelated and must not be mixed with them. Handles are never reused in a
+process. Cleanup releases remaining buffers; explicit free is required to
+bound memory during a long-running process. No operation is thread-safe.
+
+| ID | Operation | Int64 parameters, except where noted | Result |
+| --- | --- | --- | --- |
+| 10 | allocate | length | zeroed buffer handle |
+| 11 | length | buffer | byte count |
+| 12 | get | buffer, index | unsigned byte |
+| 13 | set | buffer, index, byte | 0 |
+| 14 | fill | buffer, start, count, byte | 0 |
+| 15 | copy | source, start, destination, start, count | 0 |
+| 16 | resize | buffer, length | 0 |
+| 17 | free | buffer | 0 |
+| 18 | read into buffer | file, offset, buffer, start, count | 0 |
+| 19 | write from buffer | file, offset, buffer, start, count | 0 |
+| 20 | copy immutable bytes | buffer, start, bytes | 0 |
+| 21 | lock mode | file | 0 unlocked, 1 shared, 2 exclusive |
+| 22 | publish locked journal | database file, journal file, directory text, database name text, temporary name text, published name text | 0 after journal-file and directory sync requests |
+| 23 | check locked journal names | database file, journal file, directory text, database name text, journal name text | 0 if both names match the locked handles |
+| 24 | remove locked journal | database file, journal file, directory text, database name text, journal name text | 0 after unlink and directory sync request |
+
+Ranges are checked; empty ranges can start at the buffer's end, and copy
+supports overlap. Values must be 0–255. Resize preserves the retained prefix,
+zeroes new bytes and leaves the old allocation intact on allocation failure.
+Free invalidates every copy of a handle. A failed or short read may partially
+modify the destination buffer; a failed write may partially modify the file.
+Discard or reload affected data after an error. Operations 18 and 19 do not
+allocate process-lifetime byte values and do not sync. Conversion from an
+immutable byte value copies; no borrowed buffer view is exposed.
+Lock mode reports what this runtime recorded for that handle, not a proof
+that unrelated processes cooperate or the filesystem enforces the lock.
+File and buffer handles belong to one loaded instance of the positioned-file
+runtime. Do not pass them across separately loaded runtime copies, even if
+their bundle versions match: numeric IDs can coincide and refer to different
+objects. Linked libraries sharing handles must use the same runtime instance.
+
+Operation 22 is a POSIX-only publication building block for a trusted
+directory. It requires distinct, writable, exclusively locked database and
+journal handles and three single-component names (neither empty, `.`, `..`,
+nor containing a slash, backslash or NUL). Names are resolved against one
+opened directory. The database and temporary names must be non-symlink
+regular files whose device and inode match their respective handles, and the
+two files must be distinct. The operation requests journal-file sync,
+creates the destination as a hard link without replacement, unlinks the
+temporary name, then requests directory sync. It does not validate journal
+contents or select the correct published name for the database. The caller
+must prevent changes to directory entries and file contents during the
+operation, and must validate the journal's association with the database
+separately. These checks are not protection against path-substitution races
+by an untrusted process.
+
+An error before the link leaves this operation's names unchanged; after the
+link, an error or process exit can leave both names or only the published
+name. Treat the outcome as uncertain; do not write database pages based on a
+failed call. Filesystem semantics can weaken sync guarantees. On Windows the
+operation fails without publishing, because directory synchronization is
+unsupported. Linux tests cover concurrent no-replace publication, injected
+sync/link/unlink failures and process exit at publication boundaries; Windows
+has only been cross-compiled. This is not a transaction or recovery protocol.
+
+Operations 23 and 24 check the same lock, file-identity, non-symlink and
+same-directory conditions as operation 22. Operation 23 checks only names,
+not journal contents. Operation 24 unlinks only the matching journal name
+and requests directory sync. If unlink succeeds but sync or close fails, the
+name may already be gone: treat the outcome as uncertain. The file handles
+remain open and locked until explicitly released. Both operations fail
+closed on Windows; the trusted-directory and path-race limits above apply.
+
 ## Experimental GUBID page I/O
 
 Source library ID 9 implements fixed-size page operations in GUBID. Import it
 with `python -m gubid stdlib-source page.sqlite 9`, build it with
 `python -m gubid library-build`, and explicitly bind its manifest in callers.
-It depends on bundle 6 libraries 3 and 6.
+It depends on bundle 7 libraries 3 and 6.
 
 | ID | Operation | Signature | Behavior |
 | --- | --- | --- | --- |
@@ -151,12 +225,41 @@ It depends on bundle 6 libraries 3 and 6.
 | 2 | read_page | `(handle, index) -> bytes` | Read one complete page. |
 | 3 | write_page | `(handle, index, bytes) -> int64` | Write one complete page, returning 0. |
 | 4 | page_count | `(handle) -> int64` | Count pages; reject a partial final page. |
+| 5 | read_into | `(file, index, buffer) -> int64` | Read a page into an exactly 4096-byte buffer. |
+| 6 | write_from | `(file, index, buffer) -> int64` | Write a page from an exactly 4096-byte buffer. |
+| 7 | checksum | `(buffer) -> int64` | Adler-32 of the first 4092 bytes. |
+| 8 | seal | `(buffer) -> int64` | Store the checksum in the last four bytes, little-endian. |
+| 9 | verify | `(buffer) -> int64` | Reject a mismatched checksum. |
+| 10 | initialize_header | `(buffer, identity, pages) -> int64` | Initialize and seal an experimental header. |
+| 11 | validate_header | `(buffer) -> int64` | Validate a header and return its declared page count. |
+| 12 | header_identity | `(buffer) -> int64` | Validate a header and return its identity. |
+| 13 | validate_file_header | `(file, buffer) -> int64` | Read page zero, validate its header and compare file page count. |
+| 14 | decode_u63 | `(buffer, offset) -> int64` | Read a nonnegative little-endian 64-bit field. |
+| 15 | encode_u63 | `(buffer, offset, value) -> int64` | Write a nonnegative little-endian 64-bit field. |
 
 Indexes are zero-based; checked int64 multiplication computes the byte
 offset, and positioned-file bounds and exact-read checks still apply. Wrong
 write lengths and invalid ranges raise bounds exception 16; arithmetic
 overflow raises overflow exception 7 (reported as ABI error 1), and an unaligned file raises binary-format
-exception 17. Writes may extend a file, and can partially modify it on an
-I/O error. Returned bytes use the existing process-lifetime allocation.
-This is not a page format, cache, transactional pager, or crash-recovery
-mechanism, and it makes no durability guarantee.
+exception 17. Writes may extend a file, and reads or writes can partially
+modify their destination on an I/O error. Returned immutable bytes use the
+existing process-lifetime allocation; operations 5 and 6 use reusable buffers.
+Operations 14 and 15 accept a buffer of any length and require eight bytes at
+the specified offset. Decode rejects a set high bit as a format error; encode
+rejects negative values before modifying the buffer.
+
+The experimental header is one 4096-byte page: bytes 0–7 are ASCII
+`GUBIDPG1`; bytes 8–11 are the little-endian page size; bytes 12–15 are zero;
+bytes 16–23 are a positive, caller-chosen signed-int64 identity; bytes 24–31
+are the positive signed-int64 page count, at most `INT64_MAX / 4096`; bytes
+32–4091 are zero; and bytes 4092–4095 contain the little-endian Adler-32 of
+bytes 0–4091. Validation checks all these fields. The file-checking operation
+also rejects an unaligned file or a declared count different from its actual
+count. It neither validates other pages nor acquires a lock: callers must
+serialize competing changes and manage recovery. The supplied identity is
+not guaranteed unique. Adler-32 detects some accidental corruption, not
+intentional modification, and does not detect every corruption.
+
+This format is provisional and may change. These operations are not a cache,
+transactional pager, or crash-recovery mechanism; they make no durability
+guarantee.

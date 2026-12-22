@@ -28,11 +28,18 @@ dependencies and checked numeric buffers; see [MemoryArchitecture.md](MemoryArch
 Bundle 6 adds no-replace publication, removal and directory-sync requests.
 POSIX failure paths and concurrent publication are tested; Windows directory
 sync is explicitly unsupported. See [FileIO.md](FileIO.md#storage-path-primitives).
+Bundle 7 also has a POSIX-only handle-checked same-directory publication
+primitive that verifies locked database and journal names, then requests
+journal-file and directory sync. It assumes a trusted directory.
 Experimental GUBID-authored source library 9 provides checked fixed-page I/O
-over these foundations; see [FileIO.md](FileIO.md#experimental-gubid-page-io).
+and a provisional validated header over these foundations. Bundle 7 adds
+reusable mutable byte buffers and direct buffered I/O; see
+[FileIO.md](FileIO.md#experimental-gubid-page-io).
+Experimental source library 10 prepares and validates rollback-journal files
+and can replay an explicitly limited fixed-length subset, as described below.
 
-**Not implemented:** a transactional pager, database format, records, indexes, query
-execution, SQL, transactions, locks, crash recovery, SQLite import/export, or
+**Not implemented:** a general transactional pager, complete database format, records, indexes, query
+execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
 replacement of the current code database. The layout and algorithms below are
 proposals, not an established file-format specification.
 
@@ -71,9 +78,9 @@ human-readable SQL/diagnostic labels are not program identities.
 | Log-structured / LSM | Fast sequential ingest and writes | Compaction, read amplification and space spikes complicate small embedded installations and consistent graph scans. Benchmark if writes dominate. |
 | Whole-file snapshots | Simple initial inspection and atomic file replacement | O(database size) rewrites, memory and concurrency costs; useful only for tiny prototypes, not the intended engine. |
 
-Use explicit byte order and bounds-checked encodings, a magic/versioned header,
-page identity/type, a root directory, free-space metadata and corruption
-detection in a future specification. Determine page size, large-value
+The page-I/O prototype has a versioned header, checked byte order, page count
+and a non-cryptographic checksum, but does not yet have page identity/type,
+a root directory, or free-space metadata. Determine page size, large-value
 overflow, checksum algorithm, collation, key encoding and format upgrades by
 prototype measurements and compatibility tests before stabilizing the format.
 The provided LEB128/ZigZag utilities are general-purpose; they do not choose
@@ -123,6 +130,144 @@ and terminate processes before and after each persistence boundary. Reopen
 repeatedly during interrupted recovery and check against complete old/new
 reference states. Validate same-directory rename and directory sync on real
 Linux, Windows and macOS systems; document filesystems and power-loss models.
+
+## Experimental journal preparation, validation and limited replay
+
+Source library ID 10 is implemented in GUBID and depends explicitly on
+source library 9 and bundle 7. Import it with `gubid stdlib-source
+build/compiled-data/journal.sqlite 10`; build it with `gubid library-build`
+and `--library` pointing to the page-library manifest. Linkage must match
+the page library. This is a provisional journal format, not a commit protocol.
+
+The file is a header page, then one or more pairs of descriptor and original
+data pages, followed by a completion footer. Header, descriptor and footer
+pages have magic `GUBIDJ01`, `GUBIDR01` and `GUBIDE01`, respectively; bytes
+8–11 hold the little-endian page size, bytes 12–15 and 48–4091 are zero,
+and the final four bytes contain an Adler-32 check of the first 4092 bytes.
+Four nonnegative little-endian int64 fields occupy bytes 16–47:
+
+| Page | Four fields |
+| --- | --- |
+| Header and footer | Database identity, original page count, transaction ID, entry count |
+| Descriptor | Database identity, transaction ID, original page index, checksum of the entire original data page |
+
+Database identity and transaction ID must be positive. The original page
+count is bounded by the maximum representable file length; entry count is
+positive, no greater than the original page count or `(MAX_PAGES - 2) / 2`.
+Descriptors must have strictly increasing page indexes below the original
+page count. The footer must match the header; the exact file length must be
+`2 + 2 * entry_count` pages. A descriptor's checksum covers all 4096 bytes
+of its data page, including its last four bytes. Adler-32 is a non-cryptographic
+accidental-corruption check, not authentication or a guarantee against all
+corruption; caller-supplied identities are not guaranteed unique.
+
+| ID | Operation | Int64 parameters | Result |
+| --- | --- | --- | --- |
+| 1 | initialize header | buffer, identity, original pages, transaction, entries | 0 |
+| 2 | initialize descriptor | buffer, identity, transaction, page index, data checksum | 0 |
+| 3 | initialize footer | buffer, identity, original pages, transaction, entries | 0 |
+| 4 | checksum preimage | buffer | Adler-32 over all 4096 bytes |
+| 5 | validate journal | journal file, buffer, expected identity | entry count |
+| 6 | limited replay | database file, journal file, buffer, expected identity | 0 after file sync |
+| 7 | prepare one preimage | database file, empty journal file, buffer, expected identity, transaction, page index | 0 after journal-file sync |
+| 8 | prepare ordered preimages | database file, empty journal file, page buffer, expected identity, transaction, index buffer | 0 after journal-file sync |
+| 9 | prepare and publish | operation 8 arguments, directory, database name, temporary name, published name | 0 after publication and directory sync |
+| 10 | recover fixed pages | database file, journal file, page buffer, expected identity, directory, database name, journal name | 0 after replay, database sync, removal and directory sync |
+| 11 | commit fixed pages | operation 8 arguments, replacement buffer, directory, database name, temporary name, published name | 0 after publication, page writes, database sync, removal and directory sync |
+
+The caller supplies a reusable 4096-byte buffer and must prevent concurrent
+changes to both files throughout validation and replay. Replay checks that
+both handles record exclusive locks, validates the entire journal before
+writing, and revalidates each preimage as it is loaded. It requires an intact
+database header with the expected identity, the same actual and declared
+page count as the journal's original count, and **no header-page preimage**.
+It restores only existing non-header pages, then requests database-file sync.
+It does not grow, truncate, initialize, or modify page zero; it rejects such
+journals before writing. An invalid or partial journal is never applied.
+
+Any I/O failure during replay may leave partially restored data. Leave the
+journal intact, retain or reacquire exclusive locks, and retry with the same
+files; repeated replay is tested. The operation never deletes the journal,
+syncs a directory, publishes a journal, or establishes a commit point.
+Locks are advisory on POSIX and runtime-recorded lock state does not protect
+against noncooperating processes or path substitution. Linux tests inject
+partial writes, an actual process exit during replay, and sync failure; they
+do not prove power-loss durability. Windows replay has only been
+cross-compiled, not executed natively.
+
+The preparation operation also requires exclusive locks on both handles, an
+intact database with the expected identity, a non-header page within its
+unchanged length, and a distinct empty journal file. The caller must ensure
+that the journal is a new, private temporary file, not another handle to the
+database, and must prevent path substitution. It writes one preimage,
+validates the completed file, and requests journal-file sync; it never
+modifies the database. It does **not** publish the file or sync its directory.
+On an error, the temporary journal may be partial or complete but unsynced;
+discard it rather than publishing it. Linux tests inject partial writes,
+process exit and sync failure during preparation as well.
+
+Operation 8 extends preparation to multiple original pages. Its index buffer
+contains a nonempty sequence of 8-byte little-endian unsigned integers with
+the high bit clear. Page indexes must be strictly increasing, greater than
+zero and below the validated page count. The page and index buffers must be
+distinct; the caller must keep the index buffer unchanged throughout the
+call. The entire list is checked before any journal write, then all
+preimages are written and the completed journal is validated and synced.
+As with operation 7, a failed call may leave a partial or unsynced temporary
+journal; discard it. Linux tests exercise failures and process exits during
+header, preimage, descriptor and footer writes, as well as a sync failure.
+These tests do not establish publication safety or power-loss durability.
+
+Operation 9 combines operation 8 with the handle-checked publication
+primitive. It validates and syncs the completed journal before publishing,
+checks that the database and temporary journal names in the supplied
+directory correspond to the locked handles, publishes without replacement,
+and requests directory sync. It does not modify the database. The caller
+chooses the published name and must enforce its association with the
+database, keep files and directory entries stable, and obey the trusted
+directory assumptions in [FileIO.md](FileIO.md#reusable-byte-buffers).
+On failure, the temporary journal may be partial or complete, and the
+published name may already exist; do not write database pages. Inspect and
+recover the uncertain outcome under the same locking protocol. Windows
+fails closed before publication. Linux tests exercise partial writes,
+sync/link/unlink failures and process exits, but do not prove power-loss
+durability.
+
+Operation 10 checks both locked file names, replays the journal using the
+same fixed-length restrictions as operation 6, syncs the database, then
+rechecks the names, removes the journal and requests directory sync. If
+replay fails, leave the journal intact and retry. If removal or directory
+sync fails, the journal may already be absent; the recovered database was
+synced before removal. A restart must inspect the designated journal name
+under the database lock and retry recovery when it exists. This operation
+does not discover or open files, handle file growth or header restoration,
+or clean orphaned temporary names.
+
+Operation 11 implements an experimental, fixed-length transaction for
+existing non-header pages only. The index buffer has the format required by
+operation 8; the replacement buffer contains one 4096-byte page per index
+in the same order. The page, index and replacement buffers must be distinct.
+The caller must keep both input buffers unchanged, hold exclusive database
+and journal locks, serialize readers, use a unique private empty temporary
+file and a stable designated journal name, recover any existing published
+journal before starting, and ensure the trusted directory cannot change.
+The operation validates inputs, prepares and publishes the
+preimages, writes replacements, requests database sync, removes the checked
+journal name and requests directory sync. The header and file length are
+never changed. Any failure makes the outcome uncertain: close and reopen,
+then recover the designated journal if present before accessing the
+database. A published journal can remain alongside an orphaned temporary
+hard link if publication is interrupted; temporary-file cleanup requires
+separate coordination.
+
+Linux tests compare randomized page replacements with a reference image,
+inject short writes and sync/link/unlink failures, and terminate processes at
+publication, database-write, synchronization and removal boundaries.
+Interrupted commits are reopened and replayed when a journal remains.
+These tests do not model power loss or prove filesystem durability. Windows
+fails closed before publication, and this behavior has only been
+cross-compiled, not executed natively. This is not a general transaction
+manager, automatic recovery-on-open, allocation scheme, or database engine.
 
 ## Milestones and acceptance gates
 

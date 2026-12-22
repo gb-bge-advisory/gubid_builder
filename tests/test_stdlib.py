@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import shutil
 import sqlite3
@@ -10,11 +11,12 @@ import unittest
 from unittest.mock import patch
 from contextlib import closing
 
-from gubid.build import _shared_name, _target, build, build_library
+from gubid.build import _libraries, _shared_name, _target, build, build_library
 from gubid.example import create_consumer_example, create_library_example
 from gubid.library import bind_function, library_info
 from gubid.spec import NodeKind, RESERVED_NODE_ID_MAX
-from gubid.stdlib import catalog
+from gubid.intention import read_library
+from gubid.stdlib import catalog, resolve
 
 
 CC = shutil.which("cc") or shutil.which("gcc")
@@ -128,6 +130,24 @@ class StandardLibraryTests(unittest.TestCase):
             self.assertEqual((directory / "manifest.json").read_text(), '{"abi": "old"}')
             self.assertEqual(old_runtime.read_text(), "old runtime")
 
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_previous_toolchain_cache_and_shared_runtime_are_preserved(self):
+        database = self.consumer()
+        old = self.output / "compiled-data" / "stdlib" / _target(CC) / "toolchain-v5" / "bundle-7"
+        for linkage in ("static", "shared"):
+            directory = old / ("library-1" if linkage == "static" else "shared-library-1")
+            directory.mkdir(parents=True)
+            (directory / "manifest.json").write_text('{"abi": "old"}')
+            old_runtime = self.output / "test-versions" / _shared_name("gubid-stdlib-t5-b7-l1", _target(CC))
+            old_runtime.parent.mkdir(parents=True, exist_ok=True)
+            old_runtime.write_text("old runtime")
+            _, binary = build(database, f"v6-{linkage}", cc=CC, ar=AR,
+                              output_root=self.output, linkage=linkage)
+            self.assertEqual(subprocess.run([str(binary)], capture_output=True, text=True,
+                                            check=True).stdout, f"{-(2**63)}\n")
+            self.assertEqual((directory / "manifest.json").read_text(), '{"abi": "old"}')
+            self.assertEqual(old_runtime.read_text(), "old runtime")
+
     def test_catalog_rejects_duplicate_library_ids(self):
         document = catalog()
         entries = {item["library_id"]: item for item in document["libraries"]}
@@ -137,6 +157,7 @@ class StandardLibraryTests(unittest.TestCase):
         for library_id in (5, 6, 8):
             entry = entries[library_id]
             (self.root / entry["source"].replace(".c", ".json")).write_text(json.dumps(entry))
+        (self.root / "positioned-buffer-functions.json").write_text("[]")
         with patch("gubid.stdlib.ROOT", self.root):
             with self.assertRaisesRegex(ValueError, "Invalid standard-library catalog entry"):
                 catalog()
@@ -150,6 +171,39 @@ class StandardLibraryTests(unittest.TestCase):
             self.assertIsNone(connection.execute(
                 "SELECT id FROM raw_nodes WHERE id = ?", (local_id,)
             ).fetchone())
+
+    def test_buffer_functions_are_available_only_in_bundle_seven(self):
+        for version, expected in ((5, False), (6, False), (7, True)):
+            entry = next(item for item in catalog(version)["libraries"] if item["library_id"] == 6)
+            self.assertEqual(any(item["external_id"] == 18 for item in entry["functions"]), expected)
+        self.assertEqual(catalog()["bundle_version"], 7)
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_pinned_shared_file_libraries_publish_only_their_bundle_functions(self):
+        for version, count in ((6, 9), (7, 24)):
+            manifest, = resolve([(6, 5, 1, version)], self.output, CC, AR, linkage="shared")
+            document = json.loads(manifest.read_text(encoding="utf-8"))
+            library = read_library(manifest.parent / document["archive"])
+            self.assertEqual(library["bundle_version"], version)
+            self.assertEqual([item["external_id"] for item in library["exports"]],
+                             list(range(1, count + 1)))
+            self.assertTrue(all(item["intention"] for item in library["exports"]))
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_duplicate_bundles_must_have_identical_artifacts(self):
+        first, = resolve([(6, 5, 1, 7)], self.root / "one", CC, AR)
+        second, = resolve([(6, 5, 1, 7)], self.root / "two", CC, AR)
+        self.assertEqual(len(_libraries([first, second], [], CC)), 1)
+        document = json.loads(second.read_text(encoding="utf-8"))
+        artifact = second.parent / document["archive"]
+        stat = artifact.stat()
+        with artifact.open("r+b") as archive:
+            original = archive.read(1)
+            archive.seek(0)
+            archive.write(bytes([original[0] ^ 1]))
+        os.utime(artifact, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        with self.assertRaisesRegex(ValueError, "Duplicate library ID: 6"):
+            _libraries([first, second], [], CC)
 
     @unittest.skipUnless(CC and AR and MINGW and MINGW_AR, "Native and Windows toolchains required")
     def test_windows_standard_library_build(self):

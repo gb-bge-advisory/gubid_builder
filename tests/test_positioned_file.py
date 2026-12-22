@@ -97,8 +97,10 @@ class PositionedFileRuntimeTests(unittest.TestCase):
             path = Path(directory) / "lock"
             target = value(os.fsencode(path))
             _, handle = self.call(1, [(ByteValue, target), (ctypes.c_int64, 2)])
+            self.assertEqual(self.call(21, [(ctypes.c_int64, handle.value)])[1].value, 0)
             self.assertEqual(self.call(8, [(ctypes.c_int64, handle.value),
                                            (ctypes.c_int64, 2)])[0], 0)
+            self.assertEqual(self.call(21, [(ctypes.c_int64, handle.value)])[1].value, 2)
             probe = """
 import ctypes, sys
 class Text(ctypes.Structure):
@@ -124,6 +126,7 @@ sys.exit(0 if code == 0 else 1)
                                      capture_output=True)
             self.assertNotEqual(blocked.returncode, 0)
             self.assertEqual(self.call(9, [(ctypes.c_int64, handle.value)])[0], 0)
+            self.assertEqual(self.call(21, [(ctypes.c_int64, handle.value)])[1].value, 0)
             available = subprocess.run([sys.executable, "-c", probe, str(self.binary), str(path)],
                                        capture_output=True)
             self.assertEqual(available.returncode, 0, available.stderr)
@@ -138,6 +141,7 @@ sys.exit(0 if code == 0 else 1)
             for handle in (first.value, second.value):
                 self.assertEqual(self.call(8, [(ctypes.c_int64, handle),
                                                (ctypes.c_int64, 1)])[0], 0)
+                self.assertEqual(self.call(21, [(ctypes.c_int64, handle)])[1].value, 1)
             self.assertEqual(self.call(8, [(ctypes.c_int64, third.value),
                                            (ctypes.c_int64, 2)])[0], 12)
             self.assertEqual(self.call(2, [(ctypes.c_int64, first.value)])[0], 0)
@@ -148,6 +152,353 @@ sys.exit(0 if code == 0 else 1)
             self.assertEqual(self.call(9, [(ctypes.c_int64, second.value)])[0], 12)
             self.assertEqual(self.call(1, [(ByteValue, value(os.fsencode(directory))),
                                            (ctypes.c_int64, 0)])[0], 12)
+
+    def test_locked_same_directory_publication_checks_handle_and_names(self):
+        with self.temporary_files() as directory:
+            root = Path(directory)
+            database, temporary, other, published = root / "database", root / "temp", root / "other", root / "journal"
+            database.write_bytes(b"database")
+            temporary.write_bytes(b"preimage")
+            other.write_bytes(b"other")
+            code, db = self.call(1, [(ByteValue, value(os.fsencode(database))), (ctypes.c_int64, 1)])
+            self.assertEqual(code, 0)
+            code, handle = self.call(1, [(ByteValue, value(os.fsencode(temporary))), (ctypes.c_int64, 1)])
+            self.assertEqual(code, 0)
+
+            def publish(source="temp", destination="journal", folder=directory,
+                        file=handle.value, db_file=db.value, db_name="database"):
+                return self.call(22, [(ctypes.c_int64, db_file), (ctypes.c_int64, file),
+                                      (ByteValue, value(os.fsencode(folder))),
+                                      (ByteValue, value(os.fsencode(db_name))),
+                                      (ByteValue, value(os.fsencode(source))),
+                                      (ByteValue, value(os.fsencode(destination)))])[0]
+
+            self.assertEqual(publish(), 12)
+            self.assertEqual(self.call(8, [(ctypes.c_int64, handle.value), (ctypes.c_int64, 2)])[0], 0)
+            self.assertEqual(publish(), 12)
+            self.assertEqual(self.call(8, [(ctypes.c_int64, db.value), (ctypes.c_int64, 2)])[0], 0)
+            if os.name == "nt":
+                self.assertEqual(publish(), 12)
+                self.assertEqual(self.call(2, [(ctypes.c_int64, handle.value)])[0], 0)
+                self.assertEqual(self.call(2, [(ctypes.c_int64, db.value)])[0], 0)
+                self.assertEqual(temporary.read_bytes(), b"preimage")
+                self.assertFalse(published.exists())
+                return
+            for name in ("", ".", "..", "sub/file", "sub\\file", "a\0b"):
+                with self.subTest(name=name):
+                    self.assertEqual(publish(source=name), 14)
+                    self.assertEqual(publish(destination=name), 14)
+                    self.assertEqual(publish(db_name=name), 14)
+            self.assertEqual(publish(source="missing"), 10)
+            self.assertEqual(publish(db_name="missing"), 10)
+            self.assertEqual(publish(db_name="other"), 12)
+            self.assertEqual(publish(db_name="temp"), 12)
+            self.assertEqual(publish(source="other"), 12)
+            symlink = root / "symlink"
+            symlink.symlink_to(temporary.name)
+            self.assertEqual(publish(source="symlink"), 12)
+            database_link = root / "database-link"
+            database_link.symlink_to(database.name)
+            self.assertEqual(publish(db_name="database-link"), 12)
+            self.assertEqual(publish(destination="other"), 11)
+            self.assertEqual(publish(destination="database"), 11)
+            self.assertEqual(publish(folder=str(root / "missing")), 10)
+            self.assertEqual(publish(folder=str(other)), 12)
+            self.assertEqual(publish(file=-1), 16)
+            self.assertEqual(publish(db_file=-1), 16)
+            self.assertEqual(publish(db_file=handle.value), 12)
+            self.assertEqual(temporary.read_bytes(), b"preimage")
+            self.assertEqual(database.read_bytes(), b"database")
+            self.assertEqual(other.read_bytes(), b"other")
+            self.assertFalse(published.exists())
+            self.assertEqual(publish(), 0)
+            self.assertFalse(temporary.exists())
+            self.assertEqual(published.read_bytes(), b"preimage")
+            self.assertEqual(self.call(5, [(ctypes.c_int64, handle.value)])[1].value, 8)
+
+    def test_check_and_remove_locked_journal_require_matching_names(self):
+        with self.temporary_files() as directory:
+            root = Path(directory)
+            db_path, journal_path, other_path = root / "db", root / "journal", root / "other"
+            db_path.write_bytes(b"database")
+            journal_path.write_bytes(b"journal")
+            other_path.write_bytes(b"other")
+            handles = []
+            for path in (db_path, journal_path):
+                code, handle = self.call(1, [(ByteValue, value(os.fsencode(path))), (ctypes.c_int64, 1)])
+                self.assertEqual(code, 0)
+                handles.append(handle.value)
+
+            def operation(number, db_name="db", name="journal", db=handles[0], journal=handles[1]):
+                return self.call(number, [(ctypes.c_int64, db), (ctypes.c_int64, journal),
+                                          (ByteValue, value(os.fsencode(root))),
+                                          (ByteValue, value(os.fsencode(db_name))),
+                                          (ByteValue, value(os.fsencode(name)))])[0]
+
+            self.assertEqual(operation(23), 12)
+            for handle in handles:
+                self.assertEqual(self.call(8, [(ctypes.c_int64, handle), (ctypes.c_int64, 2)])[0], 0)
+            if os.name == "nt":
+                self.assertEqual(operation(23), 12)
+                self.assertEqual(operation(24), 12)
+            else:
+                self.assertEqual(operation(23), 0)
+                for number in (23, 24):
+                    self.assertEqual(operation(number, db_name="other"), 12)
+                    self.assertEqual(operation(number, name="other"), 12)
+                    self.assertEqual(operation(number, name="db"), 12)
+                    self.assertEqual(operation(number, name="../journal"), 14)
+                    self.assertEqual(operation(number, name="missing"), 10)
+                    self.assertEqual(operation(number, journal=handles[0]), 12)
+                    self.assertEqual(operation(number, db=-1), 16)
+                (root / "link").symlink_to("journal")
+                self.assertEqual(operation(24, name="link"), 12)
+                self.assertEqual(operation(24), 0)
+                self.assertEqual(operation(23), 10)
+            for handle in handles:
+                self.assertEqual(self.call(2, [(ctypes.c_int64, handle)])[0], 0)
+            self.assertEqual(db_path.read_bytes(), b"database")
+            self.assertEqual(other_path.read_bytes(), b"other")
+            self.assertEqual(journal_path.exists(), os.name == "nt")
+
+    @unittest.skipIf(os.name == "nt", "Handle-bound publication is unsupported on Windows")
+    def test_locked_publication_concurrent_writers_do_not_replace(self):
+        with self.temporary_files() as directory:
+            root = Path(directory)
+            for name in ("one", "two"):
+                (root / name).write_bytes(name.encode())
+                (root / f"{name}-database").write_bytes(b"database")
+            program = """
+import ctypes, pathlib, sys
+class Text(ctypes.Structure):
+    _fields_ = [('data', ctypes.POINTER(ctypes.c_ubyte)), ('length', ctypes.c_size_t)]
+def text(value):
+    data = value.encode('utf-8')
+    storage = (ctypes.c_ubyte * len(data)).from_buffer_copy(data)
+    return Text(storage, len(data))
+binary, root, source = sys.argv[1:]
+library = ctypes.CDLL(binary)
+opened = library.gubid_lib_6_fn_1
+opened.argtypes = [Text, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64)]
+opened.restype = ctypes.c_int64
+lock = library.gubid_lib_6_fn_8
+lock.argtypes = [ctypes.c_int64, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64)]
+lock.restype = ctypes.c_int64
+publish = library.gubid_lib_6_fn_22
+publish.argtypes = [ctypes.c_int64, ctypes.c_int64, Text, Text, Text, Text, ctypes.POINTER(ctypes.c_int64)]
+publish.restype = ctypes.c_int64
+handle, database, result = ctypes.c_int64(), ctypes.c_int64(), ctypes.c_int64()
+db_name = source + '-database'
+assert opened(text(str(pathlib.Path(root) / db_name)), 1, ctypes.byref(database)) == 0
+assert lock(database.value, 2, ctypes.byref(result)) == 0
+assert opened(text(str(pathlib.Path(root) / source)), 1, ctypes.byref(handle)) == 0
+assert lock(handle.value, 2, ctypes.byref(result)) == 0
+print(publish(database.value, handle.value, text(root), text(db_name),
+              text(source), text('journal'), ctypes.byref(result)))
+"""
+            processes = [subprocess.Popen([sys.executable, "-c", program, str(self.binary), str(root), name],
+                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                         for name in ("one", "two")]
+            outputs = [process.communicate(timeout=30) for process in processes]
+            self.assertEqual([process.returncode for process in processes], [0, 0], outputs)
+            codes = [int(output[0]) for output in outputs]
+            self.assertEqual(sorted(codes), [0, 11])
+            names = ("one", "two")
+            winner, loser = names[codes.index(0)], names[codes.index(11)]
+            self.assertEqual((root / "journal").read_bytes(), winner.encode())
+            self.assertFalse((root / winner).exists())
+            self.assertEqual((root / loser).read_bytes(), loser.encode())
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux fault-injection test")
+    def test_publication_failure_and_crash_boundaries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "faults.c"
+            binary = root / "faults.so"
+            source.write_text("""
+#define _POSIX_C_SOURCE 200809L
+#define _FILE_OFFSET_BITS 64
+#include <fcntl.h>
+#include <unistd.h>
+static int fault_linkat(int, const char *, int, const char *, int);
+static int fault_unlinkat(int, const char *, int);
+static int fault_fsync(int);
+#define linkat fault_linkat
+#define unlinkat fault_unlinkat
+#define fsync fault_fsync
+#include "positioned-file.c"
+#undef linkat
+#undef unlinkat
+#undef fsync
+int fail_link, fail_unlink, fail_sync, crash_link, crash_unlink, crash_sync;
+static int fault_linkat(int from, const char *src, int to, const char *dst, int flags) {
+    if (fail_link) { errno = EIO; return -1; }
+    int result = linkat(from, src, to, dst, flags);
+    if (!result && crash_link) _exit(93);
+    return result;
+}
+static int fault_unlinkat(int fd, const char *path, int flags) {
+    if (fail_unlink) { errno = EIO; return -1; }
+    int result = unlinkat(fd, path, flags);
+    if (!result && crash_unlink) _exit(93);
+    return result;
+}
+static int fault_fsync(int fd) {
+    if (fail_sync && --fail_sync == 0) { errno = EIO; return -1; }
+    int result = fsync(fd);
+    if (!result && crash_sync && --crash_sync == 0) _exit(93);
+    return result;
+}
+""", encoding="utf-8")
+            source_dir = Path(__file__).resolve().parents[1] / "gubid/data/stdlib"
+            subprocess.run([CC, "-std=c99", "-shared", "-fPIC", "-Wall", "-Wextra", "-Werror",
+                            "-I", str(source_dir), str(source), "-o", str(binary)],
+                           capture_output=True, text=True, check=True)
+            fault_runtime = ctypes.CDLL(str(binary))
+            original_runtime, self.library = self.library, fault_runtime
+            try:
+                database = root / "database"
+                database.write_bytes(b"database")
+                for flag, count, linked, retained in (
+                    ("fail_sync", 1, False, True),
+                    ("fail_link", 1, False, True),
+                    ("fail_unlink", 1, True, True),
+                    ("fail_sync", 2, True, False),
+                ):
+                    with self.subTest(failure=flag, count=count):
+                        temporary, published = root / f"{flag}-{count}-temp", root / f"{flag}-{count}-journal"
+                        temporary.write_bytes(b"preimage")
+                        code, handle = self.call(
+                            1, [(ByteValue, value(os.fsencode(temporary))), (ctypes.c_int64, 1)])
+                        self.assertEqual(code, 0)
+                        code, db = self.call(
+                            1, [(ByteValue, value(os.fsencode(database))), (ctypes.c_int64, 1)])
+                        self.assertEqual(code, 0)
+                        self.assertEqual(self.call(8, [(ctypes.c_int64, handle.value),
+                                                       (ctypes.c_int64, 2)])[0], 0)
+                        self.assertEqual(self.call(8, [(ctypes.c_int64, db.value),
+                                                       (ctypes.c_int64, 2)])[0], 0)
+                        ctypes.c_int.in_dll(fault_runtime, flag).value = count
+                        error, _ = self.call(22, [(ctypes.c_int64, db.value), (ctypes.c_int64, handle.value),
+                                                 (ByteValue, value(os.fsencode(root))),
+                                                 (ByteValue, value(os.fsencode(database.name))),
+                                                 (ByteValue, value(os.fsencode(temporary.name))),
+                                                 (ByteValue, value(os.fsencode(published.name)))])
+                        ctypes.c_int.in_dll(fault_runtime, flag).value = 0
+                        self.assertEqual(error, 12)
+                        self.assertEqual(published.exists(), linked)
+                        if linked:
+                            self.assertEqual(published.read_bytes(), b"preimage")
+                        self.assertEqual(temporary.exists(), retained)
+                        self.assertEqual(self.call(2, [(ctypes.c_int64, handle.value)])[0], 0)
+                        self.assertEqual(self.call(2, [(ctypes.c_int64, db.value)])[0], 0)
+            finally:
+                fault_runtime.gubid_positioned_file_cleanup()
+                self.library = original_runtime
+            child = """
+import ctypes, pathlib, sys
+class Text(ctypes.Structure):
+    _fields_ = [('data', ctypes.POINTER(ctypes.c_ubyte)), ('length', ctypes.c_size_t)]
+def text(value):
+    data = value.encode('utf-8')
+    storage = (ctypes.c_ubyte * len(data)).from_buffer_copy(data)
+    return Text(storage, len(data))
+binary, root, source, destination, flag, count = sys.argv[1:]
+library = ctypes.CDLL(binary)
+opened = library.gubid_lib_6_fn_1
+opened.argtypes = [Text, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64)]
+opened.restype = ctypes.c_int64
+lock = library.gubid_lib_6_fn_8
+lock.argtypes = [ctypes.c_int64, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64)]
+lock.restype = ctypes.c_int64
+publish = library.gubid_lib_6_fn_22
+publish.argtypes = [ctypes.c_int64, ctypes.c_int64, Text, Text, Text, Text, ctypes.POINTER(ctypes.c_int64)]
+publish.restype = ctypes.c_int64
+handle, database, result = ctypes.c_int64(), ctypes.c_int64(), ctypes.c_int64()
+assert opened(text(str(pathlib.Path(root) / 'database')), 1, ctypes.byref(database)) == 0
+assert lock(database.value, 2, ctypes.byref(result)) == 0
+assert opened(text(str(pathlib.Path(root) / source)), 1, ctypes.byref(handle)) == 0
+assert lock(handle.value, 2, ctypes.byref(result)) == 0
+ctypes.c_int.in_dll(library, flag).value = int(count)
+publish(database.value, handle.value, text(root), text('database'),
+        text(source), text(destination), ctypes.byref(result))
+raise AssertionError('injected crash did not occur')
+"""
+            for flag, count, retained, linked in (
+                ("crash_sync", 1, True, False),
+                ("crash_link", 1, True, True),
+                ("crash_unlink", 1, False, True),
+                ("crash_sync", 2, False, True),
+            ):
+                with self.subTest(crash=flag, count=count):
+                    temporary = root / f"{flag}-{count}-crash-temp"
+                    published = root / f"{flag}-{count}-crash-journal"
+                    temporary.write_bytes(b"preimage")
+                    result = subprocess.run(
+                        [sys.executable, "-c", child, str(binary), str(root), temporary.name,
+                         published.name, flag, str(count)], capture_output=True, text=True, timeout=30)
+                    self.assertEqual(result.returncode, 93, result.stderr)
+                    self.assertEqual(temporary.exists(), retained)
+                    self.assertEqual(published.exists(), linked)
+                    if retained:
+                        self.assertEqual(temporary.read_bytes(), b"preimage")
+                    if linked:
+                        self.assertEqual(published.read_bytes(), b"preimage")
+
+    def test_mutable_byte_buffer_lifetime_and_operations(self):
+        args = lambda *values: [(ctypes.c_int64, item) for item in values]
+        self.assertEqual(self.call(10, args(-1))[0], 18)
+        code, result = self.call(10, args(4))
+        self.assertEqual(code, 0)
+        handle = result.value
+        self.assertEqual(self.call(11, args(handle))[1].value, 4)
+        self.assertEqual(self.call(20, [*args(handle, 0), (ByteValue, value(b"abcd"))])[0], 0)
+        self.assertEqual(self.call(15, args(handle, 0, handle, 1, 3))[0], 0)
+        self.assertEqual([self.call(12, args(handle, i))[1].value for i in range(4)],
+                         list(b"aabc"))
+        self.assertEqual(self.call(14, args(handle, 1, 2, 255))[0], 0)
+        self.assertEqual(self.call(13, args(handle, 0, 256))[0], 18)
+        self.assertEqual(self.call(14, args(handle, 4, 0, -1))[0], 18)
+        for start, count in ((-1, 0), (4, 1), (0, -1), (2**63 - 1, 1)):
+            self.assertEqual(self.call(14, args(handle, start, count, 3))[0], 16)
+        self.assertEqual(self.call(20, [*args(handle, 3), (ByteValue, value(b"ab"))])[0], 16)
+        self.assertEqual(self.call(16, args(handle, 6))[0], 0)
+        self.assertEqual([self.call(12, args(handle, i))[1].value for i in range(4, 6)], [0, 0])
+        self.assertEqual(self.call(16, args(handle, 0))[0], 0)
+        self.assertEqual(self.call(14, args(handle, 0, 0, 0))[0], 0)
+        self.assertEqual(self.call(17, args(handle))[0], 0)
+        self.assertEqual(self.call(11, args(handle))[0], 16)
+        self.assertEqual(self.call(17, args(handle))[0], 16)
+        self.assertNotEqual(self.call(10, args(0))[1].value, handle)
+
+    def test_buffered_positioned_io_and_partial_read(self):
+        args = lambda *values: [(ctypes.c_int64, item) for item in values]
+        with self.temporary_files() as directory:
+            path = Path(directory) / "buffered"
+            code, opened = self.call(1, [(ByteValue, value(os.fsencode(path))), (ctypes.c_int64, 2)])
+            self.assertEqual(code, 0)
+            file = opened.value
+            _, allocated = self.call(10, args(6))
+            buffer = allocated.value
+            self.assertNotEqual(buffer, file)
+            self.assertEqual(self.call(11, args(file))[0], 16)
+            self.assertEqual(self.call(5, args(buffer))[0], 16)
+            self.assertEqual(self.call(20, [*args(buffer, 0), (ByteValue, value(b"abcdef"))])[0], 0)
+            self.assertEqual(self.call(19, args(file, 2, buffer, 1, 4))[0], 0)
+            self.assertEqual(path.read_bytes(), b"\0\0bcde")
+            self.assertEqual(self.call(14, args(buffer, 0, 6, 0))[0], 0)
+            self.assertEqual(self.call(18, args(file, 2, buffer, 1, 4))[0], 0)
+            self.assertEqual([self.call(12, args(buffer, i))[1].value for i in range(6)],
+                             list(b"\0bcde\0"))
+            self.assertEqual(self.call(18, args(file, 5, buffer, 0, 2))[0], 16)
+            self.assertEqual(self.call(12, args(buffer, 0))[1].value, ord("e"))
+            for operation in (18, 19):
+                for values in ((file, -1, buffer, 0, 1), (file, 2**63 - 1, buffer, 0, 1),
+                               (file, 0, buffer, 6, 1), (file, 0, buffer, 0, -1)):
+                    self.assertEqual(self.call(operation, args(*values))[0], 16)
+                self.assertEqual(self.call(operation, args(file, 0, buffer, 6, 0))[0], 0)
+            self.assertEqual(self.call(2, args(file))[0], 0)
+            self.assertEqual(self.call(17, args(buffer))[0], 0)
 
     @unittest.skipIf(os.name == "nt", "POSIX fault injection")
     def test_short_io_interruption_and_partial_failure(self):
@@ -169,10 +520,10 @@ static int injected_fsync(int);
 #undef pread
 #undef pwrite
 #undef fsync
-int interrupt_read, interrupt_write, fail_read, fail_write_after, fail_sync;
+int interrupt_read, interrupt_write, fail_read, fail_read_after, fail_write_after, fail_sync;
 static ssize_t injected_pread(int fd, void *data, size_t count, off_t offset) {
     if (interrupt_read) { interrupt_read = 0; errno = EINTR; return -1; }
-    if (fail_read) { errno = EIO; return -1; }
+    if (fail_read || (fail_read_after && --fail_read_after == 0)) { errno = EIO; return -1; }
     return pread(fd, data, count > 2 ? 2 : count, offset);
 }
 static ssize_t injected_pwrite(int fd, const void *data, size_t count, off_t offset) {
@@ -221,6 +572,16 @@ static int injected_fsync(int fd) {
                 self.assertEqual(call(3, arguments(handle.value, 0, 6), ByteValue())[0], 12)
                 flag("fail_read", 0)
                 self.assertEqual(call(3, arguments(handle.value, 5, 2), ByteValue())[0], 16)
+                _, buffer = call(10, arguments(6))
+                self.assertEqual(call(14, arguments(buffer.value, 0, 6, 90))[0], 0)
+                flag("fail_read_after", 2)
+                self.assertEqual(call(18, arguments(handle.value, 0, buffer.value, 0, 6))[0], 12)
+                self.assertEqual([call(12, arguments(buffer.value, i))[1].value for i in range(3)],
+                                 list(b"12Z"))
+                self.assertEqual(call(14, arguments(buffer.value, 0, 6, 81))[0], 0)
+                flag("fail_write_after", 2)
+                self.assertEqual(call(19, arguments(handle.value, 0, buffer.value, 0, 6))[0], 12)
+                self.assertEqual(path.read_bytes(), b"QQcdef")
                 flag("fail_sync", 1)
                 self.assertEqual(call(7, arguments(handle.value))[0], 12)
                 flag("fail_sync", 0)
@@ -231,6 +592,96 @@ static int injected_fsync(int fd) {
 
 @unittest.skipUnless(CC and AR, "C compiler and archiver required")
 class PositionedFileIntegrationTests(unittest.TestCase):
+    def test_locked_publication_from_gubid_static_and_shared(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            database, temporary, published = root / "database", root / "temp", root / "journal"
+            database.write_bytes(b"database")
+            graph = GraphBuilder(root / "publication.sqlite")
+            path = graph.new(NodeKind.TEXT_CONSTANT, str(temporary))
+            db_path = graph.new(NodeKind.TEXT_CONSTANT, str(database))
+            mode = graph.new(NodeKind.INTEGER_CONSTANT, 1)
+            opened = graph.call(1, [path, mode], library_id=6)
+            db_opened = graph.call(1, [db_path, mode], library_id=6)
+            variable, declaration = graph.new(NodeKind.VARIABLE), graph.new(NodeKind.VARIABLE_DEFINITION)
+            db_variable, db_declaration = graph.new(NodeKind.VARIABLE), graph.new(NodeKind.VARIABLE_DEFINITION)
+            lock_ref, publish_ref = graph.new(NodeKind.VARIABLE_VALUE), graph.new(NodeKind.VARIABLE_VALUE)
+            db_lock_ref, db_publish_ref = graph.new(NodeKind.VARIABLE_VALUE), graph.new(NodeKind.VARIABLE_VALUE)
+            exclusive = graph.new(NodeKind.INTEGER_CONSTANT, 2)
+            lock = graph.call(8, [lock_ref, exclusive], library_id=6)
+            db_lock = graph.call(8, [db_lock_ref, exclusive], library_id=6)
+            folder = graph.new(NodeKind.TEXT_CONSTANT, str(root))
+            db_name = graph.new(NodeKind.TEXT_CONSTANT, database.name)
+            source = graph.new(NodeKind.TEXT_CONSTANT, temporary.name)
+            destination = graph.new(NodeKind.TEXT_CONSTANT, published.name)
+            publication = graph.call(22, [db_publish_ref, publish_ref, folder, db_name, source, destination],
+                                     library_id=6)
+            graph.entry(publication)
+            base = RESERVED_NODE_ID_MAX + 1
+            with closing(sqlite3.connect(graph.path)) as connection, connection:
+                connection.execute("UPDATE edges SET position = 4 WHERE source_id = ? AND target_id = ?",
+                                   (base + 5, base + 11))
+                connection.executemany(
+                    "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                    [(variable, BUILTINS["int64_type"], 2, 0), (declaration, variable, 1, 0),
+                     (declaration, opened, 1, 1), (lock_ref, variable, 2, 0), (publish_ref, variable, 2, 0),
+                     (db_variable, BUILTINS["int64_type"], 2, 0), (db_declaration, db_variable, 1, 0),
+                     (db_declaration, db_opened, 1, 1), (db_lock_ref, db_variable, 2, 0),
+                     (db_publish_ref, db_variable, 2, 0), (base + 5, declaration, 1, 0),
+                     (base + 5, db_declaration, 1, 1), (base + 5, lock, 1, 2), (base + 5, db_lock, 1, 3)],
+                )
+            for linkage in ("static", "shared"):
+                with self.subTest(linkage=linkage):
+                    temporary.write_bytes(b"journal")
+                    _, executable = build(graph.path, linkage, cc=CC, ar=AR,
+                                          output_root=root / "build", linkage=linkage)
+                    result = subprocess.run([str(executable)], capture_output=True, text=True)
+                    if os.name == "nt":
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(temporary.read_bytes(), b"journal")
+                        self.assertFalse(published.exists())
+                        temporary.unlink()
+                    else:
+                        self.assertEqual((result.returncode, result.stdout), (0, "0\n"), result.stderr)
+                        self.assertFalse(temporary.exists())
+                        self.assertEqual(published.read_bytes(), b"journal")
+                        published.unlink()
+            if MINGW and MINGW_AR and os.name != "nt":
+                _, executable = build(graph.path, "windows", cc=MINGW, ar=MINGW_AR,
+                                      output_root=root / "build", windows=True, linkage="shared")
+                self.assertEqual(executable.read_bytes()[:2], b"MZ")
+
+    def test_byte_buffer_from_gubid_static_and_shared(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            graph = GraphBuilder(root / "buffer.sqlite")
+            length = graph.new(NodeKind.INTEGER_CONSTANT, 1)
+            allocate = graph.call(10, [length], library_id=6)
+            variable, declaration = graph.new(NodeKind.VARIABLE), graph.new(NodeKind.VARIABLE_DEFINITION)
+            write_ref, read_ref = graph.new(NodeKind.VARIABLE_VALUE), graph.new(NodeKind.VARIABLE_VALUE)
+            index = graph.new(NodeKind.INTEGER_CONSTANT, 0)
+            number = graph.new(NodeKind.INTEGER_CONSTANT, 42)
+            write = graph.call(13, [write_ref, index, number], library_id=6)
+            read = graph.call(12, [read_ref, index], library_id=6)
+            graph.entry(read)
+            base = RESERVED_NODE_ID_MAX + 1
+            with closing(sqlite3.connect(graph.path)) as connection, connection:
+                connection.execute("UPDATE edges SET position = 2 WHERE source_id = ? AND target_id = ?",
+                                   (base + 5, base + 11))
+                connection.executemany(
+                    "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                    [(variable, BUILTINS["int64_type"], 2, 0), (declaration, variable, 1, 0),
+                     (declaration, allocate, 1, 1), (write_ref, variable, 2, 0),
+                     (read_ref, variable, 2, 0), (base + 5, declaration, 1, 0),
+                     (base + 5, write, 1, 1)],
+                )
+            for linkage in ("static", "shared"):
+                with self.subTest(linkage=linkage):
+                    _, executable = build(graph.path, linkage, cc=CC, ar=AR,
+                                          output_root=root / "build", linkage=linkage)
+                    result = subprocess.run([str(executable)], capture_output=True, text=True, check=True)
+                    self.assertEqual(result.stdout, "42\n")
+
     def test_file_handle_program_static_shared_and_windows_build(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

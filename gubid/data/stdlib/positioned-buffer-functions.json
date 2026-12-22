@@ -1,0 +1,17 @@
+[
+  {"external_id": 10, "label": "buffer_allocate", "parameters": ["int64"], "result": "int64", "throws": [13, 18]},
+  {"external_id": 11, "label": "buffer_length", "parameters": ["int64"], "result": "int64", "throws": [16]},
+  {"external_id": 12, "label": "buffer_get", "parameters": ["int64", "int64"], "result": "int64", "throws": [16]},
+  {"external_id": 13, "label": "buffer_set", "parameters": ["int64", "int64", "int64"], "result": "int64", "throws": [16, 18]},
+  {"external_id": 14, "label": "buffer_fill", "parameters": ["int64", "int64", "int64", "int64"], "result": "int64", "throws": [16, 18]},
+  {"external_id": 15, "label": "buffer_copy", "parameters": ["int64", "int64", "int64", "int64", "int64"], "result": "int64", "throws": [16]},
+  {"external_id": 16, "label": "buffer_resize", "parameters": ["int64", "int64"], "result": "int64", "throws": [13, 16, 18]},
+  {"external_id": 17, "label": "buffer_free", "parameters": ["int64"], "result": "int64", "throws": [16]},
+  {"external_id": 18, "label": "read_into_buffer", "parameters": ["int64", "int64", "int64", "int64", "int64"], "result": "int64", "throws": [12, 16]},
+  {"external_id": 19, "label": "write_from_buffer", "parameters": ["int64", "int64", "int64", "int64", "int64"], "result": "int64", "throws": [12, 16]},
+  {"external_id": 20, "label": "buffer_copy_from_bytes", "parameters": ["int64", "int64", "bytes"], "result": "int64", "throws": [16]},
+  {"external_id": 21, "label": "lock_mode", "parameters": ["int64"], "result": "int64", "throws": [16]},
+  {"external_id": 22, "label": "publish_locked_in_directory", "parameters": ["int64", "int64", "text", "text", "text", "text"], "result": "int64", "throws": [10, 11, 12, 13, 14, 16]},
+  {"external_id": 23, "label": "check_locked_journal_names", "parameters": ["int64", "int64", "text", "text", "text"], "result": "int64", "throws": [10, 12, 13, 14, 16]},
+  {"external_id": 24, "label": "remove_locked_journal", "parameters": ["int64", "int64", "text", "text", "text"], "result": "int64", "throws": [10, 12, 13, 14, 16]}
+]

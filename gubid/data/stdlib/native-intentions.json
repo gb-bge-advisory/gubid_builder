@@ -66,7 +66,22 @@
     "6": "Resize a file to a specified byte length.",
     "7": "Request operating-system synchronization of file contents.",
     "8": "Acquire a nonblocking shared or exclusive whole-file lock.",
-    "9": "Release an acquired whole-file lock."
+    "9": "Release an acquired whole-file lock.",
+    "10": "Allocate a zero-initialized mutable byte buffer with explicit release.",
+    "11": "Return the length of a live byte buffer.",
+    "12": "Read an unsigned byte from a checked buffer index.",
+    "13": "Write an unsigned byte at a checked buffer index.",
+    "14": "Fill a checked buffer range with an unsigned byte.",
+    "15": "Copy a checked byte-buffer range, allowing overlap.",
+    "16": "Resize a live byte buffer and zero-initialize its new range.",
+    "17": "Release a byte buffer and invalidate its handle.",
+    "18": "Read an exact file range into an existing checked byte buffer.",
+    "19": "Write a checked byte-buffer range to a file at an offset.",
+    "20": "Copy immutable bytes into a checked byte-buffer range.",
+    "21": "Return the lock mode recorded for a live positioned-file handle.",
+    "22": "Check locked database and journal identities in one directory, then sync and publish the journal without replacement.",
+    "23": "Check that locked database and journal handles match their names in one trusted directory.",
+    "24": "Remove the checked locked journal name and request directory synchronization."
   },
   "8": {
     "1": "Request synchronization of a directory's entries, or report that the platform is unsupported.",

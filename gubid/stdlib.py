@@ -12,8 +12,8 @@ from .spec import BUILTINS, REGISTRY
 
 
 ROOT = Path(__file__).resolve().parent / "data" / "stdlib"
-CACHE_VERSION = "toolchain-v3"
-SOURCE_LIBRARIES = {7: "int64-vector.json", 9: "page-io.json"}
+CACHE_VERSION = "toolchain-v6"
+SOURCE_LIBRARIES = {7: "int64-vector.json", 9: "page-io.json", 10: "journal.json"}
 
 
 def import_source(library_id, path):
@@ -26,19 +26,23 @@ def import_source(library_id, path):
 
 def catalog(version=None):
     """Return the versioned standard-library catalog."""
-    if version is not None and version not in (1, 2, 3, 4, 5, 6):
+    if version is not None and version not in (1, 2, 3, 4, 5, 6, 7):
         raise ValueError(f"Unsupported standard-library bundle version: {version}")
     filename = f"catalog-v{version}.json" if version in (1, 2, 3) else "catalog.json"
     data = json.loads((ROOT / filename).read_text(encoding="utf-8"))
-    if version in (None, 5, 6):
+    if version in (None, 5, 6, 7):
         if (not isinstance(data, dict) or type(data.get("bundle_version")) is not int
                 or data["bundle_version"] != 4 or not isinstance(data.get("libraries"), list)):
             raise ValueError("Unsupported standard-library catalog")
-        data["bundle_version"] = 5 if version == 5 else 6
+        data["bundle_version"] = 7 if version is None else version
         data["libraries"].append(json.loads((ROOT / "numeric-buffer.json").read_text(encoding="utf-8")))
         data["libraries"].append(json.loads((ROOT / "positioned-file.json").read_text(encoding="utf-8")))
         if version != 5:
             data["libraries"].append(json.loads((ROOT / "storage-path.json").read_text(encoding="utf-8")))
+        if version in (None, 7):
+            positioned = next(item for item in data["libraries"] if item["library_id"] == 6)
+            positioned["functions"].extend(json.loads(
+                (ROOT / "positioned-buffer-functions.json").read_text(encoding="utf-8")))
     if (
         not isinstance(data, dict)
         or type(data.get("format_version")) is not int
@@ -212,7 +216,7 @@ def _resolve_shared(needed, root, cc, target):
             (8, "gubid-storage-path-v1"),
         ):
             raise ValueError(f"Unsupported standard-library ABI: {abi}")
-        name = _shared_name(f"gubid-stdlib-t3-b{version}-l{library_id}", target)
+        name = _shared_name(f"gubid-stdlib-t6-b{version}-l{library_id}", target)
         destination = (Path(root) / "compiled-data" / "stdlib" / target / CACHE_VERSION /
                        f"bundle-{version}" / f"shared-library-{library_id}")
         manifest = destination / "manifest.json"
@@ -246,7 +250,7 @@ def _resolve_shared(needed, root, cc, target):
                 if abi != ABI and version >= 4:
                     notes = json.loads((ROOT / "native-intentions.json").read_text(encoding="utf-8"))
                     descriptions = notes[str(library_id)]
-                    if set(descriptions) != {str(item["external_id"]) for item in entry["functions"]}:
+                    if not {str(item["external_id"]) for item in entry["functions"]} <= set(descriptions):
                         raise ValueError(f"Missing native intentions for library {library_id}")
                     native_document = {
                         "format": "gubid-library-intentions", "version": 1,

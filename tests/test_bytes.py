@@ -224,10 +224,11 @@ class GraphBuilder:
                 connection.execute("INSERT INTO text_constants VALUES (?, ?)", (node, value))
         return node
 
-    def call(self, external_id, arguments, library_id=3):
+    def call(self, external_id, arguments, library_id=3, manifest=None):
         with closing(sqlite3.connect(self.path)) as connection, connection:
             local = connection.execute("SELECT MAX(id) + 1 FROM raw_nodes").fetchone()[0]
-        bind_function(self.path, local, library_id, external_id, standard=True)
+        bind_function(self.path, local, library_id, external_id,
+                      standard=manifest is None, manifest=manifest)
         with closing(sqlite3.connect(self.path)) as connection:
             prototype = connection.execute(
                 "SELECT target_id FROM edges WHERE source_id = ?", (local,)
