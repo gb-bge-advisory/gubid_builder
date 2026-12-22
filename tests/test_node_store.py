@@ -57,7 +57,7 @@ class NodeStoreTests(unittest.TestCase):
     def test_insert_read_reclaim_and_reopen(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/node-store.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.node_manifests["shared"].read_text())["exports"], list(range(1, 5)))
+        self.assertEqual(json.loads(self.node_manifests["shared"].read_text())["exports"], list(range(1, 6)))
         routing, leaf, bitmap, scratch = (self.buffer() for _ in range(4))
         self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
         self.assertEqual(self.call(13, 10, leaf), (0, 0))
@@ -91,6 +91,14 @@ class NodeStoreTests(unittest.TestCase):
             self.assertEqual(self.call(29, 2, write_set, node_id, root, leaf, overflow, ownership,
                                        destination, 3, bitmap_work), (0, size))
             self.assertEqual(self.contents(destination, size), self.contents(record, size))
+        self.assertEqual(self.call(29, 5, write_set, 1, records[1], *insert_args), (0, 1))
+        destination = self.buffer(NODE_HEADER + len(large_text))
+        self.assertEqual(self.call(29, 2, write_set, 1, root, leaf, overflow, ownership,
+                                   destination, 3, bitmap_work), (0, NODE_HEADER + len(large_text)))
+        self.assertEqual(self.contents(destination, NODE_HEADER + len(large_text)),
+                         self.contents(records[1], NODE_HEADER + len(large_text)))
+        self.assertEqual(self.call(29, 5, write_set, 1, records[0], *insert_args), (0, 1))
+        self.assertEqual(self.call(29, 5, write_set, 2, records[1], *insert_args), (0, 1))
         delete_args = (root, leaf, right, overflow, ownership, scratch, 3, bitmap_work)
         self.assertEqual(self.call(29, 4, write_set, 2, *delete_args), (0, 1))
         self.assertEqual(self.call(24, 33, write_set, *exists_args), (0, 1))
@@ -106,6 +114,8 @@ class NodeStoreTests(unittest.TestCase):
         self.write(invalid_source, b"\xff")
         self.assertEqual(self.call(27, 1, 1, 1, invalid_source, 0, 1, invalid_record), (0, 0))
         self.assertNotEqual(self.call(29, 1, write_set, 3, invalid_record, *insert_args)[0], 0)
+        self.assertNotEqual(self.call(29, 5, write_set, 1, invalid_record, *insert_args)[0], 0)
+        self.assertNotEqual(self.call(29, 5, write_set, 3, records[0], *insert_args)[0], 0)
         self.assertNotEqual(self.call(29, 2, write_set, 1, root, leaf, overflow, ownership,
                                       self.buffer(1), 3, bitmap_work)[0], 0)
         self.assertEqual(self.contents(write_set, size), before)
@@ -186,6 +196,12 @@ class NodeStoreTests(unittest.TestCase):
                                                MAX_INLINE + 1, large_record), (0, 0))
                     self.assertEqual(self.call(29, 1, write_set, 3, large_record, *args), (0, 0))
                     self.assertEqual(self.contents(write_set, size), before)
+                    self.assertEqual(self.call(29, 5, write_set, 1, large_record, *args), (0, 0))
+                    self.assertEqual(self.contents(write_set, size), before)
+                    original = self.buffer(3900)
+                    self.assertEqual(self.call(29, 2, write_set, 1, root, leaf, overflow, ownership,
+                                               original, 3, work), (0, 3900))
+                    self.assertEqual(self.contents(original, 3900), self.contents(first, 3900))
                 self.assertEqual(self.call(24, 33, write_set, root, leaf, overflow, ownership, 3, work),
                                  (0, 2 if free else 1))
                 self.assertEqual(self.call(25, 2, work), (0, 0))

@@ -14,7 +14,7 @@ def build():
     g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["scoped_cleanup"])
     for name in ("scoped_body_argument", "scoped_finally_argument"):
         g.node(K.ARGUMENT_DEFINITION, node_id=BUILTINS[name])
-    for operation, count in ((10, 1), (17, 1)):
+    for operation, count in ((10, 1), (15, 5), (17, 1)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call positioned-buffer operation {operation}.")
         prototype, definitions = g.prototype(("int64",) * count, "int64")
         g.edge(function, prototype, 1, 0)
@@ -135,7 +135,8 @@ def build():
         stage(external, 52, c(VALUE_HEADER))
         return v(result), s.position
 
-    g.function(1, ("int64",) * 15, "int64", "Insert a checked node in a bitmap-backed tree.", insert)
+    insert_fn, insert_args = g.function(
+        1, ("int64",) * 15, "int64", "Insert a checked node in a bitmap-backed tree.", insert)
 
     def read(block, args):
         s = Steps(block)
@@ -180,7 +181,37 @@ def build():
                            (body.block, cleanup.block)))
         return v(result), s.position
 
-    g.function(4, ("int64",) * 10, "int64", "Delete a node and reclaim any overflow chain.", delete)
+    delete_fn, delete_args = g.function(
+        4, ("int64",) * 10, "int64", "Delete a node and reclaim any overflow chain.", delete)
+
+    def replace(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Validate the replacement and all buffer identities.")
+        isolate(s, args, (2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14), state)
+        s.edge(call(27, 13, a(args, 2)))
+        found = present(s, args, (3, 4, 5, 6, 10, 11), state)
+        s.require(found, state, "bounds_exception")
+        size = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the write set.")
+        backup = s.declare(g.native_call(6, 10, v(size)), "Allocate a private working copy.")
+        result = s.declare(c(0), "Return zero when free pages are insufficient.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(size)))
+        body.edge(g.call(delete_fn, delete_args,
+                         (v(backup), *(a(args, index) for index in (1, 3, 4, 8, 5, 6, 9, 10, 11)))))
+        staged = body.declare(g.call(insert_fn, insert_args,
+                                     (v(backup), *(a(args, index) for index in range(1, 15)))),
+                              "Stage the new node in the private copy.")
+        success, _ = body.branch(eq(v(staged), c(1)))
+        success.edge(g.native_call(6, 15, v(backup), c(0), a(args, 0), c(0), v(size)))
+        success.edge(g.assign(result, c(1)))
+        cleanup.edge(g.native_call(6, 17, v(backup)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(result), s.position
+
+    g.function(5, ("int64",) * 15, "int64",
+               "Atomically replace a checked node using reclaimed and free pages.", replace)
     document = g.document()
     document["metadata"][0]["library_id"] = 29
     return document

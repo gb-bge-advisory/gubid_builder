@@ -127,14 +127,18 @@ lock, owns the write set and commits through library 24 operation 34.
 | 2 | read | write set, ID, root, leaf, overflow, ownership, exact-size output, bitmap ID, bitmap work | record byte length, or 0 if absent |
 | 3 | exists | write set, ID, root, leaf, overflow, ownership, bitmap ID, bitmap work | 1 or 0 |
 | 4 | delete | write set, ID, root, leaf, right leaf, overflow, ownership, scratch, bitmap ID, bitmap work | 1 removed or 0 absent |
+| 5 | replace | same as insert | 1 staged; 0 insufficient free pages |
 
 Insertion rejects duplicate IDs and invalid node records before staging. It
 chooses inline storage for records up to 4008 bytes and overflow storage for
 larger records, splitting when supported by the underlying tree. Deletion
 reclaims overflow pages or merges a fitting inline neighbor. Insufficient
 space and errors leave the write set unchanged; work buffers may change. The
-read output can change before a malformed stored record is rejected. This
-prototype has no node replacement, edge storage, referential integrity,
+read output can change before a malformed stored record is rejected. Node
+replacement requires an existing node and uses a private write-set copy to
+delete and insert atomically, allowing old overflow pages to be reused. The
+intermediate deletion and insertion must fit write-set capacity, and work
+buffers may change on failure. This prototype has no edge storage, referential integrity,
 transaction manager or indexes. Certain arrangements cannot be split into
 only two leaves even when free pages exist. It is not a migration-ready graph
 database, and SQLite remains authoritative.
