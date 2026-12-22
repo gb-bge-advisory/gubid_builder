@@ -78,11 +78,30 @@ Library 32 encodes integer and UTF-8 text constants, but does not store them
 or enforce links to nodes. Libraries 33 and 34 provide separate restricted
 integer and text constant stores, without graph-wide integrity or transactions.
 Library 35 checks typed constant references across separately locked stores.
+Library 36 encodes the singleton metadata row but does not store it.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
 replacement of the current code database. The layout and algorithms below are
 proposals, not an established file-format specification.
+
+## Experimental metadata record codec
+
+Source library 36 requires the library 9 page-I/O manifest. Its provisional
+40-byte singleton record contains magic `GUBIDM01`, three Boolean presence
+bytes, three sign bytes, two zero reserved bytes, and three little-endian
+nonnegative 64-bit magnitudes. Fields are entry function ID, language
+version and library ID. Negative values use `-(n + 1)` as their magnitude;
+library ID, when present, must be positive. Absent fields must have zero
+sign and magnitude. Entry and language values retain SQLite's full signed
+int64 range; encoding does not validate entry-function existence.
+
+Operation 1 encodes `(entry present, entry, language present, language,
+library present, library, output)`, requiring zero values for absent fields
+and an exactly sized output; invalid inputs leave it unchanged. Operation 2
+validates the record. Operations 3–5 read presence flags and 6–8 read the
+corresponding values, returning zero for absent fields. It is not a metadata
+store, a referential check, a stable format, or a migration mechanism.
 
 ## Experimental constant record codecs
 

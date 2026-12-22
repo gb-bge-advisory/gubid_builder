@@ -144,6 +144,8 @@
   bounded trees. Library 35 validates their node references and types across
   separately locked staged views; graph transactions and migration remain
   unfinished.
+- Experimental source library 36 encodes nullable singleton metadata fields;
+  storing metadata and validating references remain unfinished.
 - Experimental source library 31 validates node and edge records and their
   staged endpoint references and containment cycles across two caller-locked
   stores; it does not provide a shared graph transaction.
