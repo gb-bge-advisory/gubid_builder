@@ -80,6 +80,7 @@
     {"id": "overflow-page", "label": "Checked overflow-page fragments", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-overflow-pages"},
     {"id": "overflow-reader", "label": "Bounded checked overflow-chain reader", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-overflow-pages"},
     {"id": "overflow-writer", "label": "Contiguous overflow-chain planner", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-overflow-pages"},
+    {"id": "value-envelope", "label": "Tagged inline and overflow value envelopes", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-overflow-pages"},
     {"id": "journal-replay", "label": "Experimental fixed-page and resize commits with open-lock recovery", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-journal-preparation-validation-and-limited-replay"},
     {"id": "graph-edit", "label": "Atomic ID-based graph editing and call-argument inspection", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"}
   ],
@@ -197,6 +198,8 @@
     {"from": "database-engine", "relation": "may_use", "to": "overflow-reader"},
     {"from": "overflow-writer", "relation": "depends_on", "to": "overflow-page"},
     {"from": "database-engine", "relation": "may_use", "to": "overflow-writer"},
+    {"from": "value-envelope", "relation": "depends_on", "to": "overflow-reader"},
+    {"from": "database-engine", "relation": "may_use", "to": "value-envelope"},
     {"from": "journal-replay", "relation": "depends_on", "to": "page-io"},
     {"from": "database-engine", "relation": "may_use", "to": "journal-replay"},
     {"from": "database-engine", "relation": "may_use", "to": "page-io"},

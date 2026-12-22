@@ -59,6 +59,7 @@ Library 20 defines checked overflow-page fragments; it is not yet connected to
 the tree or an allocator.
 Library 21 reads and validates bounded chains of those existing pages.
 Library 22 plans contiguous appended overflow-page images.
+Library 23 provides provisional tagged inline and overflow value envelopes.
 
 **Not implemented:** general overflow-chain allocation and large-value integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -181,6 +182,25 @@ with journaled growth and the chain reader on Linux. Input errors are checked
 before modifying output; discard output after later errors. This planner does
 not allocate or reuse pages, publish changes, track ownership or update tree
 records.
+
+Source library 23 encodes explicit value envelopes for storage as map values.
+Its 32-byte header contains `GUBIDV01`, a little-endian 63-bit kind (0 inline,
+1 overflow), the value length and the first overflow page. Inline payload
+follows the header and uses first page zero; an overflow reference has no
+inline payload and requires a positive length and first page. Operation 1
+encodes an inline source slice into an exactly sized destination; operation 2
+encodes a reference into a 32-byte destination. Operations 3–5 validate and
+return kind, length and first page; operation 6 copies an inline slice.
+Operations 7 and 8 validate a reference and its declared length against a
+chain read through a cache or write set, respectively. All relevant buffers
+must be distinct. Input errors are checked before encoding; discard output on
+later errors. These checks do not prove exclusive page ownership; use library
+21's claim operations and account for all pages separately.
+
+The envelope can be stored in a library 13 map, but existing map and tree
+operations do not automatically encode, interpret or enforce it. Existing raw
+values are not silently reinterpreted. Overflow-aware tree validation,
+allocation, reclamation and atomic value updates remain unfinished.
 
 Linux tests cover
 boundaries, noncontiguous chains, cycles, corruption and Windows
