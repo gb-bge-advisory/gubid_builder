@@ -187,6 +187,9 @@ values into trees.
 Library 23 encodes tagged inline and overflow references and can validate
 their chain lengths and claim ownership. Existing map/tree APIs still treat
 values as raw bytes.
+Library 24 verifies a dedicated fixed-root tree whose values all use those
+envelopes, accounting for every existing page. It cannot allocate, resize or
+edit that tree and does not replace library 19's raw-value interface.
 Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not
 overwrite earlier versions. Exceptions have types and hierarchies but no payloads;

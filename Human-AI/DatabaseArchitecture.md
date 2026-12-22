@@ -60,6 +60,8 @@ the tree or an allocator.
 Library 21 reads and validates bounded chains of those existing pages.
 Library 22 plans contiguous appended overflow-page images.
 Library 23 provides provisional tagged inline and overflow value envelopes.
+Library 24 verifies a restricted fixed-root tree with uniquely owned overflow
+values.
 
 **Not implemented:** general overflow-chain allocation and large-value integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -201,8 +203,28 @@ errors. Callers must still account for every other page.
 
 The envelope can be stored in a library 13 map, but existing map and tree
 operations do not automatically encode, interpret or enforce it. Existing raw
-values are not silently reinterpreted. Overflow-aware tree validation,
-allocation, reclamation and atomic value updates remain unfinished.
+values are not silently reinterpreted. General allocation, reclamation and atomic value updates remain unfinished.
+
+Source library 24 verifies a dedicated fixed-root tree whose leaf values are
+all library 23 envelopes. Build with matching page, cache, map, routing and
+envelope manifests. Operation 1 takes a write set, three distinct 4096-byte
+root, leaf and overflow work buffers, and a distinct ownership buffer with
+one byte per physical page. It returns the number of keys. It claims the
+header, fixed root and all uniquely routed leaves first, then validates every
+key range and envelope, claims every referenced staged or original overflow
+chain, checks its declared length, and rejects any unowned physical page.
+It clears and rebuilds the ownership buffer and may modify work buffers on
+failure. The write set and cache remain borrowed and require the continuous
+exclusive lock and coordination documented for library 18.
+
+This verifier accepts neither free pages nor other trees in the same file.
+It handles existing pages only: it does not validate appended images, commit,
+allocate, reclaim, edit values or automatically integrate with library 19.
+Raw legacy map values fail envelope validation. It does not by itself prove
+durability or establish safe concurrent access. Linux tests cover staged
+overflow, range violations, malformed values, shared, leaf-referenced and
+unowned pages, plus Windows cross-compilation; native Windows execution remains
+pending.
 
 Linux tests cover
 boundaries, noncontiguous chains, cycles, corruption and Windows

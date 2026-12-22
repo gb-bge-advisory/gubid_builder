@@ -86,6 +86,9 @@
 - Experimental source library 23 encodes tagged inline or referenced values,
   validates chain lengths and can claim overflow ownership; map/tree automation
   remains open.
+- Experimental source library 24 verifies a restricted fixed-root tree with
+  tagged values and unique, fully accounted overflow ownership. Allocation,
+  resize validation, edits and commits are not yet integrated.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.
