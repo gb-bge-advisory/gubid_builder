@@ -323,6 +323,14 @@ Compare this with library 22's page count for the payload: equal means only
 overflow images were appended; one more means the right leaf precedes them.
 Build and commit the corresponding growth replacement as above. It rejects
 existing overflow replacement and leaves the write set unchanged on failure.
+Operation 21 takes the write set, a key routing to the left leaf of an
+adjacent pair, root, left leaf, right leaf, overflow, ownership and merged
+leaf buffers. When either leaf is the physical tail and both leaves fit in
+one page, it atomically stages the root and retained leaf and unstages the
+tail. It returns the reduced page count for operations 10 and 11. The caller
+can first delete an inline value with operation 9. All buffers must be
+distinct; failures leave the write set unchanged. It does not merge when the
+tail is an overflow page or an unrelated leaf.
 
 This verifier accepts neither free pages nor other trees in the same file. It
 does not allocate from free pages, reclaim arbitrary chains or automatically integrate

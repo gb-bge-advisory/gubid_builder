@@ -193,7 +193,7 @@ and commit fixed-size changes, growth or caller-staged shrinkage. Inline edits i
 inserts, stage deletion or inline replacement of a contiguous overflow tail
 for a subsequent shrink commit, and stage replacements that fit existing
 overflow chains. It can automatically choose and stage splits for inline
-and append-only overflow inserts.
+and append-only overflow inserts and merge adjacent leaves when one is the tail.
 It cannot generally replace overflow values, allocate free pages or reclaim arbitrary chains;
 it does not replace library 19's raw-value interface.
 Build data belongs in `build/compiled-data/` and uniquely named test

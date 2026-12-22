@@ -93,7 +93,7 @@
   contiguous-tail overflow values, equal-length chain overwrites and bounded
   replacements using existing chain pages, and explicit-pivot inline leaf
   splits with size-aware pivot selection and automatic inline or overflow
-  insert split staging.
+  insert split staging and merging a pair containing the physical tail leaf.
   General allocation, arbitrary reclamation
   and general overflow-value replacement remain open.
 - The installable Python CLI bundles provisional int64, text-file, byte and

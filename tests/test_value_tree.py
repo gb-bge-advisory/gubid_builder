@@ -77,7 +77,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 21)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 22)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -796,6 +796,83 @@ class ValueTreeTests(unittest.TestCase):
             self.assertEqual(self.call(24, 6, write_set, 2, root, leaf, overflow, new_ownership),
                              (0, CAPACITY + 64))
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_merge_tail_leaf_in_either_route_position(self):
+        for tail_is_left in (False, True):
+            with self.subTest(tail_is_left=tail_is_left):
+                routing, left, right, scratch, source = (self.buffer() for _ in range(5))
+                external, inline = self.buffer(HEADER), self.buffer(HEADER + 1)
+                left_id, right_id = (4, 2) if tail_is_left else (2, 4)
+                self.assertEqual(self.call(14, 1, routing, left_id), (0, 0))
+                self.assertEqual(self.call(14, 6, routing, 0, 50, right_id), (0, 0))
+                self.assertEqual(self.call(13, 10, left), (0, 0))
+                self.assertEqual(self.call(13, 10, right), (0, 0))
+                self.assertEqual(self.call(23, 2, 1, 3, external), (0, 0))
+                self.write(source, b"z")
+                self.assertEqual(self.call(23, 1, source, 0, 1, inline), (0, 0))
+                self.assertEqual(self.call(13, 5, left, 1, external, 0, HEADER, scratch), (0, 1))
+                self.assertEqual(self.call(13, 5, right, 51, inline, 0, HEADER + 1, scratch), (0, 1))
+                leaves = {left_id: self.contents(left), right_id: self.contents(right)}
+                name = f"value-tree-merge-{int(tail_is_left)}"
+                database, cache = self.open_chain(name, [self.contents(routing), leaves[2],
+                                                          self.fragment(0, b"x"), leaves[4]])
+                _, write_set = self.call(18, 1, cache, 2)
+                root, left, right, overflow, ownership, merged = (
+                    self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(5), self.buffer())
+                self.assertEqual(self.call(18, 4, write_set, 4, overflow), (0, 0))
+                self.assertEqual(self.call(18, 5, write_set, 4, overflow), (0, 1))
+                self.assertEqual(self.call(24, 21, write_set, 51, root, left, right, overflow, ownership, merged)[0],
+                                 16)
+                self.assertEqual(self.call(18, 3, write_set), (0, 1))
+                self.assertEqual(self.call(24, 21, write_set, 1, root, left, right, overflow, ownership, merged),
+                                 (0, 4))
+                self.assertEqual(self.call(18, 3, write_set), (0, 2))
+                indexes, replacements = self.buffer(32), self.buffer(3 * PAGE_SIZE)
+                self.write(replacements, header(123, 4))
+                self.assertEqual(self.call(24, 10, write_set, 4, replacements, root, left, overflow, ownership),
+                                 (0, 2))
+                journal = self.open_journal(f"{name}-temp")
+                commit = self.loaded[24].gubid_lib_24_fn_11
+                commit.argtypes = [ctypes.c_int64] * 11 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+                commit.restype = ctypes.c_int64
+                result = ctypes.c_int64(-1)
+                error = commit(write_set, journal, 2411, scratch, indexes, replacements, 4, root, left,
+                               overflow, ownership, value(str(self.root).encode()), value(name.encode()),
+                               value(f"{name}-temp".encode()), value(f"{name}-journal".encode()),
+                               ctypes.byref(result))
+                self.assertEqual(error, 12 if os.name == "nt" else 0)
+                self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                self.assertEqual(self.call(6, 2, journal)[0], 0)
+                if not error:
+                    _, write_set = self.call(18, 1, cache, 1)
+                    new_ownership, destination = self.buffer(4), self.buffer(1)
+                    for key, expected in ((1, b"x"), (51, b"z")):
+                        self.assertEqual(self.call(24, 7, write_set, key, root, left, overflow, new_ownership,
+                                                   destination, 0), (0, 1))
+                        self.assertEqual(self.contents(destination, 1), expected)
+                    self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                self.close_chain(database, cache)
+
+    def test_merge_rejects_overflow_tail_without_changing_set(self):
+        routing, left, right, scratch, external = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(HEADER))
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        self.assertEqual(self.call(14, 6, routing, 0, 50, 3), (0, 0))
+        self.assertEqual(self.call(13, 10, left), (0, 0))
+        self.assertEqual(self.call(13, 10, right), (0, 0))
+        self.assertEqual(self.call(23, 2, 1, 4, external), (0, 0))
+        self.assertEqual(self.call(13, 5, left, 1, external, 0, HEADER, scratch), (0, 1))
+        database, cache = self.open_chain("value-tree-merge-overflow-tail",
+                                          [self.contents(routing), self.contents(left), self.contents(right),
+                                           self.fragment(0, b"x")])
+        _, write_set = self.call(18, 1, cache, 2)
+        root, left, right, overflow, ownership, merged = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(5), self.buffer())
+        self.assertEqual(self.call(24, 21, write_set, 1, root, left, right, overflow, ownership, merged)[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 0))
+        self.assertEqual(self.call(24, 6, write_set, 1, root, left, overflow, ownership), (0, 1))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")

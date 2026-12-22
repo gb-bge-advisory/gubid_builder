@@ -25,8 +25,9 @@ def build():
     imports = {}
     for library, operations in (
         (9, ((11, 1), (12, 1), (14, 2), (15, 3))), (11, ((6, 1), (9, 1))),
-        (13, ((1, 1), (2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2), (11, 4))),
-        (14, ((2, 1), (3, 2), (6, 4))), (18, ((3, 1), (4, 3), (5, 3), (8, 1), (9, 1), (12, 3), (13, 4))),
+        (13, ((1, 1), (2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2), (11, 4), (12, 3))),
+        (14, ((2, 1), (3, 2), (6, 4), (7, 2), (8, 3))),
+        (18, ((3, 1), (4, 3), (5, 3), (8, 1), (9, 1), (12, 3), (13, 4))),
         (20, ((1, 5), (2, 1), (3, 1))), (21, ((5, 5),)), (22, ((2, 5),)),
         (23, ((1, 4), (2, 3), (3, 1), (4, 1), (5, 1), (6, 5), (10, 4), (11, 6))),
     ):
@@ -817,6 +818,80 @@ def build():
     g.function(20, ("int64",) * 14, "int64",
                "Stage an overflow put in place or split its tagged leaf.",
                lambda block, args: automatic_put(block, args, True))
+
+    def merge_tail_leaves(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Merge adjacent leaves only when one is the physical tail.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(2, 8)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        for index in (2, 3, 4, 5, 7):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.edge(g.call(verify_fn, verify_args, (a(args, 0), a(args, 2), a(args, 3), a(args, 5), a(args, 6))))
+        pages = s.declare(call(11, 6, v(cache)), "Find the physical tail.")
+        tail = s.declare(op("subtract", v(pages), c(1)), "Select the page to reclaim.")
+        left = s.declare(call(14, 3, a(args, 2), a(args, 1)), "Locate the left route.")
+        root_staged = s.declare(call(18, 4, a(args, 0), c(1), a(args, 2)), "Read the root.")
+        count = s.declare(call(14, 2, a(args, 2)), "Read the route count.")
+        position = s.declare(c(0), "Find the selected route.")
+        selected = s.declare(c(-1), "Record the selected route.")
+        scan = s.loop(op("less", v(position), v(count)))
+        match, _ = scan.branch(eq(call(9, 14, a(args, 2), op("add", entry(v(position)), c(8))), v(left)))
+        match.edge(g.assign(selected, v(position)))
+        scan.edge(g.assign(position, op("add", v(position), c(1))))
+        s.require(le(c(0), v(selected)), state, "binary_format_exception")
+        s.require(op("less", op("add", v(selected), c(1)), v(count)), state, "bounds_exception")
+        right = s.declare(call(9, 14, a(args, 2), op("add", entry(op("add", v(selected), c(1))), c(8))),
+                          "Read the adjacent right child.")
+        s.require(op("less", op("add", eq(v(left), v(tail)), eq(v(right), v(tail))), c(2)),
+                  state, "binary_format_exception")
+        s.require(eq(op("add", eq(v(left), v(tail)), eq(v(right), v(tail))), c(1)), state, "bounds_exception")
+        left_staged = s.declare(call(18, 4, a(args, 0), v(left), a(args, 3)), "Read the left leaf.")
+        right_staged = s.declare(call(18, 4, a(args, 0), v(right), a(args, 4)), "Read the right leaf.")
+        kept = s.declare(v(left), "Retain the non-tail leaf.")
+        kept_staged = s.declare(v(left_staged), "Track its staged state.")
+        tail_staged = s.declare(v(right_staged), "Track the removed staged page.")
+        left_is_tail, _ = s.branch(eq(v(left), v(tail)))
+        left_is_tail.edge(g.assign(kept, v(right)))
+        left_is_tail.edge(g.assign(kept_staged, v(right_staged)))
+        left_is_tail.edge(g.assign(tail_staged, v(left_staged)))
+        total = s.declare(op("subtract", call(18, 3, a(args, 0)), v(tail_staged)),
+                          "Count pages retained in the write set.")
+        no_root, _ = s.branch(eq(v(root_staged), c(0)))
+        no_root.edge(g.assign(total, op("add", v(total), c(1))))
+        no_kept, _ = s.branch(eq(v(kept_staged), c(0)))
+        no_kept.edge(g.assign(total, op("add", v(total), c(1))))
+        s.require(le(v(total), call(18, 8, a(args, 0))), state, "bounds_exception")
+        s.require(le(v(total), c(MAX_ENTRIES - 2)), state, "bounds_exception")
+        s.edge(call(13, 12, a(args, 3), a(args, 4), a(args, 7)))
+        s.edge(call(14, 7, a(args, 2), v(selected)))
+        replace, _ = s.branch(eq(v(left), v(tail)))
+        replace.edge(call(14, 8, a(args, 2), v(selected), v(kept)))
+        removals = s.declare(c(0), "Track the tail-removal list.")
+        indexes = s.declare(c(0), "Track retained page indexes.")
+        images = s.declare(c(0), "Track retained page images.")
+        apply, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        apply.edge(g.assign(removals, g.native_call(6, 10, c(8))))
+        apply.edge(g.assign(indexes, g.native_call(6, 10, c(16))))
+        apply.edge(g.assign(images, g.native_call(6, 10, c(2 * PAGE_SIZE))))
+        apply.edge(call(9, 15, v(removals), c(0), v(tail)))
+        apply.edge(call(9, 15, v(indexes), c(0), c(1)))
+        apply.edge(call(9, 15, v(indexes), c(8), v(kept)))
+        apply.edge(g.native_call(6, 15, a(args, 2), c(0), v(images), c(0), c(PAGE_SIZE)))
+        apply.edge(g.native_call(6, 15, a(args, 7), c(0), v(images), c(PAGE_SIZE), c(PAGE_SIZE)))
+        apply.edge(call(18, 13, a(args, 0), v(removals), v(indexes), v(images)))
+        for buffer in (images, indexes, removals):
+            allocated, _ = cleanup.branch(op("less", c(0), v(buffer)))
+            allocated.edge(g.native_call(6, 17, v(buffer)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (apply.block, cleanup.block)))
+        return v(tail), s.position
+
+    g.function(21, ("int64",) * 8, "int64",
+               "Merge adjacent tagged leaves when one is the physical tail.", merge_tail_leaves)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document
