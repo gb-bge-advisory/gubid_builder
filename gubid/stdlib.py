@@ -23,7 +23,7 @@ SOURCE_LIBRARIES = {7: "int64-vector.json", 9: "page-io.json", 10: "journal.json
                     30: "edge-store.json", 31: "graph-validation.json", 32: "constant-records.json",
                     33: "integer-constant-store.json", 34: "text-constant-store.json",
                     35: "constant-validation.json", 36: "metadata-records.json", 37: "metadata-store.json",
-                    38: "metadata-validation.json"}
+                    38: "metadata-validation.json", 39: "binding-records.json"}
 
 
 def import_source(library_id, path):

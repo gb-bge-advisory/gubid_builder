@@ -81,11 +81,34 @@ Library 35 checks typed constant references across separately locked stores.
 Library 36 encodes the singleton metadata row. Library 37 stores it in a
 separate restricted tree, without graph-wide transactions or reference checks.
 Library 38 checks its entry reference across separate caller-locked stores.
+Library 39 encodes public-export and library-import bindings.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
 replacement of the current code database. The layout and algorithms below are
 proposals, not an established file-format specification.
+
+## Experimental binding record codecs
+
+Source library 39 uses the library 9 page-I/O manifest. Its provisional
+24-byte export record contains `GUBIDP01`, a presence byte, a sign byte,
+six zero reserved bytes, and an eight-byte little-endian magnitude. It
+represents a nullable external ID over the full signed int64 range; negative
+`n` uses magnitude `-(n + 1)`. A missing value requires zero sign and
+magnitude. Operation 1 encodes `(present, external ID, output)`, with zero
+as the input value when absent. Operations 2–4 validate, read presence, and
+read the value (zero when absent).
+
+Its 40-byte import record contains `GUBIDL01`, a source byte, an equal
+bundle-presence byte, six zero reserved bytes, and three nonnegative
+little-endian fields for library ID, external ID and bundle version.
+Library and external IDs are positive. Source 0 requires a zero bundle
+version, representing NULL; source 1 requires a positive bundle version.
+Operation 5 encodes `(library ID, external ID, source, bundle version,
+output)`; 6 validates; 7–10 return those fields. Both encoders require
+exactly sized output and check all arguments before mutation. The associated
+local node ID is a separate storage key. The codecs do not store bindings,
+check node references or export uniqueness, or define a stable format.
 
 ## Experimental metadata record codec
 
