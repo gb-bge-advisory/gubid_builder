@@ -7,6 +7,7 @@ from gubid.build import build_library
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
 from scripts.generate_binding_records import EXPORT_SIZE, IMPORT_SIZE
+from scripts.generate_binding_validation import build as generate_binding_validation
 from scripts.generate_constant_validation import build as generate_validation
 from scripts.generate_constant_records import INTEGER_SIZE, TEXT_HEADER
 from scripts.generate_graph_records import NODE_HEADER
@@ -39,7 +40,7 @@ class ConstantStoreTests(unittest.TestCase):
                               (33, "integer-constant-store"), (34, "text-constant-store"),
                               (35, "constant-validation"), (36, "metadata-records"), (37, "metadata-store"),
                               (38, "metadata-validation"), (39, "binding-records"),
-                              (40, "export-store"), (41, "import-store")):
+                              (40, "export-store"), (41, "import-store"), (42, "binding-validation")):
             import_source(library, cls.root / f"{name}.sqlite")
         for linkage in ("static", "shared"):
             manifests = cls.all_manifests[linkage]
@@ -82,6 +83,10 @@ class ConstantStoreTests(unittest.TestCase):
                 cls.root / "metadata-validation.sqlite", f"metadata-validation-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[cls.write_manifests[linkage], stores[29], metadata_records, stores[37]])
+            _, _, binding_validation_artifact, _ = build_library(
+                cls.root / "binding-validation.sqlite", f"binding-validation-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[cls.write_manifests[linkage], stores[29], binding_records, stores[40], stores[41]])
             if linkage == "shared":
                 cls.loaded[27] = ctypes.CDLL(str(graph_artifact))
                 cls.loaded[32] = ctypes.CDLL(str(records_artifact))
@@ -89,6 +94,7 @@ class ConstantStoreTests(unittest.TestCase):
                 cls.loaded[36] = ctypes.CDLL(str(metadata_artifact))
                 cls.loaded[38] = ctypes.CDLL(str(metadata_validation_artifact))
                 cls.loaded[39] = ctypes.CDLL(str(binding_artifact))
+                cls.loaded[42] = ctypes.CDLL(str(binding_validation_artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -419,3 +425,61 @@ class ConstantStoreTests(unittest.TestCase):
                 self.assertEqual(self.call(library, 9, write_set, *common), (0, 0))
                 self.assertEqual(self.call(18, 2, write_set), (0, 0))
                 self.close_chain(database, cache)
+
+    def test_binding_reference_and_export_uniqueness(self):
+        source = json.loads((base.ROOT / "gubid/data/stdlib/binding-validation.json").read_text(encoding="utf-8"))
+        self.assertEqual(source, generate_binding_validation())
+        stores = []
+        for name in ("binding-nodes", "binding-exports", "binding-imports"):
+            routing, leaf, bitmap = self.buffer(), self.buffer(), self.buffer()
+            self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+            self.assertEqual(self.call(13, 10, leaf), (0, 0))
+            self.assertEqual(self.call(25, 1, bitmap, 2, 2), (0, 0))
+            database, cache = self.open_chain(name, [self.contents(routing), self.contents(leaf),
+                                                      self.contents(bitmap)])
+            _, write_set = self.call(18, 1, cache, 2)
+            root, leaf, overflow, ownership, left, right, scratch, work, target, indexes, images = (
+                self.buffer(), self.buffer(), self.buffer(), self.buffer(4), self.buffer(), self.buffer(),
+                self.buffer(), self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
+            stores.append((database, cache, write_set, root, leaf, overflow, ownership, left, right,
+                           scratch, work, target, indexes, images))
+
+        def insert(store):
+            return (store[3], store[4], store[5], store[6], store[7], store[8], store[9],
+                    3, store[10], store[11], store[12], store[13])
+
+        def validate(store):
+            return (store[2], store[3], store[4], store[5], store[6], 3, store[10])
+
+        nodes, exports, imports = stores
+        export, binding = self.buffer(EXPORT_SIZE), self.buffer(IMPORT_SIZE)
+        self.assertEqual(self.call(39, 1, 1, -(2**63), export), (0, 0))
+        self.assertEqual(self.call(39, 5, 1, 2, 1, 7, binding), (0, 0))
+        self.assertEqual(self.call(40, 1, exports[2], 1, export, *insert(exports)), (0, 1))
+        self.assertEqual(self.call(41, 1, imports[2], 2, binding, *insert(imports)), (0, 1))
+        self.assertNotEqual(self.call(42, 1, *validate(nodes), *validate(exports))[0], 0)
+        self.assertNotEqual(self.call(42, 2, *validate(nodes), *validate(imports))[0], 0)
+        text, node = self.buffer(1), self.buffer(NODE_HEADER + 1)
+        self.write(text, b"x")
+        self.assertEqual(self.call(27, 14, NodeKind.FUNCTION_DEFINITION, 1, text, 0, 1, node), (0, 0))
+        for key in (1, 2, 3):
+            self.assertEqual(self.call(29, 1, nodes[2], key, node, *insert(nodes)), (0, 1))
+        self.assertEqual(self.call(42, 1, *validate(nodes), *validate(exports)), (0, 1))
+        self.assertEqual(self.call(42, 2, *validate(nodes), *validate(imports)), (0, 1))
+        self.assertEqual(self.call(40, 1, exports[2], 2, export, *insert(exports)), (0, 1))
+        snapshots = [self.contents(store[2], self.call(6, 11, store[2])[1]) for store in stores]
+        self.assertNotEqual(self.call(42, 1, *validate(nodes), *validate(exports))[0], 0)
+        for store, before in zip(stores, snapshots):
+            self.assertEqual(self.contents(store[2], len(before)), before)
+        self.assertEqual(self.call(39, 1, 0, 0, export), (0, 0))
+        self.assertEqual(self.call(40, 5, exports[2], 2, export, *insert(exports)), (0, 1))
+        self.assertEqual(self.call(40, 1, exports[2], 3, export, *insert(exports)), (0, 1))
+        self.assertEqual(self.call(42, 1, *validate(nodes), *validate(exports)), (0, 3))
+        self.assertEqual(self.call(39, 1, 1, 0, export), (0, 0))
+        self.assertEqual(self.call(40, 5, exports[2], 2, export, *insert(exports)), (0, 1))
+        self.assertEqual(self.call(40, 5, exports[2], 3, export, *insert(exports)), (0, 1))
+        self.assertNotEqual(self.call(42, 1, *validate(nodes), *validate(exports))[0], 0)
+        self.assertNotEqual(self.call(42, 2, *validate(nodes), *validate(nodes))[0], 0)
+        for database, cache, write_set, *_ in stores:
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+            self.close_chain(database, cache)

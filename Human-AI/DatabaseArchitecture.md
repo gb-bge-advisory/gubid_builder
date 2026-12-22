@@ -83,6 +83,8 @@ separate restricted tree, without graph-wide transactions or reference checks.
 Library 38 checks its entry reference across separate caller-locked stores.
 Library 39 encodes public-export and library-import bindings.
 Libraries 40 and 41 store them in separate restricted trees.
+Library 42 checks binding references and export external-ID uniqueness across
+caller-locked stores.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -120,6 +122,23 @@ as library 29, with library 39 replacing the graph record codec. Whole-store
 validation checks each binding record. These stores do not check node
 references, uniqueness of non-NULL export external IDs, or cross-table
 transactions; callers must not treat them as equivalent to the SQLite schema.
+
+## Experimental binding validation
+
+Source library 42 operation 1 validates a node store and export store and
+requires every export key to reference a node and every non-NULL external ID
+to be unique. Multiple NULL external IDs are allowed. Operation 2 validates
+a node store and import store and requires each import key to reference a
+node. Each accepts the seven store-validation arguments from library 29
+followed by the seven from library 40 or 41, and returns the binding count.
+Build with libraries 18, 29, 39, 40 and 41. All write sets, caches and work
+buffers must be distinct; the caller must lock and stabilize both views.
+Write sets remain unchanged, but work buffers may change.
+
+The export uniqueness check repeatedly scans and validates the tree and is
+not performance-qualified. Validation does not enforce constraints during
+later edits or make separate stores atomic. It checks node existence, not
+function kinds or library resolution. It does not replace SQLite.
 
 ## Experimental metadata record codec
 

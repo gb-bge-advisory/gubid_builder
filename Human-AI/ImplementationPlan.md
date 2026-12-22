@@ -150,7 +150,8 @@
   commits and other metadata validation remain unfinished.
 - Experimental source library 39 encodes public-export and library-import
   records; libraries 40 and 41 store them in separate restricted trees.
-  Export uniqueness, reference checks and atomic graph-wide writes remain
+  Library 42 validates references and non-NULL export uniqueness over locked
+  staged stores. Enforcement on mutation and atomic graph-wide writes remain
   unfinished.
 - Experimental source library 31 validates node and edge records and their
   staged endpoint references and containment cycles across two caller-locked
