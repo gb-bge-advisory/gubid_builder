@@ -349,8 +349,9 @@ def build():
         s.edge(call(18, 5, a(args, 0), v(child), a(args, 6)))
         return v(count), s.position
 
-    g.function(8, ("int64",) * 12, "int64",
-               "Stage an overflow reference and plan its contiguous appended pages.", put_overflow)
+    overflow_fn, overflow_args = g.function(8, ("int64",) * 12, "int64",
+                                            "Stage an overflow reference and plan its contiguous appended pages.",
+                                            put_overflow)
 
     def delete_inline(block, args):
         s = Steps(block)
@@ -747,18 +748,28 @@ def build():
     pivot_fn, pivot_args = g.function(17, ("int64",) * 7, "int64",
                                       "Choose a size-aware pivot for a tagged inline put.", choose_inline_pivot)
 
-    def automatic_inline_put(block, args):
+    split_external_fn, split_external_args = g.function(
+        19, ("int64",) * 15, "int64",
+        "Stage an overflow put and split a tagged leaf using a caller-supplied pivot.",
+        lambda block, args: split_value(block, args, True))
+
+    def automatic_put(block, args, external=False):
         s = Steps(block)
         state = s.declare(c(0), "Keep input and split buffers isolated.")
         cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
         handles = (a(args, 0), v(cache), a(args, 2), *(a(args, index) for index in range(5, 13)))
+        if external:
+            handles += (a(args, 13),)
         for position, first in enumerate(handles):
             for second in handles[position + 1:]:
                 s.require(different(first, second), state, "bounds_exception")
         for index in (5, 6, 7, 9, 10, 11):
             s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
-        s.require(le(c(0), a(args, 4)), state, "bounds_exception")
-        s.require(le(a(args, 4), c(PAGE_SIZE - VALUE_HEADER)), state, "bounds_exception")
+        if external:
+            s.require(op("less", c(0), a(args, 4)), state, "bounds_exception")
+        else:
+            s.require(le(c(0), a(args, 4)), state, "bounds_exception")
+            s.require(le(a(args, 4), c(PAGE_SIZE - VALUE_HEADER)), state, "bounds_exception")
         s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(5, 9)))))
         child = s.declare(call(14, 3, a(args, 5), a(args, 1)), "Locate the target leaf.")
         s.edge(call(18, 4, a(args, 0), v(child), a(args, 6)))
@@ -768,7 +779,8 @@ def build():
         found = s.declare(call(13, 2, a(args, 6), a(args, 1)), "Locate any existing key.")
         total = s.declare(op("add", c(RECORD_HEADER), op("multiply", c(SLOT), v(slots))),
                           "Measure the compacted leaf.")
-        s.edge(g.assign(total, op("add", v(total), op("add", c(8 + VALUE_HEADER), a(args, 4)))))
+        value_size = c(8 + VALUE_HEADER) if external else op("add", c(8 + VALUE_HEADER), a(args, 4))
+        s.edge(g.assign(total, op("add", v(total), value_size)))
         missing, _ = s.branch(op("less", v(found), c(0)))
         no_vacancy, _ = missing.branch(eq(v(slots), v(live)))
         no_vacancy.edge(g.assign(total, op("add", v(total), c(SLOT))))
@@ -780,22 +792,31 @@ def build():
         scan.edge(g.assign(key, call(13, 7, a(args, 6), v(key))))
         result = s.declare(c(0), "Return zero for an in-place put or the new right page.")
         inplace, split = s.branch(le(v(total), c(PAGE_SIZE)))
-        inplace.edge(g.call(put_fn, put_args, (*(a(args, index) for index in range(9)),
-                                                a(args, 11), a(args, 12))))
+        if external:
+            inplace.edge(g.assign(result, g.call(overflow_fn, overflow_args,
+                                                   (*(a(args, index) for index in range(9)),
+                                                    a(args, 11), a(args, 12), a(args, 13)))))
+        else:
+            inplace.edge(g.call(put_fn, put_args, (*(a(args, index) for index in range(9)),
+                                                    a(args, 11), a(args, 12))))
         pivot = split.declare(g.call(pivot_fn, pivot_args,
-                                     (a(args, 0), a(args, 1), a(args, 4),
+                                     (a(args, 0), a(args, 1), c(0) if external else a(args, 4),
                                       *(a(args, index) for index in range(5, 9)))),
                               "Choose a fitting split pivot.")
-        split.edge(g.assign(result, g.call(split_fn, split_args,
-                                            (*(a(args, index) for index in range(5)), v(pivot),
-                                             *(a(args, index) for index in range(5, 13))))))
+        split_values = (*(a(args, index) for index in range(5)), v(pivot),
+                        *(a(args, index) for index in range(5, 13)))
+        if external:
+            split.edge(g.assign(result, g.call(split_external_fn, split_external_args, (*split_values, a(args, 13)))))
+        else:
+            split.edge(g.assign(result, g.call(split_fn, split_args, split_values)))
         return v(result), s.position
 
     g.function(18, ("int64",) * 13, "int64",
-               "Stage an inline put in place or split its tagged leaf.", automatic_inline_put)
-    g.function(19, ("int64",) * 15, "int64",
-               "Stage an overflow put and split a tagged leaf using a caller-supplied pivot.",
-               lambda block, args: split_value(block, args, True))
+               "Stage an inline put in place or split its tagged leaf.",
+               lambda block, args: automatic_put(block, args, False))
+    g.function(20, ("int64",) * 14, "int64",
+               "Stage an overflow put in place or split its tagged leaf.",
+               lambda block, args: automatic_put(block, args, True))
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

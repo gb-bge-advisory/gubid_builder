@@ -77,7 +77,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 20)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 21)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -276,8 +276,14 @@ class ValueTreeTests(unittest.TestCase):
         self.assertEqual(self.call(24, 8, write_set, 1, source, 0, len(data), root, leaf,
                                    overflow, ownership, scratch, encoded, self.buffer())[0], 16)
         self.assertEqual(self.call(18, 3, write_set), (0, 0))
-        self.assertEqual(self.call(24, 8, write_set, 1, source, 0, len(data), root, leaf,
-                                   overflow, ownership, scratch, encoded, images), (0, 2))
+        left, right = self.buffer(), self.buffer()
+        self.assertEqual(self.call(24, 20, write_set, 1, source, 0, 0, root, leaf,
+                                   overflow, ownership, left, right, scratch, encoded, images)[0], 16)
+        self.assertEqual(self.call(24, 20, write_set, 2, source, 0, len(data), root, leaf,
+                                   overflow, ownership, left, right, scratch, encoded, images)[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 0))
+        self.assertEqual(self.call(24, 20, write_set, 1, source, 0, len(data), root, leaf,
+                                   overflow, ownership, left, right, scratch, encoded, images), (0, 2))
         self.assertEqual(self.call(18, 3, write_set), (0, 1))
         indexes, replacements, new_ownership = self.buffer(16), self.buffer(4 * PAGE_SIZE), self.buffer(7)
         self.write(replacements, header(123, 7))
@@ -760,7 +766,7 @@ class ValueTreeTests(unittest.TestCase):
                                    ownership, left, right, scratch, envelope, images)[0], 18)
         self.assertEqual(self.call(18, 3, write_set), (0, 1))
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 11))
-        self.assertEqual(self.call(24, 19, write_set, 12, source, 0, len(data), 5, root, leaf, overflow,
+        self.assertEqual(self.call(24, 20, write_set, 12, source, 0, len(data), root, leaf, overflow,
                                    ownership, left, right, scratch, envelope, images), (0, 3))
         self.assertEqual(self.call(18, 3, write_set), (0, 2))
         indexes, replacements, new_ownership = self.buffer(24), self.buffer(6 * PAGE_SIZE), self.buffer(8)

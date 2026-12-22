@@ -92,8 +92,8 @@
   append-only overflow inserts, plus staged deletion or inline replacement of
   contiguous-tail overflow values, equal-length chain overwrites and bounded
   replacements using existing chain pages, and explicit-pivot inline leaf
-  splits with size-aware pivot selection, automatic inline split staging and
-  explicit-pivot overflow insert splits.
+  splits with size-aware pivot selection and automatic inline or overflow
+  insert split staging.
   General allocation, arbitrary reclamation
   and general overflow-value replacement remain open.
 - The installable Python CLI bundles provisional int64, text-file, byte and

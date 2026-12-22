@@ -317,6 +317,12 @@ and commits with operations 2 and 3. Operation 17 can choose the pivot using
 an inline payload length of zero, because both encoded entries occupy 32
 bytes. Existing overflow references cannot be replaced. On failure the write
 set is unchanged, but work and image buffers may change.
+Operation 20 takes operation 19's arguments without the pivot and chooses
+between operations 8 and 19. It returns the total appended page count.
+Compare this with library 22's page count for the payload: equal means only
+overflow images were appended; one more means the right leaf precedes them.
+Build and commit the corresponding growth replacement as above. It rejects
+existing overflow replacement and leaves the write set unchanged on failure.
 
 This verifier accepts neither free pages nor other trees in the same file. It
 does not allocate from free pages, reclaim arbitrary chains or automatically integrate
