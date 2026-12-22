@@ -57,8 +57,9 @@ It is not a general allocator.
 Library 19 provides a validated fixed-root tree view over those staged pages.
 Library 20 defines checked overflow-page fragments; it is not yet connected to
 the tree or an allocator.
+Library 21 reads and validates bounded chains of those existing pages.
 
-**Not implemented:** overflow chains and large-value integration, a general transactional pager, complete database format, typed records, indexes, query
+**Not implemented:** overflow-chain allocation and large-value integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
 replacement of the current code database. The layout and algorithms below are
 proposals, not an established file-format specification.
@@ -132,10 +133,23 @@ reseals it. Input validation failures do not modify the page; discard it after
 any later unexpected failure. Validation checks the checksum, format, length
 and index representation, but cannot establish page ownership, bounds against
 an actual file, termination, or absence of cycles. Empty fragments are allowed.
-This codec does not allocate, traverse or journal chains, and existing maps
-still cannot store overflow values. The format is experimental and may change.
-Linux tests cover boundaries, slices, corruption and Windows cross-compilation;
-native Windows execution remains pending.
+This codec does not allocate or journal chains, and existing maps still cannot
+store overflow values. The format is experimental and may change.
+
+Source library 21 reads existing overflow chains through library 11's cache;
+build with the cache and library 20 manifests. Operation 1 takes a cache, first
+page index and 4096-byte work buffer, returning the total payload length.
+Operation 2 additionally takes a distinct destination and offset, validates
+the whole chain, then copies it and returns its length. A first index of zero
+represents an empty chain. Traversal checks each fragment, file bounds and a
+maximum of `page_count - 1` visits, rejecting cycles and malformed links.
+These checks do not prove exclusive page ownership. Both passes require the
+caller's continuous exclusive lock and no mutation of the file or cache.
+The work buffer may change on failure; a second-pass I/O or consistency error
+may also leave a partially modified destination. Chain allocation, editing,
+journaling and tree integration are not implemented. Linux tests cover
+boundaries, noncontiguous chains, cycles, corruption and Windows
+cross-compilation; native Windows execution remains pending.
 
 For durability, first prototype a rollback journal and single-writer locking;
 compare WAL later when concurrent readers justify its additional recovery and

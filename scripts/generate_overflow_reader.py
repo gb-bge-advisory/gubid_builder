@@ -1,0 +1,125 @@
+"""Generate bounded readers for provisional overflow-page chains."""
+
+from gubid.spec import NodeKind as K
+from scripts.generate_page_io import Graph, PAGE_SIZE, print_document
+
+
+def build():
+    g = Graph()
+    imports = {}
+    for library, operations in ((11, ((3, 3), (6, 1))), (20, ((2, 1), (3, 1), (4, 5)))):
+        for operation, count in operations:
+            function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
+            prototype, definitions = g.prototype(("int64",) * count, "int64")
+            g.edge(function, prototype, 1, 0)
+            g.imports.append({"local_node_id": function, "library_id": library,
+                              "external_id": operation, "source": 0, "bundle_version": None})
+            imports[(library, operation)] = function, definitions
+
+    def c(number):
+        return g.constant(number)
+
+    def v(variable):
+        return g.local_value(variable)
+
+    def a(args, position):
+        return g.argument_value(args[position])
+
+    def op(name, left, right):
+        return g.binary(name, left, right)
+
+    def eq(left, right):
+        return op("equal", left, right)
+
+    def le(left, right):
+        return eq(op("less", right, left), c(0))
+
+    def different(left, right):
+        return eq(eq(left, right), c(0))
+
+    def call(library, operation, *values):
+        function, definitions = imports[(library, operation)]
+        return g.call(function, definitions, values)
+
+    class Steps:
+        def __init__(self, block):
+            self.block, self.position = block, 0
+
+        def edge(self, expression):
+            g.edge(self.block, expression, 1, self.position)
+            self.position += 1
+
+        def declare(self, expression, intention):
+            result = g.declare(self.block, self.position, expression, intention)
+            self.position += 1
+            return result
+
+        def require(self, condition, state, exception):
+            valid, invalid = g.node(K.BLOCK), g.node(K.BLOCK)
+            g.edge(invalid, g.assign(state, g.fail(exception)), 1, 0)
+            self.edge(g.branch(condition, valid, invalid))
+
+        def loop(self, condition):
+            body = Steps(g.node(K.BLOCK))
+            self.edge(g.loop(condition, body.block))
+            return body
+
+    def size(block, args):
+        s = Steps(block)
+        pages = s.declare(call(11, 6, a(args, 0)), "Validate the cache and count physical pages.")
+        s.require(different(a(args, 0), a(args, 2)), pages, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 2)), c(PAGE_SIZE)), pages, "bounds_exception")
+        s.require(le(c(0), a(args, 1)), pages, "bounds_exception")
+        s.require(op("less", a(args, 1), v(pages)), pages, "bounds_exception")
+        current = s.declare(a(args, 1), "Follow the next page until zero.")
+        visited = s.declare(c(0), "Bound traversal by the non-header page count.")
+        total = s.declare(c(0), "Count payload bytes.")
+        loop = s.loop(op("less", c(0), v(current)))
+        loop.require(op("less", v(current), v(pages)), pages, "binary_format_exception")
+        loop.require(op("less", v(visited), op("subtract", v(pages), c(1))), pages, "binary_format_exception")
+        loop.edge(call(11, 3, a(args, 0), v(current), a(args, 2)))
+        length = loop.declare(call(20, 2, a(args, 2)), "Validate the fragment and count its payload.")
+        loop.edge(g.assign(total, op("add", v(total), v(length))))
+        loop.edge(g.assign(current, call(20, 3, a(args, 2))))
+        loop.edge(g.assign(visited, op("add", v(visited), c(1))))
+        return v(total), s.position
+
+    size_fn, size_args = g.function(1, ("int64",) * 3, "int64",
+                                    "Validate an overflow chain and return its total length.", size)
+
+    def read(block, args):
+        s = Steps(block)
+        total = s.declare(g.call(size_fn, size_args, (a(args, 0), a(args, 1), a(args, 2))),
+                          "Validate the complete chain before modifying the destination.")
+        s.require(different(a(args, 3), a(args, 0)), total, "bounds_exception")
+        s.require(different(a(args, 3), a(args, 2)), total, "bounds_exception")
+        destination_size = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the destination.")
+        s.require(le(c(0), a(args, 4)), total, "bounds_exception")
+        s.require(le(a(args, 4), v(destination_size)), total, "bounds_exception")
+        s.require(le(v(total), op("subtract", v(destination_size), a(args, 4))), total, "bounds_exception")
+        current = s.declare(a(args, 1), "Read the previously checked chain in order.")
+        offset = s.declare(a(args, 4), "Track the destination offset.")
+        pages = s.declare(call(11, 6, a(args, 0)), "Bound the copy pass as well.")
+        visited = s.declare(c(0), "Reject a changed or cyclic chain.")
+        loop = s.loop(op("less", c(0), v(current)))
+        loop.require(op("less", v(current), v(pages)), pages, "binary_format_exception")
+        loop.require(op("less", v(visited), op("subtract", v(pages), c(1))), pages, "binary_format_exception")
+        loop.edge(call(11, 3, a(args, 0), v(current), a(args, 2)))
+        length = loop.declare(call(20, 2, a(args, 2)), "Read this fragment's checked length.")
+        loop.require(le(v(length), op("subtract", v(total), op("subtract", v(offset), a(args, 4)))),
+                     pages, "binary_format_exception")
+        loop.edge(call(20, 4, a(args, 2), c(0), a(args, 3), v(offset), v(length)))
+        loop.edge(g.assign(offset, op("add", v(offset), v(length))))
+        loop.edge(g.assign(current, call(20, 3, a(args, 2))))
+        loop.edge(g.assign(visited, op("add", v(visited), c(1))))
+        s.require(eq(op("subtract", v(offset), a(args, 4)), v(total)), pages, "binary_format_exception")
+        return v(total), s.position
+
+    g.function(2, ("int64",) * 5, "int64", "Copy a complete checked overflow chain.", read)
+    document = g.document()
+    document["metadata"][0]["library_id"] = 21
+    return document
+
+
+if __name__ == "__main__":
+    print_document(build())
