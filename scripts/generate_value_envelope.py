@@ -19,7 +19,8 @@ def build():
                       "external_id": 15, "source": 1, "bundle_version": 7})
     g.native[(6, 15)] = function, definitions
     imports = {}
-    for library, operations in ((9, ((14, 2), (15, 3))), (18, ((9, 1),)), (21, ((1, 3), (4, 3)))):
+    for library, operations in ((9, ((14, 2), (15, 3))), (18, ((9, 1),)),
+                                (21, ((1, 3), (3, 4), (4, 3), (6, 4), (7, 6)))):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
             prototype, definitions = g.prototype(("int64",) * count, "int64")
@@ -189,6 +190,31 @@ def build():
                lambda block, args: check_external(block, args, False))
     g.function(8, ("int64",) * 3, "int64", "Validate an external value through a write set.",
                lambda block, args: check_external(block, args, True))
+
+    def claim_external(block, args, mode):
+        s = Steps(block)
+        kind = s.declare(g.call(valid_fn, valid_args, (a(args, 0),)), "Validate an external reference.")
+        s.require(eq(v(kind), c(1)), kind, "bounds_exception")
+        for index in ((1, 2, 3) if mode != "growth" else (1, 3, 4, 5)):
+            s.require(different(a(args, 0), a(args, index)), kind, "bounds_exception")
+        if mode != "cache":
+            s.require(different(a(args, 0), call(18, 9, a(args, 1))), kind, "bounds_exception")
+        if mode == "growth":
+            values = (a(args, 1), a(args, 2), a(args, 3), field(a(args, 0), 24), a(args, 4), a(args, 5))
+            operation = 7
+        else:
+            values = (a(args, 1), field(a(args, 0), 24), a(args, 2), a(args, 3))
+            operation = 3 if mode == "cache" else 6
+        actual = s.declare(call(21, operation, *values), "Claim the referenced chain.")
+        s.require(eq(v(actual), field(a(args, 0), 16)), kind, "binary_format_exception")
+        return v(actual), s.position
+
+    g.function(9, ("int64",) * 4, "int64", "Validate and claim an external value through a cache.",
+               lambda block, args: claim_external(block, args, "cache"))
+    g.function(10, ("int64",) * 4, "int64", "Validate and claim an external value through a write set.",
+               lambda block, args: claim_external(block, args, "staged"))
+    g.function(11, ("int64",) * 6, "int64", "Validate and claim an external value in proposed growth.",
+               lambda block, args: claim_external(block, args, "growth"))
     document = g.document()
     document["metadata"][0]["library_id"] = 23
     return document

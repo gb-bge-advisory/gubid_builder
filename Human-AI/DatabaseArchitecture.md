@@ -192,10 +192,12 @@ encodes an inline source slice into an exactly sized destination; operation 2
 encodes a reference into a 32-byte destination. Operations 3–5 validate and
 return kind, length and first page; operation 6 copies an inline slice.
 Operations 7 and 8 validate a reference and its declared length against a
-chain read through a cache or write set, respectively. All relevant buffers
-must be distinct. Input errors are checked before encoding; discard output on
-later errors. These checks do not prove exclusive page ownership; use library
-21's claim operations and account for all pages separately.
+chain read through a cache or write set, respectively. Operations 9–11 also
+claim the referenced pages in an ownership buffer, through a cache, write set
+or proposed growth images. The ownership buffer can be partially modified on
+failure, including a declared-length mismatch. All relevant buffers must be
+distinct. Input errors are checked before encoding; discard output on later
+errors. Callers must still account for every other page.
 
 The envelope can be stored in a library 13 map, but existing map and tree
 operations do not automatically encode, interpret or enforce it. Existing raw

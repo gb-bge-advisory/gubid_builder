@@ -83,8 +83,9 @@
   write set, checks shared ownership and validates proposed appended images; library 22
   plans contiguous appended chains for journaled growth. General allocation
   and large-value tree integration remain open.
-- Experimental source library 23 encodes tagged inline or referenced values and
-  validates references against checked chains; map/tree automation remains open.
+- Experimental source library 23 encodes tagged inline or referenced values,
+  validates chain lengths and can claim overflow ownership; map/tree automation
+  remains open.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.
