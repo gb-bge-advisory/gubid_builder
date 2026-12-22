@@ -91,8 +91,8 @@
   validated journaled growth/shrink, value reads, fixed-leaf inline puts/deletes and
   append-only overflow inserts, plus staged deletion or inline replacement of
   contiguous-tail overflow values, equal-length chain overwrites and bounded
-  replacements using existing chain pages.
-  General allocation, splitting, arbitrary reclamation
+  replacements using existing chain pages, and explicit-pivot inline leaf
+  splits. General allocation, automatic splitting, arbitrary reclamation
   and general overflow-value replacement remain open.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;

@@ -23,8 +23,8 @@ def build():
     imports = {}
     for library, operations in (
         (9, ((11, 1), (12, 1), (14, 2), (15, 3))), (11, ((6, 1), (9, 1))),
-        (13, ((1, 1), (2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2))),
-        (14, ((2, 1), (3, 2))), (18, ((3, 1), (4, 3), (5, 3), (8, 1), (9, 1), (12, 3), (13, 4))),
+        (13, ((1, 1), (2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2), (11, 4))),
+        (14, ((2, 1), (3, 2), (6, 4))), (18, ((3, 1), (4, 3), (5, 3), (8, 1), (9, 1), (12, 3), (13, 4))),
         (20, ((1, 5), (2, 1), (3, 1))), (21, ((5, 5),)), (22, ((2, 5),)),
         (23, ((1, 4), (2, 3), (3, 1), (4, 1), (5, 1), (6, 5), (10, 4), (11, 6))),
     ):
@@ -604,6 +604,68 @@ def build():
     g.function(15, ("int64",) * 9, "int64",
                "Atomically stage an overflow replacement using its existing pages.",
                lambda block, args: overwrite_overflow(block, args, True))
+
+    def split_inline(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Keep split inputs and outputs isolated.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
+        handles = (a(args, 0), v(cache), a(args, 2), *(a(args, index) for index in range(6, 14)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        for index in (6, 7, 8, 10, 11, 12):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(6, 10)))))
+        pages = s.declare(call(11, 6, v(cache)), "Append the right leaf.")
+        s.require(op("less", v(pages), c(MAX_PAGES)), state, "bounds_exception")
+        child = s.declare(call(14, 3, a(args, 6), a(args, 1)), "Locate the selected leaf.")
+        leaf_staged = s.declare(call(18, 4, a(args, 0), v(child), a(args, 7)), "Read the selected leaf.")
+        root_staged = s.declare(call(18, 4, a(args, 0), c(1), a(args, 6)), "Read the root.")
+        total = s.declare(call(18, 3, a(args, 0)), "Count the resulting staged pages.")
+        no_leaf, _ = s.branch(eq(v(leaf_staged), c(0)))
+        no_leaf.edge(g.assign(total, op("add", v(total), c(1))))
+        no_root, _ = s.branch(eq(v(root_staged), c(0)))
+        no_root.edge(g.assign(total, op("add", v(total), c(1))))
+        s.require(le(v(total), call(18, 8, a(args, 0))), state, "bounds_exception")
+        s.require(op("less", v(total), c(MAX_ENTRIES)), state, "bounds_exception")
+        reject_overflow_replacement(s, a(args, 7), a(args, 1), state)
+        s.edge(call(23, 1, a(args, 2), a(args, 3), a(args, 4), a(args, 13)))
+        route_count = s.declare(call(14, 2, a(args, 6)), "Find the routed root entry.")
+        route = s.declare(c(0), "Scan the root entries.")
+        found = s.declare(c(-1), "Record the routed root entry.")
+        scan = s.loop(op("less", v(route), v(route_count)))
+        match, _ = scan.branch(eq(call(9, 14, a(args, 6), op("add", entry(v(route)), c(8))), v(child)))
+        match.edge(g.assign(found, v(route)))
+        scan.edge(g.assign(route, op("add", v(route), c(1))))
+        s.require(le(c(0), v(found)), state, "binary_format_exception")
+        s.edge(call(13, 6, a(args, 7), a(args, 1)))
+        s.edge(call(13, 8, a(args, 7), a(args, 12)))
+        s.edge(call(13, 11, a(args, 7), a(args, 10), a(args, 11), a(args, 5)))
+        encoded_size = s.declare(g.native_call(6, 11, a(args, 13)), "Measure the encoded value.")
+        left, right = s.branch(le(a(args, 1), a(args, 5)))
+        left.edge(call(13, 5, a(args, 10), a(args, 1), a(args, 13), c(0), v(encoded_size), a(args, 12)))
+        right.edge(call(13, 5, a(args, 11), a(args, 1), a(args, 13), c(0), v(encoded_size), a(args, 12)))
+        s.edge(call(14, 6, a(args, 6), v(found), a(args, 5), v(pages)))
+        indexes = s.declare(c(0), "Track ordered batch indexes.")
+        images = s.declare(c(0), "Track staged split images.")
+        apply, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        apply.edge(g.assign(indexes, g.native_call(6, 10, c(16))))
+        apply.edge(g.assign(images, g.native_call(6, 10, c(2 * PAGE_SIZE))))
+        apply.edge(call(9, 15, v(indexes), c(0), c(1)))
+        apply.edge(call(9, 15, v(indexes), c(8), v(child)))
+        apply.edge(g.native_call(6, 15, a(args, 6), c(0), v(images), c(0), c(PAGE_SIZE)))
+        apply.edge(g.native_call(6, 15, a(args, 10), c(0), v(images), c(PAGE_SIZE), c(PAGE_SIZE)))
+        apply.edge(call(18, 12, a(args, 0), v(indexes), v(images)))
+        for buffer in (images, indexes):
+            allocated, _ = cleanup.branch(op("less", c(0), v(buffer)))
+            allocated.edge(g.native_call(6, 17, v(buffer)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (apply.block, cleanup.block)))
+        return v(pages), s.position
+
+    g.function(16, ("int64",) * 14, "int64",
+               "Stage an inline put and split a tagged leaf using a caller-supplied pivot.", split_inline)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

@@ -77,7 +77,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 16)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 17)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -652,6 +652,67 @@ class ValueTreeTests(unittest.TestCase):
             self.assertEqual(self.contents(destination, 2 * CAPACITY), data)
             self.assertEqual(self.call(24, 6, write_set, 1, root, leaf, overflow, ownership), (0, 3))
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_split_inline_value_preserving_overflow_and_commit_growth(self):
+        database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree-split-inline")
+        root, leaf, overflow, ownership, left, right, encoded = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(5),
+            self.buffer(), self.buffer(), self.buffer(HEADER + 1))
+        self.write(source, b"z")
+        arguments = (source, 0, 1, 1, root, leaf, overflow, ownership, left, right, scratch, encoded)
+        self.assertEqual(self.call(24, 16, write_set, 2, *arguments)[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 0))
+        self.assertEqual(self.call(24, 16, write_set, 3, source, 0, 1, 0,
+                                   root, leaf, overflow, ownership, left, right, scratch, encoded)[0], 18)
+        self.assertEqual(self.call(18, 3, write_set), (0, 0))
+        self.assertEqual(self.call(24, 16, write_set, 3, *arguments), (0, 5))
+        self.assertEqual(self.call(18, 3, write_set), (0, 2))
+        indexes, replacements, new_ownership = self.buffer(24), self.buffer(4 * PAGE_SIZE), self.buffer(6)
+        self.write(replacements, header(123, 6))
+        self.write(replacements, self.contents(right), 3 * PAGE_SIZE)
+        self.assertEqual(self.call(24, 2, write_set, 6, replacements, root, leaf, overflow, new_ownership), (0, 3))
+        journal = self.open_journal("value-tree-split-inline-temp")
+        commit = self.loaded[24].gubid_lib_24_fn_3
+        commit.argtypes = [ctypes.c_int64] * 11 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        error = commit(write_set, journal, 2409, scratch, indexes, replacements, 6, root, leaf, overflow,
+                       new_ownership, value(str(self.root).encode()), value(b"value-tree-split-inline"),
+                       value(b"value-tree-split-inline-temp"), value(b"value-tree-split-inline-journal"),
+                       ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if not error:
+            _, write_set = self.call(18, 1, cache, 1)
+            destination = self.buffer(CAPACITY + 64)
+            for key, expected in ((1, b"one"), (2, b"a" * CAPACITY + b"b" * 64), (3, b"z")):
+                self.assertEqual(self.call(24, 7, write_set, key, root, leaf, overflow, new_ownership,
+                                           destination, 0), (0, len(expected)))
+                self.assertEqual(self.contents(destination, len(expected)), expected)
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_split_full_tagged_leaf(self):
+        database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree-full-split")
+        root, leaf, overflow, ownership, left, right, encoded = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(5),
+            self.buffer(), self.buffer(), self.buffer(HEADER + 400))
+        self.write(source, b"v" * 400)
+        for key in range(3, 11):
+            self.assertEqual(self.call(24, 4, write_set, key, source, 0, 400, root, leaf,
+                                       overflow, ownership, scratch, encoded), (0, 2))
+        self.assertEqual(self.call(24, 4, write_set, 11, source, 0, 400, root, leaf,
+                                   overflow, ownership, scratch, encoded)[0], 16)
+        self.assertEqual(self.call(24, 16, write_set, 11, source, 0, 400, 5,
+                                   root, leaf, overflow, ownership, left, right, scratch, encoded), (0, 5))
+        replacements, new_ownership = self.buffer(4 * PAGE_SIZE), self.buffer(6)
+        self.write(replacements, header(123, 6))
+        self.write(replacements, self.contents(right), 3 * PAGE_SIZE)
+        self.assertEqual(self.call(24, 2, write_set, 6, replacements, root, leaf, overflow, new_ownership),
+                         (0, 11))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")

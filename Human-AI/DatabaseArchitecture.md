@@ -286,9 +286,20 @@ across the chain, retains all pages (including empty fragments), and stages the
 updated leaf and chain together. The write-set capacity must accommodate the
 leaf and every chain page. Failures leave the write set unchanged; commit with
 operation 5. This does not allocate or reclaim pages.
+Operation 16 stages an inline put and a leaf split using a caller-supplied
+pivot. Its arguments are write set, key, source, offset, length, pivot, root,
+leaf, overflow, ownership, left-leaf output, right-leaf output, scratch page
+and exact inline-envelope buffer. All handles must be distinct. It returns the
+new right leaf's page ID, equal to the original page count. The caller copies
+the right-leaf output after the header and staged-page images in a
+growth-replacement buffer, then validates and commits with operations 2 and 3.
+It refuses overflow replacement and leaves the write set unchanged on
+failure. Work and output buffers may change; after staging, ordinary verification
+cannot succeed until the growth commit. Choosing a pivot and ensuring both
+leaves fit remain the caller's responsibility.
 
 This verifier accepts neither free pages nor other trees in the same file. It
-does not allocate from free pages, split, reclaim arbitrary chains or automatically integrate
+does not allocate from free pages, automatically select splits, reclaim arbitrary chains or automatically integrate
 with library 19. Raw legacy map values fail envelope validation. It does not
 by itself prove durability or establish safe concurrent access. Linux tests
 cover inline edits, staged overflow, appended leaves and overflow, journaled growth, range
