@@ -83,7 +83,7 @@
     {"id": "overflow-reader", "label": "Bounded checked overflow-chain reader", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-overflow-pages"},
     {"id": "overflow-writer", "label": "Contiguous overflow-chain planner", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-overflow-pages"},
     {"id": "value-envelope", "label": "Tagged inline and overflow value envelopes", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-overflow-pages"},
-    {"id": "value-tree", "label": "Fixed-root tagged-value tree with single-bitmap edits, overflow reuse, automatic splits and explicit merges", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-overflow-pages"},
+    {"id": "value-tree", "label": "Fixed-root tagged-value tree with single-bitmap edits, overflow reuse and automatic splits and merges", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-overflow-pages"},
     {"id": "journal-replay", "label": "Experimental fixed-page and resize commits with open-lock recovery", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-journal-preparation-validation-and-limited-replay"},
     {"id": "graph-edit", "label": "Atomic ID-based graph editing and call-argument inspection", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"}
   ],

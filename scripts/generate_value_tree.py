@@ -1709,8 +1709,9 @@ def build():
     bitmap_put_fn, bitmap_put_args = g.function(
         35, ("int64",) * 13, "int64", "Stage an inline value in a bitmap-backed tagged tree.",
         lambda block, args: put_inline(block, args, bitmap=True))
-    g.function(36, ("int64",) * 8, "int64", "Stage an inline deletion in a bitmap-backed tagged tree.",
-               lambda block, args: delete_inline(block, args, bitmap=True))
+    bitmap_delete_fn, bitmap_delete_args = g.function(
+        36, ("int64",) * 8, "int64", "Stage an inline deletion in a bitmap-backed tagged tree.",
+        lambda block, args: delete_inline(block, args, bitmap=True))
     g.function(37, ("int64",) * 8, "int64", "Find the least greater key in a bitmap-backed tagged tree.",
                lambda block, args: bound(block, args, 7, bitmap=True))
     g.function(38, ("int64",) * 8, "int64", "Find the floor key in a bitmap-backed tagged tree.",
@@ -2014,6 +2015,85 @@ def build():
     bitmap_merge_fn, bitmap_merge_args = g.function(
         49, ("int64",) * 10, "int64", "Merge adjacent bitmap-backed leaves and release the right page.",
         merge_bitmap_leaves)
+
+    def automatic_bitmap_delete(block, args):
+        s = Steps(block)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        state = s.declare(c(0), "Keep deletion and merge buffers isolated.")
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in range(2, 8)), a(args, 9))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        for index in (2, 3, 4, 5, 7, 9):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.edge(g.call(bitmap_verify_fn, bitmap_verify_args,
+                      (a(args, 0), a(args, 2), a(args, 3), a(args, 5), a(args, 6), a(args, 8), a(args, 9))))
+        child = s.declare(call(14, 3, a(args, 2), a(args, 1)), "Locate the target leaf.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 3)))
+        found = s.declare(call(13, 2, a(args, 3), a(args, 1)), "Find the key.")
+        result = s.declare(c(0), "Return zero when absent.")
+        present, _ = s.branch(le(c(0), v(found)))
+        reject_overflow_replacement(present, a(args, 3), a(args, 1), state)
+        base = present.declare(call(9, 14, a(args, 9), c(8)), "Read the bitmap range start.")
+        bitmap_count = present.declare(call(9, 14, a(args, 9), c(16)), "Read the bitmap range length.")
+        count = present.declare(call(14, 2, a(args, 2)), "Count routes.")
+        cursor = present.declare(c(0), "Find the target route.")
+        selected = present.declare(c(-1), "Record the target route.")
+        scan = present.loop(op("less", v(cursor), v(count)))
+        match, _ = scan.branch(eq(call(9, 14, a(args, 2), op("add", entry(v(cursor)), c(8))), v(child)))
+        match.edge(g.assign(selected, v(cursor)))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        present.require(le(c(0), v(selected)), state, "binary_format_exception")
+        candidate = present.declare(c(0), "Prefer the right neighbor, then the left.")
+        has_right, _ = present.branch(op("less", op("add", v(selected), c(1)), v(count)))
+        right_id = has_right.declare(call(9, 14, a(args, 2),
+                                           op("add", entry(op("add", v(selected), c(1))), c(8))),
+                                     "Read the right leaf.")
+        right_above, _ = has_right.branch(le(v(base), v(right_id)))
+        right_managed, _ = right_above.branch(op("less", op("subtract", v(right_id), v(base)), v(bitmap_count)))
+        right_fits = right_managed.declare(g.call(fits_merge_fn, fits_merge_args,
+                                                   (a(args, 0), a(args, 1), a(args, 1),
+                                                    a(args, 2), a(args, 3), a(args, 4))),
+                                           "Check a fitting right merge.")
+        choose_right, _ = right_managed.branch(eq(v(right_fits), c(1)))
+        choose_right.edge(g.assign(candidate, a(args, 1)))
+        need_left, _ = present.branch(eq(v(candidate), c(0)))
+        has_left, _ = need_left.branch(op("less", c(0), v(selected)))
+        target_above, _ = has_left.branch(le(v(base), v(child)))
+        target_managed, _ = target_above.branch(op("less", op("subtract", v(child), v(base)), v(bitmap_count)))
+        left_key = target_managed.declare(call(9, 14, a(args, 2), entry(op("subtract", v(selected), c(1)))),
+                                          "Route to the left neighbor.")
+        left_fits = target_managed.declare(g.call(fits_merge_fn, fits_merge_args,
+                                                   (a(args, 0), v(left_key), a(args, 1),
+                                                    a(args, 2), a(args, 3), a(args, 4))),
+                                           "Check a fitting left merge.")
+        choose_left, _ = target_managed.branch(eq(v(left_fits), c(1)))
+        choose_left.edge(g.assign(candidate, v(left_key)))
+        merge, inline = present.branch(op("less", c(0), v(candidate)))
+        size = merge.declare(g.native_call(6, 11, a(args, 0)), "Measure the write set.")
+        backup = merge.declare(g.native_call(6, 10, v(size)), "Allocate a private working copy.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(size)))
+        body.edge(g.call(bitmap_delete_fn, bitmap_delete_args,
+                         (v(backup), a(args, 1), a(args, 2), a(args, 3), a(args, 5), a(args, 6),
+                          a(args, 8), a(args, 9))))
+        body.edge(g.call(bitmap_merge_fn, bitmap_merge_args,
+                         (v(backup), v(candidate), *(a(args, i) for i in range(2, 10)))))
+        body.edge(g.native_call(6, 15, v(backup), c(0), a(args, 0), c(0), v(size)))
+        body.edge(g.assign(result, c(2)))
+        cleanup.edge(g.native_call(6, 17, v(backup)))
+        merge.edge(g.call(BUILTINS["scoped_cleanup"],
+                          (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                          (body.block, cleanup.block)))
+        inline.edge(g.call(bitmap_delete_fn, bitmap_delete_args,
+                           (a(args, 0), a(args, 1), a(args, 2), a(args, 3), a(args, 5), a(args, 6),
+                            a(args, 8), a(args, 9))))
+        inline.edge(g.assign(result, c(1)))
+        return v(result), s.position
+
+    g.function(50, ("int64",) * 10, "int64",
+               "Delete an inline value and automatically merge a fitting bitmap-backed neighbor.",
+               automatic_bitmap_delete)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

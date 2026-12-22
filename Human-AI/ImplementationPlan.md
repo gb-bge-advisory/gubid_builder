@@ -107,8 +107,9 @@
   bitmap can be reclaimed on deletion or inline replacement, including reuse
   in the same transaction, including overflow-to-overflow replacement.
   Inline puts can automatically split by reusing a free leaf page, and
-  adjacent leaves can be explicitly merged and the right page reclaimed.
-  Automatic merging and resizing remain open for bitmap-backed trees.
+  adjacent leaves can be merged and reclaimed, including automatic
+  fitting-neighbor selection after inline deletion. Resizing remains open
+  for bitmap-backed trees.
   General allocation, scalable reclamation
   and general overflow-value replacement remain open.
 - Experimental source library 25 implements validated single-page allocation
