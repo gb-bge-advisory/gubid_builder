@@ -210,7 +210,8 @@ inline replacement; operation 44 supports multiple free pages. Operations 42
 and 43 reclaim bitmap-owned overflow chains when deleting or replacing inline.
 Operation 45 atomically replaces an overflow chain using reclaimed and free
 pages. Operations 46–48 select an inline split pivot, reuse a leaf page and
-automatically choose between in-place insertion and splitting. Merging and
+automatically choose between in-place insertion and splitting. Operation 49
+merges adjacent leaves and reclaims the right page; automatic merging and
 resizing remain unsupported.
 Library 25 provides a standalone checked allocation bitmap, initially all
 allocated. It is not a transactional allocator and does not verify ownership,

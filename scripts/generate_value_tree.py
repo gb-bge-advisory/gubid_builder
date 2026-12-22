@@ -1964,6 +1964,56 @@ def build():
     g.function(48, ("int64",) * 18, "int64",
                "Stage an inline put or automatically split using a free bitmap page.",
                lambda block, args: automatic_put(block, args, bitmap=True))
+
+    def merge_bitmap_leaves(block, args):
+        s = Steps(block)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        state = s.declare(c(0), "Keep all merge buffers isolated.")
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in range(2, 8)), a(args, 9))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        for index in (2, 3, 4, 5, 7, 9):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.edge(g.call(bitmap_verify_fn, bitmap_verify_args,
+                      (a(args, 0), a(args, 2), a(args, 3), a(args, 5), a(args, 6), a(args, 8), a(args, 9))))
+        child = s.declare(call(14, 3, a(args, 2), a(args, 1)), "Locate the left route.")
+        count = s.declare(call(14, 2, a(args, 2)), "Count routes.")
+        route = s.declare(c(0), "Find the selected route.")
+        selected = s.declare(c(-1), "Record the selected route.")
+        scan = s.loop(op("less", v(route), v(count)))
+        match, _ = scan.branch(eq(call(9, 14, a(args, 2), op("add", entry(v(route)), c(8))), v(child)))
+        match.edge(g.assign(selected, v(route)))
+        scan.edge(g.assign(route, op("add", v(route), c(1))))
+        s.require(le(c(0), v(selected)), state, "binary_format_exception")
+        s.require(op("less", op("add", v(selected), c(1)), v(count)), state, "bounds_exception")
+        right_id = s.declare(call(9, 14, a(args, 2),
+                                  op("add", entry(op("add", v(selected), c(1))), c(8))),
+                             "Read the adjacent right leaf ID.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 3)))
+        s.edge(call(18, 4, a(args, 0), v(right_id), a(args, 4)))
+        s.edge(call(13, 12, a(args, 3), a(args, 4), a(args, 7)))
+        s.require(eq(call(14, 7, a(args, 2), v(selected)), v(right_id)), state, "binary_format_exception")
+        size = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the write set.")
+        backup = s.declare(g.native_call(6, 10, v(size)), "Allocate a private working copy.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(size)))
+        body.edge(call(18, 6, v(backup), v(right_id)))
+        body.edge(call(26, 2, v(backup), a(args, 8), v(right_id), a(args, 9)))
+        body.edge(call(18, 5, v(backup), c(1), a(args, 2)))
+        body.edge(call(18, 5, v(backup), v(child), a(args, 7)))
+        body.edge(g.call(bitmap_verify_fn, bitmap_verify_args,
+                         (v(backup), a(args, 2), a(args, 3), a(args, 5), a(args, 6), a(args, 8), a(args, 9))))
+        body.edge(g.native_call(6, 15, v(backup), c(0), a(args, 0), c(0), v(size)))
+        cleanup.edge(g.native_call(6, 17, v(backup)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(right_id), s.position
+
+    bitmap_merge_fn, bitmap_merge_args = g.function(
+        49, ("int64",) * 10, "int64", "Merge adjacent bitmap-backed leaves and release the right page.",
+        merge_bitmap_leaves)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document
