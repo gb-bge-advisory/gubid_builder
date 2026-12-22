@@ -282,17 +282,23 @@ def build():
                             (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
                             (body.block, cleanup.block)))
 
-    def put_inline(block, args):
+    def put_inline(block, args, bitmap=False):
         s = Steps(block)
         cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
         state = s.declare(c(0), "Keep source and work buffers isolated.")
         handles = (a(args, 0), v(cache), a(args, 2), *(a(args, index) for index in range(5, 11)))
+        if bitmap:
+            handles += (a(args, 12),)
         for position, first in enumerate(handles):
             for second in handles[position + 1:]:
                 s.require(different(first, second), state, "bounds_exception")
         for index in (5, 6, 7, 9):
             s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
-        s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(5, 9)))))
+        if bitmap:
+            s.edge(g.call(bitmap_verify_fn, bitmap_verify_args,
+                          (a(args, 0), *(a(args, index) for index in range(5, 9)), a(args, 11), a(args, 12))))
+        else:
+            s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(5, 9)))))
         child = s.declare(call(14, 3, a(args, 5), a(args, 1)), "Locate the target leaf.")
         s.edge(call(18, 4, a(args, 0), v(child), a(args, 6)))
         reject_overflow_replacement(s, a(args, 6), a(args, 1), state)
@@ -322,14 +328,23 @@ def build():
     g.function(5, ("int64",) * 10 + ("text",) * 4, "int64",
                "Validate and commit a fixed-size tree with overflow values.", commit_fixed)
 
-    def get_value(block, args, copy):
+    def get_value(block, args, copy, bitmap=False):
         s = Steps(block)
         if copy:
             cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
             state = s.declare(c(0), "Keep the destination isolated from all borrowed buffers.")
-            for other in (a(args, 0), v(cache), *(a(args, index) for index in range(2, 6))):
+            others = (a(args, 0), v(cache), *(a(args, index) for index in range(2, 6)))
+            if bitmap:
+                others += (a(args, 9),)
+            for other in others:
                 s.require(different(a(args, 6), other), state, "bounds_exception")
-        s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(2, 6)))))
+        if bitmap:
+            first = 8 if copy else 6
+            s.edge(g.call(bitmap_verify_fn, bitmap_verify_args,
+                          (a(args, 0), *(a(args, index) for index in range(2, 6)),
+                           a(args, first), a(args, first + 1))))
+        else:
+            s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(2, 6)))))
         child = s.declare(call(14, 3, a(args, 2), a(args, 1)), "Locate the target leaf.")
         s.edge(call(18, 4, a(args, 0), v(child), a(args, 3)))
         envelope_size = s.declare(call(13, 3, a(args, 3), a(args, 1)), "Measure the stored envelope.")
@@ -386,10 +401,14 @@ def build():
                                             "Stage an overflow reference and plan its contiguous appended pages.",
                                             put_overflow)
 
-    def delete_inline(block, args):
+    def delete_inline(block, args, bitmap=False):
         s = Steps(block)
         state = s.declare(c(0), "Reject deletion that would orphan an overflow chain.")
-        s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(2, 6)))))
+        if bitmap:
+            s.edge(g.call(bitmap_verify_fn, bitmap_verify_args,
+                          (a(args, 0), *(a(args, index) for index in range(2, 6)), a(args, 6), a(args, 7))))
+        else:
+            s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(2, 6)))))
         child = s.declare(call(14, 3, a(args, 2), a(args, 1)), "Locate the target leaf.")
         s.edge(call(18, 4, a(args, 0), v(child), a(args, 3)))
         reject_overflow_replacement(s, a(args, 3), a(args, 1), state)
@@ -1608,10 +1627,14 @@ def build():
     g.function(30, ("int64",) * 12, "int64",
                "Stage growth of an overflow value using existing and appended fragments.", grow_overflow_value)
 
-    def bound(block, args, operation):
+    def bound(block, args, operation, bitmap=False):
         s = Steps(block)
-        state = s.declare(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, i) for i in range(2, 6)))),
-                          "Validate all tagged values and page ownership before scanning.")
+        if bitmap:
+            verification = g.call(bitmap_verify_fn, bitmap_verify_args,
+                                  (a(args, 0), *(a(args, i) for i in range(2, 6)), a(args, 6), a(args, 7)))
+        else:
+            verification = g.call(verify_fn, verify_args, (a(args, 0), *(a(args, i) for i in range(2, 6))))
+        state = s.declare(verification, "Validate all tagged values and page ownership before scanning.")
         s.require(le(c(0), a(args, 1)), state, "numeric_range_exception")
         count = s.declare(call(14, 2, a(args, 2)), "Count the validated routes.")
         cursor = s.declare(c(0), "Scan every leaf.")
@@ -1654,6 +1677,18 @@ def build():
 
     g.function(34, ("int64",) * 12 + ("text",) * 4, "int64",
                "Validate and commit a fixed-size tagged tree with one allocation bitmap.", commit_bitmap)
+    g.function(35, ("int64",) * 13, "int64", "Stage an inline value in a bitmap-backed tagged tree.",
+               lambda block, args: put_inline(block, args, bitmap=True))
+    g.function(36, ("int64",) * 8, "int64", "Stage an inline deletion in a bitmap-backed tagged tree.",
+               lambda block, args: delete_inline(block, args, bitmap=True))
+    g.function(37, ("int64",) * 8, "int64", "Find the least greater key in a bitmap-backed tagged tree.",
+               lambda block, args: bound(block, args, 7, bitmap=True))
+    g.function(38, ("int64",) * 8, "int64", "Find the floor key in a bitmap-backed tagged tree.",
+               lambda block, args: bound(block, args, 9, bitmap=True))
+    g.function(39, ("int64",) * 8, "int64", "Measure a value in a bitmap-backed tagged tree.",
+               lambda block, args: get_value(block, args, False, bitmap=True))
+    g.function(40, ("int64",) * 10, "int64", "Read a value in a bitmap-backed tagged tree.",
+               lambda block, args: get_value(block, args, True, bitmap=True))
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

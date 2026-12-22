@@ -162,8 +162,9 @@ staged page images. The caller must stage those changes and commit the entire
 write set together; directly committing an inconsistent batch can corrupt
 data. Library 26 does not establish a general allocator, concurrency control,
 multi-bitmap ownership validation, or compatibility with library 24's
-ordinary editing operations. Library 24 operations 33 and 34 can separately
-validate and commit a fixed-size tree with one bitmap.
+ordinary allocation and resize operations. Library 24 has separate
+validation, commit, inline-edit and read operations for a fixed-size tree
+with one bitmap.
 
 ## Experimental overflow pages
 
@@ -468,6 +469,13 @@ arguments. It validates using operation 33 immediately before a fixed-size
 journal commit. Caller-staged reference, bitmap and page-image changes must
 all be present in the same write set. Neither operation handles growth,
 shrinkage, multiple bitmaps, or another tree.
+Operations 35 and 36 are bitmap-aware counterparts to inline put and delete
+(operations 4 and 9); operations 37–40 are bitmap-aware next, floor, size
+and read (operations 31, 32, 6 and 7). They append the bitmap page ID and
+distinct bitmap work buffer to the corresponding original arguments.
+They validate before acting, include staged changes, and do not allocate or
+release pages. Overflow replacement, splitting, merging and resize operations
+remain restricted to the original no-bitmap layout.
 
 The original verifier and editing operations accept neither free pages nor other trees in the same file. They
 does not allocate from free pages, efficiently reclaim arbitrary chains or automatically integrate

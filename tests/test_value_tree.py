@@ -83,7 +83,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 35)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 41)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -1490,6 +1490,24 @@ class ValueTreeTests(unittest.TestCase):
         self.assertEqual(self.call(24, 33, *args), (0, 2))
         self.assertEqual(self.contents(ownership, 6), b"\x01" * 6)
         self.assertNotEqual(self.call(24, 33, write_set, root, leaf, overflow, ownership, 3, root)[0], 0)
+        destination = self.buffer(1)
+        self.assertEqual(self.call(24, 35, write_set, 3, source, 0, 1, root, leaf, overflow, ownership,
+                                   scratch, inline, 3, work), (0, 2))
+        self.assertEqual(self.call(24, 35, write_set, 2, source, 0, 1, root, leaf, overflow, ownership,
+                                   scratch, inline, 3, work)[0], 16)
+        self.assertEqual(self.call(24, 35, write_set, 4, source, 0, 1, root, leaf, overflow, ownership,
+                                   scratch, inline, 3, source)[0], 16)
+        self.assertEqual(self.call(24, 39, write_set, 3, root, leaf, overflow, ownership, 3, work), (0, 1))
+        self.assertEqual(self.call(24, 40, write_set, 2, root, leaf, overflow, ownership, destination, 0, 3, work),
+                         (0, 1))
+        self.assertEqual(self.contents(destination, 1), b"x")
+        self.assertEqual(self.call(24, 40, write_set, 3, root, leaf, overflow, ownership, work, 0, 3, work)[0], 16)
+        self.assertEqual(self.call(24, 37, write_set, 1, root, leaf, overflow, ownership, 3, work), (0, 2))
+        self.assertEqual(self.call(24, 38, write_set, 3, root, leaf, overflow, ownership, 3, work), (0, 3))
+        self.assertEqual(self.call(24, 36, write_set, 2, root, leaf, overflow, ownership, 3, work)[0], 16)
+        self.assertEqual(self.call(24, 36, write_set, 3, root, leaf, overflow, ownership, 3, work), (0, 2))
+        self.assertEqual(self.call(24, 37, write_set, 2, root, leaf, overflow, ownership, 3, work), (0, 0))
+        self.assertEqual(self.call(18, 6, write_set, 2), (0, 1))
         for page_id in (2, 3, 5):
             self.assertEqual(self.call(18, 4, write_set, 3, bitmap), (0, 0))
             self.assertEqual(self.call(25, 4, bitmap, page_id), (0, 0))
