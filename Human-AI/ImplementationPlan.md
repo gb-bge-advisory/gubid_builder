@@ -100,13 +100,16 @@
   bounded whole-file compaction, with inline replacement also supported;
   neither is a free-list allocator. Existing overflow chains can also grow
   by rewriting their pages and appending contiguous fragments. Ordered
-  next/floor lookups validate the tree and scan all staged leaves.
+  next/floor lookups validate the tree and scan all staged leaves. A separate
+  verifier and fixed-size journal commit account for one bitmap and free
+  pages; existing editing and resize APIs do not yet accept them.
   General allocation, scalable reclamation
   and general overflow-value replacement remain open.
 - Experimental source library 25 implements validated single-page allocation
   bitmaps, initializing every page as allocated and supporting explicit
-  release, claim and lowest-free allocation. It is not integrated into a
-  pager or tree; transactional ownership and reclamation remain open.
+  release, claim and lowest-free allocation. Library 24 can verify and
+  commit a fixed-size tree with one bitmap; general allocation and
+  transactional reclamation remain open.
 - Experimental source library 26 atomically stages a bitmap claim with its
   reused page image, or stages a bitmap release, through library 18. Callers
   still own reference updates, ownership validation and the journal commit.

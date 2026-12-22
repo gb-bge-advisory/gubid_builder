@@ -30,6 +30,7 @@ def build():
         (18, ((3, 1), (4, 3), (5, 3), (8, 1), (9, 1), (12, 3), (13, 4))),
         (20, ((1, 5), (2, 1), (3, 1), (5, 2))), (21, ((5, 5),)), (22, ((2, 5),)),
         (23, ((1, 4), (2, 3), (3, 1), (4, 1), (5, 1), (6, 5), (10, 4), (11, 6))),
+        (25, ((2, 1),)),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -109,7 +110,7 @@ def build():
             self.edge(g.loop(condition, body.block))
             return body
 
-    def verify(block, args, growth, shrink=False):
+    def verify(block, args, growth, shrink=False, bitmap=False):
         s = Steps(block)
         resizing = growth or shrink
         cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
@@ -122,11 +123,15 @@ def build():
         handles = (a(args, 0), v(cache), root, leaf, overflow, ownership)
         if resizing:
             handles += (a(args, 2),)
+        if bitmap:
+            handles += (a(args, 6),)
         for position, first in enumerate(handles):
             for second in handles[position + 1:]:
                 s.require(different(first, second), state, "bounds_exception")
         for buffer in (root, leaf, overflow):
             s.require(eq(g.native_call(6, 11, buffer), c(PAGE_SIZE)), state, "bounds_exception")
+        if bitmap:
+            s.require(eq(g.native_call(6, 11, a(args, 6)), c(PAGE_SIZE)), state, "bounds_exception")
         s.require(eq(g.native_call(6, 11, ownership), v(pages)), state, "bounds_exception")
         s.require(op("less", c(2), v(target)), state, "binary_format_exception")
         if resizing:
@@ -154,6 +159,33 @@ def build():
         s.edge(g.native_call(6, 14, ownership, c(0), v(pages), c(0)))
         s.edge(g.native_call(6, 13, ownership, c(0), c(1)))
         s.edge(g.native_call(6, 13, ownership, c(1), c(1)))
+        if bitmap:
+            s.require(le(c(2), a(args, 5)), state, "bounds_exception")
+            s.require(op("less", a(args, 5), v(pages)), state, "bounds_exception")
+            s.edge(call(18, 4, a(args, 0), a(args, 5), a(args, 6)))
+            s.edge(call(25, 2, a(args, 6)))
+            base = s.declare(call(9, 14, a(args, 6), c(8)), "Read the bitmap range start.")
+            bitmap_count = s.declare(call(9, 14, a(args, 6), c(16)), "Read the bitmap range length.")
+            s.require(le(v(base), v(pages)), state, "binary_format_exception")
+            s.require(le(v(bitmap_count), op("subtract", v(pages), v(base))),
+                      state, "binary_format_exception")
+            s.edge(g.native_call(6, 13, ownership, a(args, 5), c(1)))
+            bit_index = s.declare(c(0), "Reserve free pages before claiming tree pages.")
+            bits = s.loop(op("less", v(bit_index), v(bitmap_count)))
+            offset = op("add", c(32), op("divide", v(bit_index), c(8)))
+            byte = bits.declare(g.native_call(6, 12, a(args, 6), offset), "Read the bitmap byte.")
+            power = bits.declare(c(1), "Select the bitmap bit.")
+            shift = bits.declare(c(0), "Compute the bit mask.")
+            shifts = bits.loop(op("less", v(shift), op("remainder", v(bit_index), c(8))))
+            shifts.edge(g.assign(power, op("multiply", v(power), c(2))))
+            shifts.edge(g.assign(shift, op("add", v(shift), c(1))))
+            bit = bits.declare(op("remainder", op("divide", v(byte), v(power)), c(2)), "Read the bit.")
+            free, _ = bits.branch(eq(v(bit), c(0)))
+            free_page = free.declare(op("add", v(base), v(bit_index)), "Find the free page ID.")
+            free.require(eq(g.native_call(6, 12, ownership, v(free_page)), c(0)),
+                         state, "binary_format_exception")
+            free.edge(g.native_call(6, 13, ownership, v(free_page), c(1)))
+            bits.edge(g.assign(bit_index, op("add", v(bit_index), c(1))))
         if shrink:
             tail = s.declare(v(target), "Reserve and reject staged pages in the removed tail.")
             removed = s.loop(op("less", v(tail), v(old_pages)))
@@ -1603,6 +1635,25 @@ def build():
                lambda block, args: bound(block, args, 7))
     g.function(32, ("int64",) * 6, "int64", "Find the greatest tagged-tree key at or below a bound.",
                lambda block, args: bound(block, args, 9))
+    bitmap_verify_fn, bitmap_verify_args = g.function(
+        33, ("int64",) * 7, "int64",
+        "Validate a tagged tree with one allocation bitmap and uniquely owned free pages.",
+        lambda block, args: verify(block, args, False, bitmap=True))
+
+    def commit_bitmap(block, args):
+        s = Steps(block)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        state = s.declare(c(0), "Keep validation and commit buffers isolated.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (*range(3, 10), 11)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        s.edge(g.call(bitmap_verify_fn, bitmap_verify_args,
+                      (a(args, 0), *(a(args, index) for index in range(6, 10)), a(args, 10), a(args, 11))))
+        return call(18, 7, *(a(args, index) for index in (*range(6), *range(12, 16)))), s.position
+
+    g.function(34, ("int64",) * 12 + ("text",) * 4, "int64",
+               "Validate and commit a fixed-size tagged tree with one allocation bitmap.", commit_bitmap)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

@@ -35,9 +35,14 @@ class ValueTreeTests(unittest.TestCase):
         envelope_tests.ValueEnvelopeTests.setUpClass.__func__(cls)
         import_source(24, cls.root / "value-tree.sqlite")
         import_source(22, cls.root / "value-tree-overflow-writer.sqlite")
+        import_source(25, cls.root / "value-tree-bitmap.sqlite")
         cls.value_tree_manifests = {}
         for linkage in ("static", "shared"):
             manifests = cls.all_manifests[linkage]
+            _, _, bitmap_artifact, bitmap_manifest = build_library(
+                cls.root / "value-tree-bitmap.sqlite", f"value-tree-bitmap-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[manifests["page"]])
             _, _, writer_artifact, writer_manifest = build_library(
                 cls.root / "value-tree-overflow-writer.sqlite", f"value-tree-overflow-writer-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
@@ -46,10 +51,11 @@ class ValueTreeTests(unittest.TestCase):
                 cls.root / "value-tree.sqlite", f"value-tree-{linkage}", cc=base.CC, ar=base.AR,
                 output_root=cls.root / "build", linkage=linkage,
                 libraries=[manifests["page"], manifests["cache"], manifests["map"], manifests["routing"],
-                           cls.envelope_manifests[linkage], writer_manifest])
+                           cls.envelope_manifests[linkage], writer_manifest, bitmap_manifest])
             cls.value_tree_manifests[linkage] = manifest
             if linkage == "shared":
                 cls.loaded[22] = ctypes.CDLL(str(writer_artifact))
+                cls.loaded[25] = ctypes.CDLL(str(bitmap_artifact))
                 cls.loaded[24] = ctypes.CDLL(str(artifact))
 
     @classmethod
@@ -77,7 +83,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 33)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 35)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -1460,6 +1466,88 @@ class ValueTreeTests(unittest.TestCase):
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
+    def test_verifies_bitmap_and_tree_page_ownership(self):
+        routing, leaf, scratch, source, inline, external, bitmap = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(HEADER + 1),
+            self.buffer(HEADER), self.buffer())
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        self.write(source, b"a")
+        self.assertEqual(self.call(23, 1, source, 0, 1, inline), (0, 0))
+        self.assertEqual(self.call(23, 2, 1, 5, external), (0, 0))
+        self.assertEqual(self.call(13, 5, leaf, 1, inline, 0, HEADER + 1, scratch), (0, 1))
+        self.assertEqual(self.call(13, 5, leaf, 2, external, 0, HEADER, scratch), (0, 1))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 4), (0, 0))
+        self.assertEqual(self.call(25, 4, bitmap, 4), (0, 0))
+        database, cache = self.open_chain("value-tree-bitmap",
+                                          [self.contents(routing), self.contents(leaf), self.contents(bitmap),
+                                           bytes(PAGE_SIZE), self.fragment(0, b"x")])
+        _, write_set = self.call(18, 1, cache, 3)
+        root, leaf, overflow, ownership, work = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(6), self.buffer())
+        self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership)[0], 17)
+        args = (write_set, root, leaf, overflow, ownership, 3, work)
+        self.assertEqual(self.call(24, 33, *args), (0, 2))
+        self.assertEqual(self.contents(ownership, 6), b"\x01" * 6)
+        self.assertNotEqual(self.call(24, 33, write_set, root, leaf, overflow, ownership, 3, root)[0], 0)
+        for page_id in (2, 3, 5):
+            self.assertEqual(self.call(18, 4, write_set, 3, bitmap), (0, 0))
+            self.assertEqual(self.call(25, 4, bitmap, page_id), (0, 0))
+            self.assertEqual(self.call(18, 5, write_set, 3, bitmap), (0, 1))
+            self.assertEqual(self.call(24, 33, *args)[0], 17)
+            self.assertEqual(self.call(18, 6, write_set, 3), (0, 1))
+        self.assertEqual(self.call(18, 4, write_set, 3, bitmap), (0, 0))
+        self.assertEqual(self.call(25, 3, bitmap, 4), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 3, bitmap), (0, 1))
+        self.assertEqual(self.call(24, 33, *args)[0], 17)
+        self.assertEqual(self.call(18, 4, write_set, 2, leaf), (0, 0))
+        self.write(source, b"z")
+        self.assertEqual(self.call(23, 1, source, 0, 1, inline), (0, 0))
+        self.assertEqual(self.call(13, 5, leaf, 1, inline, 0, HEADER + 1, scratch), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 2, leaf), (0, 1))
+        journal = self.open_journal("value-tree-bitmap-temp")
+        indexes, replacements = self.buffer(24), self.buffer(3 * PAGE_SIZE)
+        commit = self.loaded[24].gubid_lib_24_fn_34
+        commit.argtypes = [ctypes.c_int64] * 12 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        paths = (value(str(self.root).encode()), value(b"value-tree-bitmap"),
+                 value(b"value-tree-bitmap-temp"), value(b"value-tree-bitmap-journal"))
+        self.assertEqual(commit(write_set, journal, 2418, scratch, indexes, replacements, root, leaf, overflow,
+                                ownership, 3, work, *paths, ctypes.byref(result)), 17)
+        self.assertEqual(self.call(18, 3, write_set), (0, 2))
+        self.assertEqual(self.call(6, 5, journal), (0, 0))
+        self.assertEqual(self.call(23, 2, 1, 4, external), (0, 0))
+        self.assertEqual(self.call(13, 5, leaf, 3, external, 0, HEADER, scratch), (0, 1))
+        self.assertEqual(self.call(18, 5, write_set, 2, leaf), (0, 0))
+        self.write(overflow, self.fragment(0, b"y"))
+        self.assertEqual(self.call(18, 5, write_set, 4, overflow), (0, 1))
+        self.assertEqual(commit(write_set, journal, 2418, scratch, indexes, replacements, root, leaf, overflow,
+                                ownership, 3, leaf, *paths, ctypes.byref(result)), 16)
+        error = commit(write_set, journal, 2418, scratch, indexes, replacements, root, leaf, overflow,
+                       ownership, 3, work, *paths, ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.close_chain(database, cache)
+        if not error:
+            handle = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(self.root / "value-tree-bitmap").encode()), 1, ctypes.byref(handle)), 0)
+            database = handle.value
+            self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+            error, cache = self.call(11, 1, database, 1, 123, scratch)
+            self.assertEqual(error, 0)
+            _, write_set = self.call(18, 1, cache, 1)
+            self.assertEqual(self.call(24, 33, write_set, root, leaf, overflow, ownership, 3, work), (0, 3))
+            self.assertEqual(self.call(18, 4, write_set, 2, leaf), (0, 0))
+            self.assertEqual(self.call(13, 4, leaf, 1, inline, 0), (0, HEADER + 1))
+            destination = self.buffer(1)
+            self.assertEqual(self.call(23, 6, inline, 0, destination, 0, 1), (0, 1))
+            self.assertEqual(self.contents(destination, 1), b"z")
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+            self.close_chain(database, cache)
+
     def test_grow_existing_overflow_value_and_commit(self):
         database, cache, write_set, scratch, _, _ = self.make_value_tree("value-tree-grow-value")
         root, leaf, overflow, ownership, encoded, images = (
@@ -1584,7 +1672,8 @@ class ValueTreeTests(unittest.TestCase):
             ("overflow", "overflow", ("page",)), ("reader", "overflow-reader", ("cache", "write-set", "overflow")),
             ("envelope", "value-envelope", ("page", "reader")),
             ("writer", "value-tree-overflow-writer", ("overflow",)),
-            ("value-tree", "value-tree", ("page", "cache", "map", "routing", "envelope", "writer")),
+            ("bitmap", "value-tree-bitmap", ("page",)),
+            ("value-tree", "value-tree", ("page", "cache", "map", "routing", "envelope", "writer", "bitmap")),
         ):
             _, _, artifact, manifest = build_library(
                 self.root / f"{database}.sqlite", f"{name}-value-tree-windows",

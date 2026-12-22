@@ -203,7 +203,9 @@ whole-file compaction, with write-set and journal space for the whole file.
 It can grow an existing overflow value by rewriting its chain and appending
 fragments, but cannot allocate free pages or perform all replacement forms.
 Its next/floor key lookups validate ownership and scan every leaf. It does
-not replace library 19's raw-value interface.
+not replace library 19's raw-value interface. Operations 33 and 34 verify
+and commit a fixed-size tree with one bitmap and free pages; other library
+24 editing and resize operations still reject such files.
 Library 25 provides a standalone checked allocation bitmap, initially all
 allocated. It is not a transactional allocator and does not verify ownership,
 protect metadata pages or integrate free pages into existing trees.

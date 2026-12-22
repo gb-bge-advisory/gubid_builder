@@ -162,7 +162,8 @@ staged page images. The caller must stage those changes and commit the entire
 write set together; directly committing an inconsistent batch can corrupt
 data. Library 26 does not establish a general allocator, concurrency control,
 multi-bitmap ownership validation, or compatibility with library 24's
-fully-accounted tree.
+ordinary editing operations. Library 24 operations 33 and 34 can separately
+validate and commit a fixed-size tree with one bitmap.
 
 ## Experimental overflow pages
 
@@ -260,7 +261,7 @@ values are not silently reinterpreted. General allocation, reclamation and atomi
 
 Source library 24 verifies a dedicated fixed-root tree whose leaf values are
 all library 23 envelopes. Build with matching page, cache, map, routing,
-envelope and overflow-writer manifests. Operation 1 takes a write set, three distinct 4096-byte
+envelope, overflow-writer and allocation-bitmap manifests. Operation 1 takes a write set, three distinct 4096-byte
 root, leaf and overflow work buffers, and a distinct ownership buffer with
 one byte per physical page. It returns the number of keys. It claims the
 header, fixed root and all uniquely routed leaves first, then validates every
@@ -457,7 +458,18 @@ tree, they return respectively the least key strictly above the bound and
 the greatest key at or below it, or zero when no key qualifies. They scan
 all leaves and include staged edits; they are not efficient range cursors.
 
-This verifier accepts neither free pages nor other trees in the same file. It
+Operation 33 takes operation 1's arguments followed by a bitmap page ID and a
+distinct 4096-byte bitmap buffer. It validates one in-file bitmap and reserves
+the bitmap page and every free page before claiming tree pages; it rejects
+free pages referenced by the tree, a free bitmap page, and allocated pages
+not otherwise owned by the tree. Operation 34 takes operation 5's integer
+arguments, followed by the bitmap page ID and buffer, then its four path
+arguments. It validates using operation 33 immediately before a fixed-size
+journal commit. Caller-staged reference, bitmap and page-image changes must
+all be present in the same write set. Neither operation handles growth,
+shrinkage, multiple bitmaps, or another tree.
+
+The original verifier and editing operations accept neither free pages nor other trees in the same file. They
 does not allocate from free pages, efficiently reclaim arbitrary chains or automatically integrate
 with library 19. Raw legacy map values fail envelope validation. It does not
 by itself prove durability or establish safe concurrent access. Linux tests
