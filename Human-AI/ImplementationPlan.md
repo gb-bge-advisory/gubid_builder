@@ -75,8 +75,8 @@
   checks do not replace continuous locking or caller coordination.
 - Experimental source library 19 validates and edits a fixed-root tree over
   that write set, allowing multiple leaf updates in one journaled batch.
-  It can choose in-place put or split, atomically stage split-and-put or relocating
-  merge/delete, and validate and commit resizes. General automatic balancing
+  It can choose in-place put or split and choose deletion or a fitting
+  adjacent merge, atomically stage resizes, and validate and commit them. General balancing
   and general allocation remain open.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;

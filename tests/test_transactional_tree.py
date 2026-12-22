@@ -123,7 +123,7 @@ class TransactionalTreeTests(unittest.TestCase):
         document = json.loads((base.ROOT / "gubid/data/stdlib/transactional-tree.json").read_text(
             encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.tree_manifests["shared"].read_text())["exports"], list(range(1, 21)))
+        self.assertEqual(json.loads(self.tree_manifests["shared"].read_text())["exports"], list(range(1, 22)))
         database, cache, write_set, root, leaf, destination, source, scratch = self.setup_tree()
         original = self.read_locked(database)
         expected = {1: b"one", 50: b"", 51: b"fifty-one", 99: b"ninety-nine"}
@@ -442,6 +442,60 @@ class TransactionalTreeTests(unittest.TestCase):
         self.assertEqual(self.contents(destination, 6), b"staged")
         self.assertEqual(self.call(19, 2, write_set, 51, root, left), (0, 3))
         self.assertEqual(self.read_locked(database), original)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, database)[0], 0)
+
+    def test_automatic_delete_uses_preceding_neighbor_for_last_leaf(self):
+        database, cache, write_set, source, scratch, original = self.setup_three_leaf_tree((4, 3, 2))
+        root, left, right, tail, merged, destination = (self.buffer() for _ in range(6))
+        self.assertEqual(self.call(19, 21, write_set, 77, root, left, right, tail, merged), (0, 0))
+        self.assertEqual(self.call(18, 3, write_set), (0, 0))
+        self.assertEqual(self.call(19, 21, write_set, 99, root, left, right, tail, merged), (0, 2))
+        _, count = self.call(18, 3, write_set)
+        indexes, replacements = self.buffer((count + 2) * 8), self.buffer((count + 1) * PAGE_SIZE)
+        self.write(replacements, header(123, 4))
+        self.assertEqual(self.call(19, 10, write_set, 4, root, left, replacements), (0, 2))
+        journal = self.open_journal("tree-auto-delete-temp")
+        error, _ = self.commit_resized_tree(write_set, journal, 2602, scratch, indexes, replacements, 4,
+                                            root, left, "tree-auto-delete-temp", "tree-auto-delete-journal")
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if error:
+            self.assertEqual(self.read_locked(database), original)
+        else:
+            _, write_set = self.call(18, 1, cache, 1)
+            self.assertEqual(self.call(19, 2, write_set, 99, root, left), (0, 0))
+            for key, data in ((1, b"low"), (51, b"middle")):
+                self.assertEqual(self.call(19, 3, write_set, key, root, left, destination, 0), (0, len(data)))
+                self.assertEqual(self.contents(destination, len(data)), data)
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, database)[0], 0)
+
+    def test_automatic_delete_keeps_leaves_when_merge_does_not_fit(self):
+        database, cache, write_set, root, leaf, _, source, scratch = self.setup_tree()
+        self.write(source, b"x" * 2500)
+        for key in (1, 51):
+            self.assertEqual(self.call(19, 4, write_set, key, source, 0, 2500, root, leaf, scratch)[0], 0)
+        right, tail, merged = self.buffer(), self.buffer(), self.buffer()
+        self.assertEqual(self.call(19, 21, write_set, 50, root, leaf, right, tail, merged), (0, 1))
+        self.assertEqual(self.call(19, 2, write_set, 50, root, leaf), (0, 0))
+        self.assertEqual(self.call(19, 6, write_set, 1, root, leaf), (0, 2500))
+        self.assertEqual(self.call(19, 6, write_set, 51, root, leaf), (0, 2500))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, database)[0], 0)
+
+    def test_automatic_delete_merges_right_neighbor(self):
+        database, cache, write_set, root, leaf, _, _, _ = self.setup_tree()
+        right, tail, merged = self.buffer(), self.buffer(), self.buffer()
+        self.assertEqual(self.call(19, 21, write_set, 1, root, leaf, right, tail, merged), (0, 2))
+        _, count = self.call(18, 3, write_set)
+        replacements = self.buffer((count + 1) * PAGE_SIZE)
+        self.write(replacements, header(123, 3))
+        self.assertEqual(self.call(19, 10, write_set, 3, root, leaf, replacements), (0, 3))
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, database)[0], 0)

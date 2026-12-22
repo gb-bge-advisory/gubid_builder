@@ -699,6 +699,7 @@ and commit staged split or merge resizes; it does not allocate pages.
 | 18 | stage split and put | write set, key, source, offset, length, root, leaf, left, right, scratch, indexes, images | original leaf page |
 | 19 | stage merge and delete | write set, range key, root, left, right, tail, merged, delete key | original right leaf page |
 | 20 | automatic put | same as operation 18 | 0 for an in-place put, 1 for a staged split |
+| 21 | automatic delete | write set, key, root, left, right, tail, merged | 0 if absent, 1 for in-place delete, 2 for a staged merge |
 
 Every operation validates the complete staged fixed-root tree: the root is
 page 1, all remaining non-header pages are uniquely owned leaves, and every
@@ -766,6 +767,11 @@ It allocates temporary batch buffers as well as the write-set copy used by
 library 18. The resulting staged tree describes a smaller file and must be
 completed using the resize verifier and shrink commit. All work buffers must
 be distinct; failures may modify them without changing the set.
+Operation 21 chooses the right neighbor if present, otherwise the left. It
+merges that pair only when it fits after deletion; it does not try the other
+neighbor if the chosen pair does not fit. A result of 2 requires the shrink
+commit workflow; 0 or 1 requires no resize. Buffers not used on the selected
+path are not validated.
 
 Linux tests exercise randomized
 read-your-writes, capacity and corruption failures, batch commit and reopen,

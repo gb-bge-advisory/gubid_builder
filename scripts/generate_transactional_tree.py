@@ -209,7 +209,7 @@ def build():
         present.edge(g.assign(result, v(child)))
         return v(result), s.position
 
-    g.function(5, ("int64",) * 4, "int64", "Stage a fixed-leaf deletion.", delete)
+    delete_fn, delete_args = g.function(5, ("int64",) * 4, "int64", "Stage a fixed-leaf deletion.", delete)
 
     def size(block, args):
         s = Steps(block)
@@ -555,7 +555,8 @@ def build():
         s.require(eq(v(found), c(1)), state, "bounds_exception")
         return le(v(total), c(PAGE_SIZE)), s.position
 
-    g.function(17, ("int64",) * 6, "int64", "Check whether staged neighbors fit after deletion.", merge_fits)
+    merge_fits_fn, merge_fits_args = g.function(
+        17, ("int64",) * 6, "int64", "Check whether staged neighbors fit after deletion.", merge_fits)
 
     def stage_split(block, args):
         s = Steps(block)
@@ -629,8 +630,9 @@ def build():
                       (body.block, cleanup.block)))
         return v(right), s.position
 
-    g.function(19, ("int64",) * 8, "int64",
-               "Plan and atomically stage an adjacent merge and deletion.", stage_merge_delete)
+    stage_merge_fn, stage_merge_args = g.function(
+        19, ("int64",) * 8, "int64", "Plan and atomically stage an adjacent merge and deletion.",
+        stage_merge_delete)
 
     def automatic_put(block, args):
         s = Steps(block)
@@ -646,6 +648,43 @@ def build():
 
     g.function(20, ("int64",) * 12, "int64",
                "Stage a put in place or split the leaf when necessary.", automatic_put)
+
+    def automatic_delete(block, args):
+        s = Steps(block)
+        state, child = locate(s, args, 1, 2, 3)
+        found = s.declare(call(13, 2, a(args, 3), a(args, 1)), "Check whether the key exists.")
+        result = s.declare(c(0), "Report absence, in-place deletion or a merge.")
+        present, _ = s.branch(le(c(0), v(found)))
+        count = present.declare(field(a(args, 2), c(8)), "Inspect the number of root entries.")
+        has_neighbor, alone = present.branch(op("less", c(1), v(count)))
+        alone.edge(g.call(delete_fn, delete_args, (a(args, 0), a(args, 1), a(args, 2), a(args, 3))))
+        alone.edge(g.assign(result, c(1)))
+        cursor = has_neighbor.declare(c(0), "Find the routed entry.")
+        index = has_neighbor.declare(c(-1), "Record the routed entry.")
+        scan = has_neighbor.loop(op("less", v(cursor), v(count)))
+        entry_child = field(a(args, 2), op("add", route_entry(v(cursor)), c(8)))
+        match, _ = scan.branch(eq(entry_child, v(child)))
+        match.edge(g.assign(index, v(cursor)))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        has_neighbor.require(le(c(0), v(index)), state, "binary_format_exception")
+        range_key = has_neighbor.declare(a(args, 1), "Prefer the right neighbor.")
+        _, last = has_neighbor.branch(op("less", op("add", v(index), c(1)), v(count)))
+        last.edge(g.assign(range_key, field(a(args, 2), route_entry(op("subtract", v(index), c(1))))))
+        fits = has_neighbor.declare(g.call(merge_fits_fn, merge_fits_args,
+                                           (a(args, 0), v(range_key), a(args, 1), a(args, 2),
+                                            a(args, 3), a(args, 4))),
+                                    "Check the selected adjacent pair after deletion.")
+        merge, separate = has_neighbor.branch(eq(v(fits), c(1)))
+        merge.edge(g.call(stage_merge_fn, stage_merge_args,
+                          (a(args, 0), v(range_key), *(a(args, index) for index in range(2, 7)),
+                           a(args, 1))))
+        merge.edge(g.assign(result, c(2)))
+        separate.edge(g.call(delete_fn, delete_args, (a(args, 0), a(args, 1), a(args, 2), a(args, 3))))
+        separate.edge(g.assign(result, c(1)))
+        return v(result), s.position
+
+    g.function(21, ("int64",) * 7, "int64",
+               "Stage deletion and merge a fitting adjacent pair.", automatic_delete)
     document = g.document()
     document["metadata"][0]["library_id"] = 19
     return document
