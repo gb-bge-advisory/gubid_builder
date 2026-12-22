@@ -84,6 +84,11 @@ def build(edge=False):
             self.edge(g.branch(condition, yes.block, no.block))
             return yes, no
 
+        def loop(self, condition):
+            body = Steps(g.node(K.BLOCK))
+            self.edge(g.loop(condition, body.block))
+            return body
+
     def isolate(s, args, positions, state):
         cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
         handles = (a(args, 0), v(cache), *(a(args, index) for index in positions))
@@ -240,6 +245,38 @@ def build(edge=False):
                lambda block, args: bound(block, args, 37))
     g.function(8, ("int64",) * 8, "int64", "Find the greatest node ID at or below a bound.",
                lambda block, args: bound(block, args, 38))
+
+    def validate_store(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the store and work-buffer identities.")
+        isolate(s, args, (1, 2, 3, 4, 6), state)
+        bound = s.declare(c(0), "Visit records in ascending ID order.")
+        count = s.declare(c(0), "Count validated records.")
+        key = s.declare(call(24, 37, a(args, 0), v(bound), *(a(args, index) for index in range(1, 7))),
+                        "Find the first record.")
+        scan = s.loop(op("less", c(0), v(key)))
+        length = scan.declare(call(24, 39, a(args, 0), v(key), *(a(args, index) for index in range(1, 7))),
+                              "Measure the record.")
+        record = scan.declare(g.native_call(6, 10, v(length)), "Allocate the exact record buffer.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(call(24, 40, a(args, 0), v(key), *(a(args, index) for index in range(1, 5)),
+                       v(record), c(0), a(args, 5), a(args, 6)))
+        if edge:
+            body.edge(call(27, 7, v(record)))
+            body.require(eq(call(27, 8, v(record)), v(key)), state, "binary_format_exception")
+        else:
+            body.edge(call(27, 13, v(record)))
+        cleanup.edge(g.native_call(6, 17, v(record)))
+        scan.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (body.block, cleanup.block)))
+        scan.edge(g.assign(count, op("add", v(count), c(1))))
+        scan.edge(g.assign(bound, v(key)))
+        scan.edge(g.assign(key, call(24, 37, a(args, 0), v(bound),
+                                     *(a(args, index) for index in range(1, 7)))))
+        return v(count), s.position
+
+    g.function(9, ("int64",) * 7, "int64", "Validate every node record and return its count.", validate_store)
     document = g.document()
     document["metadata"][0]["library_id"] = 30 if edge else 29
     if edge:

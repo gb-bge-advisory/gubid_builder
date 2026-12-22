@@ -64,7 +64,7 @@ class NodeStoreTests(unittest.TestCase):
     def test_insert_read_reclaim_and_reopen(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/node-store.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.node_manifests["shared"].read_text())["exports"], list(range(1, 9)))
+        self.assertEqual(json.loads(self.node_manifests["shared"].read_text())["exports"], list(range(1, 10)))
         routing, leaf, bitmap, scratch = (self.buffer() for _ in range(4))
         self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
         self.assertEqual(self.call(13, 10, leaf), (0, 0))
@@ -91,6 +91,7 @@ class NodeStoreTests(unittest.TestCase):
         exists_args = (root, leaf, overflow, ownership, 3, bitmap_work)
         self.assertEqual(self.call(29, 3, write_set, 1, *exists_args), (0, 0))
         self.assertEqual(self.call(29, 6, write_set, 1, *exists_args), (0, 0))
+        self.assertEqual(self.call(29, 9, write_set, *exists_args), (0, 0))
         for node_id, record in enumerate(records, 1):
             self.assertEqual(self.call(29, 1, write_set, node_id, record, *insert_args), (0, 1))
             self.assertEqual(self.call(29, 3, write_set, node_id, *exists_args), (0, 1))
@@ -105,6 +106,7 @@ class NodeStoreTests(unittest.TestCase):
         self.assertEqual(self.call(29, 7, write_set, 2, *exists_args), (0, 0))
         self.assertEqual(self.call(29, 8, write_set, 0, *exists_args), (0, 0))
         self.assertEqual(self.call(29, 8, write_set, 2, *exists_args), (0, 2))
+        self.assertEqual(self.call(29, 9, write_set, *exists_args), (0, 2))
         self.assertNotEqual(self.call(29, 7, write_set, -1, *exists_args)[0], 0)
         self.assertEqual(self.call(29, 5, write_set, 1, records[1], *insert_args), (0, 1))
         destination = self.buffer(NODE_HEADER + len(large_text))
@@ -231,7 +233,7 @@ class NodeStoreTests(unittest.TestCase):
     def test_edge_store_checks_ids_and_stages_mutations(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/edge-store.json").read_text(encoding="utf-8"))
         self.assertEqual(source, generate(edge=True))
-        self.assertEqual(json.loads(self.node_manifests["edge-shared"].read_text())["exports"], list(range(1, 9)))
+        self.assertEqual(json.loads(self.node_manifests["edge-shared"].read_text())["exports"], list(range(1, 10)))
         routing, leaf, bitmap, scratch = (self.buffer() for _ in range(4))
         self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
         self.assertEqual(self.call(13, 10, leaf), (0, 0))
@@ -253,6 +255,7 @@ class NodeStoreTests(unittest.TestCase):
         self.assertEqual(self.call(30, 7, write_set, 12, *scan), (0, 15))
         self.assertEqual(self.call(30, 8, write_set, 14, *scan), (0, 12))
         self.assertEqual(self.call(30, 6, write_set, 12, *scan), (0, EDGE_SIZE))
+        self.assertEqual(self.call(30, 9, write_set, *scan), (0, 2))
         output = self.buffer(EDGE_SIZE)
         self.assertEqual(self.call(30, 2, write_set, 12, root, leaf, overflow, ownership, output, 3, work),
                          (0, EDGE_SIZE))
@@ -302,6 +305,46 @@ class NodeStoreTests(unittest.TestCase):
             self.assertEqual(self.call(30, 3, write_set, 12, *scan), (0, 0))
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
             self.close_chain(database, cache)
+
+    def test_validate_store_rejects_bad_text_and_mismatched_edge_ids(self):
+        for library in (29, 30):
+            with self.subTest(library=library):
+                routing, leaf, bitmap, scratch = (self.buffer() for _ in range(4))
+                self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+                self.assertEqual(self.call(13, 10, leaf), (0, 0))
+                self.assertEqual(self.call(25, 1, bitmap, 2, 2), (0, 0))
+                database, cache = self.open_chain(
+                    f"invalid-store-{library}", [self.contents(routing), self.contents(leaf),
+                                                  self.contents(bitmap)])
+                _, write_set = self.call(18, 1, cache, 2)
+                root, leaf, overflow, ownership, work = (
+                    self.buffer(), self.buffer(), self.buffer(), self.buffer(4), self.buffer())
+                if library == 29:
+                    source, record = self.buffer(1), self.buffer(NODE_HEADER + 1)
+                    self.write(source, b"\xff")
+                    self.assertEqual(self.call(27, 1, 1, 1, source, 0, 1, record), (0, 0))
+                    length = NODE_HEADER + 1
+                else:
+                    record, length = self.buffer(EDGE_SIZE), EDGE_SIZE
+                    self.assertEqual(self.call(27, 6, 9, 1, 2, 1, 0, record), (0, 0))
+                self.assertEqual(self.call(24, 35, write_set, 8, record, 0, length, root, leaf, overflow,
+                                           ownership, scratch, self.buffer(32 + length), 3, work), (0, 2))
+                size = self.call(6, 11, write_set)[1]
+                before = self.contents(write_set, size)
+                self.assertNotEqual(self.call(library, 9, write_set, root, leaf, overflow, ownership,
+                                              3, work)[0], 0)
+                self.assertEqual(self.contents(write_set, size), before)
+                if library == 29:
+                    self.write(source, b"x")
+                    self.assertEqual(self.call(27, 14, 1, 1, source, 0, 1, record), (0, 0))
+                else:
+                    self.assertEqual(self.call(27, 6, 8, 1, 2, 1, 0, record), (0, 0))
+                self.assertEqual(self.call(24, 35, write_set, 8, record, 0, length, root, leaf, overflow,
+                                           ownership, scratch, self.buffer(32 + length), 3, work), (0, 2))
+                self.assertEqual(self.call(library, 9, write_set, root, leaf, overflow, ownership, 3, work),
+                                 (0, 1))
+                self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                self.close_chain(database, cache)
 
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
     def test_cross_compiles_for_windows(self):

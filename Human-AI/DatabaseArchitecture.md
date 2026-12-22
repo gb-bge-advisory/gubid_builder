@@ -132,6 +132,7 @@ lock, owns the write set and commits through library 24 operation 34.
 | 5 | replace | same as insert | 1 staged; 0 insufficient free pages |
 | 6 | size | same as exists | record byte length, or 0 if absent |
 | 7–8 | next / floor | write set, nonnegative bound, root, leaf, overflow, ownership, bitmap ID, bitmap work | node ID or 0 if none |
+| 9 | validate records | write set, root, leaf, overflow, ownership, bitmap ID, bitmap work | validated node count |
 
 Insertion rejects duplicate IDs and invalid node records before staging. It
 chooses inline storage for records up to 4008 bytes and overflow storage for
@@ -144,7 +145,10 @@ delete and insert atomically, allowing old overflow pages to be reused. The
 intermediate deletion and insertion must fit write-set capacity, and work
 buffers may change on failure. The node store does not maintain edges, referential integrity,
 transaction manager or graph indexes. Ordered lookups validate tree ownership
-and scan leaves; they do not validate every node record. Certain arrangements cannot be split into
+and scan leaves; they do not validate every node record. Operation 9 scans
+every record and validates node structure and UTF-8. It allocates a complete
+buffer per record and repeatedly validates the tree, so it is not intended
+as an efficient large-store check. Certain arrangements cannot be split into
 only two leaves even when free pages exist. It is not a migration-ready graph
 database, and SQLite remains authoritative.
 
@@ -161,7 +165,9 @@ All tree, buffer and transaction restrictions of library 29 apply.
 This store does not check whether source or target nodes exist and does not
 maintain adjacency indexes. It cannot represent zero or negative edge IDs as
 tree keys even though the SQLite prototype and record codec can represent
-them. Node and edge stores are not yet coordinated by one transaction and
+them. Operation 9 validates every edge record and checks its ID against its
+key, with the same full-record allocation and repeated tree scans as the node
+store. Node and edge stores are not yet coordinated by one transaction and
 cannot replace SQLite or provide safe graph-wide edits or migration.
 
 ## Design and alternatives

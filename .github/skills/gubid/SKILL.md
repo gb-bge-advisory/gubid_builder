@@ -234,6 +234,8 @@ Library 29 inserts, reads, deletes, atomically replaces and scans IDs of node
 records in a dedicated bitmap-backed tree; it is not a graph database.
 Library 30 provides analogous positive-ID edge operations in a separate
 tree, without referential integrity, adjacency indexes or graph transactions.
+Both stores offer a full-record validation scan, which repeatedly scans the
+tree and allocates each complete record.
 Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not
 overwrite earlier versions. Exceptions have types and hierarchies but no payloads;
