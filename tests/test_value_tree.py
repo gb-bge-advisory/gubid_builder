@@ -76,7 +76,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 9)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 10)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -303,6 +303,19 @@ class ValueTreeTests(unittest.TestCase):
             self.assertEqual(self.call(24, 6, write_set, 2, root, leaf, overflow, new_ownership),
                              (0, CAPACITY + 64))
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_inline_delete_does_not_orphan_overflow(self):
+        database, cache, write_set, _, _, _ = self.make_value_tree("value-tree-inline-delete")
+        root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
+        self.assertEqual(self.call(24, 9, write_set, 99, root, leaf, overflow, ownership), (0, 0))
+        self.assertEqual(self.call(24, 9, write_set, 2, root, leaf, overflow, ownership)[0], 16)
+        self.assertEqual(self.call(18, 3, write_set), (0, 0))
+        self.assertEqual(self.call(24, 9, write_set, 1, root, leaf, overflow, ownership), (0, 2))
+        self.assertEqual(self.call(24, 9, write_set, 1, root, leaf, overflow, ownership), (0, 0))
+        self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 1))
+        self.assertEqual(self.call(24, 6, write_set, 2, root, leaf, overflow, ownership), (0, CAPACITY + 64))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")

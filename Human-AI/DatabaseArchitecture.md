@@ -250,6 +250,10 @@ with operations 2 and 3. It rejects replacement of an existing overflow
 reference until reclamation exists. A failed operation leaves the write set
 unchanged but may modify work and image buffers. After success, ordinary tree
 operations cannot validate the staged reference until growth is committed.
+Operation 9 takes the write set, key and the four root/leaf/overflow/ownership
+buffers. It stages deletion of an inline value and returns its leaf page, or
+zero if absent. Deletion of an overflow reference is rejected until
+reclamation exists; no merge is attempted.
 
 This verifier accepts neither free pages nor other trees in the same file. It
 does not allocate from free pages, split, shrink, reclaim or automatically integrate

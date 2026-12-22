@@ -189,7 +189,7 @@ their chain lengths and claim ownership. Existing map/tree APIs still treat
 values as raw bytes.
 Library 24 verifies a dedicated fixed-root tree whose values all use those
 envelopes, accounting for every page, and can read both value kinds, stage inline edits and validate
-and commit fixed-size changes or growth. It can stage append-only overflow
+and commit fixed-size changes or growth. Inline edits include deletion. It can stage append-only overflow
 inserts but cannot replace them, allocate free pages, split, shrink or reclaim;
 it does not replace library 19's raw-value interface.
 Build data belongs in `build/compiled-data/` and uniquely named test

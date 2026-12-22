@@ -216,13 +216,13 @@ def build():
     g.function(3, ("int64",) * 11 + ("text",) * 4, "int64",
                "Validate and commit a growing tree with overflow values.", commit_growth)
 
-    def reject_overflow_replacement(s, args, state):
-        found = s.declare(call(13, 2, a(args, 6), a(args, 1)), "Check for an existing value.")
+    def reject_overflow_replacement(s, leaf, key, state):
+        found = s.declare(call(13, 2, leaf, key), "Check for an existing value.")
         present, _ = s.branch(le(c(0), v(found)))
-        old_length = present.declare(call(13, 3, a(args, 6), a(args, 1)), "Measure the existing envelope.")
+        old_length = present.declare(call(13, 3, leaf, key), "Measure the existing envelope.")
         old = present.declare(g.native_call(6, 10, v(old_length)), "Allocate the existing envelope.")
         body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
-        body.edge(call(13, 4, a(args, 6), a(args, 1), v(old), c(0)))
+        body.edge(call(13, 4, leaf, key, v(old), c(0)))
         body.require(eq(call(23, 3, v(old)), c(0)), state, "bounds_exception")
         cleanup.edge(g.native_call(6, 17, v(old)))
         present.edge(g.call(BUILTINS["scoped_cleanup"],
@@ -242,7 +242,7 @@ def build():
         s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(5, 9)))))
         child = s.declare(call(14, 3, a(args, 5), a(args, 1)), "Locate the target leaf.")
         s.edge(call(18, 4, a(args, 0), v(child), a(args, 6)))
-        reject_overflow_replacement(s, args, state)
+        reject_overflow_replacement(s, a(args, 6), a(args, 1), state)
         s.edge(call(23, 1, a(args, 2), a(args, 3), a(args, 4), a(args, 10)))
         s.edge(call(13, 6, a(args, 6), a(args, 1)))
         s.edge(call(13, 8, a(args, 6), a(args, 9)))
@@ -319,7 +319,7 @@ def build():
         pages = s.declare(call(11, 6, v(cache)), "Append the new chain after the current file.")
         child = s.declare(call(14, 3, a(args, 5), a(args, 1)), "Locate the target leaf.")
         s.edge(call(18, 4, a(args, 0), v(child), a(args, 6)))
-        reject_overflow_replacement(s, args, state)
+        reject_overflow_replacement(s, a(args, 6), a(args, 1), state)
         s.edge(call(23, 2, a(args, 4), v(pages), a(args, 10)))
         count = s.declare(call(22, 2, v(pages), a(args, 2), a(args, 3), a(args, 4), a(args, 11)),
                           "Plan contiguous appended overflow images.")
@@ -331,6 +331,23 @@ def build():
 
     g.function(8, ("int64",) * 12, "int64",
                "Stage an overflow reference and plan its contiguous appended pages.", put_overflow)
+
+    def delete_inline(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Reject deletion that would orphan an overflow chain.")
+        s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(2, 6)))))
+        child = s.declare(call(14, 3, a(args, 2), a(args, 1)), "Locate the target leaf.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 3)))
+        reject_overflow_replacement(s, a(args, 3), a(args, 1), state)
+        removed = s.declare(call(13, 6, a(args, 3), a(args, 1)), "Delete the inline key if present.")
+        result = s.declare(c(0), "Return zero when the key is absent.")
+        present, _ = s.branch(eq(v(removed), c(1)))
+        present.edge(call(18, 5, a(args, 0), v(child), a(args, 3)))
+        present.edge(g.assign(result, v(child)))
+        return v(result), s.position
+
+    g.function(9, ("int64",) * 6, "int64",
+               "Stage an inline deletion without orphaning an overflow chain.", delete_inline)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document
