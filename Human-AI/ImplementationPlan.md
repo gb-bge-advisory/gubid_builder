@@ -102,8 +102,9 @@
   by rewriting their pages and appending contiguous fragments. Ordered
   next/floor lookups validate the tree and scan all staged leaves. A separate
   verifier, fixed-size journal commit, inline edits and ordered/value reads
-  account for one bitmap and free pages; splitting, merging and resizing
-  do not yet accept them.
+  account for one bitmap and free pages. One-page overflow inserts or inline
+  replacements can reuse a free page atomically; multi-page reuse, splitting,
+  merging and resizing do not yet accept them.
   General allocation, scalable reclamation
   and general overflow-value replacement remain open.
 - Experimental source library 25 implements validated single-page allocation

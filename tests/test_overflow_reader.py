@@ -27,12 +27,14 @@ class OverflowReaderTests(unittest.TestCase):
         import_source(21, cls.root / "overflow-reader.sqlite")
         import_source(18, cls.root / "overflow-write-set.sqlite")
         cls.reader_manifests = {}
+        cls.write_manifests = {}
         for linkage in ("static", "shared"):
             manifests = cls.all_manifests[linkage]
             _, _, write_artifact, write_manifest = build_library(
                 cls.root / "overflow-write-set.sqlite", f"overflow-write-set-{linkage}", cc=base.CC, ar=base.AR,
                 output_root=cls.root / "build", linkage=linkage,
                 libraries=[manifests["cache"], manifests["journal"]])
+            cls.write_manifests[linkage] = write_manifest
             _, _, artifact, manifest = build_library(
                 cls.root / "overflow-reader.sqlite", f"overflow-reader-{linkage}", cc=base.CC, ar=base.AR,
                 output_root=cls.root / "build", linkage=linkage,

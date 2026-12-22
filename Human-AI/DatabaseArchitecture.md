@@ -262,7 +262,8 @@ values are not silently reinterpreted. General allocation, reclamation and atomi
 
 Source library 24 verifies a dedicated fixed-root tree whose leaf values are
 all library 23 envelopes. Build with matching page, cache, map, routing,
-envelope, overflow-writer and allocation-bitmap manifests. Operation 1 takes a write set, three distinct 4096-byte
+envelope, overflow-writer, allocation-bitmap and bitmap-staging manifests.
+Operation 1 takes a write set, three distinct 4096-byte
 root, leaf and overflow work buffers, and a distinct ownership buffer with
 one byte per physical page. It returns the number of keys. It claims the
 header, fixed root and all uniquely routed leaves first, then validates every
@@ -474,8 +475,17 @@ Operations 35 and 36 are bitmap-aware counterparts to inline put and delete
 and read (operations 31, 32, 6 and 7). They append the bitmap page ID and
 distinct bitmap work buffer to the corresponding original arguments.
 They validate before acting, include staged changes, and do not allocate or
-release pages. Overflow replacement, splitting, merging and resize operations
-remain restricted to the original no-bitmap layout.
+release pages. Operation 41 takes a write set, key, source, offset, length,
+root, leaf, overflow, ownership, scratch, envelope, bitmap ID, bitmap work
+page, target work page, 16-byte index buffer and 8192-byte image buffer. It
+atomically stages an inline-to-overflow replacement or a new overflow value
+using one free page, returning its page ID, or zero when no free page exists.
+The value length must be 1–4060 bytes and the leaf must fit the envelope.
+An existing overflow value is rejected. The staged bitmap, overflow image
+and leaf must all fit the write set. Failures leave the write set unchanged,
+though work buffers may change; operation 34 validates and commits it.
+Multi-page reuse, overflow replacement, splitting, merging and resize
+operations remain restricted or unsupported in bitmap-backed trees.
 
 The original verifier and editing operations accept neither free pages nor other trees in the same file. They
 does not allocate from free pages, efficiently reclaim arbitrary chains or automatically integrate

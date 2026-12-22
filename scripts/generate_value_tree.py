@@ -31,6 +31,7 @@ def build():
         (20, ((1, 5), (2, 1), (3, 1), (5, 2))), (21, ((5, 5),)), (22, ((2, 5),)),
         (23, ((1, 4), (2, 3), (3, 1), (4, 1), (5, 1), (6, 5), (10, 4), (11, 6))),
         (25, ((2, 1),)),
+        (26, ((1, 7),)),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -1689,6 +1690,53 @@ def build():
                lambda block, args: get_value(block, args, False, bitmap=True))
     g.function(40, ("int64",) * 10, "int64", "Read a value in a bitmap-backed tagged tree.",
                lambda block, args: get_value(block, args, True, bitmap=True))
+
+    def put_reused_overflow(block, args):
+        s = Steps(block)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        state = s.declare(c(0), "Keep source and all work buffers isolated.")
+        handles = (a(args, 0), v(cache), a(args, 2), *(a(args, i) for i in range(5, 11)),
+                   *(a(args, i) for i in range(12, 16)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        for index, size in ((5, PAGE_SIZE), (6, PAGE_SIZE), (7, PAGE_SIZE), (9, PAGE_SIZE),
+                            (10, VALUE_HEADER), (12, PAGE_SIZE), (13, PAGE_SIZE), (14, 16),
+                            (15, 2 * PAGE_SIZE)):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state, "bounds_exception")
+        s.require(op("less", c(0), a(args, 4)), state, "bounds_exception")
+        s.require(le(a(args, 4), c(CAPACITY)), state, "bounds_exception")
+        s.edge(g.call(bitmap_verify_fn, bitmap_verify_args,
+                      (a(args, 0), *(a(args, i) for i in range(5, 9)), a(args, 11), a(args, 12))))
+        child = s.declare(call(14, 3, a(args, 5), a(args, 1)), "Locate the target leaf.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 6)))
+        reject_overflow_replacement(s, a(args, 6), a(args, 1), state)
+        s.edge(call(20, 1, a(args, 7), c(0), a(args, 2), a(args, 3), a(args, 4)))
+        size = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the write set.")
+        backup = s.declare(g.native_call(6, 10, v(size)), "Allocate a private copy.")
+        result = s.declare(c(0), "Return zero when no free page exists.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(size)))
+        body.edge(g.assign(result, call(26, 1, v(backup), a(args, 11), a(args, 7), a(args, 12),
+                                        a(args, 13), a(args, 14), a(args, 15))))
+        allocated, _ = body.branch(op("less", c(0), v(result)))
+        allocated.edge(call(18, 4, v(backup), v(child), a(args, 6)))
+        allocated.edge(call(23, 2, a(args, 4), v(result), a(args, 10)))
+        allocated.edge(call(13, 6, a(args, 6), a(args, 1)))
+        allocated.edge(call(13, 8, a(args, 6), a(args, 9)))
+        allocated.edge(call(13, 5, a(args, 6), a(args, 1), a(args, 10), c(0), c(VALUE_HEADER), a(args, 9)))
+        allocated.edge(call(18, 5, v(backup), v(child), a(args, 6)))
+        allocated.edge(g.call(bitmap_verify_fn, bitmap_verify_args,
+                              (v(backup), *(a(args, i) for i in range(5, 9)), a(args, 11), a(args, 12))))
+        allocated.edge(g.native_call(6, 15, v(backup), c(0), a(args, 0), c(0), v(size)))
+        cleanup.edge(g.native_call(6, 17, v(backup)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(result), s.position
+
+    g.function(41, ("int64",) * 16, "int64",
+               "Atomically stage a one-page overflow value using a free bitmap page.", put_reused_overflow)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document
