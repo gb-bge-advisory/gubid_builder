@@ -813,24 +813,33 @@ def build():
         "Stage an overflow put and split a tagged leaf using a caller-supplied pivot.",
         lambda block, args: split_value(block, args, True))
 
-    def automatic_put(block, args, external=False):
+    def automatic_put(block, args, external=False, bitmap=False):
         s = Steps(block)
         state = s.declare(c(0), "Keep input and split buffers isolated.")
         cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
         handles = (a(args, 0), v(cache), a(args, 2), *(a(args, index) for index in range(5, 13)))
         if external:
             handles += (a(args, 13),)
+        if bitmap:
+            handles += tuple(a(args, index) for index in range(14, 18))
         for position, first in enumerate(handles):
             for second in handles[position + 1:]:
                 s.require(different(first, second), state, "bounds_exception")
         for index in (5, 6, 7, 9, 10, 11):
             s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        if bitmap:
+            for index, size in ((14, PAGE_SIZE), (15, PAGE_SIZE), (16, 16), (17, 2 * PAGE_SIZE)):
+                s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state, "bounds_exception")
         if external:
             s.require(op("less", c(0), a(args, 4)), state, "bounds_exception")
         else:
             s.require(le(c(0), a(args, 4)), state, "bounds_exception")
             s.require(le(a(args, 4), c(PAGE_SIZE - VALUE_HEADER)), state, "bounds_exception")
-        s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(5, 9)))))
+        if bitmap:
+            s.edge(g.call(bitmap_verify_fn, bitmap_verify_args,
+                          (a(args, 0), *(a(args, index) for index in range(5, 9)), a(args, 13), a(args, 14))))
+        else:
+            s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(5, 9)))))
         child = s.declare(call(14, 3, a(args, 5), a(args, 1)), "Locate the target leaf.")
         s.edge(call(18, 4, a(args, 0), v(child), a(args, 6)))
         reject_overflow_replacement(s, a(args, 6), a(args, 1), state)
@@ -856,17 +865,31 @@ def build():
             inplace.edge(g.assign(result, g.call(overflow_fn, overflow_args,
                                                    (*(a(args, index) for index in range(9)),
                                                     a(args, 11), a(args, 12), a(args, 13)))))
+        elif bitmap:
+            inplace.edge(g.call(bitmap_put_fn, bitmap_put_args,
+                                (*(a(args, index) for index in range(9)),
+                                 a(args, 11), a(args, 12), a(args, 13), a(args, 14))))
         else:
             inplace.edge(g.call(put_fn, put_args, (*(a(args, index) for index in range(9)),
                                                     a(args, 11), a(args, 12))))
-        pivot = split.declare(g.call(pivot_fn, pivot_args,
-                                     (a(args, 0), a(args, 1), c(0) if external else a(args, 4),
-                                      *(a(args, index) for index in range(5, 9)))),
-                              "Choose a fitting split pivot.")
+        if bitmap:
+            pivot_call = g.call(bitmap_pivot_fn, bitmap_pivot_args,
+                                (a(args, 0), a(args, 1), a(args, 4),
+                                 *(a(args, index) for index in range(5, 9)), a(args, 13), a(args, 14)))
+        else:
+            pivot_call = g.call(pivot_fn, pivot_args,
+                                (a(args, 0), a(args, 1), c(0) if external else a(args, 4),
+                                 *(a(args, index) for index in range(5, 9))))
+        pivot = split.declare(pivot_call, "Choose a fitting split pivot.")
         split_values = (*(a(args, index) for index in range(5)), v(pivot),
                         *(a(args, index) for index in range(5, 13)))
         if external:
             split.edge(g.assign(result, g.call(split_external_fn, split_external_args, (*split_values, a(args, 13)))))
+        elif bitmap:
+            split.edge(g.assign(result, g.call(bitmap_split_fn, bitmap_split_args,
+                                               (*split_values, *(a(args, i) for i in range(13, 18))))))
+            full, _ = split.branch(eq(v(result), c(0)))
+            full.edge(g.assign(result, c(-1)))
         else:
             split.edge(g.assign(result, g.call(split_fn, split_args, split_values)))
         return v(result), s.position
@@ -1683,8 +1706,9 @@ def build():
 
     g.function(34, ("int64",) * 12 + ("text",) * 4, "int64",
                "Validate and commit a fixed-size tagged tree with one allocation bitmap.", commit_bitmap)
-    g.function(35, ("int64",) * 13, "int64", "Stage an inline value in a bitmap-backed tagged tree.",
-               lambda block, args: put_inline(block, args, bitmap=True))
+    bitmap_put_fn, bitmap_put_args = g.function(
+        35, ("int64",) * 13, "int64", "Stage an inline value in a bitmap-backed tagged tree.",
+        lambda block, args: put_inline(block, args, bitmap=True))
     g.function(36, ("int64",) * 8, "int64", "Stage an inline deletion in a bitmap-backed tagged tree.",
                lambda block, args: delete_inline(block, args, bitmap=True))
     g.function(37, ("int64",) * 8, "int64", "Find the least greater key in a bitmap-backed tagged tree.",
@@ -1869,8 +1893,9 @@ def build():
     g.function(45, ("int64",) * 16, "int64",
                "Atomically replace an overflow value using reclaimed and free bitmap pages.",
                replace_reused_overflow)
-    g.function(46, ("int64",) * 9, "int64", "Choose an inline split pivot for a bitmap-backed tree.",
-               lambda block, args: choose_inline_pivot(block, args, bitmap=True))
+    bitmap_pivot_fn, bitmap_pivot_args = g.function(
+        46, ("int64",) * 9, "int64", "Choose an inline split pivot for a bitmap-backed tree.",
+        lambda block, args: choose_inline_pivot(block, args, bitmap=True))
 
     def split_reused_leaf(block, args):
         s = Steps(block)
@@ -1933,8 +1958,12 @@ def build():
                       (body.block, cleanup.block)))
         return v(result), s.position
 
-    g.function(47, ("int64",) * 19, "int64",
-               "Atomically split a tagged leaf using a free bitmap page.", split_reused_leaf)
+    bitmap_split_fn, bitmap_split_args = g.function(
+        47, ("int64",) * 19, "int64",
+        "Atomically split a tagged leaf using a free bitmap page.", split_reused_leaf)
+    g.function(48, ("int64",) * 18, "int64",
+               "Stage an inline put or automatically split using a free bitmap page.",
+               lambda block, args: automatic_put(block, args, bitmap=True))
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

@@ -89,7 +89,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 48)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 49)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -1907,19 +1907,27 @@ class ValueTreeTests(unittest.TestCase):
         self.write(source, b"z")
         self.assertEqual(self.call(24, 46, write_set, 2, 1, root, leaf, overflow, ownership, 3, work), (0, 1))
         split_args = (root, leaf, overflow, ownership, left, right, scratch, encoded, 3, work, target, indexes, images)
+        automatic_args = (root, leaf, overflow, ownership, left, right, scratch, encoded, 3, work, target,
+                          indexes, images)
         size = self.call(6, 11, write_set)[1]
         before = self.contents(write_set, size)
         self.assertNotEqual(self.call(24, 47, write_set, 2, source, 0, 1, 0, *split_args)[0], 0)
         self.assertEqual(self.call(24, 47, write_set, 2, source, 0, 1, 1, *split_args)[0], 16)
+        self.assertEqual(self.call(24, 48, write_set, 2, source, 0, 1, *automatic_args)[0], 16)
         self.assertEqual(self.contents(write_set, size), before)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         _, write_set = self.call(18, 1, cache, 4)
-        self.assertEqual(self.call(24, 47, write_set, 2, source, 0, 1, 1, *split_args), (0, 4))
+        self.assertEqual(self.call(24, 48, write_set, 2, source, 0, 1, *automatic_args), (0, 4))
         self.assertEqual(self.call(18, 3, write_set), (0, 4))
         self.assertEqual(self.call(24, 33, write_set, root, leaf, overflow, ownership, 3, work), (0, 2))
+        self.write(source, b"q")
+        self.assertEqual(self.call(24, 48, write_set, 2, source, 0, 1, *automatic_args), (0, 0))
         size = self.call(6, 11, write_set)[1]
         before = self.contents(write_set, size)
         self.assertEqual(self.call(24, 47, write_set, 3, source, 0, 1, 2, *split_args), (0, 0))
+        large_args = (root, leaf, overflow, ownership, left, right, scratch, inline, 3, work, target,
+                      indexes, images)
+        self.assertEqual(self.call(24, 48, write_set, 3, source, 0, 3970, *large_args), (0, -1))
         self.assertEqual(self.contents(write_set, size), before)
         journal = self.open_journal(f"{name}-temp")
         commit = self.loaded[24].gubid_lib_24_fn_34
@@ -1947,7 +1955,7 @@ class ValueTreeTests(unittest.TestCase):
             destination = self.buffer(1)
             self.assertEqual(self.call(24, 40, write_set, 2, root, leaf, overflow, ownership,
                                        destination, 0, 3, work), (0, 1))
-            self.assertEqual(self.contents(destination, 1), b"z")
+            self.assertEqual(self.contents(destination, 1), b"q")
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
             self.close_chain(database, cache)
 
