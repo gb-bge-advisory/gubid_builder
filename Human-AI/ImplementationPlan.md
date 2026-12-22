@@ -106,7 +106,7 @@
   replacements can reuse multiple free pages atomically. Overflow chains within the
   bitmap can be reclaimed on deletion or inline replacement, including reuse
   in the same transaction, including overflow-to-overflow replacement.
-  Inline puts can automatically split by reusing a free leaf page, and
+  Inline and new overflow puts can automatically split by reusing a free leaf page, and
   adjacent leaves can be merged and reclaimed, including automatic
   fitting-neighbor selection after inline deletion. Resizing remains open
   for bitmap-backed trees.

@@ -211,11 +211,12 @@ and 43 reclaim bitmap-owned overflow chains when deleting or replacing inline.
 Operation 45 atomically replaces an overflow chain using reclaimed and free
 pages. Operations 46–48 select an inline split pivot, reuse a leaf page and
 automatically choose between in-place insertion and splitting. Operations 49
-and 50 merge adjacent leaves explicitly or after inline deletion; resizing
-remains unsupported.
+and 50 merge adjacent leaves explicitly or after inline deletion. Operations
+51 and 52 insert overflow values with explicit or automatic bitmap-backed
+splits; resizing remains unsupported.
 Library 25 provides a standalone checked allocation bitmap, initially all
 allocated. It is not a transactional allocator and does not verify ownership,
-protect metadata pages or integrate free pages into existing trees.
+or protect metadata pages; library 24 integrates it in a restricted tree.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Build data belongs in `build/compiled-data/` and uniquely named test

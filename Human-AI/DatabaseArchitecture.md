@@ -62,9 +62,9 @@ Library 22 plans contiguous appended overflow-page images.
 Library 23 provides provisional tagged inline and overflow value envelopes.
 Library 24 verifies a restricted fixed-root tree with uniquely owned overflow
 values.
-Library 25 provides a standalone in-memory allocation-bitmap page; it is not
-integrated with any tree. Library 26 stages bitmap changes through a bounded
-write set without supplying ownership or transaction management.
+Library 25 provides a standalone in-memory allocation-bitmap page. Library
+26 stages bitmap changes through a bounded write set; library 24 uses both
+for restricted single-bitmap trees, not general transaction management.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -534,6 +534,14 @@ neighbor, then a fitting left neighbor, or deletes in place when neither can
 be reclaimed. It returns zero if absent, one for an in-place deletion, or two
 for a staged merge. Overflow deletion uses operation 42 instead. A chosen
 merge is atomic, but the intermediate deletion must fit the write-set capacity.
+Operation 51 takes operation 47's arguments and stages an overflow insertion
+or inline-to-overflow replacement with the supplied split pivot. Operation 52
+takes operation 51's arguments without the pivot and chooses an in-place put
+or a split. Both return the first overflow page, or zero when too few free
+pages exist. They reject existing overflow values, require all affected pages
+to fit the bounded write set, and leave the write set unchanged on failure.
+The split and fragment allocation use a private working copy; work buffers
+may change even when no pages are staged.
 
 The original verifier and editing operations accept neither free pages nor other trees in the same file. They
 does not allocate from free pages, efficiently reclaim arbitrary chains or automatically integrate

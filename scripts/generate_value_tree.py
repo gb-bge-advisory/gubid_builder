@@ -818,7 +818,7 @@ def build():
         state = s.declare(c(0), "Keep input and split buffers isolated.")
         cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
         handles = (a(args, 0), v(cache), a(args, 2), *(a(args, index) for index in range(5, 13)))
-        if external:
+        if external and not bitmap:
             handles += (a(args, 13),)
         if bitmap:
             handles += tuple(a(args, index) for index in range(14, 18))
@@ -861,7 +861,11 @@ def build():
         scan.edge(g.assign(key, call(13, 7, a(args, 6), v(key))))
         result = s.declare(c(0), "Return zero for an in-place put or the new right page.")
         inplace, split = s.branch(le(v(total), c(PAGE_SIZE)))
-        if external:
+        if external and bitmap:
+            inplace.edge(g.assign(result, g.call(reuse_fn, reuse_args,
+                                                  (*(a(args, index) for index in range(9)),
+                                                   *(a(args, index) for index in range(11, 18))))))
+        elif external:
             inplace.edge(g.assign(result, g.call(overflow_fn, overflow_args,
                                                    (*(a(args, index) for index in range(9)),
                                                     a(args, 11), a(args, 12), a(args, 13)))))
@@ -874,7 +878,7 @@ def build():
                                                     a(args, 11), a(args, 12))))
         if bitmap:
             pivot_call = g.call(bitmap_pivot_fn, bitmap_pivot_args,
-                                (a(args, 0), a(args, 1), a(args, 4),
+                                (a(args, 0), a(args, 1), c(0) if external else a(args, 4),
                                  *(a(args, index) for index in range(5, 9)), a(args, 13), a(args, 14)))
         else:
             pivot_call = g.call(pivot_fn, pivot_args,
@@ -883,7 +887,10 @@ def build():
         pivot = split.declare(pivot_call, "Choose a fitting split pivot.")
         split_values = (*(a(args, index) for index in range(5)), v(pivot),
                         *(a(args, index) for index in range(5, 13)))
-        if external:
+        if external and bitmap:
+            split.edge(g.assign(result, g.call(bitmap_split_overflow_fn, bitmap_split_overflow_args,
+                                               (*split_values, *(a(args, i) for i in range(13, 18))))))
+        elif external:
             split.edge(g.assign(result, g.call(split_external_fn, split_external_args, (*split_values, a(args, 13)))))
         elif bitmap:
             split.edge(g.assign(result, g.call(bitmap_split_fn, bitmap_split_args,
@@ -2094,6 +2101,48 @@ def build():
     g.function(50, ("int64",) * 10, "int64",
                "Delete an inline value and automatically merge a fitting bitmap-backed neighbor.",
                automatic_bitmap_delete)
+
+    def split_bitmap_overflow(block, args):
+        s = Steps(block)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        state = s.declare(c(0), "Keep source and split buffers isolated.")
+        handles = (a(args, 0), v(cache), a(args, 2), *(a(args, i) for i in range(6, 14)),
+                   *(a(args, i) for i in range(15, 19)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        s.require(op("less", c(0), a(args, 4)), state, "bounds_exception")
+        source_size = s.declare(g.native_call(6, 11, a(args, 2)), "Validate the complete source slice.")
+        s.require(le(c(0), a(args, 3)), state, "bounds_exception")
+        s.require(le(a(args, 3), v(source_size)), state, "bounds_exception")
+        s.require(le(a(args, 4), op("subtract", v(source_size), a(args, 3))), state, "bounds_exception")
+        size = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the write set.")
+        backup = s.declare(g.native_call(6, 10, v(size)), "Allocate a private working copy.")
+        result = s.declare(c(0), "Return zero when free pages are insufficient.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(size)))
+        split_page = body.declare(g.call(bitmap_split_fn, bitmap_split_args,
+                                         (v(backup), a(args, 1), a(args, 2), c(0), c(0), a(args, 5),
+                                          *(a(args, i) for i in range(6, 19)))),
+                                  "Split using a temporary empty inline value.")
+        split, _ = body.branch(op("less", c(0), v(split_page)))
+        split.edge(g.assign(result, g.call(reuse_fn, reuse_args,
+                                           (v(backup), *(a(args, i) for i in range(1, 5)),
+                                            *(a(args, i) for i in (6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 18))))))
+        success, _ = split.branch(op("less", c(0), v(result)))
+        success.edge(g.native_call(6, 15, v(backup), c(0), a(args, 0), c(0), v(size)))
+        cleanup.edge(g.native_call(6, 17, v(backup)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(result), s.position
+
+    bitmap_split_overflow_fn, bitmap_split_overflow_args = g.function(
+        51, ("int64",) * 19, "int64", "Split a bitmap-backed leaf and stage an overflow value.",
+        split_bitmap_overflow)
+    g.function(52, ("int64",) * 18, "int64",
+               "Stage an overflow put or automatically split using bitmap pages.",
+               lambda block, args: automatic_put(block, args, external=True, bitmap=True))
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document
