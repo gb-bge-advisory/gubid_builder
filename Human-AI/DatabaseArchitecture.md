@@ -90,6 +90,7 @@ stage restricted inline edits and journal them together.
 Library 44 encodes a provisional table-root directory page.
 Library 45 uses that directory for restricted shared-tree edits and commits.
 Library 46 adds checked provisional code-table records over those trees.
+Library 47 checks their staged records and selected cross-table constraints.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -252,6 +253,27 @@ them together and reads them after reopening. This is not a validated graph
 transaction: referential integrity, containment cycles, export uniqueness,
 indexes, allocation, splits, overflow mutation, migration, and native Windows
 journal publication remain unsupported. SQLite remains authoritative.
+
+## Experimental shared catalog validation
+
+Source library 47 operation 1 validates a stable caller-locked shared view
+using `(write set, directory, roots, root, leaf, overflow, ownership, bitmap
+work)` and returns the total number of checked records. It requires all seven
+catalog tables and exactly one metadata record at key 1. It checks every
+record with library 46, metadata's optional entry-node reference, edge
+endpoints, constant node references and kinds, import/export node
+references, and uniqueness of non-NULL export IDs. Root edges may have
+source zero. Temporary record buffers are scoped and freed on failure.
+The write set is not modified; work buffers may change. The caller must
+hold the exclusive lock and keep the view unchanged during validation.
+
+The check repeatedly scans and validates trees, and compares export IDs
+quadratically; it is not performance-qualified. It does not check
+containment cycles, complete language semantics, reverse constant
+completeness, or guarantee validation remains true after later mutation.
+It is not integrated into a commit, and callers can bypass it. It inherits
+library 46's positive-edge-ID and fixed-leaf limitations and does not make
+the replacement database ready to use.
 
 ## Experimental binding record codecs
 

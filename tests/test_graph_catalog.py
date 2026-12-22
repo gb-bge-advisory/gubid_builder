@@ -5,7 +5,9 @@ import unittest
 
 from gubid.build import build_library
 from gubid.stdlib import import_source
+from gubid.spec import NodeKind as K
 from scripts.generate_binding_records import EXPORT_SIZE, IMPORT_SIZE
+from scripts.generate_catalog_validation import build as generate_validation
 from scripts.generate_constant_records import INTEGER_SIZE, TEXT_HEADER
 from scripts.generate_graph_catalog import build as generate
 from scripts.generate_graph_records import EDGE_SIZE, NODE_HEADER
@@ -31,7 +33,8 @@ class GraphCatalogTests(unittest.TestCase):
     def setUpClass(cls):
         multi.MultiTreeTests.setUpClass.__func__(cls)
         for library, name in ((27, "graph-records"), (28, "utf8"), (32, "constant-records"),
-                              (36, "metadata-records"), (39, "binding-records"), (46, "graph-catalog")):
+                              (36, "metadata-records"), (39, "binding-records"), (46, "graph-catalog"),
+                              (47, "catalog-validation")):
             import_source(library, cls.root / f"{name}.sqlite")
         for linkage in ("static", "shared"):
             page = cls.all_manifests[linkage]["page"]
@@ -49,12 +52,18 @@ class GraphCatalogTests(unittest.TestCase):
                 manifests[library] = manifest
                 if linkage == "shared":
                     cls.loaded[library] = ctypes.CDLL(str(artifact))
-            _, _, artifact, _ = build_library(
+            _, _, artifact, catalog = build_library(
                 cls.root / "graph-catalog.sqlite", f"graph-catalog-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[cls.write_manifests[linkage], *manifests.values(), cls.directory_tree_manifests[linkage]])
+            _, _, validation_artifact, _ = build_library(
+                cls.root / "catalog-validation.sqlite", f"catalog-validation-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[manifests[27], manifests[36], manifests[39],
+                           cls.directory_tree_manifests[linkage], catalog])
             if linkage == "shared":
                 cls.loaded[46] = ctypes.CDLL(str(artifact))
+                cls.loaded[47] = ctypes.CDLL(str(validation_artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -128,6 +137,7 @@ class GraphCatalogTests(unittest.TestCase):
         if not error:
             self.assertEqual(result.value, 7)
             self.close_chain(database, cache)
+
             handle = ctypes.c_int64()
             self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
                 value(str(self.root / "graph-catalog").encode()), 1, ctypes.byref(handle)), 0)
@@ -147,4 +157,110 @@ class GraphCatalogTests(unittest.TestCase):
             self.assertEqual(self.call(46, 3, write_set, directory, roots, 4, 1,
                                        root, leaf, overflow, ownership, work), (0, 0))
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_shared_catalog_integrity_and_references(self):
+        source = json.loads((base.ROOT / "gubid/data/stdlib/catalog-validation.json").read_text(encoding="utf-8"))
+        self.assertEqual(source, generate_validation())
+        directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
+        self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 15), (0, 0))
+        pages = [None] * 16
+        pages[0], pages[1] = None, self.contents(bitmap)
+        for table in range(1, 8):
+            root_id, leaf_id = 2 * table + 1, 2 * table + 2
+            self.assertEqual(self.call(44, 3, directory, table, root_id), (0, 0))
+            self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
+            self.assertEqual(self.call(13, 10, leaf), (0, 0))
+            pages[root_id - 1], pages[leaf_id - 1] = self.contents(root), self.contents(leaf)
+        pages[0] = self.contents(directory)
+        database, cache = self.open_chain("catalog-validation", pages)
+        _, write_set = self.call(18, 1, cache, 7)
+        roots, root, leaf, overflow, ownership, work = (
+            self.buffer(56), self.buffer(), self.buffer(), self.buffer(), self.buffer(17), self.buffer())
+        common = (write_set, directory, roots)
+        work_buffers = (root, leaf, overflow, ownership, work)
+
+        def put(table, key, record):
+            self.assertEqual(self.call(46, 1, *common, table, key, record, *work_buffers, scratch)[0], 0)
+
+        def delete(table, key):
+            self.assertNotEqual(self.call(46, 4, *common, table, key, *work_buffers)[1], 0)
+
+        def check(valid, expected=None):
+            before = self.contents(write_set, self.call(6, 11, write_set)[1])
+            error, count = self.call(47, 1, *common, *work_buffers)
+            self.assertEqual(error == 0, valid)
+            if expected is not None:
+                self.assertEqual(count, expected)
+            self.assertEqual(self.contents(write_set, len(before)), before)
+
+        check(False)
+        text = self.buffer(1)
+        self.write(text, b"x")
+        metadata, node, edge, integer, string, export, binding = (
+            self.buffer(size) for size in (METADATA_SIZE, NODE_HEADER + 1, EDGE_SIZE, INTEGER_SIZE,
+                                            TEXT_HEADER + 1, EXPORT_SIZE, IMPORT_SIZE))
+        self.assertEqual(self.call(36, 1, 1, 3, 0, 0, 0, 0, metadata), (0, 0))
+        put(1, 1, metadata)
+        for key, kind in ((1, K.INTEGER_CONSTANT), (2, K.TEXT_CONSTANT), (3, 1)):
+            self.assertEqual(self.call(27, 14, kind, 1, text, 0, 1, node), (0, 0))
+            put(2, key, node)
+        self.assertEqual(self.call(27, 6, 1, 3, 1, 1, 0, edge), (0, 0))
+        put(3, 1, edge)
+        self.assertEqual(self.call(32, 1, -1, integer), (0, 0))
+        put(4, 1, integer)
+        self.assertEqual(self.call(32, 3, text, 0, 1, string), (0, 0))
+        put(5, 2, string)
+        self.assertEqual(self.call(39, 1, 1, -7, export), (0, 0))
+        put(6, 3, export)
+        self.assertEqual(self.call(39, 5, 1, 2, 1, 7, binding), (0, 0))
+        put(7, 3, binding)
+        check(True, 9)
+
+        delete(2, 3)
+        check(False)
+        self.assertEqual(self.call(27, 14, 1, 1, text, 0, 1, node), (0, 0))
+        put(2, 3, node)
+        put(4, 2, integer)
+        check(False)
+        delete(4, 2)
+        put(6, 1, export)
+        check(False)
+        self.assertEqual(self.call(39, 1, 0, 0, export), (0, 0))
+        put(6, 1, export)
+        check(True, 10)
+        self.assertEqual(self.call(36, 1, 1, 99, 0, 0, 0, 0, metadata), (0, 0))
+        put(1, 1, metadata)
+        check(False)
+        self.assertEqual(self.call(36, 1, 1, 3, 0, 0, 0, 0, metadata), (0, 0))
+        put(1, 1, metadata)
+        self.assertEqual(self.call(27, 6, 1, 3, 99, 1, 0, edge), (0, 0))
+        put(3, 1, edge)
+        check(False)
+        self.assertEqual(self.call(27, 6, 1, 3, 1, 1, 0, edge), (0, 0))
+        put(3, 1, edge)
+        self.assertEqual(self.call(27, 6, 1, 99, 1, 1, 0, edge), (0, 0))
+        put(3, 1, edge)
+        check(False)
+        self.assertEqual(self.call(27, 6, 1, 0, 1, 1, 0, edge), (0, 0))
+        put(3, 1, edge)
+        check(True, 10)
+        put(7, 99, binding)
+        check(False)
+        delete(7, 99)
+        put(6, 99, export)
+        check(False)
+        delete(6, 99)
+        self.assertEqual(self.call(36, 1, 0, 0, 0, 0, 0, 0, metadata), (0, 0))
+        put(1, 1, metadata)
+        check(True, 10)
+        self.write(integer, b"bad")
+        self.assertEqual(self.call(45, 2, *common, 4, 1, integer, 0, INTEGER_SIZE,
+                                   *work_buffers, scratch)[0], 0)
+        check(False)
+        self.assertEqual(self.call(32, 1, -1, integer), (0, 0))
+        put(4, 1, integer)
+        check(True, 10)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
