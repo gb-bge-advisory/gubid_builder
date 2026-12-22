@@ -1,7 +1,9 @@
 """Generate directory-backed operations over shared tagged-value trees."""
 
 from gubid.spec import BUILTINS, NodeKind as K
+from scripts.generate_allocation_bitmap import CAPACITY as BITMAP_CAPACITY
 from scripts.generate_page_io import Graph, PAGE_SIZE, print_document
+from scripts.generate_root_directory import CAPACITY as DIRECTORY_CAPACITY
 
 
 def build():
@@ -15,8 +17,9 @@ def build():
     g.native[(6, 15)] = function, definitions
     imports = {}
     for library, operations in (
-        (9, ((14, 2), (15, 3))), (18, ((4, 3), (9, 1))),
-        (43, ((5, 8), (6, 14), (7, 10))), (44, ((2, 1), (4, 2), (6, 2), (8, 1))),
+        (9, ((10, 3), (14, 2), (15, 3))), (11, ((6, 1), (9, 1))), (13, ((10, 1),)), (14, ((1, 2),)),
+        (18, ((3, 1), (4, 3), (9, 1))), (25, ((1, 3), (9, 2))),
+        (43, ((5, 8), (6, 14), (7, 10))), (44, ((1, 2), (2, 1), (3, 3), (4, 2), (6, 2), (8, 1))),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -31,6 +34,12 @@ def build():
     g.imports.append({"local_node_id": function, "library_id": 43,
                       "external_id": 8, "source": 0, "bundle_version": None})
     imports[(43, 8)] = function, definitions
+    function = g.node(K.EXTERNAL_FUNCTION, "Commit a growing write set.")
+    prototype, definitions = g.prototype(("int64",) * 7 + ("text",) * 4, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 18,
+                      "external_id": 10, "source": 0, "bundle_version": None})
+    imports[(18, 10)] = function, definitions
 
     def c(number):
         return g.constant(number)
@@ -46,6 +55,9 @@ def build():
 
     def eq(left, right):
         return op("equal", left, right)
+
+    def le(left, right):
+        return eq(op("less", right, left), c(0))
 
     def call(library, operation, *values):
         function, definitions = imports[(library, operation)]
@@ -164,6 +176,65 @@ def build():
                     v(bitmap), a(args, 12), *(a(args, i) for i in range(13, 17))), s.position
 
     g.function(4, ("int64",) * 13 + ("text",) * 4, "int64", "Journal a directory-backed shared tree view.", commit)
+
+    def bootstrap(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the header-only database and isolated bootstrap buffers.")
+        isolate(s, args, (3, 5, 6, 7, 8, 9, 10, 11), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the cache binding.")
+        s.require(eq(call(11, 6, v(cache)), c(1)), state, "bounds_exception")
+        s.require(eq(call(18, 3, a(args, 0)), c(0)), state, "bounds_exception")
+        s.require(op("less", c(0), a(args, 2)), state, "numeric_range_exception")
+        ids_size = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the table-ID list.")
+        s.require(op("less", c(0), v(ids_size)), state, "bounds_exception")
+        s.require(eq(op("remainder", v(ids_size), c(8)), c(0)), state, "bounds_exception")
+        count = s.declare(op("divide", v(ids_size), c(8)), "Count the tables.")
+        s.require(le(v(count), c(DIRECTORY_CAPACITY)), state, "bounds_exception")
+        managed = s.declare(op("add", c(1), op("multiply", v(count), c(2))), "Count allocated bitmap pages.")
+        s.require(le(c(0), a(args, 4)), state, "bounds_exception")
+        s.require(le(a(args, 4), op("subtract", c(BITMAP_CAPACITY), v(managed))), state, "bounds_exception")
+        pages = s.declare(op("add", c(2), op("add", v(managed), a(args, 4))), "Count the new file pages.")
+        for index in (5, 8, 9, 10, 11):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 6)), c(8)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 7)), op("multiply", v(pages), c(PAGE_SIZE))),
+                  state, "bounds_exception")
+        cursor = s.declare(c(0), "Check table IDs before writing any output.")
+        previous = s.declare(c(0), "Require strictly increasing positive table IDs.")
+        check = s.loop(op("less", v(cursor), v(count)))
+        table = check.declare(call(9, 14, a(args, 3), op("multiply", v(cursor), c(8))), "Read a table ID.")
+        check.require(op("less", v(previous), v(table)), state, "binary_format_exception")
+        check.edge(g.assign(previous, v(table)))
+        check.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+
+        s.edge(g.native_call(6, 14, a(args, 7), c(0), op("multiply", v(pages), c(PAGE_SIZE)), c(0)))
+        s.edge(call(9, 10, a(args, 9), call(11, 9, v(cache)), v(pages)))
+        s.edge(g.native_call(6, 15, a(args, 9), c(0), a(args, 7), c(0), c(PAGE_SIZE)))
+        s.edge(call(44, 1, a(args, 8), c(2)))
+        s.edge(call(25, 1, a(args, 11), c(2), v(managed)))
+        extra, _ = s.branch(op("less", c(0), a(args, 4)))
+        extra.edge(call(25, 9, a(args, 11), op("add", v(managed), a(args, 4))))
+        s.edge(g.native_call(6, 15, a(args, 11), c(0), a(args, 7), c(2 * PAGE_SIZE), c(PAGE_SIZE)))
+        s.edge(g.assign(cursor, c(0)))
+        build = s.loop(op("less", v(cursor), v(count)))
+        table = build.declare(call(9, 14, a(args, 3), op("multiply", v(cursor), c(8))), "Read a table ID.")
+        root = build.declare(op("add", c(3), op("multiply", v(cursor), c(2))), "Assign the root page.")
+        leaf = build.declare(op("add", v(root), c(1)), "Assign the leaf page.")
+        build.edge(call(44, 3, a(args, 8), v(table), v(root)))
+        build.edge(call(14, 1, a(args, 9), v(leaf)))
+        build.edge(g.native_call(6, 15, a(args, 9), c(0), a(args, 7),
+                                 op("multiply", v(root), c(PAGE_SIZE)), c(PAGE_SIZE)))
+        build.edge(call(13, 10, a(args, 10)))
+        build.edge(g.native_call(6, 15, a(args, 10), c(0), a(args, 7),
+                                 op("multiply", v(leaf), c(PAGE_SIZE)), c(PAGE_SIZE)))
+        build.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        s.edge(g.native_call(6, 15, a(args, 8), c(0), a(args, 7), c(PAGE_SIZE), c(PAGE_SIZE)))
+        s.edge(call(18, 10, *(a(args, i) for i in (0, 1, 2, 5, 6, 7)), v(pages),
+                    *(a(args, i) for i in range(12, 16))))
+        return a(args, 4), s.position
+
+    g.function(5, ("int64",) * 12 + ("text",) * 4, "int64",
+               "Bootstrap directory-backed empty trees in a header-only database.", bootstrap)
     document = g.document()
     document["metadata"][0]["library_id"] = 45
     return document

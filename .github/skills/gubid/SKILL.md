@@ -254,7 +254,8 @@ fixed-leaf inline edits and can journal them together. It does not persist
 roots, allocate, split, or enforce graph constraints.
 Library 44 provides a provisional checksummed table-root directory page;
 library 45 derives roots from it for verified inline shared-tree edits and
-fixed-size journal commits. Allocation and graph constraints remain open.
+fixed-size journal commits, and can bootstrap empty shared trees. Allocation
+and graph constraints remain open.
 Library 31 validates edge endpoints against a separately locked node store;
 its second operation also rejects containment cycles using a caller workspace.
 It does not provide a shared transaction or semantic validation.

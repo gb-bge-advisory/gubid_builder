@@ -52,7 +52,8 @@ class MultiTreeTests(unittest.TestCase):
             _, _, directory_tree_artifact, _ = build_library(
                 cls.root / "directory-tree.sqlite", f"directory-tree-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
-                libraries=[manifests["page"], cls.write_manifests[linkage], multi, directory])
+                libraries=[manifests["page"], manifests["cache"], manifests["map"], manifests["routing"],
+                           cls.write_manifests[linkage], bitmap, multi, directory])
             if linkage == "shared":
                 cls.loaded[43] = ctypes.CDLL(str(artifact))
                 cls.loaded[44] = ctypes.CDLL(str(directory_artifact))
@@ -201,6 +202,63 @@ class MultiTreeTests(unittest.TestCase):
             self.assertEqual(self.call(45, 3, write_set, directory, roots, 10, 10,
                                        root, leaf, overflow, ownership, work), (0, 5))
             self.assertEqual(self.call(45, 1, *args), (0, 1))
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_bootstrap_directory_backed_trees(self):
+        name = "directory-bootstrap"
+        database, cache = self.open_chain(name, [])
+        _, write_set = self.call(18, 1, cache, 2)
+        journal = self.open_journal(f"{name}-temp")
+        table_ids, scratch, indexes, images, directory, root, leaf, bitmap = (
+            self.buffer(16), self.buffer(), self.buffer(8), self.buffer(9 * PAGE_SIZE),
+            self.buffer(), self.buffer(), self.buffer(), self.buffer())
+        self.assertEqual(self.call(9, 15, table_ids, 0, 10), (0, 0))
+        self.assertEqual(self.call(9, 15, table_ids, 8, 10), (0, 0))
+        bootstrap = self.loaded[45].gubid_lib_45_fn_5
+        bootstrap.argtypes = [ctypes.c_int64] * 12 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        bootstrap.restype = ctypes.c_int64
+        outcome = ctypes.c_int64(-1)
+        arguments = (write_set, journal, 4502, table_ids, 2, scratch, indexes, images,
+                     directory, root, leaf, bitmap, value(str(self.root).encode()), value(name.encode()),
+                     value(f"{name}-temp".encode()), value(f"{name}-journal".encode()), ctypes.byref(outcome))
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        self.assertEqual(self.call(6, 13, images, 0, 17), (0, 0))
+        self.assertNotEqual(bootstrap(*arguments), 0)
+        for index, invalid in ((2, 0), (4, -1), (6, self.buffer(16)), (8, root)):
+            changed = list(arguments)
+            changed[index] = invalid
+            self.assertNotEqual(bootstrap(*changed), 0)
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        self.assertEqual(self.contents(images, 1), b"\x11")
+        self.assertEqual(self.call(9, 15, table_ids, 8, 20), (0, 0))
+        error = bootstrap(*arguments)
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if not error:
+            self.assertEqual(outcome.value, 2)
+            self.close_chain(database, cache)
+            handle = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(self.root / name).encode()), 1, ctypes.byref(handle)), 0)
+            database = handle.value
+            self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+            error, cache = self.call(11, 1, database, 1, 123, scratch)
+            self.assertEqual(error, 0)
+            _, write_set = self.call(18, 1, cache, 2)
+            roots, overflow, ownership, work = self.buffer(16), self.buffer(), self.buffer(9), self.buffer()
+            self.assertEqual(self.call(45, 1, write_set, directory, roots, root, leaf, overflow, ownership, work),
+                             (0, 0))
+            self.assertEqual(self.call(44, 4, directory, 10), (0, 3))
+            self.assertEqual(self.call(44, 4, directory, 20), (0, 5))
+            self.assertEqual(self.call(25, 2, work), (0, 2))
+            payload = self.buffer(1)
+            self.write(payload, b"x")
+            self.assertEqual(self.call(45, 2, write_set, directory, roots, 20, 1, payload, 0, 1,
+                                       root, leaf, overflow, ownership, work, scratch), (0, 6))
+            self.assertEqual(self.call(45, 1, write_set, directory, roots, root, leaf, overflow, ownership, work),
+                             (0, 1))
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 

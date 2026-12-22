@@ -478,7 +478,8 @@ class NodeStoreTests(unittest.TestCase):
                  ("write-set", "node-store", "binding-records", "export-store", "import-store")),
                 ("multi-tree", "multi-tree", ("page", "cache", "map", "routing", "write-set", "envelope", "bitmap")),
                 ("root-directory", "root-directory", ("page",)),
-                ("directory-tree", "directory-tree", ("page", "write-set", "multi-tree", "root-directory")),
+                ("directory-tree", "directory-tree",
+                 ("page", "cache", "map", "routing", "write-set", "bitmap", "multi-tree", "root-directory")),
         ):
             _, _, artifact, manifest = build_library(
                 self.root / f"{database}.sqlite", f"{name}-node-windows",

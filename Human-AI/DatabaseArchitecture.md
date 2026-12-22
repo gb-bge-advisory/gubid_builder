@@ -184,13 +184,30 @@ directory, roots, root, leaf, overflow, ownership, bitmap work, directory
 path, database name, temporary name, published name)`. Its lock, path and
 recovery requirements are those of library 18.
 
+Operation 5 creates a directory-backed layout in a header-only database and
+commits the growth in one call. Its arguments are `(write set, journal file,
+transaction ID, table IDs, free page count, commit scratch, indexes, images,
+directory work, root work, leaf work, bitmap work, directory path, database
+name, temporary name, published name)`. The table-ID buffer is a nonempty
+strictly increasing array of positive little-endian IDs, at most 253 entries.
+The database must have exactly one header page and no staged pages. The
+operation creates page 1 as the directory, page 2 as the bitmap, then one
+root/leaf pair per table in ID order, followed by the requested free pages.
+The bitmap range and all pages must fit one bitmap. Indexes must be exactly
+8 bytes; images must be exactly `4096 * (3 + 2 * table_count + free_count)`
+bytes. Other work buffers are pages and all handles must be distinct.
+It returns the free-page count on success. Invalid inputs are checked before
+constructing the images; work buffers may change. It builds the images and
+immediately delegates growth to library 18, inheriting its exclusive-lock,
+trusted-path, recovery and uncertain-failure rules.
+
 Directory and root-list work buffers may change on failure; failed staging
 does not change the write set. Validation rejects orphaned pages, duplicate
 ownership, and directory entries pointing to leaves, free pages or the
 bitmap. It does not interpret table IDs, enforce graph semantics, allocate
 or split pages, manage overflow mutations, or validate resize. The root
-directory and bitmap must already be staged or present and mutually
-consistent. Native Windows journal publication remains unsupported.
+directory and bitmap must be mutually consistent. Native Windows journal
+publication remains unsupported.
 
 ## Experimental binding record codecs
 
