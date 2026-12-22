@@ -295,11 +295,16 @@ the right-leaf output after the header and staged-page images in a
 growth-replacement buffer, then validates and commits with operations 2 and 3.
 It refuses overflow replacement and leaves the write set unchanged on
 failure. Work and output buffers may change; after staging, ordinary verification
-cannot succeed until the growth commit. Choosing a pivot and ensuring both
-leaves fit remain the caller's responsibility.
+cannot succeed until the growth commit.
+Operation 17 takes the write set, key, proposed inline payload length and
+root/leaf/overflow/ownership buffers. It validates the existing tree and
+chooses a pivot that fits both resulting leaves while minimizing the larger
+compacted leaf. It rejects overflow replacement, a full root or a split with
+no fitting pivot and does not change the write set. Pass the pivot to
+operation 16, which independently validates the actual input and split.
 
 This verifier accepts neither free pages nor other trees in the same file. It
-does not allocate from free pages, automatically select splits, reclaim arbitrary chains or automatically integrate
+does not allocate from free pages, automatically stage splits, reclaim arbitrary chains or automatically integrate
 with library 19. Raw legacy map values fail envelope validation. It does not
 by itself prove durability or establish safe concurrent access. Linux tests
 cover inline edits, staged overflow, appended leaves and overflow, journaled growth, range

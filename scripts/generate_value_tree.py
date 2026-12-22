@@ -4,7 +4,9 @@ from gubid.spec import BUILTINS, NodeKind as K
 from scripts.generate_journal import MAX_ENTRIES
 from scripts.generate_overflow_page import CAPACITY
 from scripts.generate_page_io import Graph, MAX_PAGES, PAGE_SIZE, print_document
+from scripts.generate_record_page import HEADER as RECORD_HEADER, SLOT
 from scripts.generate_routing_page import ENTRY, HEADER as ROUTING_HEADER
+from scripts.generate_routing_page import MAX_ENTRIES as MAX_ROUTES
 from scripts.generate_value_envelope import HEADER as VALUE_HEADER
 
 
@@ -666,6 +668,72 @@ def build():
 
     g.function(16, ("int64",) * 14, "int64",
                "Stage an inline put and split a tagged leaf using a caller-supplied pivot.", split_inline)
+
+    def choose_inline_pivot(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Choose a size-aware split without changing the write set.")
+        s.require(le(c(0), a(args, 2)), state, "bounds_exception")
+        s.require(le(a(args, 2), c(PAGE_SIZE - VALUE_HEADER)), state, "bounds_exception")
+        s.edge(g.call(verify_fn, verify_args, (a(args, 0), *(a(args, index) for index in range(3, 7)))))
+        child = s.declare(call(14, 3, a(args, 3), a(args, 1)), "Locate the target leaf.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 4)))
+        reject_overflow_replacement(s, a(args, 4), a(args, 1), state)
+        count = s.declare(call(14, 2, a(args, 3)), "Check root space for another route.")
+        s.require(op("less", v(count), c(MAX_ROUTES)), state, "bounds_exception")
+        cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
+        s.require(op("less", call(11, 6, v(cache)), c(MAX_PAGES)), state, "bounds_exception")
+        route = s.declare(c(0), "Find the routed root entry.")
+        selected = s.declare(c(-1), "Record the routed root entry.")
+        scan = s.loop(op("less", v(route), v(count)))
+        match, _ = scan.branch(eq(call(9, 14, a(args, 3), op("add", entry(v(route)), c(8))), v(child)))
+        match.edge(g.assign(selected, v(route)))
+        scan.edge(g.assign(route, op("add", v(route), c(1))))
+        s.require(le(c(0), v(selected)), state, "binary_format_exception")
+        upper = s.declare(call(9, 14, a(args, 3), entry(v(selected))), "Read the inclusive upper bound.")
+        lower = s.declare(c(0), "Find the exclusive lower bound.")
+        previous, _ = s.branch(op("less", c(0), v(selected)))
+        previous.edge(g.assign(lower, call(9, 14, a(args, 3), entry(op("subtract", v(selected), c(1))))))
+        candidate = s.declare(op("add", v(lower), c(1)), "Start with the least legal separator.")
+        best = s.declare(c(0), "Return the best fitting separator.")
+        best_load = s.declare(c(PAGE_SIZE + 1), "Minimize the larger compacted leaf.")
+        choices = s.loop(op("less", v(candidate), v(upper)))
+        left = choices.declare(c(RECORD_HEADER), "Measure the left leaf.")
+        right = choices.declare(c(RECORD_HEADER), "Measure the right leaf.")
+        new_left, new_right = choices.branch(le(a(args, 1), v(candidate)))
+        value_size = op("add", c(SLOT + 8 + VALUE_HEADER), a(args, 2))
+        new_left.edge(g.assign(left, op("add", v(left), value_size)))
+        new_right.edge(g.assign(right, op("add", v(right), value_size)))
+        key = choices.declare(call(13, 7, a(args, 4), c(0)), "Visit existing keys in order.")
+        keys = choices.loop(op("less", c(0), v(key)))
+        other, _ = keys.branch(different(v(key), a(args, 1)))
+        record = other.declare(op("add", c(SLOT + 8), call(13, 3, a(args, 4), v(key))),
+                               "Count each retained record.")
+        goes_left, goes_right = other.branch(le(v(key), v(candidate)))
+        goes_left.edge(g.assign(left, op("add", v(left), v(record))))
+        goes_right.edge(g.assign(right, op("add", v(right), v(record))))
+        keys.edge(g.assign(key, call(13, 7, a(args, 4), v(key))))
+        left_fits, _ = choices.branch(le(v(left), c(PAGE_SIZE)))
+        both_fit, _ = left_fits.branch(le(v(right), c(PAGE_SIZE)))
+        load = both_fit.declare(v(left), "Compare the larger leaf to the best candidate.")
+        larger, _ = both_fit.branch(op("less", v(left), v(right)))
+        larger.edge(g.assign(load, v(right)))
+        better, _ = both_fit.branch(op("less", v(load), v(best_load)))
+        better.edge(g.assign(best, v(candidate)))
+        better.edge(g.assign(best_load, v(load)))
+        next_key = choices.declare(call(13, 7, a(args, 4), v(candidate)), "Advance to the next candidate.")
+        proposed_later, _ = choices.branch(op("less", v(candidate), a(args, 1)))
+        missing, present = proposed_later.branch(eq(v(next_key), c(0)))
+        missing.edge(g.assign(next_key, a(args, 1)))
+        before, _ = present.branch(op("less", a(args, 1), v(next_key)))
+        before.edge(g.assign(next_key, a(args, 1)))
+        last, more = choices.branch(eq(v(next_key), c(0)))
+        last.edge(g.assign(candidate, v(upper)))
+        more.edge(g.assign(candidate, v(next_key)))
+        s.require(op("less", c(0), v(best)), state, "bounds_exception")
+        return v(best), s.position
+
+    g.function(17, ("int64",) * 7, "int64",
+               "Choose a size-aware pivot for a tagged inline put.", choose_inline_pivot)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document
