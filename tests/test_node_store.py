@@ -36,7 +36,7 @@ class NodeStoreTests(unittest.TestCase):
                               (35, "constant-validation"), (36, "metadata-records"), (37, "metadata-store"),
                               (38, "metadata-validation"), (39, "binding-records"),
                               (40, "export-store"), (41, "import-store"), (42, "binding-validation"),
-                              (43, "multi-tree")):
+                              (43, "multi-tree"), (44, "root-directory"), (45, "directory-tree")):
             import_source(library, cls.root / f"{name}.sqlite")
         cls.node_manifests = {}
         for linkage in ("static", "shared"):
@@ -477,6 +477,8 @@ class NodeStoreTests(unittest.TestCase):
                 ("binding-validation", "binding-validation",
                  ("write-set", "node-store", "binding-records", "export-store", "import-store")),
                 ("multi-tree", "multi-tree", ("page", "cache", "map", "routing", "write-set", "envelope", "bitmap")),
+                ("root-directory", "root-directory", ("page",)),
+                ("directory-tree", "directory-tree", ("page", "write-set", "multi-tree", "root-directory")),
         ):
             _, _, artifact, manifest = build_library(
                 self.root / f"{database}.sqlite", f"{name}-node-windows",

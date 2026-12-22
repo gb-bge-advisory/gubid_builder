@@ -88,6 +88,7 @@ caller-locked stores.
 Library 43 checks shared page ownership across multiple staged trees and can
 stage restricted inline edits and journal them together.
 Library 44 encodes a provisional table-root directory page.
+Library 45 uses that directory for restricted shared-tree edits and commits.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -110,9 +111,9 @@ replace `(page, table ID, root ID)` returning 0 for insertion or 1 for
 replacement, find a root or zero, read table ID by index, read root ID by
 index, delete a table returning 1 or 0, and read the bitmap ID. Mutators
 validate their inputs before changing the page; duplicate roots, full pages,
-and invalid IDs leave it unchanged. The page can be staged via a write set,
-but no code yet binds it to library 43's root list or coordinates directory
-changes with page allocation.
+and invalid IDs leave it unchanged. The page can be staged via a write set;
+library 45 derives a root list from it, but directory changes are not yet
+automatically coordinated with page allocation.
 
 ## Experimental shared multi-tree operations
 
@@ -152,12 +153,44 @@ temporary name, published name)`. It inherits the journal's lock, trusted
 directory, recovery and uncertain-failure requirements; Windows publication
 still fails closed. It can commit staged inline edits to multiple trees in
 one database file, not transactions spanning the earlier dedicated files.
+Operations 5–8 mirror operations 1–4 while reserving page 1 for a root
+directory; they do not themselves validate that directory.
 
 These operations do not derive or persist the root list, distinguish logical
 tables, check records or references, split or allocate pages, or validate
 growth/shrink. They repeatedly scan bitmap bits and tree pages and are not
 performance-qualified. They are foundations for graph transactions, not a
 complete transaction manager or migration path.
+
+## Experimental directory-backed shared trees
+
+Source library 45 composes libraries 9, 18, 43 and 44. It loads and validates
+the staged directory at page 1, derives a sorted root list, and uses the
+directory's bitmap ID for library 43's directory-reserving operations.
+The caller supplies a directory page buffer, a root-list buffer of exactly
+eight bytes per directory entry, root/leaf/overflow pages, ownership bytes
+for every physical page, and a bitmap page buffer. All buffers, the write
+set and cache must be distinct. Empty directories are rejected.
+
+Operation 1 validates and counts keys, taking `(write set, directory, roots,
+root, leaf, overflow, ownership, bitmap work)`. Operation 2 stages an inline
+put by table ID: `(write set, directory, roots, table ID, key, source, source
+offset, length, root, leaf, overflow, ownership, bitmap work, scratch)`.
+Operation 3 deletes an inline key by table ID with `(write set, directory,
+roots, table ID, key, root, leaf, overflow, ownership, bitmap work)`.
+Operation 4 validates the directory-backed view and journals it with
+`(write set, journal file, transaction ID, commit scratch, indexes, images,
+directory, roots, root, leaf, overflow, ownership, bitmap work, directory
+path, database name, temporary name, published name)`. Its lock, path and
+recovery requirements are those of library 18.
+
+Directory and root-list work buffers may change on failure; failed staging
+does not change the write set. Validation rejects orphaned pages, duplicate
+ownership, and directory entries pointing to leaves, free pages or the
+bitmap. It does not interpret table IDs, enforce graph semantics, allocate
+or split pages, manage overflow mutations, or validate resize. The root
+directory and bitmap must already be staged or present and mutually
+consistent. Native Windows journal publication remains unsupported.
 
 ## Experimental binding record codecs
 

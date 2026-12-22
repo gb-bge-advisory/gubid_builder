@@ -95,7 +95,7 @@ def build():
             self.edge(g.loop(condition, body.block))
             return body
 
-    def verify(block, args):
+    def verify(block, args, directory=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the shared staged view and isolated buffers.")
         cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
@@ -122,6 +122,9 @@ def build():
         s.require(le(v(count), op("subtract", v(pages), v(base))), state, "binary_format_exception")
         s.edge(g.native_call(6, 14, a(args, 5), c(0), v(pages), c(0)))
         s.edge(g.native_call(6, 13, a(args, 5), c(0), c(1)))
+        if directory:
+            s.require(op("less", c(1), v(pages)), state, "binary_format_exception")
+            s.edge(g.native_call(6, 13, a(args, 5), c(1), c(1)))
         s.edge(g.native_call(6, 13, a(args, 5), a(args, 6), c(1)))
         bit_index = s.declare(c(0), "Reserve free pages before claiming roots.")
         bits = s.loop(op("less", v(bit_index), v(count)))
@@ -206,9 +209,14 @@ def build():
 
     verify_fn, verify_args = g.function(
         1, ("int64",) * 8, "int64", "Validate shared allocation across multiple staged trees.", verify)
+    directory_verify_fn, directory_verify_args = g.function(
+        5, ("int64",) * 8, "int64", "Validate shared trees while reserving directory page 1.",
+        lambda block, args: verify(block, args, True))
 
-    def select_root(s, args, positions, state):
-        s.edge(g.call(verify_fn, verify_args, tuple(a(args, index) for index in positions)))
+    def select_root(s, args, positions, state, directory=False):
+        function, definitions = ((directory_verify_fn, directory_verify_args) if directory else
+                                 (verify_fn, verify_args))
+        s.edge(g.call(function, definitions, tuple(a(args, index) for index in positions)))
         count = s.declare(op("divide", g.native_call(6, 11, a(args, positions[1])), c(8)), "Count root IDs.")
         cursor = s.declare(c(0), "Locate the requested root.")
         found = s.declare(c(0), "Track membership in the checked root list.")
@@ -233,7 +241,7 @@ def build():
                             (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
                             (body.block, cleanup.block)))
 
-    def put(block, args):
+    def put(block, args, directory=False):
         s = Steps(block)
         state = s.declare(c(0), "Keep the source and scratch isolated.")
         cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
@@ -244,7 +252,7 @@ def build():
         s.require(eq(g.native_call(6, 11, a(args, 13)), c(PAGE_SIZE)), state, "bounds_exception")
         s.require(le(c(0), a(args, 6)), state, "bounds_exception")
         s.require(le(a(args, 6), c(MAX_INLINE)), state, "bounds_exception")
-        select_root(s, args, (0, 1, 7, 8, 9, 10, 11, 12), state)
+        select_root(s, args, (0, 1, 7, 8, 9, 10, 11, 12), state, directory)
         child = s.declare(call(14, 3, a(args, 7), a(args, 3)), "Route to the target leaf.")
         s.edge(call(18, 4, a(args, 0), v(child), a(args, 8)))
         reject_overflow(s, a(args, 8), a(args, 3), state)
@@ -265,10 +273,10 @@ def build():
 
     g.function(2, ("int64",) * 14, "int64", "Stage an inline value in a shared tree.", put)
 
-    def delete(block, args):
+    def delete(block, args, directory=False):
         s = Steps(block)
         state = s.declare(c(0), "Reject deletion of overflow values.")
-        select_root(s, args, (0, 1, 4, 5, 6, 7, 8, 9), state)
+        select_root(s, args, (0, 1, 4, 5, 6, 7, 8, 9), state, directory)
         child = s.declare(call(14, 3, a(args, 4), a(args, 3)), "Route to the target leaf.")
         s.edge(call(18, 4, a(args, 0), v(child), a(args, 5)))
         reject_overflow(s, a(args, 5), a(args, 3), state)
@@ -281,7 +289,7 @@ def build():
 
     g.function(3, ("int64",) * 10, "int64", "Stage an inline deletion in a shared tree.", delete)
 
-    def commit(block, args):
+    def commit(block, args, directory=False):
         s = Steps(block)
         cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
         state = s.declare(c(0), "Keep commit and validation buffers isolated.")
@@ -289,12 +297,21 @@ def build():
         for position, first in enumerate(handles):
             for second in handles[position + 1:]:
                 s.require(eq(eq(first, second), c(0)), state, "bounds_exception")
-        s.edge(g.call(verify_fn, verify_args,
+        function, definitions = ((directory_verify_fn, directory_verify_args) if directory else
+                                 (verify_fn, verify_args))
+        s.edge(g.call(function, definitions,
                       (a(args, 0), *(a(args, i) for i in (6, 7, 8, 9, 10, 11, 12)))))
         return call(18, 7, *(a(args, i) for i in (*range(6), *range(13, 17)))), s.position
 
     g.function(4, ("int64",) * 13 + ("text",) * 4, "int64",
                "Verify and journal a fixed-size shared tree write set.", commit)
+    g.function(6, ("int64",) * 14, "int64", "Stage an inline value with directory page 1 reserved.",
+               lambda block, args: put(block, args, True))
+    g.function(7, ("int64",) * 10, "int64", "Stage an inline deletion with directory page 1 reserved.",
+               lambda block, args: delete(block, args, True))
+    g.function(8, ("int64",) * 13 + ("text",) * 4, "int64",
+               "Journal a shared tree write set with directory page 1 reserved.",
+               lambda block, args: commit(block, args, True))
     document = g.document()
     document["metadata"][0]["library_id"] = 43
     return document

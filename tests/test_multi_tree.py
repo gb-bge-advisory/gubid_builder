@@ -5,6 +5,7 @@ import unittest
 
 from gubid.build import build_library
 from gubid.stdlib import import_source
+from scripts.generate_directory_tree import build as generate_directory_tree
 from scripts.generate_multi_tree import build as generate
 from scripts.generate_node_store import MAX_INLINE
 from scripts.generate_page_io import PAGE_SIZE
@@ -31,20 +32,31 @@ class MultiTreeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         tree.ValueTreeTests.setUpClass.__func__(cls)
-        import_source(43, cls.root / "multi-tree.sqlite")
+        for library, name in ((43, "multi-tree"), (44, "root-directory"), (45, "directory-tree")):
+            import_source(library, cls.root / f"{name}.sqlite")
         for linkage in ("static", "shared"):
             manifests = cls.all_manifests[linkage]
             _, _, _, bitmap = build_library(
                 cls.root / "value-tree-bitmap.sqlite", f"multi-tree-bitmap-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[manifests["page"]])
-            _, _, artifact, _ = build_library(
+            _, _, artifact, multi = build_library(
                 cls.root / "multi-tree.sqlite", f"multi-tree-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[manifests["page"], manifests["cache"], manifests["map"], manifests["routing"],
                            cls.write_manifests[linkage], cls.envelope_manifests[linkage], bitmap])
+            _, _, directory_artifact, directory = build_library(
+                cls.root / "root-directory.sqlite", f"multi-root-directory-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[manifests["page"]])
+            _, _, directory_tree_artifact, _ = build_library(
+                cls.root / "directory-tree.sqlite", f"directory-tree-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[manifests["page"], cls.write_manifests[linkage], multi, directory])
             if linkage == "shared":
                 cls.loaded[43] = ctypes.CDLL(str(artifact))
+                cls.loaded[44] = ctypes.CDLL(str(directory_artifact))
+                cls.loaded[45] = ctypes.CDLL(str(directory_tree_artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -113,6 +125,83 @@ class MultiTreeTests(unittest.TestCase):
         self.assertNotEqual(self.call(43, 1, *args)[0], 0)
         self.assertEqual(self.contents(write_set, len(before)), before)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_directory_backed_edits_and_reopen(self):
+        source = json.loads((base.ROOT / "gubid/data/stdlib/directory-tree.json").read_text(encoding="utf-8"))
+        self.assertEqual(source, generate_directory_tree())
+        directory, first_root, first_leaf, second_root, second_leaf, bitmap, scratch = (
+            self.buffer() for _ in range(7))
+        self.assertEqual(self.call(44, 1, directory, 6), (0, 0))
+        self.assertEqual(self.call(44, 3, directory, 10, 4), (0, 0))
+        self.assertEqual(self.call(44, 3, directory, 20, 2), (0, 0))
+        self.assertEqual(self.call(14, 1, first_root, 3), (0, 0))
+        self.assertEqual(self.call(14, 1, second_root, 5), (0, 0))
+        self.assertEqual(self.call(13, 10, first_leaf), (0, 0))
+        self.assertEqual(self.call(13, 10, second_leaf), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 5), (0, 0))
+        database, cache = self.open_chain(
+            "directory-trees", [self.contents(directory), self.contents(first_root), self.contents(first_leaf),
+                                self.contents(second_root), self.contents(second_leaf), self.contents(bitmap)])
+        _, write_set = self.call(18, 1, cache, 2)
+        roots, root, leaf, overflow, ownership, work = (
+            self.buffer(16), self.buffer(), self.buffer(), self.buffer(), self.buffer(7), self.buffer())
+        args = (write_set, directory, roots, root, leaf, overflow, ownership, work)
+        self.assertEqual(self.call(45, 1, *args), (0, 0))
+        self.assertEqual(self.call(9, 14, roots, 0), (0, 2))
+        self.assertEqual(self.call(9, 14, roots, 8), (0, 4))
+        self.assertNotEqual(self.call(45, 1, write_set, directory, self.buffer(8),
+                                      root, leaf, overflow, ownership, work)[0], 0)
+        self.assertEqual(self.call(44, 3, directory, 10, 5), (0, 1))
+        self.assertEqual(self.call(18, 5, write_set, 1, directory), (0, 1))
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        self.assertNotEqual(self.call(45, 1, *args)[0], 0)
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        self.assertEqual(self.call(18, 6, write_set, 1), (0, 1))
+        self.assertEqual(self.call(45, 1, *args), (0, 0))
+        first, second = self.buffer(3), self.buffer(3)
+        self.write(first, b"one")
+        self.write(second, b"two")
+        self.assertEqual(self.call(45, 2, write_set, directory, roots, 10, 10, first, 0, 3,
+                                   root, leaf, overflow, ownership, work, scratch), (0, 5))
+        self.assertEqual(self.call(45, 2, write_set, directory, roots, 20, 20, second, 0, 3,
+                                   root, leaf, overflow, ownership, work, scratch), (0, 3))
+        self.assertEqual(self.call(45, 1, *args), (0, 2))
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        self.assertNotEqual(self.call(45, 2, write_set, directory, roots, 99, 1, first, 0, 3,
+                                      root, leaf, overflow, ownership, work, scratch)[0], 0)
+        self.assertNotEqual(self.call(45, 2, write_set, directory, roots, 10, 1, roots, 0, 3,
+                                      root, leaf, overflow, ownership, work, scratch)[0], 0)
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        journal = self.open_journal("directory-trees-temp")
+        commit = self.loaded[45].gubid_lib_45_fn_4
+        commit.argtypes = [ctypes.c_int64] * 13 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        outcome = ctypes.c_int64(-1)
+        error = commit(write_set, journal, 4501, scratch, self.buffer(16), self.buffer(2 * PAGE_SIZE),
+                       directory, roots, root, leaf, overflow, ownership, work,
+                       value(str(self.root).encode()), value(b"directory-trees"),
+                       value(b"directory-trees-temp"), value(b"directory-trees-journal"), ctypes.byref(outcome))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if not error:
+            self.assertEqual(outcome.value, 2)
+            self.close_chain(database, cache)
+            handle = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(self.root / "directory-trees").encode()), 1, ctypes.byref(handle)), 0)
+            database = handle.value
+            self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+            error, cache = self.call(11, 1, database, 1, 123, scratch)
+            self.assertEqual(error, 0)
+            _, write_set = self.call(18, 1, cache, 2)
+            args = (write_set, directory, roots, root, leaf, overflow, ownership, work)
+            self.assertEqual(self.call(45, 1, *args), (0, 2))
+            self.assertEqual(self.call(45, 3, write_set, directory, roots, 10, 10,
+                                       root, leaf, overflow, ownership, work), (0, 5))
+            self.assertEqual(self.call(45, 1, *args), (0, 1))
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
     def test_inline_changes_in_two_roots_commit_together(self):
