@@ -19,7 +19,8 @@ def build():
     for library, operations in (
         (9, ((10, 3), (14, 2), (15, 3))), (11, ((6, 1), (9, 1))), (13, ((10, 1),)), (14, ((1, 2),)),
         (18, ((3, 1), (4, 3), (9, 1))), (25, ((1, 3), (9, 2))),
-        (43, ((5, 8), (6, 14), (7, 10))), (44, ((1, 2), (2, 1), (3, 3), (4, 2), (6, 2), (8, 1))),
+        (43, ((5, 8), (6, 14), (7, 10), (9, 10), (10, 10), (11, 12), (12, 10), (13, 10))),
+        (44, ((1, 2), (2, 1), (3, 3), (4, 2), (6, 2), (8, 1))),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -235,6 +236,26 @@ def build():
 
     g.function(5, ("int64",) * 12 + ("text",) * 4, "int64",
                "Bootstrap directory-backed empty trees in a header-only database.", bootstrap)
+
+    def query(block, args, operation):
+        s = Steps(block)
+        state = s.declare(c(0), "Prepare the checked table view.")
+        if operation == 11:
+            isolate(s, args, (1, 2, 5, 6, 7, 8, 9, 10), state)
+        bitmap = s.declare(g.call(prepare_fn, prepare_args,
+                                  (a(args, 0), a(args, 1), a(args, 2), *(a(args, i) for i in range(5, 10)))),
+                           "Prepare the checked directory.")
+        root = s.declare(call(44, 4, a(args, 1), a(args, 3)), "Find the requested table.")
+        s.require(op("less", c(0), v(root)), state, "bounds_exception")
+        parameters = (a(args, 0), a(args, 2), v(root), a(args, 4), *(a(args, i) for i in range(5, 9)),
+                      v(bitmap), a(args, 9))
+        if operation == 11:
+            parameters += (a(args, 10), a(args, 11))
+        return call(43, operation, *parameters), s.position
+
+    for external, operation, count in ((6, 9, 10), (7, 10, 10), (8, 11, 12), (9, 12, 10), (10, 13, 10)):
+        g.function(external, ("int64",) * count, "int64", "Read or scan a directory-backed table.",
+                   lambda block, args, operation=operation: query(block, args, operation))
     document = g.document()
     document["metadata"][0]["library_id"] = 45
     return document

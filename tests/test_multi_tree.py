@@ -44,7 +44,8 @@ class MultiTreeTests(unittest.TestCase):
                 cls.root / "multi-tree.sqlite", f"multi-tree-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[manifests["page"], manifests["cache"], manifests["map"], manifests["routing"],
-                           cls.write_manifests[linkage], cls.envelope_manifests[linkage], bitmap])
+                           cls.write_manifests[linkage], cls.reader_manifests[linkage],
+                           cls.envelope_manifests[linkage], bitmap])
             _, _, directory_artifact, directory = build_library(
                 cls.root / "root-directory.sqlite", f"multi-root-directory-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
@@ -168,6 +169,29 @@ class MultiTreeTests(unittest.TestCase):
         self.assertEqual(self.call(45, 2, write_set, directory, roots, 20, 20, second, 0, 3,
                                    root, leaf, overflow, ownership, work, scratch), (0, 3))
         self.assertEqual(self.call(45, 1, *args), (0, 2))
+        query = (write_set, directory, roots, 10, 10, root, leaf, overflow, ownership, work)
+        self.assertEqual(self.call(45, 6, *query), (0, 1))
+        self.assertEqual(self.call(45, 7, *query), (0, 3))
+        output = self.buffer(5)
+        self.assertEqual(self.call(45, 8, *query, output, 1), (0, 3))
+        self.assertEqual(self.contents(output, 4)[1:], b"one")
+        self.assertEqual(self.call(45, 9, write_set, directory, roots, 10, 0,
+                                   root, leaf, overflow, ownership, work), (0, 10))
+        self.assertEqual(self.call(45, 10, write_set, directory, roots, 10, 10,
+                                   root, leaf, overflow, ownership, work), (0, 10))
+        self.assertEqual(self.call(45, 6, write_set, directory, roots, 10, 11,
+                                   root, leaf, overflow, ownership, work), (0, 0))
+        self.assertNotEqual(self.call(45, 7, write_set, directory, roots, 10, 11,
+                                      root, leaf, overflow, ownership, work)[0], 0)
+        self.assertNotEqual(self.call(45, 8, *query, directory, 0)[0], 0)
+        self.assertEqual(self.call(45, 2, write_set, directory, roots, 10, 11, first, 0, 0,
+                                   root, leaf, overflow, ownership, work, scratch), (0, 5))
+        self.assertEqual(self.call(45, 6, write_set, directory, roots, 10, 11,
+                                   root, leaf, overflow, ownership, work), (0, 1))
+        self.assertEqual(self.call(45, 7, write_set, directory, roots, 10, 11,
+                                   root, leaf, overflow, ownership, work), (0, 0))
+        self.assertEqual(self.call(45, 3, write_set, directory, roots, 10, 11,
+                                   root, leaf, overflow, ownership, work), (0, 5))
         before = self.contents(write_set, self.call(6, 11, write_set)[1])
         self.assertNotEqual(self.call(45, 2, write_set, directory, roots, 99, 1, first, 0, 3,
                                       root, leaf, overflow, ownership, work, scratch)[0], 0)
@@ -260,6 +284,30 @@ class MultiTreeTests(unittest.TestCase):
             self.assertEqual(self.call(45, 1, write_set, directory, roots, root, leaf, overflow, ownership, work),
                              (0, 1))
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_directory_backed_overflow_reads(self):
+        directory, root, leaf, bitmap, scratch = (self.buffer() for _ in range(5))
+        self.assertEqual(self.call(44, 1, directory, 4), (0, 0))
+        self.assertEqual(self.call(44, 3, directory, 7, 2), (0, 0))
+        self.assertEqual(self.call(14, 1, root, 3), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 4), (0, 0))
+        envelope = self.buffer(HEADER)
+        self.assertEqual(self.call(23, 2, 3, 5, envelope), (0, 0))
+        self.assertEqual(self.call(13, 5, leaf, 1, envelope, 0, HEADER, scratch), (0, 1))
+        database, cache = self.open_chain(
+            "directory-overflow", [self.contents(directory), self.contents(root), self.contents(leaf),
+                                   self.contents(bitmap), self.fragment(0, b"big")])
+        _, write_set = self.call(18, 1, cache, 2)
+        roots, overflow, ownership, work, output = (
+            self.buffer(8), self.buffer(), self.buffer(6), self.buffer(), self.buffer(5))
+        query = (write_set, directory, roots, 7, 1, root, leaf, overflow, ownership, work)
+        self.assertEqual(self.call(45, 7, *query), (0, 3))
+        self.assertEqual(self.call(45, 8, *query, output, 1), (0, 3))
+        self.assertEqual(self.contents(output, 4)[1:], b"big")
+        self.assertNotEqual(self.call(45, 8, *query, output, 3)[0], 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
     def test_inline_changes_in_two_roots_commit_together(self):

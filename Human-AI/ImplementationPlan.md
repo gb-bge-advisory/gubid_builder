@@ -157,8 +157,8 @@
   across caller-supplied roots, stages fixed-leaf inline edits, and journals
   them together. Library 44 defines a root directory page; library 45 uses
   it for verified, table-ID-addressed inline edits, fixed-size journal
-  commits and header-only bootstrap. Allocation, splits, graph validation
-  and full transactions remain unfinished.
+  commits, header-only bootstrap, value reads and ordered scans. Allocation,
+  splits, graph validation and full transactions remain unfinished.
 - Experimental source library 31 validates node and edge records and their
   staged endpoint references and containment cycles across two caller-locked
   stores; it does not provide a shared graph transaction.

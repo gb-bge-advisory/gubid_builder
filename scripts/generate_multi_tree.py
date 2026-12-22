@@ -24,9 +24,9 @@ def build():
     imports = {}
     for library, operations in (
         (9, ((14, 2),)), (11, ((6, 1),)), (13, ((1, 1), (2, 2), (3, 2), (4, 4),
-                                                    (5, 6), (6, 2), (7, 2), (8, 2))),
+                                                    (5, 6), (6, 2), (7, 2), (8, 2), (9, 2))),
         (14, ((2, 1), (3, 2))), (18, ((4, 3), (5, 3), (9, 1))),
-        (23, ((1, 4), (3, 1), (10, 4))), (25, ((2, 1),)),
+        (21, ((5, 5),)), (23, ((1, 4), (3, 1), (4, 1), (5, 1), (6, 5), (10, 4))), (25, ((2, 1),)),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -312,6 +312,79 @@ def build():
     g.function(8, ("int64",) * 13 + ("text",) * 4, "int64",
                "Journal a shared tree write set with directory page 1 reserved.",
                lambda block, args: commit(block, args, True))
+
+    def exists(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the selected directory-backed root.")
+        select_root(s, args, (0, 1, 4, 5, 6, 7, 8, 9), state, True)
+        child = s.declare(call(14, 3, a(args, 4), a(args, 3)), "Route to the target leaf.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 5)))
+        return le(c(0), call(13, 2, a(args, 5), a(args, 3))), s.position
+
+    g.function(9, ("int64",) * 10, "int64", "Check whether a key exists in a shared tree.", exists)
+
+    def get_value(block, args, copy):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the selected root and destination.")
+        if copy:
+            cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+            for other in (a(args, 0), v(cache), *(a(args, i) for i in (1, 4, 5, 6, 7, 9))):
+                s.require(eq(eq(a(args, 10), other), c(0)), state, "bounds_exception")
+        select_root(s, args, (0, 1, 4, 5, 6, 7, 8, 9), state, True)
+        child = s.declare(call(14, 3, a(args, 4), a(args, 3)), "Route to the target leaf.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 5)))
+        length = s.declare(call(13, 3, a(args, 5), a(args, 3)), "Measure the stored envelope.")
+        envelope = s.declare(g.native_call(6, 10, v(length)), "Allocate the envelope.")
+        result = s.declare(c(0), "Return the decoded value length.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(call(13, 4, a(args, 5), a(args, 3), v(envelope), c(0)))
+        body.edge(g.assign(result, call(23, 4, v(envelope))))
+        if copy:
+            kind = body.declare(call(23, 3, v(envelope)), "Choose inline or overflow reading.")
+            inline, external = body.branch(eq(v(kind), c(0)))
+            inline.edge(call(23, 6, v(envelope), c(0), a(args, 10), a(args, 11), v(result)))
+            first = external.declare(call(23, 5, v(envelope)), "Read the first overflow page.")
+            actual = external.declare(call(21, 5, a(args, 0), v(first), a(args, 6), a(args, 10), a(args, 11)),
+                                      "Read the staged overflow chain.")
+            external.require(eq(v(actual), v(result)), state, "binary_format_exception")
+        cleanup.edge(g.native_call(6, 17, v(envelope)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(result), s.position
+
+    g.function(10, ("int64",) * 10, "int64", "Measure a shared-tree value.",
+               lambda block, args: get_value(block, args, False))
+    g.function(11, ("int64",) * 12, "int64", "Read a shared-tree value.",
+               lambda block, args: get_value(block, args, True))
+
+    def bound(block, args, operation):
+        s = Steps(block)
+        state = s.declare(c(0), "Validate the selected root and bound.")
+        select_root(s, args, (0, 1, 4, 5, 6, 7, 8, 9), state, True)
+        s.require(le(c(0), a(args, 3)), state, "numeric_range_exception")
+        count = s.declare(call(14, 2, a(args, 4)), "Count routes.")
+        cursor = s.declare(c(0), "Scan every leaf.")
+        best = s.declare(c(0), "Return zero when no key qualifies.")
+        scan = s.loop(op("less", v(cursor), v(count)))
+        child = scan.declare(call(9, 14, a(args, 4), op("add", entry(v(cursor)), c(8))), "Read a leaf ID.")
+        scan.edge(call(18, 4, a(args, 0), v(child), a(args, 5)))
+        candidate = scan.declare(call(13, operation, a(args, 5), a(args, 3)), "Find a qualifying key.")
+        present, _ = scan.branch(op("less", c(0), v(candidate)))
+        if operation == 7:
+            empty, previous = present.branch(eq(v(best), c(0)))
+            empty.edge(g.assign(best, v(candidate)))
+            better, _ = previous.branch(op("less", v(candidate), v(best)))
+        else:
+            better, _ = present.branch(op("less", v(best), v(candidate)))
+        better.edge(g.assign(best, v(candidate)))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        return v(best), s.position
+
+    g.function(12, ("int64",) * 10, "int64", "Find the least greater shared-tree key.",
+               lambda block, args: bound(block, args, 7))
+    g.function(13, ("int64",) * 10, "int64", "Find the floor shared-tree key.",
+               lambda block, args: bound(block, args, 9))
     document = g.document()
     document["metadata"][0]["library_id"] = 43
     return document

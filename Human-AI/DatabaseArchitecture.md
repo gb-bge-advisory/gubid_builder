@@ -155,6 +155,13 @@ still fails closed. It can commit staged inline edits to multiple trees in
 one database file, not transactions spanning the earlier dedicated files.
 Operations 5–8 mirror operations 1–4 while reserving page 1 for a root
 directory; they do not themselves validate that directory.
+Operations 9–13 use that directory-reserving view to check existence,
+measure and copy values, and find the next and floor keys for a selected
+root. They accept `(write set, roots, root ID, key or bound, root, leaf,
+overflow, ownership, bitmap ID, bitmap work)`, with destination and offset
+appended for copying. Size and copy require an existing key; use existence
+to distinguish absence from an empty value. Copy supports checked overflow
+chains, but failed I/O may partially modify its destination.
 
 These operations do not derive or persist the root list, distinguish logical
 tables, check records or references, split or allocate pages, or validate
@@ -200,6 +207,14 @@ It returns the free-page count on success. Invalid inputs are checked before
 constructing the images; work buffers may change. It builds the images and
 immediately delegates growth to library 18, inheriting its exclusive-lock,
 trusted-path, recovery and uncertain-failure rules.
+
+Operations 6–10 check existence, measure, copy, find the next key and find
+the floor key by table ID. They take `(write set, directory, roots, table ID,
+key or nonnegative bound, root, leaf, overflow, ownership, bitmap work)`,
+with destination and offset appended for copy. Missing keys make size and
+copy fail; existence distinguishes missing from a zero-length value.
+Queries repeatedly validate the complete shared view, and are not indexed
+across tables or performance-qualified.
 
 Directory and root-list work buffers may change on failure; failed staging
 does not change the write set. Validation rejects orphaned pages, duplicate
