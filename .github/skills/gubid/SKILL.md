@@ -267,6 +267,9 @@ Libraries 48 and 49 represent all signed edge IDs in three trees and validate
 the resulting nine-table graph before a restricted commit. Library 47 rejects
 that layout except for its explicitly partial operation 4. Allocation,
 splitting, migration and native Windows journal publication remain open.
+Library 50 stages caller-directed inline leaf splits using free shared
+bitmap pages; it does not automatically retry, grow files, split routing
+pages or mutate overflow values.
 Library 31 validates edge endpoints against a separately locked node store;
 its second operation also rejects containment cycles using a caller workspace.
 It does not provide a shared transaction or semantic validation.

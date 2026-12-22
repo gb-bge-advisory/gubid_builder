@@ -36,18 +36,22 @@ class MultiTreeTests(unittest.TestCase):
             import_source(library, cls.root / f"{name}.sqlite")
         cls.directory_tree_manifests = {}
         cls.root_directory_manifests = {}
+        cls.bitmap_manifests = {}
+        cls.multi_tree_manifests = {}
         for linkage in ("static", "shared"):
             manifests = cls.all_manifests[linkage]
             _, _, _, bitmap = build_library(
                 cls.root / "value-tree-bitmap.sqlite", f"multi-tree-bitmap-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[manifests["page"]])
+            cls.bitmap_manifests[linkage] = bitmap
             _, _, artifact, multi = build_library(
                 cls.root / "multi-tree.sqlite", f"multi-tree-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[manifests["page"], manifests["cache"], manifests["map"], manifests["routing"],
                            cls.write_manifests[linkage], cls.reader_manifests[linkage],
                            cls.envelope_manifests[linkage], bitmap])
+            cls.multi_tree_manifests[linkage] = multi
             _, _, directory_artifact, directory = build_library(
                 cls.root / "root-directory.sqlite", f"multi-root-directory-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,

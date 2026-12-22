@@ -93,6 +93,7 @@ Library 46 adds checked provisional code-table records over those trees.
 Library 47 checks their staged records and selected cross-table constraints.
 Libraries 48 and 49 add a separate full-signed-edge representation and
 validated commit over nine shared trees.
+Library 50 stages caller-directed shared-tree leaf splits using free pages.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -342,6 +343,36 @@ remains unsupported. The implementation repeatedly scans complete trees and
 is not performance-qualified. Allocation, splitting, overflow mutation,
 complete language semantics, SQLite interchange, crash-durability evidence
 and production readiness remain open. SQLite remains authoritative.
+
+## Experimental shared-tree leaf splits
+
+Source library 50 operation 1 stages an inline put while splitting the
+selected table's leaf, using a free page from the shared bitmap. Arguments
+are `(write set, directory, roots, table ID, key, source, source offset,
+length, pivot, root, leaf, overflow, ownership, left, right, scratch,
+envelope, bitmap work, page work, indexes, images)`. The directory, root,
+leaf, overflow, left, right, scratch, bitmap work and page work are each
+4096 bytes; indexes is 16 bytes, images is 8192 bytes and envelope is exactly
+32 plus the inline value length. Root-list and ownership sizes follow
+library 45. All handles, including the source, write set and cache, must be
+distinct. The value is limited to 4008 bytes. The pivot must lie strictly
+between the selected route's lower and upper bounds; both resulting pages
+must fit. Replacing an overflow value is unsupported.
+
+The operation validates the complete shared view, creates both leaf images
+and stages the bitmap claim, new leaf, original leaf and modified root in a
+private write-set copy. It revalidates ownership before publishing that copy
+to the caller's write set. It returns the allocated page ID, or zero when no
+free page exists. Failures and no-free-page results leave the original write
+set unchanged, although work buffers may change. The caller must exclusively
+lock the database and keep inputs stable. Existing library 45 or 49 journal
+operations can commit the resulting fixed-size write set.
+
+Linux tests split different trees, check no-free-page and capacity failures,
+and journal and reopen the result. Windows cross-compilation is not native
+runtime validation. The caller chooses the pivot and invokes this operation
+explicitly; automatic retries, splitting full routing pages, overflow
+mutation, growth, merge and general transactional allocation remain open.
 
 ## Experimental binding record codecs
 

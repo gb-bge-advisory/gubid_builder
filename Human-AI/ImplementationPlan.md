@@ -173,6 +173,10 @@
   those trees, and offers a restricted validated commit. Allocation, splitting,
   migration, native Windows journal publication and production readiness
   remain open; SQLite remains authoritative.
+- Experimental source library 50 stages caller-directed inline leaf splits
+  using free shared bitmap pages, with atomic write-set updates and ownership
+  checks. Automatic splitting, larger trees, overflow mutations and growth
+  remain unfinished.
 - Experimental source library 31 validates node and edge records and their
   staged endpoint references and containment cycles across two caller-locked
   stores; it does not provide a shared graph transaction.
