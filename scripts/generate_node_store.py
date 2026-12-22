@@ -10,7 +10,7 @@ MAX_INLINE = PAGE_SIZE - RECORD_HEADER - SLOT - 8 - VALUE_HEADER
 
 
 def build(edge=False, constant=None):
-    if edge and constant is not None or constant not in (None, "integer", "text"):
+    if edge and constant is not None or constant not in (None, "integer", "text", "metadata"):
         raise ValueError("Invalid store type")
     g = Graph()
     g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["scoped_cleanup"])
@@ -28,6 +28,7 @@ def build(edge=False, constant=None):
         (13, ((2, 2), (3, 2), (4, 4))), (14, ((3, 2),)), (18, ((4, 3), (9, 1))),
         (23, ((3, 1),)),
         (24, ((37, 8), (38, 8), (39, 8), (40, 10), (42, 9), (48, 18), (50, 10), (52, 18))),
+        (36, ((2, 1),)) if constant == "metadata" else
         (32, ((2, 1),) if constant == "integer" else ((4, 1),)) if constant else
         (27, ((7, 1), (8, 1)) if edge else ((13, 1),)),
     ):
@@ -101,13 +102,17 @@ def build(edge=False, constant=None):
 
     def present(s, args, positions, state):
         s.require(op("less", c(0), a(args, 1)), state, "numeric_range_exception")
+        if constant == "metadata":
+            s.require(eq(a(args, 1), c(1)), state, "numeric_range_exception")
         next_key = s.declare(call(24, 37, a(args, 0), op("subtract", a(args, 1), c(1)),
                                   *(a(args, index) for index in positions)),
                              "Find the requested node ID.")
         return eq(v(next_key), a(args, 1))
 
     def validate_record(s, args, record_index, state):
-        if constant:
+        if constant == "metadata":
+            s.edge(call(36, 2, a(args, record_index)))
+        elif constant:
             s.edge(call(32, 2 if constant == "integer" else 4, a(args, record_index)))
         elif edge:
             s.edge(call(27, 7, a(args, record_index)))
@@ -260,13 +265,17 @@ def build(edge=False, constant=None):
         key = s.declare(call(24, 37, a(args, 0), v(bound), *(a(args, index) for index in range(1, 7))),
                         "Find the first record.")
         scan = s.loop(op("less", c(0), v(key)))
+        if constant == "metadata":
+            scan.require(eq(v(key), c(1)), state, "binary_format_exception")
         length = scan.declare(call(24, 39, a(args, 0), v(key), *(a(args, index) for index in range(1, 7))),
                               "Measure the record.")
         record = scan.declare(g.native_call(6, 10, v(length)), "Allocate the exact record buffer.")
         body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
         body.edge(call(24, 40, a(args, 0), v(key), *(a(args, index) for index in range(1, 5)),
                        v(record), c(0), a(args, 5), a(args, 6)))
-        if constant:
+        if constant == "metadata":
+            body.edge(call(36, 2, v(record)))
+        elif constant:
             body.edge(call(32, 2 if constant == "integer" else 4, v(record)))
         elif edge:
             body.edge(call(27, 7, v(record)))
@@ -286,9 +295,10 @@ def build(edge=False, constant=None):
     g.function(9, ("int64",) * 7, "int64", "Validate every node record and return its count.", validate_store)
     document = g.document()
     document["metadata"][0]["library_id"] = (
-        33 if constant == "integer" else 34 if constant == "text" else 30 if edge else 29)
+        33 if constant == "integer" else 34 if constant == "text" else
+        37 if constant == "metadata" else 30 if edge else 29)
     if edge or constant:
-        noun = f"{constant} constant" if constant else "edge"
+        noun = "metadata" if constant == "metadata" else f"{constant} constant" if constant else "edge"
         for node in document["raw_nodes"]:
             node["intention"] = node["intention"].replace("node", noun).replace("Node", noun.capitalize())
     return document

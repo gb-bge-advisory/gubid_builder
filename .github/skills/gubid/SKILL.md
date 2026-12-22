@@ -241,8 +241,9 @@ codecs. Libraries 33 and 34 store them in separate restricted trees, without
 graph-wide transactions. Library 35 checks their node references and kinds
 across stable locked views; see
 `Human-AI/DatabaseArchitecture.md`.
-Library 36 encodes provisional singleton metadata records without storage or
-reference checks; see `Human-AI/DatabaseArchitecture.md`.
+Library 36 encodes provisional singleton metadata records and library 37
+stores them in a separate restricted tree, without reference checks or
+graph-wide transactions; see `Human-AI/DatabaseArchitecture.md`.
 Library 31 validates edge endpoints against a separately locked node store;
 its second operation also rejects containment cycles using a caller workspace.
 It does not provide a shared transaction or semantic validation.

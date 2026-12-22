@@ -78,7 +78,8 @@ Library 32 encodes integer and UTF-8 text constants, but does not store them
 or enforce links to nodes. Libraries 33 and 34 provide separate restricted
 integer and text constant stores, without graph-wide integrity or transactions.
 Library 35 checks typed constant references across separately locked stores.
-Library 36 encodes the singleton metadata row but does not store it.
+Library 36 encodes the singleton metadata row. Library 37 stores it in a
+separate restricted tree, without graph-wide transactions or reference checks.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -100,8 +101,20 @@ Operation 1 encodes `(entry present, entry, language present, language,
 library present, library, output)`, requiring zero values for absent fields
 and an exactly sized output; invalid inputs leave it unchanged. Operation 2
 validates the record. Operations 3–5 read presence flags and 6–8 read the
-corresponding values, returning zero for absent fields. It is not a metadata
-store, a referential check, a stable format, or a migration mechanism.
+corresponding values, returning zero for absent fields. It is not a
+referential check, a stable format, or a migration mechanism.
+
+## Experimental metadata store
+
+Source library 37 stores library 36 records in a dedicated bitmap-backed tree.
+It uses the same dependencies, signatures, work buffers and operations 1–9
+as library 29, plus library 36 instead of the graph record codec. The only
+permitted record key is 1; whole-store validation rejects any other key.
+As with other stores, an empty tree is allowed, so callers must separately
+require a metadata row for a complete database. Staging and replacement
+share the node store's bounded write-set and locking restrictions.
+The store does not check the entry function, coordinate graph-wide commits,
+or validate exports and imports. It cannot replace SQLite.
 
 ## Experimental constant record codecs
 

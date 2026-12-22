@@ -9,6 +9,7 @@ from gubid.stdlib import import_source
 from scripts.generate_constant_validation import build as generate_validation
 from scripts.generate_constant_records import INTEGER_SIZE, TEXT_HEADER
 from scripts.generate_graph_records import NODE_HEADER
+from scripts.generate_metadata_records import SIZE as METADATA_SIZE
 from scripts.generate_node_store import MAX_INLINE, build
 from scripts.generate_page_io import PAGE_SIZE
 from tests.test_page_io import Value, value
@@ -34,7 +35,7 @@ class ConstantStoreTests(unittest.TestCase):
         tree.ValueTreeTests.setUpClass.__func__(cls)
         for library, name in ((27, "graph-records"), (28, "utf8"), (29, "node-store"), (32, "constant-records"),
                               (33, "integer-constant-store"), (34, "text-constant-store"),
-                              (35, "constant-validation")):
+                              (35, "constant-validation"), (36, "metadata-records"), (37, "metadata-store")):
             import_source(library, cls.root / f"{name}.sqlite")
         for linkage in ("static", "shared"):
             manifests = cls.all_manifests[linkage]
@@ -49,9 +50,13 @@ class ConstantStoreTests(unittest.TestCase):
                 cls.root / "graph-records.sqlite", f"constant-validation-graph-records-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[manifests["page"], utf8])
+            _, _, metadata_artifact, metadata_records = build_library(
+                cls.root / "metadata-records.sqlite", f"metadata-store-records-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[manifests["page"]])
             stores = {}
             for library, name, codec in ((29, "node-store", graph_records), (33, "integer-constant-store", records),
-                                         (34, "text-constant-store", records)):
+                                         (34, "text-constant-store", records), (37, "metadata-store", metadata_records)):
                 _, _, artifact, store = build_library(
                     cls.root / f"{name}.sqlite", f"{name}-{linkage}", cc=base.CC, ar=base.AR,
                     output_root=cls.root / "build", linkage=linkage,
@@ -63,11 +68,12 @@ class ConstantStoreTests(unittest.TestCase):
             _, _, validation_artifact, _ = build_library(
                 cls.root / "constant-validation.sqlite", f"constant-validation-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
-                libraries=[cls.write_manifests[linkage], graph_records, *stores.values()])
+                libraries=[cls.write_manifests[linkage], graph_records, stores[29], stores[33], stores[34]])
             if linkage == "shared":
                 cls.loaded[27] = ctypes.CDLL(str(graph_artifact))
                 cls.loaded[32] = ctypes.CDLL(str(records_artifact))
                 cls.loaded[35] = ctypes.CDLL(str(validation_artifact))
+                cls.loaded[36] = ctypes.CDLL(str(metadata_artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -218,3 +224,65 @@ class ConstantStoreTests(unittest.TestCase):
         for database, cache, write_set, *_ in stores:
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
             self.close_chain(database, cache)
+
+    def test_metadata_singleton_validation(self):
+        source = json.loads((base.ROOT / "gubid/data/stdlib/metadata-store.json").read_text(encoding="utf-8"))
+        self.assertEqual(source, build(constant="metadata"))
+        routing, leaf, bitmap, scratch = (self.buffer() for _ in range(4))
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 2), (0, 0))
+        database, cache = self.open_chain(
+            "metadata-singleton", [self.contents(routing), self.contents(leaf), self.contents(bitmap)])
+        _, write_set = self.call(18, 1, cache, 2)
+        root, leaf, overflow, ownership, left, right, work, target, indexes, images = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(4), self.buffer(), self.buffer(),
+            self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
+        insert = (root, leaf, overflow, ownership, left, right, scratch, 3, work, target, indexes, images)
+        common = (root, leaf, overflow, ownership, 3, work)
+        record, output = self.buffer(METADATA_SIZE), self.buffer(METADATA_SIZE)
+        self.assertEqual(self.call(36, 1, 1, 12, 1, 7, 0, 0, record), (0, 0))
+        self.assertEqual(self.call(37, 1, write_set, 1, record, *insert), (0, 1))
+        self.assertEqual(self.call(37, 9, write_set, *common), (0, 1))
+        self.assertEqual(self.call(37, 2, write_set, 1, root, leaf, overflow, ownership,
+                                   output, 3, work), (0, METADATA_SIZE))
+        self.assertEqual(self.call(36, 6, output), (0, 12))
+        size = self.call(6, 11, write_set)[1]
+        before = self.contents(write_set, size)
+        self.assertNotEqual(self.call(37, 1, write_set, 2, record, *insert)[0], 0)
+        self.assertNotEqual(self.call(37, 5, write_set, 1, self.buffer(METADATA_SIZE), *insert)[0], 0)
+        self.assertEqual(self.contents(write_set, size), before)
+        journal = self.open_journal("metadata-singleton-temp")
+        commit = self.loaded[24].gubid_lib_24_fn_34
+        commit.argtypes = [ctypes.c_int64] * 12 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        count = self.call(18, 3, write_set)[1]
+        outcome = ctypes.c_int64(-1)
+        error = commit(write_set, journal, 3701, scratch, self.buffer(count * 8),
+                       self.buffer(count * PAGE_SIZE), root, leaf, overflow, ownership, 3, work,
+                       value(str(self.root).encode()), value(b"metadata-singleton"),
+                       value(b"metadata-singleton-temp"), value(b"metadata-singleton-journal"),
+                       ctypes.byref(outcome))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if not error:
+            self.close_chain(database, cache)
+            handle = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(self.root / "metadata-singleton").encode()), 1, ctypes.byref(handle)), 0)
+            database = handle.value
+            self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+            error, cache = self.call(11, 1, database, 1, 123, scratch)
+            self.assertEqual(error, 0)
+        _, write_set = self.call(18, 1, cache, 2)
+        if error:
+            self.assertEqual(self.call(37, 1, write_set, 1, record, *insert), (0, 1))
+        self.assertEqual(self.call(37, 2, write_set, 1, root, leaf, overflow, ownership,
+                                   output, 3, work), (0, METADATA_SIZE))
+        self.assertEqual(self.call(36, 6, output), (0, 12))
+        self.assertEqual(self.call(24, 35, write_set, 2, record, 0, METADATA_SIZE, root, leaf, overflow,
+                                   ownership, scratch, self.buffer(32 + METADATA_SIZE), 3, work), (0, 2))
+        self.assertNotEqual(self.call(37, 9, write_set, *common)[0], 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
