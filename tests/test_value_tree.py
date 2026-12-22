@@ -1,6 +1,7 @@
 import ctypes
 import json
 import os
+import random
 import unittest
 
 from gubid.build import build_library
@@ -401,13 +402,19 @@ class ValueTreeTests(unittest.TestCase):
         pages = [self.contents(routing), self.contents(leaf), self.fragment(5, b"a" * CAPACITY),
                  self.fragment(0, b"c" * 64), self.fragment(4, b"b" * 64)]
         database, cache = self.open_chain("value-tree-noncontiguous-delete", pages)
-        _, write_set = self.call(18, 1, cache, 2)
+        _, write_set = self.call(18, 1, cache, 3)
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(6)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 1))
-        source = self.buffer(CAPACITY + 128)
+        source, destination = self.buffer(CAPACITY + 128), self.buffer(CAPACITY + 128)
+        data = bytes(range(251)) * ((CAPACITY + 128) // 251 + 1)
+        data = data[:CAPACITY + 128]
+        self.write(source, data)
         self.assertEqual(self.call(24, 14, write_set, 2, root, leaf, overflow, ownership,
-                                   source, 0, CAPACITY + 128)[0], 16)
-        self.assertEqual(self.call(18, 3, write_set), (0, 0))
+                                   source, 0, CAPACITY + 128), (0, 3))
+        self.assertEqual(self.call(18, 3, write_set), (0, 3))
+        self.assertEqual(self.call(24, 7, write_set, 2, root, leaf, overflow, ownership, destination, 0),
+                         (0, len(data)))
+        self.assertEqual(self.contents(destination, len(data)), data)
         self.assertEqual(self.call(24, 12, write_set, 2, root, leaf, overflow, ownership), (0, 3))
         self.assertEqual(self.call(18, 3, write_set), (0, 1))
         replacements = self.buffer(2 * PAGE_SIZE)
@@ -415,6 +422,37 @@ class ValueTreeTests(unittest.TestCase):
         self.assertEqual(self.call(24, 10, write_set, 3, replacements, root, leaf, overflow, ownership), (0, 0))
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
+
+    def test_equal_length_overwrite_random_chain_orders(self):
+        rng = random.Random(4424)
+        for count in range(1, 10):
+            with self.subTest(count=count):
+                order = list(range(3, 3 + count))
+                rng.shuffle(order)
+                routing, leaf, scratch, external = self.buffer(), self.buffer(), self.buffer(), self.buffer(HEADER)
+                self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+                self.assertEqual(self.call(13, 10, leaf), (0, 0))
+                self.assertEqual(self.call(23, 2, count, order[0], external), (0, 0))
+                self.assertEqual(self.call(13, 5, leaf, 1, external, 0, HEADER, scratch), (0, 1))
+                fragments = {}
+                for position, page in enumerate(order):
+                    following = order[position + 1] if position + 1 < count else 0
+                    fragments[page] = self.fragment(following, bytes([position]))
+                pages = [self.contents(routing), self.contents(leaf)]
+                pages.extend(fragments[page] for page in sorted(fragments))
+                database, cache = self.open_chain(f"value-tree-overwrite-order-{count}", pages)
+                _, write_set = self.call(18, 1, cache, count)
+                root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(count + 3)
+                source, destination = self.buffer(count), self.buffer(count)
+                data = bytes(range(20, 20 + count))
+                self.write(source, data)
+                self.assertEqual(self.call(24, 14, write_set, 1, root, leaf, overflow, ownership,
+                                           source, 0, count), (0, count))
+                self.assertEqual(self.call(24, 7, write_set, 1, root, leaf, overflow, ownership,
+                                           destination, 0), (0, count))
+                self.assertEqual(self.contents(destination, count), data)
+                self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                self.close_chain(database, cache)
 
     def test_tail_deletion_rejects_chain_with_unrelated_tail(self):
         routing, leaf, scratch, external = self.buffer(), self.buffer(), self.buffer(), self.buffer(HEADER)

@@ -192,7 +192,7 @@ envelopes, accounting for every page, and can read both value kinds, stage inlin
 and commit fixed-size changes, growth or caller-staged shrinkage. Inline edits include deletion. It can stage append-only overflow
 inserts, stage deletion or inline replacement of a contiguous overflow tail
 for a subsequent shrink commit, and stage equal-length overwrites of
-ascending chains. It cannot generally replace overflow values, allocate free
+overflow chains. It cannot generally replace overflow values, allocate free
 pages, split or reclaim arbitrary chains;
 it does not replace library 19's raw-value interface.
 Build data belongs in `build/compiled-data/` and uniquely named test

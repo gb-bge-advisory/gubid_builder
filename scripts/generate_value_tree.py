@@ -491,15 +491,13 @@ def build():
         body.require(eq(call(23, 3, v(envelope)), c(1)), state, "bounds_exception")
         body.require(eq(call(23, 4, v(envelope)), a(args, 8)), state, "bounds_exception")
         first = body.declare(call(23, 5, v(envelope)), "Find the first overflow page.")
-        cursor = body.declare(v(first), "Count an ascending chain and its staged pages.")
+        cursor = body.declare(v(first), "Count the chain and its staged pages.")
         count = body.declare(c(0), "Count chain pages.")
         staged = body.declare(c(0), "Count already staged chain pages.")
         scan = body.loop(op("less", c(0), v(cursor)))
         present = scan.declare(call(18, 4, a(args, 0), v(cursor), a(args, 4)), "Read the fragment.")
         scan.edge(g.assign(staged, op("add", v(staged), v(present))))
-        next_page = scan.declare(call(20, 3, a(args, 4)), "Require ordered links for batch staging.")
-        has_next, _ = scan.branch(op("less", c(0), v(next_page)))
-        has_next.require(op("less", v(cursor), v(next_page)), state, "bounds_exception")
+        next_page = scan.declare(call(20, 3, a(args, 4)), "Follow the next validated link.")
         scan.edge(g.assign(count, op("add", v(count), c(1))))
         scan.edge(g.assign(cursor, v(next_page)))
         total = body.declare(op("add", op("subtract", call(18, 3, a(args, 0)), v(staged)), v(count)),
@@ -525,6 +523,47 @@ def build():
         fill.edge(g.assign(offset, op("add", v(offset), v(size))))
         fill.edge(g.assign(position, op("add", v(position), c(1))))
         fill.edge(g.assign(cursor, v(following)))
+
+        def swap(s, left, right):
+            left_id = s.declare(call(9, 14, v(indexes), op("multiply", left, c(8))), "Read the first page ID.")
+            right_id = s.declare(call(9, 14, v(indexes), op("multiply", right, c(8))), "Read the second page ID.")
+            s.edge(call(9, 15, v(indexes), op("multiply", left, c(8)), v(right_id)))
+            s.edge(call(9, 15, v(indexes), op("multiply", right, c(8)), v(left_id)))
+            s.edge(g.native_call(6, 15, v(images), op("multiply", left, c(PAGE_SIZE)),
+                                 a(args, 4), c(0), c(PAGE_SIZE)))
+            s.edge(g.native_call(6, 15, v(images), op("multiply", right, c(PAGE_SIZE)),
+                                 v(images), op("multiply", left, c(PAGE_SIZE)), c(PAGE_SIZE)))
+            s.edge(g.native_call(6, 15, a(args, 4), c(0), v(images),
+                                 op("multiply", right, c(PAGE_SIZE)), c(PAGE_SIZE)))
+
+        def sift(s, start, end):
+            root = s.declare(start, "Restore the maximum heap below this index.")
+            loop = s.loop(op("less", v(root), op("divide", end, c(2))))
+            child = loop.declare(op("add", op("multiply", v(root), c(2)), c(1)), "Select a child.")
+            other, _ = loop.branch(op("less", op("add", v(child), c(1)), end))
+            right_id = other.declare(call(9, 14, v(indexes), op("multiply", op("add", v(child), c(1)), c(8))),
+                                     "Read the right child.")
+            left_id = other.declare(call(9, 14, v(indexes), op("multiply", v(child), c(8))),
+                                    "Read the left child.")
+            larger, _ = other.branch(op("less", v(left_id), v(right_id)))
+            larger.edge(g.assign(child, op("add", v(child), c(1))))
+            root_id = loop.declare(call(9, 14, v(indexes), op("multiply", v(root), c(8))), "Read the parent.")
+            child_id = loop.declare(call(9, 14, v(indexes), op("multiply", v(child), c(8))),
+                                    "Read the larger child.")
+            move, done = loop.branch(op("less", v(root_id), v(child_id)))
+            swap(move, v(root), v(child))
+            move.edge(g.assign(root, v(child)))
+            done.edge(g.assign(root, end))
+
+        start = apply.declare(op("divide", v(count), c(2)), "Heapify the ordered batch.")
+        heap = apply.loop(op("less", c(0), v(start)))
+        heap.edge(g.assign(start, op("subtract", v(start), c(1))))
+        sift(heap, v(start), v(count))
+        end = apply.declare(v(count), "Extract page images in increasing page-ID order.")
+        sort = apply.loop(op("less", c(1), v(end)))
+        sort.edge(g.assign(end, op("subtract", v(end), c(1))))
+        swap(sort, c(0), v(end))
+        sift(sort, c(0), v(end))
         apply.edge(call(18, 12, a(args, 0), v(indexes), v(images)))
         for buffer in (images, indexes):
             allocated, _ = release.branch(op("less", c(0), v(buffer)))
@@ -540,7 +579,7 @@ def build():
         return v(result), s.position
 
     g.function(14, ("int64",) * 9, "int64",
-               "Atomically stage an equal-length overwrite of an ascending overflow chain.", overwrite_overflow)
+               "Atomically stage an equal-length overwrite of an overflow chain.", overwrite_overflow)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document
