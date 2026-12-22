@@ -145,8 +145,9 @@
   separately locked staged views; graph transactions and migration remain
   unfinished.
 - Experimental source library 36 encodes nullable singleton metadata fields;
-  library 37 stores a singleton in a separate restricted tree. Reference
-  validation and atomic graph-wide commits remain unfinished.
+  library 37 stores a singleton in a separate restricted tree, and library 38
+  validates its entry reference against a locked node view. Atomic graph-wide
+  commits and other metadata validation remain unfinished.
 - Experimental source library 31 validates node and edge records and their
   staged endpoint references and containment cycles across two caller-locked
   stores; it does not provide a shared graph transaction.

@@ -10,6 +10,7 @@ from scripts.generate_constant_validation import build as generate_validation
 from scripts.generate_constant_records import INTEGER_SIZE, TEXT_HEADER
 from scripts.generate_graph_records import NODE_HEADER
 from scripts.generate_metadata_records import SIZE as METADATA_SIZE
+from scripts.generate_metadata_validation import build as generate_metadata_validation
 from scripts.generate_node_store import MAX_INLINE, build
 from scripts.generate_page_io import PAGE_SIZE
 from tests.test_page_io import Value, value
@@ -35,7 +36,8 @@ class ConstantStoreTests(unittest.TestCase):
         tree.ValueTreeTests.setUpClass.__func__(cls)
         for library, name in ((27, "graph-records"), (28, "utf8"), (29, "node-store"), (32, "constant-records"),
                               (33, "integer-constant-store"), (34, "text-constant-store"),
-                              (35, "constant-validation"), (36, "metadata-records"), (37, "metadata-store")):
+                              (35, "constant-validation"), (36, "metadata-records"), (37, "metadata-store"),
+                              (38, "metadata-validation")):
             import_source(library, cls.root / f"{name}.sqlite")
         for linkage in ("static", "shared"):
             manifests = cls.all_manifests[linkage]
@@ -69,11 +71,16 @@ class ConstantStoreTests(unittest.TestCase):
                 cls.root / "constant-validation.sqlite", f"constant-validation-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[cls.write_manifests[linkage], graph_records, stores[29], stores[33], stores[34]])
+            _, _, metadata_validation_artifact, _ = build_library(
+                cls.root / "metadata-validation.sqlite", f"metadata-validation-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[cls.write_manifests[linkage], stores[29], metadata_records, stores[37]])
             if linkage == "shared":
                 cls.loaded[27] = ctypes.CDLL(str(graph_artifact))
                 cls.loaded[32] = ctypes.CDLL(str(records_artifact))
                 cls.loaded[35] = ctypes.CDLL(str(validation_artifact))
                 cls.loaded[36] = ctypes.CDLL(str(metadata_artifact))
+                cls.loaded[38] = ctypes.CDLL(str(metadata_validation_artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -286,3 +293,54 @@ class ConstantStoreTests(unittest.TestCase):
         self.assertNotEqual(self.call(37, 9, write_set, *common)[0], 0)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
+
+    def test_metadata_entry_validation(self):
+        source = json.loads((base.ROOT / "gubid/data/stdlib/metadata-validation.json").read_text(encoding="utf-8"))
+        self.assertEqual(source, generate_metadata_validation())
+        stores = []
+        for name in ("entry-nodes", "entry-metadata"):
+            routing, leaf, bitmap = self.buffer(), self.buffer(), self.buffer()
+            self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+            self.assertEqual(self.call(13, 10, leaf), (0, 0))
+            self.assertEqual(self.call(25, 1, bitmap, 2, 2), (0, 0))
+            database, cache = self.open_chain(name, [self.contents(routing), self.contents(leaf),
+                                                      self.contents(bitmap)])
+            _, write_set = self.call(18, 1, cache, 2)
+            root, leaf, overflow, ownership, left, right, scratch, work, target, indexes, images = (
+                self.buffer(), self.buffer(), self.buffer(), self.buffer(4), self.buffer(), self.buffer(),
+                self.buffer(), self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
+            stores.append((database, cache, write_set, root, leaf, overflow, ownership, left, right,
+                           scratch, work, target, indexes, images))
+
+        def insert(store):
+            return (store[3], store[4], store[5], store[6], store[7], store[8], store[9],
+                    3, store[10], store[11], store[12], store[13])
+
+        def validate(store):
+            return (store[2], store[3], store[4], store[5], store[6], 3, store[10])
+
+        nodes, metadata = stores
+        args = (*validate(nodes), *validate(metadata))
+        self.assertNotEqual(self.call(38, 1, *args)[0], 0)
+        record = self.buffer(METADATA_SIZE)
+        self.assertEqual(self.call(36, 1, 0, 0, 1, 7, 0, 0, record), (0, 0))
+        self.assertEqual(self.call(37, 1, metadata[2], 1, record, *insert(metadata)), (0, 1))
+        self.assertEqual(self.call(38, 1, *args), (0, 0))
+        self.assertNotEqual(self.call(38, 2, *args)[0], 0)
+        for entry in (-1, 0, 1):
+            self.assertEqual(self.call(36, 1, 1, entry, 1, 7, 0, 0, record), (0, 0))
+            self.assertEqual(self.call(37, 5, metadata[2], 1, record, *insert(metadata)), (0, 1))
+            snapshots = [self.contents(store[2], self.call(6, 11, store[2])[1]) for store in stores]
+            self.assertNotEqual(self.call(38, 1, *args)[0], 0)
+            for store, before in zip(stores, snapshots):
+                self.assertEqual(self.contents(store[2], len(before)), before)
+        node_source, node = self.buffer(1), self.buffer(NODE_HEADER + 1)
+        self.write(node_source, b"x")
+        self.assertEqual(self.call(27, 14, NodeKind.FUNCTION_DEFINITION, 1, node_source, 0, 1, node), (0, 0))
+        self.assertEqual(self.call(29, 1, nodes[2], 1, node, *insert(nodes)), (0, 1))
+        self.assertEqual(self.call(38, 1, *args), (0, 0))
+        self.assertEqual(self.call(38, 2, *args), (0, 0))
+        self.assertNotEqual(self.call(38, 1, *validate(nodes), *validate(nodes))[0], 0)
+        for database, cache, write_set, *_ in stores:
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+            self.close_chain(database, cache)

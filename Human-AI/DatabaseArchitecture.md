@@ -80,6 +80,7 @@ integer and text constant stores, without graph-wide integrity or transactions.
 Library 35 checks typed constant references across separately locked stores.
 Library 36 encodes the singleton metadata row. Library 37 stores it in a
 separate restricted tree, without graph-wide transactions or reference checks.
+Library 38 checks its entry reference across separate caller-locked stores.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -115,6 +116,23 @@ require a metadata row for a complete database. Staging and replacement
 share the node store's bounded write-set and locking restrictions.
 The store does not check the entry function, coordinate graph-wide commits,
 or validate exports and imports. It cannot replace SQLite.
+
+## Experimental metadata reference validation
+
+Source library 38 takes the seven store-validation arguments from library 29
+followed by the seven from library 37. Build it with libraries 18, 29, 36
+and 37. Both operations validate both stores, require exactly one metadata
+row and check that a present entry ID references an existing node. Operation 1
+permits an absent entry for a draft or library; operation 2 requires one for
+an executable. Both return zero on success. A zero or negative entry ID is
+rejected because node IDs must be positive. The check matches the SQLite
+structural validator's existence check; it does not check node kind, function
+semantics, exports, imports or language version.
+
+All write sets, caches and work-buffer handles must be distinct, and callers
+must lock and stabilize both views throughout. Work buffers may change but
+write sets do not. This does not coordinate commits or prevent later invalid
+edits; SQLite remains authoritative.
 
 ## Experimental constant record codecs
 

@@ -243,7 +243,8 @@ across stable locked views; see
 `Human-AI/DatabaseArchitecture.md`.
 Library 36 encodes provisional singleton metadata records and library 37
 stores them in a separate restricted tree, without reference checks or
-graph-wide transactions; see `Human-AI/DatabaseArchitecture.md`.
+graph-wide transactions. Library 38 checks entry references across locked
+views but does not check function semantics; see `Human-AI/DatabaseArchitecture.md`.
 Library 31 validates edge endpoints against a separately locked node store;
 its second operation also rejects containment cycles using a caller workspace.
 It does not provide a shared transaction or semantic validation.
