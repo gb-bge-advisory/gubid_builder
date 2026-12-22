@@ -2,7 +2,7 @@
 
 This is the currently implemented subset, not the complete GUBID language.
 The user approved a signed 64-bit first program, overflow errors, return-ghost
-semantics, provisional IDs, and direct C generation. Registry versions 1 to 6
+semantics, provisional IDs, and direct C generation. Registry versions 1 to 7
 and their IDs are **provisional**. The schema records the registry version in metadata;
 the compiler rejects unknown or mismatched versions. Schema 1/2 migrations are
 marked unknown until reviewed; schema 3 retains its language version.
@@ -20,6 +20,8 @@ the source of node-kind and built-in IDs used by the prototype.
 - Registry version 5 adds local variables, assignment, comparisons and
   statement-form if/while calls, with scoped break and continue ghosts.
 - Registry version 6 adds the `scoped_cleanup` statement and its two argument IDs.
+- Registry version 7 adds checked subtraction, multiplication, division,
+  remainder, negation, absolute value and a division-by-zero exception.
 - Node IDs 1-999999 are provisionally reserved. Built-in node 1 is the int64
   type, 2 is int64 Add, and 3 and 4 are the left and right Add argument
   definitions. All four must be present in a database that calls Add. The
@@ -61,6 +63,18 @@ Recursive calls, for loops, multiple returns/yields, and other types are not
 implemented.
 Expression and function-call nesting are
 each limited to 100 levels.
+
+## Checked arithmetic (version 7)
+
+`subtract_int64`, `multiply_int64`, `divide_int64`, and `remainder_int64`
+take two int64 arguments; `negate_int64` and `absolute_int64` take one.
+Each argument has its own built-in definition ID in the registry and is
+evaluated in order. All return int64. Unrepresentable results raise the same
+catchable overflow exception as addition. Division truncates toward zero;
+remainder has the dividend's sign and satisfies `a = (a / b) * b + a % b`
+mathematically. `INT64_MIN / -1` overflows, while `INT64_MIN % -1` is zero.
+Both division and remainder by zero raise `division_by_zero_exception`
+(ID 49), a direct child of the root exception. These are provisional semantics.
 
 ## Variables and control flow (version 5)
 

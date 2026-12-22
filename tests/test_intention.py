@@ -1,5 +1,7 @@
+from contextlib import closing
 import ctypes
 import json
+import os
 from pathlib import Path
 import shutil
 import sqlite3
@@ -35,7 +37,7 @@ class IntentionTests(unittest.TestCase):
     def test_graph_follows_references_handles_cycles_and_retains_authored_text(self):
         base = RESERVED_NODE_ID_MAX + 1
         set_intention(self.db, base, "Why: preserve meaning. Comment: café 🌍.")
-        with sqlite3.connect(self.db) as connection:
+        with closing(sqlite3.connect(self.db)) as connection, connection:
             connection.execute("INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)",
                                (base + 100, NodeKind.BLOCK, "Unrelated private node"))
             connection.execute(
@@ -69,6 +71,10 @@ class IntentionTests(unittest.TestCase):
         size = ctypes.c_size_t()
         blob = ctypes.string_at(function(ctypes.byref(size)), size.value)
         self.assertIn(b"GUBID.INTENTIONS.V1", blob)
+        if os.name == "nt":
+            import _ctypes
+            _ctypes.FreeLibrary(native._handle)
+            native._handle = 0
         caller = self.root / "caller.sqlite"
         create_consumer_example(caller, library_id=300, external_id=42)
         dependency, = describe_node(caller, base, [library])["dependencies"]
@@ -117,7 +123,7 @@ class IntentionTests(unittest.TestCase):
         self.assertIn("maximum signed 64-bit", nodes[1000100]["intention"])
         self.assertNotIn(1000000, nodes)
         self.assertEqual(read_library(library)["bundle_version"], version)
-        with sqlite3.connect(caller) as connection:
+        with closing(sqlite3.connect(caller)) as connection, connection:
             connection.execute("UPDATE library_imports SET bundle_version = 3")
         self.assertEqual(describe_node(caller, RESERVED_NODE_ID_MAX + 1, [library])
                          ["dependencies"][0]["status"], "unresolved")
@@ -155,7 +161,7 @@ class IntentionTests(unittest.TestCase):
     def test_old_bundle_version_stays_pinned(self):
         caller = self.root / "old.sqlite"
         create_consumer_example(caller, library_id=1, external_id=2, standard=True)
-        with sqlite3.connect(caller) as connection:
+        with closing(sqlite3.connect(caller)) as connection, connection:
             connection.execute("UPDATE library_imports SET bundle_version = 3")
         _, executable = build(caller, "old", cc=CC, ar=AR,
                               output_root=self.root / "build", linkage="shared")

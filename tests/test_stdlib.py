@@ -130,11 +130,13 @@ class StandardLibraryTests(unittest.TestCase):
 
     def test_catalog_rejects_duplicate_library_ids(self):
         document = catalog()
+        entries = {item["library_id"]: item for item in document["libraries"]}
         document["bundle_version"] = 4
         document["libraries"].append(document["libraries"][0])
         (self.root / "catalog.json").write_text(json.dumps(document))
-        (self.root / "numeric-buffer.json").write_text(json.dumps(document["libraries"][-3]))
-        (self.root / "positioned-file.json").write_text(json.dumps(document["libraries"][-2]))
+        for library_id in (5, 6, 8):
+            entry = entries[library_id]
+            (self.root / entry["source"].replace(".c", ".json")).write_text(json.dumps(entry))
         with patch("gubid.stdlib.ROOT", self.root):
             with self.assertRaisesRegex(ValueError, "Invalid standard-library catalog entry"):
                 catalog()

@@ -1,3 +1,4 @@
+from contextlib import closing
 import os
 from pathlib import Path
 import shutil
@@ -80,7 +81,7 @@ class SharedLibraryTests(unittest.TestCase):
         for version in (2, 3):
             db, data = self.root / f"writer-{version}.sqlite", self.root / f"data-{version}"
             create_io_example(db, str(data), text="hello")
-            with sqlite3.connect(db) as connection:
+            with closing(sqlite3.connect(db)) as connection, connection:
                 connection.execute("UPDATE library_imports SET bundle_version = ?", (version,))
             _, program = build(db, f"writer-{version}", cc=CC, ar=AR, output_root=self.output,
                                linkage="shared")

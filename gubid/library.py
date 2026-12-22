@@ -1,6 +1,8 @@
 """Manage numeric library identities, exports and local import bindings."""
 
 from contextlib import closing
+import json
+from pathlib import Path
 import sqlite3
 
 from .database import _check_version, _uri
@@ -44,7 +46,7 @@ def export_function(path, node_id, external_id):
         )
 
 
-def bind_function(path, local_node_id, library_id, external_id, standard=False):
+def bind_function(path, local_node_id, library_id, external_id, standard=False, manifest=None):
     """Bind a new or existing external-function node to a library's public ID."""
     for value, label in ((local_node_id, "Local node ID"), (library_id, "Library ID"),
                          (external_id, "External function ID")):
@@ -53,6 +55,8 @@ def bind_function(path, local_node_id, library_id, external_id, standard=False):
         raise ValueError("Local node ID is in the reserved range")
     bundle_version = None
     standard_function = None
+    if standard and manifest is not None:
+        raise ValueError("A standard binding cannot use a user-library manifest")
     if standard:
         from .stdlib import catalog
         data = catalog()
@@ -63,6 +67,31 @@ def bind_function(path, local_node_id, library_id, external_id, standard=False):
         if standard_function is None:
             raise ValueError(f"Unknown standard library function {library_id}:{external_id}")
         bundle_version = data["bundle_version"]
+    elif manifest is not None:
+        from .build import ABI, TYPED_ABI
+        document = json.loads(Path(manifest).read_text(encoding="utf-8"))
+        if (not isinstance(document, dict)
+                or document.get("format") not in ("gubid-static-library", "gubid-shared-library")
+                or type(document.get("format_version")) is not int or document["format_version"] != 1
+                or type(document.get("library_id")) is not int or document["library_id"] != library_id
+                or not isinstance(document.get("exports"), list)
+                or any(type(item) is not int or not 0 < item < 2**63 for item in document["exports"])
+                or len(set(document["exports"])) != len(document["exports"])
+                or external_id not in document["exports"]
+                or document.get("abi") not in (ABI, TYPED_ABI)):
+            raise ValueError("Manifest does not describe the requested user-library function")
+        if document["abi"] == ABI:
+            standard_function = {"parameters": [], "result": "int64"}
+        else:
+            signatures = document.get("signatures")
+            standard_function = signatures.get(str(external_id)) if isinstance(signatures, dict) else None
+            if (not isinstance(standard_function, dict)
+                    or set(standard_function) != {"parameters", "result"}
+                    or not isinstance(standard_function["parameters"], list)
+                    or any(item not in ("int64", "text", "bytes")
+                           for item in standard_function["parameters"])
+                    or standard_function["result"] not in ("int64", "text", "bytes")):
+                raise ValueError("Invalid user-library function signature in manifest")
     with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as connection, connection:
         _check_version(connection)
         metadata = connection.execute(
@@ -80,11 +109,12 @@ def bind_function(path, local_node_id, library_id, external_id, standard=False):
             )
         elif existing[0] != NodeKind.EXTERNAL_FUNCTION:
             raise ValueError(f"Node {local_node_id} is not an external-function node")
-        if standard_function and library_id in (2, 3, 4, 5, 6) and bundle_version >= 2:
+        if standard_function and (manifest is not None or (
+                library_id in (2, 3, 4, 5, 6, 8) and bundle_version >= 2)):
             if connection.execute(
                 "SELECT 1 FROM edges WHERE source_id = ? LIMIT 1", (local_node_id,)
             ).fetchone():
-                raise ValueError("Standard function node already has a prototype")
+                raise ValueError("Function node already has a prototype")
             type_ids = {
                 "int64": BUILTINS["int64_type"], "text": BUILTINS["text_type"],
                 "bytes": BUILTINS["bytes_type"],

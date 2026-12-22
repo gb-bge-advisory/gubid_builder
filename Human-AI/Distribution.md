@@ -54,6 +54,26 @@ execution on Windows/macOS remain to be verified. Linux packages depend on a
 compatible OS and glibc. Review third-party dependency licenses and toolchain
 redistribution terms before publishing a release.
 
+## Native Windows validation
+
+From a repository checkout on Windows with Python 3, GCC and `ar` on `PATH`,
+run `.\scripts\windows-validation.ps1` in PowerShell, or
+`python scripts/windows_validation.py`. The offline runner executes the test
+suite, including native executable/shared-library builds and positioned-file
+and cross-process locking tests. It creates a new directory under
+`build/windows-validation/` containing `report.json` and `test-output.txt`;
+its `work/` subdirectory is used for Python, compiler and subprocess temporary
+files instead of the operating system's temporary directory. The PowerShell
+launcher also sets its temporary directory inside `build/windows-validation/`
+before starting Python. Custom `--output` directories must be inside the
+repository. Temporary files managed by tests are normally removed; the report
+and its work directory remain. These environment settings are not an OS
+sandbox: third-party tools that ignore them may still write elsewhere.
+The runner never overwrites an existing report or uploads data. Check the report for
+skipped tests and review both files for local paths before sharing them.
+Missing tools or test failures produce a failed report and nonzero exit.
+This script has been exercised on Linux as a harness check, not yet on Windows.
+
 ## Discovery and use
 
 `gubid stdlib-list` displays the current bundled catalog. Bundle 5 contains
@@ -70,6 +90,10 @@ library ID 4 are described in [BinaryData.md](BinaryData.md). Numeric-buffer
 library ID 5 is described in [MemoryArchitecture.md](MemoryArchitecture.md),
 and positioned-file library ID 6 in [FileIO.md](FileIO.md). These are not a complete standard
 library; IDs and signatures remain provisional.
+An additional experimental GUBID-authored vector source library is installed
+with the compiler and can be imported and built explicitly; see
+[MemoryArchitecture.md](MemoryArchitecture.md#experimental-gubid-int64-vectors).
+Bundle 6 also includes storage-path library ID 8; see [FileIO.md](FileIO.md#storage-path-primitives).
 
 To generate and build a program using the maximum:
 
@@ -101,8 +125,8 @@ The generated program C is in `build/compiled-data/` and its executable in
 cannot overwrite previous versions. The linker selects libraries, not
 necessarily individual functions. Artifacts and cache are trusted local data;
 the manifest is not an authenticity check. Rebuild the cache if it is damaged.
-Changing bundled library contents requires a new bundle version. Bundles 1,
-2, 3 and 4 remain available alongside bundle 5; imports are not automatically upgraded.
+Changing bundled library contents requires a new bundle version. Bundles 1
+through 5 remain available alongside bundle 6; imports are not automatically upgraded.
 Runtime filenames include the toolchain ABI, bundle and library IDs so pinned bundles can
 coexist. A different file already using a required runtime name is an error,
 not silently replaced. Cached and runtime libraries are provisional and have

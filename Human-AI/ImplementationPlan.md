@@ -23,10 +23,18 @@
   statement if/while, and loop-scoped break/continue ghosts. See `IntegerSubset.md`.
 - Registry version 6 adds scoped cleanup on normal exit, exceptions and
   nonlocal control transfer, with explicit limitations in `IntegerSubset.md`.
+- Registry version 7 adds checked int64 subtraction, multiplication, division,
+  remainder, negation and absolute value, including typed zero-division errors.
 - Bundle 5 adds native checked mutable int64 buffers with explicit release and
   exit cleanup. The full numeric/object memory model remains open.
 - Bundle 5 also provides checked file handles, positioned I/O, file sync,
   truncation and nonblocking whole-file locks; see `FileIO.md` for limits.
+- Bundle 6 adds no-replace publication and directory synchronization
+  primitives; Windows directory synchronization remains unsupported.
+- Experimental source library 7 implements int64 vectors in GUBID using
+  library 5. It is built explicitly rather than automatically catalog-resolved.
+- Experimental source library 9 implements checked fixed-page I/O in GUBID;
+  it does not provide a transactional pager or a database format.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.
@@ -37,34 +45,44 @@
 - The helper can inspect node intention graphs and resolve explicitly supplied
   library metadata; GUBID-built libraries embed reachable public-function
   graphs. See `Intentions.md` for disclosure, native-library and dependency limits.
+- `function-inspect` summarizes reachable local call graphs and `graph-apply`
+  applies structurally checked edits atomically, including a call builder,
+  optionally checking the executable compiler subset. See `Architecture.md`;
+  additional higher-level builders and complete semantic validation remain future work.
 
-## Next steps
+## Proposed next steps
 
-1. **Advance database foundations.** Follow the acceptance-gated milestones in
-   `DatabaseArchitecture.md`, starting with necessary language and portable
-   storage primitives. Keep SQLite as the code database until migration is
-   explicitly approved and proven.
-2. **Broaden executable semantics.** Add recursion, richer comparisons and arithmetic,
-   more expressions and types, full semantic validation and portable C lowering incrementally.
-   Define registry evolution and compatibility before treating provisional IDs
-   as stable.
-   Extend libraries to support resulting signatures and version management.
-3. **Extend typed exceptions.** Design payloads, general resource management,
-   future control-flow interactions, and user-defined cross-library identities.
-4. **Implement the editing helper.** Add atomic node/edge updates, graph
-   queries, kind-aware diagnostics, and order shifting after tie and scope
-   rules are decided. Keep concurrency simple; do not build merge/conflict
-   management now.
-5. **Extend file I/O.** Add streaming and richer path/metadata support as
-   specified, and validate actual Windows and macOS execution. See `FileIO.md`.
-6. **Expand the language.** Complete control flow, structures,
-   unions, a multi-return/yield function type, specialized pointer families
-   and external bindings incrementally, with focused examples and tests. The
-   memory model needs further decisions before pointer execution.
-7. **Productionize and optimize.** Develop versioned releases and a reliable
-   upgrade policy; pursue a self-hosted compiler later. Evaluate portable backends and licenses,
-   test Windows, macOS and Linux, measure optimizations, harden untrusted-input
-   handling and later target WebAssembly.
+1. **Make AI authoring practical.** Extend the initial ID-based inspection and
+   atomic graph editor with higher-level builders, dependency views and richer
+   type/scope diagnostics. The vector source generator
+   currently has to construct low-level nodes and edges manually; use that
+   friction to guide helper improvements and propose language changes where
+   tooling alone is insufficient. Atomic positive edge-position shifting is
+   available; general tie and scope rules remain unresolved.
+2. **Complete immediate language and library foundations.** Broaden checked
+   arithmetic, error propagation across user libraries, and resource handling;
+   finish and integrate the GUBID vector library, then build useful text and
+   serialization facilities. Consider specialized types or representations
+   when their measured benefits justify their complexity, rather than
+   multiplying options without a reason.
+3. **Validate real platforms.** Run the prepared opt-in Windows test script
+   and examine its result report, including compiler, shared-library and
+   file/locking behavior. Continue native Linux testing and seek
+   actual macOS execution. Cross-compilation alone is not runtime validation.
+4. **Build the pager.** Add required platform primitives such as directory
+   sync and journal publication, then implement the page format, rollback
+   journal and recovery in GUBID with crash, short-I/O and reopen tests.
+   Follow the gates in `DatabaseArchitecture.md`; do not claim durability
+   without the specified evidence.
+5. **Build the database upward.** Implement ordered storage and records,
+   machine-oriented structured graph operations, and SQLite interchange
+   incrementally. SQL is not required for current internal use.
+   Keep the existing SQLite code database until migration is validated and
+   explicitly approved.
+6. **Expand and productionize.** Add the remaining language features, full
+   semantic validation, resource and error models, optimizations and broader
+   platform testing. Pursue a self-hosted compiler and WebAssembly later;
+   evaluate licenses and measure performance and memory tradeoffs.
 
 Maintain the skill, knowledge graph, architecture and tests with every change.
 Do not add complex concurrency or conflict management without a real need.

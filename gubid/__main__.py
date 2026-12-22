@@ -13,8 +13,9 @@ from .example import (create_binary_example, create_consumer_example, create_con
                       create_example, create_io_example, create_library_example)
 from .interchange import export_json, import_json
 from .intention import describe_node, read_library, set_intention
+from .helper import apply_batch, inspect_function
 from .library import bind_function, export_function, library_info, set_library_id
-from .stdlib import catalog
+from .stdlib import catalog, import_source
 
 
 def main(argv=None):
@@ -25,7 +26,7 @@ def main(argv=None):
                  "compile-c", "build", "library-id", "library-export", "library-bind",
                  "library-info", "library-build", "example-library", "example-consumer",
                  "example-io", "example-binary", "example-control", "intention-set", "intention-graph",
-                 "library-intentions"):
+                 "library-intentions", "stdlib-source", "graph-apply", "function-inspect"):
         command = commands.add_parser(name)
         command.add_argument("path", help=("Path to the compiled library" if name == "library-intentions"
                                            else "Path to the SQLite code database"))
@@ -54,6 +55,12 @@ def main(argv=None):
             command.add_argument("--library", action="append", default=[], help="Dependency manifest")
         elif name == "library-id":
             command.add_argument("library_id", type=int)
+        elif name == "stdlib-source":
+            command.add_argument("library_id", type=int, help="Experimental source-library ID")
+        elif name == "graph-apply":
+            command.add_argument("batch", help="Graph-batch JSON path, or - for standard input")
+        elif name == "function-inspect":
+            command.add_argument("node_id", type=int, help="Function definition node ID")
         elif name == "library-export":
             command.add_argument("node_id", type=int, help="Local function node ID")
             command.add_argument("external_id", type=int, help="Public function ID")
@@ -61,7 +68,9 @@ def main(argv=None):
             command.add_argument("local_node_id", type=int, help="New local function node ID")
             command.add_argument("library_id", type=int)
             command.add_argument("external_id", type=int)
-            command.add_argument("--standard", action="store_true", help="Bind a bundled standard function")
+            origin = command.add_mutually_exclusive_group()
+            origin.add_argument("--standard", action="store_true", help="Bind a bundled standard function")
+            origin.add_argument("--manifest", help="User-library manifest with the function signature")
         elif name == "intention-set":
             command.add_argument("node_id", type=int)
             command.add_argument("intention", help="Human- or agent-authored intention")
@@ -92,6 +101,21 @@ def main(argv=None):
     try:
         if args.command == "stdlib-list":
             print(json.dumps(catalog(), indent=2))
+            return 0
+        if args.command == "stdlib-source":
+            import_source(args.library_id, args.path)
+            print(f"Imported source library {args.library_id}: {args.path}")
+            return 0
+        if args.command == "graph-apply":
+            if args.batch == "-":
+                document = json.load(sys.stdin)
+            else:
+                with open(args.batch, encoding="utf-8") as source:
+                    document = json.load(source)
+            print(json.dumps(apply_batch(args.path, document), indent=2))
+            return 0
+        if args.command == "function-inspect":
+            print(json.dumps(inspect_function(args.path, args.node_id), indent=2, ensure_ascii=False))
             return 0
         if args.command == "init":
             initialize(args.path)
@@ -139,7 +163,8 @@ def main(argv=None):
             return 0
         if args.command == "library-bind":
             bind_function(
-                args.path, args.local_node_id, args.library_id, args.external_id, args.standard
+                args.path, args.local_node_id, args.library_id, args.external_id, args.standard,
+                manifest=args.manifest
             )
             print(f"Bound local node {args.local_node_id} to {args.library_id}:{args.external_id}")
             return 0

@@ -67,5 +67,11 @@
     "7": "Request operating-system synchronization of file contents.",
     "8": "Acquire a nonblocking shared or exclusive whole-file lock.",
     "9": "Release an acquired whole-file lock."
+  },
+  "8": {
+    "1": "Request synchronization of a directory's entries, or report that the platform is unsupported.",
+    "2": "Publish a regular file under a new name without replacing an existing destination.",
+    "3": "Remove a file name; callers must separately synchronize its directory when required.",
+    "4": "Report whether this platform provides a directory synchronization implementation."
   }
 }

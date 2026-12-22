@@ -94,6 +94,9 @@ invalidates the handle even if the OS reports a close error. Truncate and sync
 require suitable OS permissions. A sync
 requests `fsync` on POSIX or `_commit` on Windows; it does not sync the parent
 directory or establish a transactional or power-loss guarantee.
+POSIX fault-injection tests cover short reads and writes, interruption retries,
+partial writes followed by errors, and sync failure. These tests do not model
+a power failure or prove filesystem durability.
 
 Lock modes are 1 for shared and 2 for exclusive, whole-file and nonblocking.
 A conflict or other lock failure raises I/O exception 12; calling lock twice
@@ -105,3 +108,55 @@ read/write. Concurrent use from native threads is unsupported. Crash recovery,
 directory sync, lock upgrades, interruption guarantees, and a database pager
 are not implemented. Linux execution and Windows cross-compilation are tested;
 actual Windows and macOS execution remain unverified.
+
+## Storage path primitives
+
+Bundle 6 library ID 8 provides native path operations for future recovery
+code. Each returns int64 0 on success; calls use UTF-8 text paths.
+
+| ID | Operation | Arguments | Behavior |
+| --- | --- | --- | --- |
+| 1 | sync_directory | directory path | Request synchronization of a directory's entries. |
+| 2 | publish_no_replace | source path, destination path | Publish a regular source file under a destination that must not exist. |
+| 3 | remove_file | file path | Remove a file name; missing paths raise not-found 10. |
+| 4 | directory_sync_supported | none | Return 1 when implemented for the platform, otherwise 0. |
+
+On POSIX, publication uses an atomic no-replace hard-link operation followed
+by source unlink. The source must be a regular file, not a symlink; hard links
+require suitable filesystem support. If source unlink fails after the link
+succeeds, the call reports error 12 but **both names may exist**; callers must
+treat the outcome as uncertain. Publication does not sync file contents or
+directories. Use same-directory paths for the proposed journal protocol.
+
+POSIX directory sync opens the directory and requests `fsync`; filesystems may
+reject it or provide weaker guarantees. The availability flag only indicates
+that an implementation exists, not that a particular filesystem supports it.
+Windows publication uses a non-replacing move, but directory sync is
+deliberately unsupported: the availability flag is 0 and the sync call returns
+I/O error 12. Do not claim Windows crash durability based on these primitives.
+Windows paths use UTF-16 conversion. Source checks assume a trusted directory
+and do not prevent path substitution races. Atomicity and durability depend
+on the operating system and filesystem; neither operation implements a journal.
+
+## Experimental GUBID page I/O
+
+Source library ID 9 implements fixed-size page operations in GUBID. Import it
+with `python -m gubid stdlib-source page.sqlite 9`, build it with
+`python -m gubid library-build`, and explicitly bind its manifest in callers.
+It depends on bundle 6 libraries 3 and 6.
+
+| ID | Operation | Signature | Behavior |
+| --- | --- | --- | --- |
+| 1 | page_size | `() -> int64` | Return the provisional page size, 4096 bytes. |
+| 2 | read_page | `(handle, index) -> bytes` | Read one complete page. |
+| 3 | write_page | `(handle, index, bytes) -> int64` | Write one complete page, returning 0. |
+| 4 | page_count | `(handle) -> int64` | Count pages; reject a partial final page. |
+
+Indexes are zero-based; checked int64 multiplication computes the byte
+offset, and positioned-file bounds and exact-read checks still apply. Wrong
+write lengths and invalid ranges raise bounds exception 16; arithmetic
+overflow raises overflow exception 7 (reported as ABI error 1), and an unaligned file raises binary-format
+exception 17. Writes may extend a file, and can partially modify it on an
+I/O error. Returned bytes use the existing process-lifetime allocation.
+This is not a page format, cache, transactional pager, or crash-recovery
+mechanism, and it makes no durability guarantee.

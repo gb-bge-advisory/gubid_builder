@@ -215,7 +215,7 @@ class GraphBuilder:
             create_example(path)
 
     def new(self, kind, value=None):
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             node = connection.execute("SELECT MAX(id) + 1 FROM raw_nodes").fetchone()[0]
             connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", (node, kind))
             if kind == NodeKind.INTEGER_CONSTANT:
@@ -225,7 +225,7 @@ class GraphBuilder:
         return node
 
     def call(self, external_id, arguments, library_id=3):
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             local = connection.execute("SELECT MAX(id) + 1 FROM raw_nodes").fetchone()[0]
         bind_function(self.path, local, library_id, external_id, standard=True)
         with closing(sqlite3.connect(self.path)) as connection:
@@ -240,7 +240,7 @@ class GraphBuilder:
             )]
         self_id, call_args = self.new(NodeKind.FUNCTION_CALL), self.new(NodeKind.ARGUMENT_LIST)
         arg_nodes = [self.new(NodeKind.ARGUMENT) for _ in arguments]
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             edges = [(self_id, local, 2, 0), (self_id, call_args, 1, 1)]
             for position, (arg, definition, expression) in enumerate(
                 zip(arg_nodes, definitions, arguments)
@@ -253,7 +253,7 @@ class GraphBuilder:
         return self_id
 
     def entry(self, expression):
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
                                (expression, RESERVED_NODE_ID_MAX + 14))
 
@@ -294,7 +294,7 @@ class ByteIntegrationTests(unittest.TestCase):
             path, target = root / "program.sqlite", root / "output"
             create_io_example(path, str(target), text="é\0🌍")
             writer = RESERVED_NODE_ID_MAX + 151
-            with sqlite3.connect(path) as connection:
+            with closing(sqlite3.connect(path)) as connection, connection:
                 connection.execute("UPDATE library_imports SET bundle_version = 2")
                 call = connection.execute(
                     "SELECT source_id FROM edges WHERE target_id = ? AND kind = 2", (writer,)
@@ -311,7 +311,7 @@ class ByteIntegrationTests(unittest.TestCase):
             graph = GraphBuilder(path, initialize=False)
             raw = graph.call(10, [text])
             restored = graph.call(11, [raw])
-            with sqlite3.connect(path) as connection:
+            with closing(sqlite3.connect(path)) as connection, connection:
                 connection.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
                                    (restored, argument))
             _, program = build(path, "mixed", cc=CC, ar=AR, output_root=root / "build")

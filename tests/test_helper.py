@@ -1,0 +1,204 @@
+from contextlib import closing
+import json
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from gubid.build import build
+from gubid.example import create_consumer_example, create_example
+from gubid.helper import apply_batch, inspect_function
+from gubid.interchange import export_json
+from gubid.spec import BUILTINS, NodeKind as K, RESERVED_NODE_ID_MAX
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CC = shutil.which("cc") or shutil.which("gcc")
+
+
+class HelperTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.path = self.root / "program.sqlite"
+        create_example(self.path, user_function=True)
+        self.base = RESERVED_NODE_ID_MAX + 1
+
+    def batch(self, operations, **options):
+        return {"format": "gubid-graph-batch", "version": 1,
+                "operations": operations, **options}
+
+    def right_edge(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            return connection.execute(
+                "SELECT id FROM edges WHERE source_id = ? AND kind = 1", (self.base + 17,)
+            ).fetchone()[0]
+
+    def test_function_inspection_separates_direct_and_transitive_calls(self):
+        result = inspect_function(self.path, self.base)
+        by_id = {function["node_id"]: function for function in result["functions"]}
+        self.assertEqual(set(by_id), {self.base, self.base + 20})
+        self.assertEqual(by_id[self.base]["signature"]["parameters"], [])
+        self.assertEqual(by_id[self.base]["signature"]["returns"][0]["type_ids"],
+                         [BUILTINS["int64_type"]])
+        self.assertIn(self.base + 20, [call["target_id"] for call in by_id[self.base]["calls"]])
+        self.assertNotIn(BUILTINS["add_int64"],
+                         [call["target_id"] for call in by_id[self.base]["calls"]])
+        self.assertIn(BUILTINS["add_int64"],
+                      [call["target_id"] for call in by_id[self.base + 20]["calls"]])
+        self.assertTrue(by_id[self.base + 20]["intentions"])
+        with self.assertRaisesRegex(ValueError, "not a function definition"):
+            inspect_function(self.path, BUILTINS["int64_type"])
+
+    def test_function_inspection_reports_external_binding(self):
+        consumer = self.root / "consumer.sqlite"
+        create_consumer_example(consumer, library_id=1234, external_id=77)
+        result = inspect_function(consumer, self.base)
+        calls = result["functions"][0]["calls"]
+        binding = next(call["import"] for call in calls if call["import"])
+        self.assertEqual((binding["library_id"], binding["external_id"]), (1234, 77))
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_atomic_edit_with_forward_alias_and_semantic_validation(self):
+        document = self.batch([
+            {"op": "remove_edge", "id": self.right_edge()},
+            {"op": "edge", "source": self.base + 17, "target": "answer", "kind": 1, "position": 1},
+            {"op": "node", "as": "answer", "kind": int(K.INTEGER_CONSTANT), "value": 80,
+             "intention": "Set the second operand."},
+            {"op": "intention", "node": "answer", "value": "Set the revised operand."},
+        ], profile="executable", semantic=True)
+        result = apply_batch(self.path, document)
+        self.assertEqual(len(result["edges"]), 1)
+        self.assertEqual(result["aliases"]["answer"], result["nodes"][0])
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            self.assertEqual(connection.execute("SELECT value FROM integer_constants WHERE node_id = ?",
+                                                (result["nodes"][0],)).fetchone()[0], 80)
+        _, executable = build(self.path, "edited", cc=CC, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "100\n")
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_call_builder_supports_forward_aliases_and_semantic_rollback(self):
+        operations = [
+            {"op": "remove_edge", "id": self.right_edge()},
+            {"op": "edge", "source": self.base + 17, "target": "sum", "kind": 1, "position": 1},
+            {"op": "call", "as": "sum", "function": BUILTINS["add_int64"],
+             "arguments": [
+                 {"definition": BUILTINS["add_left_argument"], "value": self.base + 18},
+                 {"definition": BUILTINS["add_right_argument"], "value": "operand"}],
+             "intention": "Compute the new second operand."},
+            {"op": "node", "as": "operand", "kind": int(K.INTEGER_CONSTANT), "value": 22},
+        ]
+        original = export_json(self.path)
+        invalid = [dict(op) for op in operations]
+        invalid[2]["arguments"] = list(reversed(operations[2]["arguments"]))
+        with self.assertRaisesRegex(ValueError, "Argument"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), original)
+        result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        self.assertIn(result["aliases"]["sum"], result["nodes"])
+        self.assertEqual(len(result["edges"]), 9)
+        _, executable = build(self.path, "call-builder", cc=CC, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "62\n")
+
+    def test_empty_call_reserves_explicit_ids_and_rolls_back_unknown_aliases(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            explicit = connection.execute("SELECT MAX(id) FROM raw_nodes").fetchone()[0] + 1
+        operations = [
+            {"op": "call", "as": "empty", "function": self.base, "arguments": []},
+            {"op": "node", "id": explicit, "kind": int(K.INTEGER_CONSTANT), "value": 1},
+        ]
+        result = apply_batch(self.path, self.batch(operations))
+        self.assertNotEqual(result["aliases"]["empty"], explicit)
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM edges WHERE source_id = ?",
+                                                (result["aliases"]["empty"],)).fetchone()[0], 2)
+        before = export_json(self.path)
+        with self.assertRaisesRegex(ValueError, "Unknown node alias"):
+            apply_batch(self.path, self.batch([
+                {"op": "call", "as": "broken", "function": "missing", "arguments": []}
+            ]))
+        self.assertEqual(export_json(self.path), before)
+
+    def test_shift_edges_preserves_order_and_rolls_back_overflow(self):
+        source = self.base + 15
+        result = apply_batch(self.path, self.batch([
+            {"op": "shift_edges", "source": source, "start": 1, "delta": 10}
+        ], profile="executable", semantic=True))
+        self.assertEqual(result["shifts"], [{"source": source, "count": 1}])
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            positions = [row[0] for row in connection.execute(
+                "SELECT position FROM edges WHERE source_id = ? ORDER BY position", (source,))]
+            self.assertEqual(positions, [0, 11])
+            connection.execute("UPDATE edges SET position = ? WHERE source_id = ? AND position = 11",
+                               (2**63 - 1, source))
+        original = export_json(self.path)
+        with self.assertRaisesRegex(ValueError, "overflow"):
+            apply_batch(self.path, self.batch([
+                {"op": "node", "as": "new", "kind": int(K.INTEGER_CONSTANT), "value": 4},
+                {"op": "shift_edges", "source": source, "start": 1, "delta": 1},
+            ]))
+        self.assertEqual(export_json(self.path), original)
+        for operation in (
+            {"op": "shift_edges", "source": source, "start": 0, "delta": 0},
+            {"op": "shift_edges", "source": 123456789, "start": 0, "delta": 1},
+        ):
+            with self.assertRaises(ValueError):
+                apply_batch(self.path, self.batch([operation]))
+            self.assertEqual(export_json(self.path), original)
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE edges SET position = 0 WHERE source_id = ?", (source,))
+        original = export_json(self.path)
+        with self.assertRaisesRegex(ValueError, "tied"):
+            apply_batch(self.path, self.batch([
+                {"op": "shift_edges", "source": source, "start": 1, "delta": 1}
+            ]))
+        self.assertEqual(export_json(self.path), original)
+
+    def test_structural_semantic_and_duplicate_failures_roll_back_everything(self):
+        original = export_json(self.path)
+        for operations, error in (
+            ([{"op": "node", "as": "a", "kind": int(K.INTEGER_CONSTANT), "value": 9},
+              {"op": "edge", "source": "a", "target": 9876543, "kind": 1, "position": 0}],
+             "missing target"),
+            ([{"op": "node", "as": "a", "kind": int(K.INTEGER_CONSTANT), "value": 9},
+              {"op": "edge", "source": "a", "target": "a", "kind": 1, "position": 0}],
+             "Containment cycle"),
+            ([{"op": "node", "as": "a", "kind": int(K.INTEGER_CONSTANT), "value": 9},
+              {"op": "edge", "source": self.base, "target": "a", "kind": 1, "position": 0}],
+             "already has an edge"),
+            ([{"op": "node", "id": BUILTINS["add_int64"], "kind": int(K.INTEGER_CONSTANT)}],
+             "reserved ID"),
+        ):
+            with self.subTest(error=error):
+                with self.assertRaisesRegex(ValueError, error):
+                    apply_batch(self.path, self.batch(operations))
+                self.assertEqual(export_json(self.path), original)
+        operations = [
+            {"op": "remove_edge", "id": self.right_edge()},
+            {"op": "node", "as": "wrong", "kind": int(K.TEXT_CONSTANT), "value": "not an integer"},
+            {"op": "edge", "source": self.base + 17, "target": "wrong", "kind": 1, "position": 1},
+        ]
+        with self.assertRaisesRegex(ValueError, "incompatible type"):
+            apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), original)
+
+    def test_cli_batch_and_inspection_are_machine_readable(self):
+        document = self.batch([{"op": "constant", "node": self.base + 19, "value": 30}],
+                              profile="executable", semantic=True)
+        run = subprocess.run([sys.executable, "-m", "gubid", "graph-apply", str(self.path), "-"],
+                             input=json.dumps(document), capture_output=True, text=True, cwd=ROOT, check=True)
+        self.assertEqual(json.loads(run.stdout)["format"], "gubid-graph-batch-result")
+        run = subprocess.run([sys.executable, "-m", "gubid", "function-inspect",
+                              str(self.path), str(self.base)], capture_output=True, text=True,
+                             cwd=ROOT, check=True)
+        self.assertEqual(json.loads(run.stdout)["root_node_id"], self.base)
+
+
+if __name__ == "__main__":
+    unittest.main()

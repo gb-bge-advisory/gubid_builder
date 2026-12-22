@@ -1,0 +1,351 @@
+"""Atomic, ID-oriented code-database editing and function inspection."""
+
+from contextlib import closing
+import sqlite3
+
+from .database import CONTAINMENT, PROFILES, REFERENCE, _check_version, _uri, _validate_connection
+from .spec import BUILTINS, NodeKind as K, REGISTRY, RESERVED_NODE_ID_MAX
+
+
+def _integer(value, label, low=0):
+    if type(value) is not int or not low <= value < 2**63:
+        raise ValueError(f"{label} must be an integer between {low} and {2**63 - 1}")
+    return value
+
+
+def _fields(item, required, optional=()):
+    if not isinstance(item, dict) or not set(required) <= set(item) or set(item) - set(required) - set(optional):
+        raise ValueError("Invalid graph batch fields")
+
+
+def _builtin_kind(node_id):
+    name = next((name for name, value in BUILTINS.items() if value == node_id), None)
+    if name is None:
+        raise ValueError(f"Unknown reserved node ID {node_id}")
+    if name in ("int64_type", "text_type", "bytes_type"):
+        return K.BUILTIN_TYPE
+    if name in REGISTRY["exception_parents"]:
+        return K.EXCEPTION_TYPE
+    if name.endswith("_argument"):
+        return K.ARGUMENT_DEFINITION
+    return K.BUILTIN_FUNCTION
+
+
+def apply_batch(path, document):
+    """Apply a versioned graph edit atomically; optionally validate executable semantics."""
+    _fields(document, ("format", "version", "operations"), ("profile", "semantic"))
+    if document["format"] != "gubid-graph-batch" or type(document["version"]) is not int or document["version"] != 1:
+        raise ValueError("Unsupported graph batch format")
+    operations = document["operations"]
+    profile, semantic = document.get("profile", "draft"), document.get("semantic", False)
+    if not isinstance(operations, list) or profile not in PROFILES or type(semantic) is not bool:
+        raise ValueError("Invalid graph batch options")
+    if semantic and profile not in ("executable", "library"):
+        raise ValueError("Semantic validation requires an executable or library profile")
+
+    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            _check_version(connection)
+            explicit = set()
+            for operation in operations:
+                if not isinstance(operation, dict) or not isinstance(operation.get("op"), str):
+                    raise ValueError("Invalid graph operation")
+                if operation["op"] == "node" and "id" in operation:
+                    node_id = _integer(operation["id"], "Node ID", 1)
+                    if node_id in explicit:
+                        raise ValueError(f"Duplicate requested node ID {node_id}")
+                    explicit.add(node_id)
+            maximum = connection.execute("SELECT COALESCE(MAX(id), 0) FROM raw_nodes").fetchone()[0]
+            next_id = max(maximum, RESERVED_NODE_ID_MAX) + 1
+            aliases, created = {}, []
+            calls = {}
+
+            def allocate():
+                nonlocal next_id
+                while next_id in explicit:
+                    next_id += 1
+                node_id = _integer(next_id, "Allocated node ID", 1)
+                next_id += 1
+                return node_id
+
+            for operation in operations:
+                if operation["op"] == "call":
+                    _fields(operation, ("op", "as", "function", "arguments"), ("intention",))
+                    alias, arguments = operation["as"], operation["arguments"]
+                    if not isinstance(alias, str) or not alias or alias in aliases:
+                        raise ValueError("Node aliases must be unique nonempty strings")
+                    if not isinstance(arguments, list):
+                        raise ValueError("Call arguments must be a list")
+                    for argument in arguments:
+                        _fields(argument, ("definition", "value"))
+                    intention = operation.get("intention", "")
+                    if not isinstance(intention, str):
+                        raise ValueError("Invalid node intention")
+                    call, argument_list = allocate(), allocate()
+                    argument_nodes = [allocate() for _ in arguments]
+                    connection.executemany(
+                        "INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)",
+                        [(call, K.FUNCTION_CALL, intention), (argument_list, K.ARGUMENT_LIST, ""),
+                         *((node, K.ARGUMENT, "") for node in argument_nodes)])
+                    aliases[alias] = call
+                    created.extend([call, argument_list, *argument_nodes])
+                    calls[call] = (argument_list, argument_nodes)
+                    continue
+                if operation["op"] != "node":
+                    continue
+                _fields(operation, ("op", "kind"), ("id", "as", "intention", "activated", "value"))
+                alias = operation.get("as")
+                if alias is not None and (not isinstance(alias, str) or not alias or alias in aliases):
+                    raise ValueError("Node aliases must be unique nonempty strings")
+                if "id" not in operation and alias is None:
+                    raise ValueError("An automatically allocated node requires an alias")
+                node_id = operation.get("id")
+                if node_id is None:
+                    node_id = allocate()
+                if type(operation["kind"]) is not int:
+                    raise ValueError("Node kind must be an integer")
+                try:
+                    kind = K(operation["kind"])
+                except ValueError as error:
+                    raise ValueError(f"Unknown node kind {operation['kind']}") from error
+                if node_id <= RESERVED_NODE_ID_MAX and kind != _builtin_kind(node_id):
+                    raise ValueError(f"Node {node_id} uses a reserved ID incorrectly")
+                intention = operation.get("intention", "")
+                active = operation.get("activated", 1)
+                if not isinstance(intention, str) or type(active) is not int or active not in (0, 1):
+                    raise ValueError("Invalid node intention or activation")
+                connection.execute("INSERT INTO raw_nodes (id, kind, intention, activated) VALUES (?, ?, ?, ?)",
+                                   (node_id, kind, intention, active))
+                if "value" in operation:
+                    _set_constant(connection, node_id, operation["value"])
+                if alias is not None:
+                    aliases[alias] = node_id
+                created.append(node_id)
+
+            def reference(value, allow_root=False):
+                if isinstance(value, str):
+                    if value not in aliases:
+                        raise ValueError(f"Unknown node alias {value!r}")
+                    return aliases[value]
+                return _integer(value, "Node reference", 0 if allow_root else 1)
+
+            edges, shifts = [], []
+
+            def add_edge(source, target, kind, position):
+                if connection.execute(
+                    "SELECT 1 FROM edges WHERE source_id = ? AND position = ?", (source, position)
+                ).fetchone():
+                    raise ValueError(f"Node {source} already has an edge at position {position}")
+                cursor = connection.execute(
+                    "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                    (source, target, kind, position))
+                edges.append(cursor.lastrowid)
+
+            for operation in operations:
+                name = operation["op"]
+                if name == "node":
+                    continue
+                if name == "call":
+                    call = aliases[operation["as"]]
+                    argument_list, argument_nodes = calls[call]
+                    add_edge(call, reference(operation["function"]), REFERENCE, 0)
+                    add_edge(call, argument_list, CONTAINMENT, 1)
+                    for index, (node, argument) in enumerate(zip(argument_nodes, operation["arguments"])):
+                        add_edge(argument_list, node, CONTAINMENT, index)
+                        add_edge(node, reference(argument["definition"]), REFERENCE, 0)
+                        add_edge(node, reference(argument["value"]), CONTAINMENT, 1)
+                elif name == "edge":
+                    _fields(operation, ("op", "source", "target", "kind", "position"))
+                    source = reference(operation["source"], allow_root=True)
+                    target = reference(operation["target"])
+                    kind, position = operation["kind"], operation["position"]
+                    if type(kind) is not int or kind not in (CONTAINMENT, REFERENCE):
+                        raise ValueError("Edge kind must be containment or reference")
+                    if type(position) is not int or not -(2**63) <= position < 2**63:
+                        raise ValueError("Edge position must be a signed 64-bit integer")
+                    add_edge(source, target, kind, position)
+                elif name == "remove_edge":
+                    _fields(operation, ("op", "id"))
+                    edge_id = _integer(operation["id"], "Edge ID", 1)
+                    if not connection.execute("DELETE FROM edges WHERE id = ?", (edge_id,)).rowcount:
+                        raise ValueError(f"Edge {edge_id} does not exist")
+                elif name == "shift_edges":
+                    _fields(operation, ("op", "source", "start", "delta"))
+                    source = reference(operation["source"], allow_root=True)
+                    start = _integer(operation["start"], "Start position", -(2**63))
+                    delta = _integer(operation["delta"], "Shift amount", 1)
+                    if source and not connection.execute("SELECT 1 FROM raw_nodes WHERE id = ?",
+                                                         (source,)).fetchone():
+                        raise ValueError(f"Node {source} does not exist")
+                    if connection.execute(
+                        "SELECT 1 FROM edges WHERE source_id = ? "
+                        "GROUP BY position HAVING COUNT(*) > 1 LIMIT 1", (source,)
+                    ).fetchone():
+                        raise ValueError(f"Node {source} has tied edge positions")
+                    count, maximum = connection.execute(
+                        "SELECT COUNT(*), MAX(position) FROM edges "
+                        "WHERE source_id = ? AND position >= ?", (source, start)).fetchone()
+                    if maximum is not None and maximum > 2**63 - 1 - delta:
+                        raise ValueError("Shifted edge position would overflow int64")
+                    connection.execute(
+                        "UPDATE edges SET position = position + ? WHERE source_id = ? AND position >= ?",
+                        (delta, source, start))
+                    shifts.append({"source": source, "count": count})
+                elif name == "intention":
+                    _fields(operation, ("op", "node", "value"))
+                    if not isinstance(operation["value"], str):
+                        raise ValueError("Intention must be text")
+                    node = reference(operation["node"])
+                    if not connection.execute("UPDATE raw_nodes SET intention = ? WHERE id = ?",
+                                              (operation["value"], node)).rowcount:
+                        raise ValueError(f"Node {node} does not exist")
+                elif name == "constant":
+                    _fields(operation, ("op", "node", "value"))
+                    _set_constant(connection, reference(operation["node"]), operation["value"])
+                elif name == "entry":
+                    _fields(operation, ("op", "node"))
+                    node = None if operation["node"] is None else reference(operation["node"])
+                    connection.execute("UPDATE metadata SET entry_function_id = ? WHERE singleton = 1", (node,))
+                else:
+                    raise ValueError(f"Unknown graph operation {name!r}")
+            issues = _validate_connection(connection, profile)
+            if issues:
+                raise ValueError("; ".join(issues))
+            if semantic:
+                from .compiler import _Compiler
+                compiler = _Compiler(connection, profile)
+                compiler.compile() if profile == "executable" else compiler.compile_library()
+            connection.commit()
+            return {"format": "gubid-graph-batch-result", "version": 1,
+                    "aliases": aliases, "nodes": created, "edges": edges, "shifts": shifts}
+        except Exception:
+            connection.rollback()
+            raise
+
+
+def _set_constant(connection, node_id, value):
+    node = connection.execute("SELECT kind FROM raw_nodes WHERE id = ?", (node_id,)).fetchone()
+    if node is None:
+        raise ValueError(f"Node {node_id} does not exist")
+    if node[0] == K.INTEGER_CONSTANT:
+        if type(value) is not int or not -(2**63) <= value < 2**63:
+            raise ValueError("Integer constant must be a signed 64-bit integer")
+        table = "integer_constants"
+    elif node[0] == K.TEXT_CONSTANT:
+        if not isinstance(value, str):
+            raise ValueError("Text constant must be a string")
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError as error:
+            raise ValueError("Text constant must be valid Unicode") from error
+        table = "text_constants"
+    else:
+        raise ValueError(f"Node {node_id} is not a supported constant")
+    connection.execute(f"INSERT INTO {table} (node_id, value) VALUES (?, ?) "
+                       "ON CONFLICT(node_id) DO UPDATE SET value = excluded.value", (node_id, value))
+
+
+def inspect_function(path, node_id):
+    """Describe reachable functions and their directly contained calls from one snapshot."""
+    _integer(node_id, "Function node ID", 1)
+    with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
+        connection.execute("BEGIN")
+        _check_version(connection)
+        nodes, outgoing = {}, {}
+
+        def node(identifier):
+            if identifier not in nodes:
+                row = connection.execute(
+                    "SELECT kind, intention, activated FROM raw_nodes WHERE id = ?", (identifier,)
+                ).fetchone()
+                if row is None:
+                    raise ValueError(f"Function inspection references missing node {identifier}")
+                nodes[identifier] = {"kind": row[0], "intention": row[1], "activated": row[2]}
+            return nodes[identifier]
+
+        def children(identifier):
+            if identifier not in outgoing:
+                outgoing[identifier] = [
+                    (target, kind) for target, kind in connection.execute(
+                        "SELECT target_id, kind FROM edges WHERE source_id = ? ORDER BY position, id",
+                        (identifier,))
+                ]
+            return outgoing[identifier]
+
+        if node(node_id)["kind"] != K.FUNCTION_DEFINITION:
+            raise ValueError(f"Node {node_id} is not a function definition")
+        functions, imports, pending_functions, seen_functions = [], {}, [node_id], set()
+        while pending_functions:
+            function = pending_functions.pop()
+            if function in seen_functions:
+                continue
+            seen_functions.add(function)
+            blocks = [target for target, kind in children(function)
+                      if kind == CONTAINMENT and node(target)["kind"] == K.BLOCK]
+            if len(blocks) != 1:
+                raise ValueError(f"Function {function} must contain exactly one execution block")
+            prototypes = [target for target, kind in children(function)
+                          if kind == CONTAINMENT and node(target)["kind"] == K.FUNCTION_PROTOTYPE]
+            if len(prototypes) != 1:
+                raise ValueError(f"Function {function} must contain exactly one prototype")
+            signature = {"parameters": [], "returns": []}
+            for listing, kind in children(prototypes[0]):
+                if kind != CONTAINMENT:
+                    continue
+                category = {K.ARGUMENT_DEFINITIONS_LIST: "parameters",
+                            K.RETURN_DEFINITIONS_LIST: "returns"}.get(node(listing)["kind"])
+                if category:
+                    for definition, edge_kind in children(listing):
+                        if edge_kind == CONTAINMENT:
+                            signature[category].append({
+                                "definition_id": definition,
+                                "type_ids": [target for target, role in children(definition)
+                                             if role == REFERENCE],
+                            })
+            visited, pending, calls = set(), [blocks[0]], []
+            while pending:
+                current = pending.pop()
+                if current in visited:
+                    continue
+                visited.add(current)
+                item = node(current)
+                if item["kind"] == K.FUNCTION_CALL:
+                    targets = [target for target, kind in children(current) if kind == REFERENCE]
+                    if len(targets) != 1:
+                        raise ValueError(f"Function call {current} must reference exactly one target")
+                    target = targets[0]
+                    target_kind = node(target)["kind"]
+                    if target_kind == K.FUNCTION_DEFINITION:
+                        pending_functions.append(target)
+                    binding = None
+                    if target_kind == K.EXTERNAL_FUNCTION:
+                        row = connection.execute(
+                            "SELECT library_id, external_id, source, bundle_version "
+                            "FROM library_imports WHERE local_node_id = ?", (target,)
+                        ).fetchone()
+                        if row:
+                            binding = {"local_node_id": target, "library_id": row[0],
+                                       "external_id": row[1],
+                                       "source": "standard" if row[2] else "external",
+                                       "bundle_version": row[3]}
+                            imports[target] = binding
+                    calls.append({"node_id": current, "target_id": target,
+                                  "target_kind": target_kind, "intention": item["intention"],
+                                  "activated": item["activated"], "import": binding})
+                if current != blocks[0] and item["kind"] == K.FUNCTION_DEFINITION:
+                    continue
+                pending.extend(target for target, kind in children(current) if kind == CONTAINMENT)
+            export = connection.execute("SELECT external_id FROM public_functions WHERE node_id = ?",
+                                        (function,)).fetchone()
+            functions.append({"node_id": function, "external_id": export[0] if export else None,
+                              "intention": node(function)["intention"],
+                              "activated": node(function)["activated"], "block_id": blocks[0],
+                              "signature": signature,
+                              "calls": sorted(calls, key=lambda item: item["node_id"]),
+                              "intentions": [{"node_id": item, "intention": node(item)["intention"],
+                                              "activated": node(item)["activated"]}
+                                             for item in sorted(visited) if node(item)["intention"]]})
+        return {"format": "gubid-function-inspection", "version": 1, "root_node_id": node_id,
+                "functions": sorted(functions, key=lambda item: item["node_id"]),
+                "imports": [imports[key] for key in sorted(imports)]}

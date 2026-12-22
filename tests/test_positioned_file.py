@@ -1,3 +1,4 @@
+from contextlib import closing, contextmanager
 import ctypes
 import os
 from pathlib import Path
@@ -19,24 +20,38 @@ MINGW = shutil.which("x86_64-w64-mingw32-gcc")
 MINGW_AR = shutil.which("x86_64-w64-mingw32-ar")
 
 
-@unittest.skipUnless(CC and os.name != "nt", "POSIX C compiler required")
+@unittest.skipUnless(CC, "C compiler required")
 class PositionedFileRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
         source = Path(__file__).resolve().parents[1] / "gubid/data/stdlib/positioned-file.c"
-        binary = Path(cls.temp.name) / "positioned.so"
-        shared = "-dynamiclib" if sys.platform == "darwin" else "-shared"
-        subprocess.run([CC, "-std=c99", shared, "-fPIC", "-Wall", "-Wextra", "-Werror",
+        binary = Path(cls.temp.name) / ("positioned.dll" if os.name == "nt" else "positioned.so")
+        flags = (["-shared"] if os.name == "nt" else
+                 ["-dynamiclib" if sys.platform == "darwin" else "-shared", "-fPIC"])
+        subprocess.run([CC, "-std=c99", *flags, "-Wall", "-Wextra", "-Werror",
                         str(source), "-o", str(binary)], capture_output=True, text=True, check=True)
+        cls.binary = binary
         cls.library = ctypes.CDLL(str(binary))
 
     @classmethod
     def tearDownClass(cls):
+        if os.name == "nt":
+            import _ctypes
+            _ctypes.FreeLibrary(cls.library._handle)
+            cls.library._handle = 0
         cls.temp.cleanup()
 
     def tearDown(self):
         self.library.gubid_positioned_file_cleanup()
+
+    @contextmanager
+    def temporary_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            try:
+                yield directory
+            finally:
+                self.library.gubid_positioned_file_cleanup()
 
     def call(self, operation, parameters, result=None):
         result = ctypes.c_int64() if result is None else result
@@ -47,7 +62,7 @@ class PositionedFileRuntimeTests(unittest.TestCase):
         return code, result
 
     def test_positioned_io_sync_and_stale_handle(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with self.temporary_files() as directory:
             path = Path(directory) / "data"
             target = value(os.fsencode(path))
             code, handle = self.call(1, [(ByteValue, target), (ctypes.c_int64, 2)])
@@ -78,22 +93,43 @@ class PositionedFileRuntimeTests(unittest.TestCase):
                                            (ByteValue, data)])[0], 12)
 
     def test_nonblocking_lock_conflict_and_release(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with self.temporary_files() as directory:
             path = Path(directory) / "lock"
             target = value(os.fsencode(path))
             _, handle = self.call(1, [(ByteValue, target), (ctypes.c_int64, 2)])
             self.assertEqual(self.call(8, [(ctypes.c_int64, handle.value),
                                            (ctypes.c_int64, 2)])[0], 0)
-            probe = ("import fcntl,sys; f=open(sys.argv[1], 'rb'); "
-                     "fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)")
-            blocked = subprocess.run([sys.executable, "-c", probe, str(path)], capture_output=True)
+            probe = """
+import ctypes, sys
+class Text(ctypes.Structure):
+    _fields_ = [('data', ctypes.POINTER(ctypes.c_ubyte)), ('length', ctypes.c_size_t)]
+data = sys.argv[2].encode('utf-8')
+buf = (ctypes.c_ubyte * len(data)).from_buffer_copy(data)
+text = Text(buf, len(data))
+library = ctypes.CDLL(sys.argv[1])
+open_file = library.gubid_lib_6_fn_1
+open_file.argtypes = [Text, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64)]
+open_file.restype = ctypes.c_int64
+lock_file = library.gubid_lib_6_fn_8
+lock_file.argtypes = [ctypes.c_int64, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64)]
+lock_file.restype = ctypes.c_int64
+handle, result = ctypes.c_int64(), ctypes.c_int64()
+code = open_file(text, 1, ctypes.byref(handle))
+if not code:
+    code = lock_file(handle.value, 2, ctypes.byref(result))
+library.gubid_positioned_file_cleanup()
+sys.exit(0 if code == 0 else 1)
+"""
+            blocked = subprocess.run([sys.executable, "-c", probe, str(self.binary), str(path)],
+                                     capture_output=True)
             self.assertNotEqual(blocked.returncode, 0)
             self.assertEqual(self.call(9, [(ctypes.c_int64, handle.value)])[0], 0)
-            available = subprocess.run([sys.executable, "-c", probe, str(path)], capture_output=True)
+            available = subprocess.run([sys.executable, "-c", probe, str(self.binary), str(path)],
+                                       capture_output=True)
             self.assertEqual(available.returncode, 0, available.stderr)
 
     def test_shared_locks_and_close_release(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with self.temporary_files() as directory:
             path = Path(directory) / "lock"
             target = value(os.fsencode(path))
             _, first = self.call(1, [(ByteValue, target), (ctypes.c_int64, 2)])
@@ -112,6 +148,85 @@ class PositionedFileRuntimeTests(unittest.TestCase):
             self.assertEqual(self.call(9, [(ctypes.c_int64, second.value)])[0], 12)
             self.assertEqual(self.call(1, [(ByteValue, value(os.fsencode(directory))),
                                            (ctypes.c_int64, 0)])[0], 12)
+
+    @unittest.skipIf(os.name == "nt", "POSIX fault injection")
+    def test_short_io_interruption_and_partial_failure(self):
+        source = Path(__file__).resolve().parents[1] / "gubid/data/stdlib/positioned-file.c"
+        wrapper = Path(self.temp.name) / "positioned-faults.c"
+        binary = Path(self.temp.name) / "positioned-faults.so"
+        wrapper.write_text("""
+#define _POSIX_C_SOURCE 200809L
+#define _FILE_OFFSET_BITS 64
+#include <sys/types.h>
+#include <unistd.h>
+static ssize_t injected_pread(int, void *, size_t, off_t);
+static ssize_t injected_pwrite(int, const void *, size_t, off_t);
+static int injected_fsync(int);
+#define pread injected_pread
+#define pwrite injected_pwrite
+#define fsync injected_fsync
+#include "positioned-file.c"
+#undef pread
+#undef pwrite
+#undef fsync
+int interrupt_read, interrupt_write, fail_read, fail_write_after, fail_sync;
+static ssize_t injected_pread(int fd, void *data, size_t count, off_t offset) {
+    if (interrupt_read) { interrupt_read = 0; errno = EINTR; return -1; }
+    if (fail_read) { errno = EIO; return -1; }
+    return pread(fd, data, count > 2 ? 2 : count, offset);
+}
+static ssize_t injected_pwrite(int fd, const void *data, size_t count, off_t offset) {
+    if (interrupt_write) { interrupt_write = 0; errno = EINTR; return -1; }
+    if (fail_write_after && --fail_write_after == 0) { errno = EIO; return -1; }
+    return pwrite(fd, data, count > 2 ? 2 : count, offset);
+}
+static int injected_fsync(int fd) {
+    if (fail_sync) { errno = EIO; return -1; }
+    return fsync(fd);
+}
+""", encoding="utf-8")
+        flags = ["-dynamiclib" if sys.platform == "darwin" else "-shared", "-fPIC"]
+        subprocess.run([CC, "-std=c99", *flags, "-Wall", "-Wextra", "-Werror",
+                        "-I", str(source.parent), str(wrapper), "-o", str(binary)],
+                       capture_output=True, text=True, check=True)
+        library = ctypes.CDLL(str(binary))
+
+        def call(operation, parameters, result=None):
+            result = ctypes.c_int64(-1) if result is None else result
+            function = getattr(library, f"gubid_lib_6_fn_{operation}")
+            function.argtypes = [kind for kind, _ in parameters] + [ctypes.POINTER(type(result))]
+            function.restype = ctypes.c_int64
+            return function(*(item for _, item in parameters), ctypes.byref(result)), result
+
+        def flag(name, setting):
+            ctypes.c_int.in_dll(library, name).value = setting
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "file"
+            try:
+                code, handle = call(1, [(ByteValue, value(os.fsencode(path))), (ctypes.c_int64, 2)])
+                self.assertEqual(code, 0)
+                arguments = lambda *values: [(ctypes.c_int64, item) for item in values]
+                flag("interrupt_write", 1)
+                data = value(b"abcdef")
+                self.assertEqual(call(4, [*arguments(handle.value, 0), (ByteValue, data)])[0], 0)
+                flag("interrupt_read", 1)
+                code, result = call(3, arguments(handle.value, 0, 6), ByteValue())
+                self.assertEqual((code, contents(result)), (0, b"abcdef"))
+                flag("fail_write_after", 2)
+                self.assertEqual(call(4, [*arguments(handle.value, 0),
+                                          (ByteValue, value(b"123456"))])[0], 12)
+                self.assertEqual(path.read_bytes(), b"12cdef")
+                flag("fail_read", 1)
+                self.assertEqual(call(3, arguments(handle.value, 0, 6), ByteValue())[0], 12)
+                flag("fail_read", 0)
+                self.assertEqual(call(3, arguments(handle.value, 5, 2), ByteValue())[0], 16)
+                flag("fail_sync", 1)
+                self.assertEqual(call(7, arguments(handle.value))[0], 12)
+                flag("fail_sync", 0)
+                self.assertEqual(call(7, arguments(handle.value))[0], 0)
+            finally:
+                library.gubid_positioned_file_cleanup()
 
 
 @unittest.skipUnless(CC and AR, "C compiler and archiver required")
@@ -140,7 +255,7 @@ class PositionedFileIntegrationTests(unittest.TestCase):
             unlock = graph.call(9, [unlock_handle], library_id=6)
             graph.entry(result)
             base = RESERVED_NODE_ID_MAX + 1
-            with sqlite3.connect(graph.path) as connection:
+            with closing(sqlite3.connect(graph.path)) as connection, connection:
                 connection.execute("UPDATE edges SET position = 5 WHERE source_id = ? AND target_id = ?",
                                    (base + 5, base + 11))
                 connection.executemany(

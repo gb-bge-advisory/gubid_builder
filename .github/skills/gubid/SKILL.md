@@ -19,6 +19,13 @@ not approved decisions.
 - Programs are machine-authored databases, not human-oriented source files.
   Program entities have IDs rather than string names. The database and tooling
   can have descriptive column names and documentation.
+- Optimize for generated-program performance and for agents understanding and
+  changing large programs, not for convenient human source syntax. Improve the
+  coding helper as needed and propose language enhancements when the current
+  representation obstructs AI authoring or comprehension.
+- Specialized types or alternative representations may coexist when they
+  provide a real long-term benefit, such as a demonstrated performance/memory
+  tradeoff. Avoid unnecessary alternatives that evade design decisions.
 - Metadata records an entry function ID and externally visible function IDs.
   Drafts and libraries may omit an entry; executables require one.
 - A raw node has an ID, numeric node kind, intention text and activation flag.
@@ -31,8 +38,8 @@ not approved decisions.
   Main parts should explain what, why and how when known; do not invent why
   or overwrite authored text. Published libraries disclose reachable private
   intentions as well as public ones: see `Human-AI/Intentions.md`.
-  A requested early helper feature is shifting sibling order values to make
-  room for insertions; its exact behavior is open.
+  The helper can atomically shift outgoing edge positions to make room for
+  insertions; it rejects existing ties rather than defining their semantics.
 - Constants are to be stored in type-specific tables keyed by raw node ID.
 - Built-in types and functions have toolchain-known IDs and protected ranges.
   `gubid/data/node-kinds.json` assigns provisional node-kind and built-in IDs;
@@ -46,15 +53,19 @@ not approved decisions.
   buffers and complex objects. Their precise semantics remain open.
 - Preserve portability across major desktop operating systems, aim for
   WebAssembly later, and use technologies compatible with free and commercial
-  use. Object-oriented programming is out of scope for now.
+  use. The user can run a prepared Windows test script and provide results
+  when native Windows execution is needed. Object-oriented programming is out
+  of scope for now.
 - When building or enhancing a standard library, pursue classic useful
   operations broadly, not just immediate database needs. Continue incremental
   implementation unless a genuine user decision is needed.
 - Backward compatibility is not required unless the user changes that direction;
   breaking changes are permitted, but the resulting implementation must work.
-- The database goal is a GUBID engine with its own format, SQLite import/export,
-  and both SQL and numeric-ID/graph APIs. Do not replace the existing SQLite
-  code database until the migration is validated and explicitly approved.
+- The database goal is a GUBID engine with its own format and SQLite
+  import/export. For current internal use, prioritize a structured
+  numeric-ID/graph API rather than human-readable SQL; SQL is optional for
+  this stage. Do not replace the existing SQLite code database until the
+  migration is validated and explicitly approved.
 
 ## Described node shapes
 
@@ -96,7 +107,7 @@ open.
 
 ## Current implementation
 
-The Python/SQLite prototype supports version-6 edges, int64/text constants,
+The Python/SQLite prototype supports schema-6 edges and registry-7 arithmetic, int64/text constants,
 structural profiles, migration, JSON interchange, and C99 generation for a
 narrow int64/text/bytes subset with non-recursive user calls, scoped initialized
 locals, if/while, loop ghosts, typed catches, finally expressions and scoped
@@ -107,11 +118,21 @@ in `Human-AI/BinaryData.md`. Bundle 5 adds interim checked mutable int64
 buffers and positioned file handles, described in
 `Human-AI/MemoryArchitecture.md` and `Human-AI/FileIO.md`. The database engine
 and durability remain future work.
+Bundle 6 adds no-replace publication and directory sync requests; Windows
+directory sync is unsupported. See `Human-AI/FileIO.md`.
+Experimental source library 7 is a GUBID-authored int64 vector implemented
+on the checked numeric-buffer library; import it with `stdlib-source` and link
+its manifest explicitly. See `Human-AI/MemoryArchitecture.md` for its limits.
+Experimental source library 9 provides checked fixed-page I/O, not a pager;
+see `Human-AI/FileIO.md` for its limits.
 Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not
 overwrite earlier versions. Exceptions have types and hierarchies but no payloads;
 pointer execution and a full editing helper
-are not implemented. The numeric handle API does not implement a final pointer
+are not implemented. The initial `graph-apply` command supports atomic
+ID-based graph batches with optional compiler-subset validation;
+`function-inspect` summarizes local call graphs and intentions. See
+`Human-AI/Architecture.md` for limits. The numeric handle API does not implement a final pointer
 type or object-reference family. Shared and static GUBID libraries and local bindings are
 implemented for this subset; see `Human-AI/Libraries.md`. See
 `Human-AI/Distribution.md` for the installed CLI, bundled standard library,

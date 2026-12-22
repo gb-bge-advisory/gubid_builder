@@ -40,6 +40,63 @@ the helper generates the local prototype. The native implementation is a
 foundation callable from GUBID, not a GUBID-authored library. Explicit
 release is needed for bounded memory in long-running programs.
 
+## Experimental GUBID int64 vectors
+
+Source library ID 7 implements vector operations in GUBID using the checked
+numeric-buffer library, pinned to bundle 5. It is an experimental **user
+library**, not yet automatically resolved by `--standard`:
+
+```sh
+gubid stdlib-source build/compiled-data/vector.sqlite 7
+gubid library-build build/compiled-data/vector.sqlite --name vector-001
+gubid library-bind program.sqlite LOCAL_NODE_ID 7 EXTERNAL_ID \
+  --manifest build/compiled-data/vector-001.library.json
+gubid build program.sqlite --name program-001 \
+  --library build/compiled-data/vector-001.library.json
+```
+
+Choose unused names. Calls and their argument values must still be authored in
+the program database. The shared vector library and its automatically resolved
+numeric-buffer dependency are both deployed beside the built executable.
+
+| External ID | Operation | Int64 parameters | Result |
+| --- | --- | --- | --- |
+| 1 | create | length | zero-initialized handle |
+| 2 | length | handle | element count |
+| 3 | get | handle, index | element |
+| 4 | set | handle, index, value | 0 |
+| 5 | push | handle, value | 0 |
+| 6 | pop | handle | removed final element |
+| 7 | resize | handle, length | 0 |
+| 8 | fill | handle, start, count, value | 0 |
+| 9 | copy | source handle, start, destination handle, start, count | 0 |
+| 10 | free | handle | 0 |
+| 11 | clear | handle | 0 |
+| 12 | insert | handle, index, value | 0 |
+| 13 | remove | handle, index | removed element |
+| 14 | sum | handle | checked sum, or zero when empty |
+| 15 | minimum | handle | smallest element |
+| 16 | maximum | handle | largest element |
+| 17 | index_of | handle, value | first index, or -1 if absent |
+| 18 | count | handle, value | matching element count |
+| 19 | contains | handle, value | 1 if present, otherwise 0 |
+| 20 | reverse | handle | 0; reverses in place |
+
+Empty pop, minimum and maximum, and invalid indexes raise bounds exception 16;
+sum raises overflow 7 if any intermediate addition overflows, even if a
+later element would bring the mathematical sum back into range. Allocation and size
+errors propagate from the numeric-buffer library, and checked length addition
+can raise overflow 7. A failed resize leaves the old buffer unchanged. Copy
+supports overlapping ranges. Handles are the same untyped numeric handles as
+library 5: use only valid handles, do not mix ownership abstractions, and
+free once when finished. No operation is thread-safe. Each push and insert
+resizes the backing buffer. Removal shifts elements before shrinking; if its
+final shrink fails, the vector retains its old length but may have modified
+contents. Capacity management and higher-level collections remain future work.
+The snapshot can be regenerated with
+`PYTHONPATH=. python3 scripts/generate_int64_vector.py`; published function
+intentions and dependent GUBID rows are included in the library.
+
 ## Numeric buffers and views
 
 Use an explicitly allocated, contiguous, typed buffer with a declared

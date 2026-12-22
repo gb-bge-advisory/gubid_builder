@@ -67,9 +67,11 @@ To bind an export in a caller, use
 This creates or uses an unbound local external-function node and adds the
 binding transactionally; it does not create a call expression. An existing
 binding is not overwritten. A call node refers to that local ID and
-contains an argument list as described in `IntegerSubset.md`. For a typed
-user-library function, author its local prototype and argument definitions;
-the bind command does not create these automatically.
+contains an argument list as described in `IntegerSubset.md`. For a typed user-library function, author its local prototype and argument
+definitions, or pass `--manifest PATH` to create the prototype from the
+library manifest. The program still needs to create call and argument nodes.
+The eventual build validates the manifest, target, dependencies and signature;
+the bind command alone does not authenticate a library.
 For a bundled function add `--standard`; its catalog entry must exist. Bundled
 text-file functions support typed arguments and returns; binding them also
 creates their local prototypes. See `FileIO.md`.

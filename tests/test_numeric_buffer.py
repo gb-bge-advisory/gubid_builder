@@ -1,3 +1,4 @@
+from contextlib import closing
 import ctypes
 import os
 from pathlib import Path
@@ -98,7 +99,7 @@ class NumericIntegrationTests(unittest.TestCase):
             scope, args = graph.new(NodeKind.FUNCTION_CALL), graph.new(NodeKind.ARGUMENT_LIST)
             body_arg, final_arg = graph.new(NodeKind.ARGUMENT), graph.new(NodeKind.ARGUMENT)
             base = RESERVED_NODE_ID_MAX + 1
-            with sqlite3.connect(graph.path) as connection:
+            with closing(sqlite3.connect(graph.path)) as connection, connection:
                 connection.executemany("INSERT OR IGNORE INTO raw_nodes (id, kind) VALUES (?, ?)", [
                     (BUILTINS["scoped_cleanup"], NodeKind.BUILTIN_FUNCTION),
                     (BUILTINS["scoped_body_argument"], NodeKind.ARGUMENT_DEFINITION),
@@ -138,7 +139,7 @@ class NumericIntegrationTests(unittest.TestCase):
             read = graph.call(3, [read_reference, index], library_id=5)
             graph.entry(read)
             base = RESERVED_NODE_ID_MAX + 1
-            with sqlite3.connect(graph.path) as connection:
+            with closing(sqlite3.connect(graph.path)) as connection, connection:
                 connection.execute("UPDATE edges SET position = 3 WHERE source_id = ? AND target_id = ?",
                                    (base + 5, base + 11))
                 connection.executemany(
@@ -156,7 +157,7 @@ class NumericIntegrationTests(unittest.TestCase):
                     self.assertEqual(result.stdout, "42\n")
             free_ref = graph.new(NodeKind.VARIABLE_VALUE)
             free = graph.call(7, [free_ref], library_id=5)
-            with sqlite3.connect(graph.path) as connection:
+            with closing(sqlite3.connect(graph.path)) as connection, connection:
                 connection.executemany(
                     "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
                     [(free_ref, variable, 2, 0), (base + 5, free, 1, 2)],

@@ -137,7 +137,7 @@ def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=
             or not 0 < document["library_id"] < 2**63
             or document["abi"] not in (ABI, TYPED_ABI, "gubid-text-io-v1", "gubid-bytes-v1",
                                         "gubid-binary-file-v1", "gubid-numeric-buffer-v1",
-                                        "gubid-positioned-file-v1")
+                                        "gubid-positioned-file-v1", "gubid-storage-path-v1")
             or document["target"] != target
             or not isinstance(document["exports"], list)
             or any(type(item) is not int or not 0 < item < 2**63

@@ -13,21 +13,32 @@ from .spec import BUILTINS, REGISTRY
 
 ROOT = Path(__file__).resolve().parent / "data" / "stdlib"
 CACHE_VERSION = "toolchain-v3"
+SOURCE_LIBRARIES = {7: "int64-vector.json", 9: "page-io.json"}
+
+
+def import_source(library_id, path):
+    """Create a code database for an experimental GUBID-authored library."""
+    source = SOURCE_LIBRARIES.get(library_id)
+    if source is None:
+        raise ValueError(f"Unknown source library: {library_id}")
+    import_json(path, (ROOT / source).read_text(encoding="utf-8"))
 
 
 def catalog(version=None):
     """Return the versioned standard-library catalog."""
-    if version is not None and version not in (1, 2, 3, 4, 5):
+    if version is not None and version not in (1, 2, 3, 4, 5, 6):
         raise ValueError(f"Unsupported standard-library bundle version: {version}")
     filename = f"catalog-v{version}.json" if version in (1, 2, 3) else "catalog.json"
     data = json.loads((ROOT / filename).read_text(encoding="utf-8"))
-    if version in (None, 5):
+    if version in (None, 5, 6):
         if (not isinstance(data, dict) or type(data.get("bundle_version")) is not int
                 or data["bundle_version"] != 4 or not isinstance(data.get("libraries"), list)):
             raise ValueError("Unsupported standard-library catalog")
-        data["bundle_version"] = 5
+        data["bundle_version"] = 5 if version == 5 else 6
         data["libraries"].append(json.loads((ROOT / "numeric-buffer.json").read_text(encoding="utf-8")))
         data["libraries"].append(json.loads((ROOT / "positioned-file.json").read_text(encoding="utf-8")))
+        if version != 5:
+            data["libraries"].append(json.loads((ROOT / "storage-path.json").read_text(encoding="utf-8")))
     if (
         not isinstance(data, dict)
         or type(data.get("format_version")) is not int
@@ -142,6 +153,7 @@ def resolve(required, root, cc, ar, linkage="static"):
                     (4, "gubid-binary-file-v1"),
                     (5, "gubid-numeric-buffer-v1"),
                     (6, "gubid-positioned-file-v1"),
+                    (8, "gubid-storage-path-v1"),
                 ):
                     source = ROOT / source_name
                     obj = stage / f"stdlib-{library_id}.o"
@@ -197,6 +209,7 @@ def _resolve_shared(needed, root, cc, target):
             (4, "gubid-binary-file-v1"),
             (5, "gubid-numeric-buffer-v1"),
             (6, "gubid-positioned-file-v1"),
+            (8, "gubid-storage-path-v1"),
         ):
             raise ValueError(f"Unsupported standard-library ABI: {abi}")
         name = _shared_name(f"gubid-stdlib-t3-b{version}-l{library_id}", target)

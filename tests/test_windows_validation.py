@@ -1,0 +1,80 @@
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from scripts.windows_validation import run
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CC = shutil.which("cc") or shutil.which("gcc")
+AR = shutil.which("ar")
+
+
+class ValidationHarnessTests(unittest.TestCase):
+    def test_missing_tools_write_a_failed_report(self):
+        with tempfile.TemporaryDirectory(prefix=".validation-test-", dir=ROOT) as directory:
+            output = Path(directory) / "missing"
+            with patch("scripts.windows_validation.shutil.which", return_value=None):
+                result = run(output, allow_non_windows=True)
+            self.assertEqual(result["status"], "failed")
+            self.assertIsNone(result["tests"])
+            self.assertFalse(json.loads((output / "report.json").read_text())["tools_available"]["compiler"])
+            self.assertIn("compiler", (output / "test-output.txt").read_text())
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_cli_writes_report_without_overwriting(self):
+        with tempfile.TemporaryDirectory(prefix=".validation-test-", dir=ROOT) as directory:
+            output = Path(directory) / "report"
+            command = [sys.executable, str(ROOT / "scripts/windows_validation.py"),
+                       "--allow-non-windows", "--pattern", "test_helper.py", "--output", str(output)]
+            subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True)
+            report = json.loads((output / "report.json").read_text())
+            self.assertEqual(report["status"], "passed")
+            self.assertGreater(report["tests"]["run"], 0)
+            self.assertEqual(report["tests"]["errors"], 0)
+            original = (output / "report.json").read_bytes()
+            second = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+            self.assertNotEqual(second.returncode, 0)
+            self.assertEqual((output / "report.json").read_bytes(), original)
+
+    def test_external_output_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "inside the repository"):
+            run(ROOT.parent, allow_non_windows=True)
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_temporary_files_and_child_processes_stay_inside_work_directory(self):
+        with tempfile.TemporaryDirectory(prefix=".validation-test-", dir=ROOT) as directory:
+            output = Path(directory) / "report"
+            work = output / "work"
+            tempfile.gettempdir()
+            previous_tempdir = tempfile.tempdir
+            previous_environment = {name: os.environ.get(name) for name in ("TMPDIR", "TEMP", "TMP")}
+
+            def probe():
+                self.assertEqual(Path(tempfile.gettempdir()), work)
+                with tempfile.TemporaryDirectory() as temporary:
+                    self.assertEqual(Path(temporary).parent, work)
+                code = ("import json, os, tempfile; "
+                        "print(json.dumps([tempfile.gettempdir(), os.environ['TMPDIR'], "
+                        "os.environ['TEMP'], os.environ['TMP']]))")
+                child = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                                       text=True, check=True)
+                self.assertEqual([Path(value) for value in json.loads(child.stdout)], [work] * 4)
+
+            suite = unittest.TestSuite([unittest.FunctionTestCase(probe)])
+            with patch("scripts.windows_validation.unittest.defaultTestLoader.discover", return_value=suite):
+                result = run(output, allow_non_windows=True)
+            self.assertEqual(result["status"], "passed", (output / "test-output.txt").read_text())
+            self.assertEqual(tempfile.tempdir, previous_tempdir)
+            self.assertEqual({name: os.environ.get(name) for name in previous_environment},
+                             previous_environment)
+
+
+if __name__ == "__main__":
+    unittest.main()

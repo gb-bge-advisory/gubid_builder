@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "language_version": 6,
+  "language_version": 7,
   "status": "provisional",
   "reserved_node_id_max": 999999,
   "builtins": {
@@ -51,7 +51,24 @@
     "greater_equal_right_argument": 45,
     "scoped_cleanup": 46,
     "scoped_body_argument": 47,
-    "scoped_finally_argument": 48
+    "scoped_finally_argument": 48,
+    "division_by_zero_exception": 49,
+    "subtract_int64": 50,
+    "subtract_left_argument": 51,
+    "subtract_right_argument": 52,
+    "multiply_int64": 53,
+    "multiply_left_argument": 54,
+    "multiply_right_argument": 55,
+    "divide_int64": 56,
+    "divide_left_argument": 57,
+    "divide_right_argument": 58,
+    "remainder_int64": 59,
+    "remainder_left_argument": 60,
+    "remainder_right_argument": 61,
+    "negate_int64": 62,
+    "negate_value_argument": 63,
+    "absolute_int64": 64,
+    "absolute_value_argument": 65
   },
   "exception_parents": {
     "exception": null,
@@ -65,7 +82,8 @@
     "allocation_exception": "exception",
     "bounds_exception": "exception",
     "binary_format_exception": "exception",
-    "numeric_range_exception": "exception"
+    "numeric_range_exception": "exception",
+    "division_by_zero_exception": "exception"
   },
   "kinds": [
     {"id": 1, "name": "BUILTIN_TYPE"},

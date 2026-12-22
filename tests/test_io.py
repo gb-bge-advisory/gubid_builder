@@ -1,3 +1,4 @@
+from contextlib import closing
 from pathlib import Path
 import shutil
 import sqlite3
@@ -53,7 +54,7 @@ class FileIOTests(unittest.TestCase):
         self.assertEqual(len(definitions), 2)
         self.assertEqual([outgoing_edges(database, item)[0]["target_id"] for item in definitions],
                          [BUILTINS["text_type"], BUILTINS["text_type"]])
-        with sqlite3.connect(database) as connection:
+        with closing(sqlite3.connect(database)) as connection, connection:
             self.assertEqual(connection.execute(
                 "SELECT kind FROM raw_nodes WHERE id = ?", (local_id,)
             ).fetchone()[0], NodeKind.EXTERNAL_FUNCTION)
@@ -75,14 +76,14 @@ class FileIOTests(unittest.TestCase):
         prototype = outgoing_edges(database, local_id)[0]["target_id"]
         argument_list = outgoing_edges(database, prototype)[1]["target_id"]
         definition = outgoing_edges(database, argument_list)[0]["target_id"]
-        with sqlite3.connect(database) as connection:
+        with closing(sqlite3.connect(database)) as connection, connection:
             connection.execute(
                 "UPDATE edges SET target_id = ? WHERE source_id = ?",
                 (BUILTINS["int64_type"], definition),
             )
         with self.assertRaisesRegex(CompileError, "incompatible signature"):
             compile_c(database)
-        with sqlite3.connect(database) as connection:
+        with closing(sqlite3.connect(database)) as connection, connection:
             connection.execute(
                 "UPDATE edges SET target_id = ? WHERE source_id = ?",
                 (BUILTINS["text_type"], definition),
@@ -175,7 +176,7 @@ class FileIOTests(unittest.TestCase):
     def test_bundle_one_remains_available(self):
         database = self.root / "legacy.sqlite"
         create_consumer_example(database, 1, 2, standard=True)
-        with sqlite3.connect(database) as connection:
+        with closing(sqlite3.connect(database)) as connection, connection:
             connection.execute("UPDATE library_imports SET bundle_version = 1")
         _, program = build(database, "legacy", cc=CC, ar=AR, output_root=self.output)
         result = self.run_program(program)

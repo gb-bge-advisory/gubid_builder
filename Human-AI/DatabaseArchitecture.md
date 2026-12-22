@@ -7,8 +7,9 @@ in GUBID**, using native platform primitives when necessary. It should eventuall
 support GUBID's own code tables, but the existing Python/SQLite code database
 must remain in place until the new engine is independently validated. The
 user chose a new native on-disk format, with SQLite import/export rather than
-SQLite file-format compatibility, and both a SQLite-like SQL interface and a
-structured numeric-ID/graph interface.
+SQLite file-format compatibility. The current priority is GUBID's internal
+use through a structured numeric-ID/graph interface; SQL is not required at
+this stage and may be reconsidered later.
 
 **Implemented:** immutable bytes, integer/varint serialization, and binary
 file operations documented in [BinaryData.md](BinaryData.md). These are native
@@ -22,8 +23,15 @@ their limits are in [FileIO.md](FileIO.md). User libraries can depend on other
 libraries, built-in exceptions propagate through their calls, and scoped
 cleanup handles ordinary exits and exceptions. User-defined cross-library
 error identities and automatic resource ownership remain unfinished.
+An experimental GUBID-authored int64 vector library exercises those
+dependencies and checked numeric buffers; see [MemoryArchitecture.md](MemoryArchitecture.md).
+Bundle 6 adds no-replace publication, removal and directory-sync requests.
+POSIX failure paths and concurrent publication are tested; Windows directory
+sync is explicitly unsupported. See [FileIO.md](FileIO.md#storage-path-primitives).
+Experimental GUBID-authored source library 9 provides checked fixed-page I/O
+over these foundations; see [FileIO.md](FileIO.md#experimental-gubid-page-io).
 
-**Not implemented:** a page store, database format, records, indexes, query
+**Not implemented:** a transactional pager, database format, records, indexes, query
 execution, SQL, transactions, locks, crash recovery, SQLite import/export, or
 replacement of the current code database. The layout and algorithms below are
 proposals, not an established file-format specification.
@@ -40,7 +48,7 @@ their properties.
 
 ```mermaid
 flowchart TD
-  SQL[SQL parser and planner] --> Engine[Relational execution]
+  SQL[Optional future SQL interface] -.-> Engine[Structured execution]
   API[Numeric-ID and graph API] --> Engine
   Engine --> Records[Typed records and indexes]
   Records --> Tree[Ordered index and cursors]
@@ -49,8 +57,8 @@ flowchart TD
   Import[SQLite import and export] --> Engine
 ```
 
-The graph API and SQL must share the same transaction manager and constraints;
-neither may bypass the pager. For graph operations, benchmark primary lookup
+The graph API and any future SQL interface must share the same transaction
+manager and constraints; neither may bypass the pager. For graph operations, benchmark primary lookup
 by node ID and adjacency indexes by `(source, kind, position, edge_id)` and
 `(target, kind, source, edge_id)`, plus ordered scans, edge updates and
 attribute/constant-table access. Treat graph indexes as ordinary transactional
@@ -82,10 +90,10 @@ a transactional or durable pager primitive.
 ## Initial pager implementation plan
 
 The following protocol is a prototype target, not a durability guarantee.
-First add platform primitives for syncing a parent directory and publishing a
-journal without replacing an existing one; specify their failure and locking
-semantics on each supported OS. The current positioned-file API alone cannot
-establish that a newly created journal or its removal survives a crash.
+The POSIX primitives can request directory sync and publish without replacement;
+Windows directory sync remains unsupported. Establish and test equivalent
+platform behavior before claiming crash durability there. The positioned-file
+API alone cannot establish that journal creation or removal survives a crash.
 
 1. Define a versioned database header and bounded fixed-size pages, with
    explicit endian encoding and integrity checks. Reject malformed, truncated
@@ -141,7 +149,7 @@ Linux, Windows and macOS systems; document filesystems and power-loss models.
    catalog and constraints, numeric identifiers, graph traversal/indexes,
    prepared operations and transactions. Test graph mutations and indexes
    together against a reference model.
-6. **SQL.** Lexer/parser, binding, planning, execution and diagnostics;
+6. **Optional future SQL.** If needed later: lexer/parser, binding, planning, execution and diagnostics;
    incrementally specify types, expressions, DDL, DML, joins, aggregates,
    indexes, constraints and transactions. Measure and document SQLite
    compatibility and deviations rather than claiming unrestricted parity.

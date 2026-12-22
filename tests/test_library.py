@@ -199,7 +199,7 @@ class LibraryTests(unittest.TestCase):
                 run = subprocess.run([str(executable)], capture_output=True, text=True, check=True)
                 self.assertEqual(run.stdout, "0\n" if type_name == "text" else "305419896\n")
                 if type_name == "text":
-                    self.assertEqual(destination.read_text(), "hello é")
+                    self.assertEqual(destination.read_text(encoding="utf-8"), "hello é")
 
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
     def test_overflow_propagates_through_library_boundary(self):

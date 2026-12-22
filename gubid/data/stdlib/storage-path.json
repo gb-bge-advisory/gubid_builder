@@ -1,0 +1,13 @@
+{
+  "library_id": 8,
+  "label": "storage-path",
+  "version": 1,
+  "source": "storage-path.c",
+  "abi": "gubid-storage-path-v1",
+  "functions": [
+    {"external_id": 1, "label": "sync_directory", "parameters": ["text"], "result": "int64", "throws": [9, 10, 12, 13, 14]},
+    {"external_id": 2, "label": "publish_no_replace", "parameters": ["text", "text"], "result": "int64", "throws": [9, 10, 11, 12, 13, 14]},
+    {"external_id": 3, "label": "remove_file", "parameters": ["text"], "result": "int64", "throws": [9, 10, 12, 13, 14]},
+    {"external_id": 4, "label": "directory_sync_supported", "parameters": [], "result": "int64", "throws": []}
+  ]
+}

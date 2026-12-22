@@ -101,16 +101,86 @@ An external C compiler builds the executable;
 it prints the result or reports an unhandled error. See
 [IntegerSubset.md](IntegerSubset.md) for precise semantics and limitations.
 Node-kind and built-in IDs in `gubid/data/node-kinds.json` are provisional;
-new databases record registry version 6. Schema 1/2 migrations and version-2 JSON
+new databases record registry version 7. Schema 1/2 migrations and version-2 JSON
 imports have an unknown (`NULL`) registry version and cannot compile until
 their node IDs and meanings are reviewed and the version is explicitly set.
 Version-3 migration retains its recorded language version. Language versions
-1 to 6 are supported; imported library functions require version 2,
+1 to 7 are supported; imported library functions require version 2,
 user-function arguments require version 3, and byte values and their errors
 require version 4. Scoped initialized locals, comparisons and statement-form
-if/while require version 5; scoped cleanup requires version 6; see
+if/while require version 5; scoped cleanup requires version 6; checked
+arithmetic beyond addition requires version 7; see
 [IntegerSubset.md](IntegerSubset.md).
 Full semantic rules, program graph indexes and editing APIs remain future work.
+
+## Machine-oriented coding helper
+
+`python -m gubid function-inspect DB FUNCTION_ID` returns JSON with the
+function's ID-based signature, contained calls, intentions, activation and
+imports. It follows explicit calls to local functions and groups calls by
+containing function; it is a static graph view, not a control-flow or
+side-effect analysis. It queries only reached nodes. For published external
+intention graphs, use `intention-graph` with the relevant `--library` files.
+
+`python -m gubid graph-apply DB BATCH.json` applies a JSON batch atomically;
+use `-` instead of the filename to read standard input. Example:
+
+```json
+{
+  "format": "gubid-graph-batch",
+  "version": 1,
+  "profile": "executable",
+  "semantic": true,
+  "operations": [
+    {"op": "constant", "node": 1000019, "value": 22}
+  ]
+}
+```
+
+`node` operations require a numeric `kind` and either an explicit numeric `id`
+or a transaction-local `as` alias for an automatically allocated ID. Optional
+fields are `intention`, `activated` and `value` for a typed constant.
+`edge` operations require `source`, `target`, numeric `kind` (1 containment,
+2 reference), and signed int64 `position`; source 0 denotes the virtual root.
+Node references may use numeric IDs or aliases, even before their `node`
+or `call` operation. Aliases are temporary batch references, not program identifiers.
+`node` and `call` nodes are created before other operations, which then
+execute in order.
+The response contains the allocated node and edge IDs.
+
+`{"op":"shift_edges","source":1000001,"start":5,"delta":10}`
+atomically increases every outgoing edge position at or above `start` by a
+positive int64 `delta`, preserving their relative order and making space.
+The source can be an alias or the virtual root 0. Existing ties on that source,
+unknown sources, and int64 overflow are rejected; the entire batch rolls
+back. The response's `shifts` array reports each source and number shifted.
+This helper does not establish a general execution rule for tied positions.
+
+The higher-level `call` operation constructs a call, its argument list and
+argument nodes, in the supplied order. For example:
+
+```json
+{"op": "call", "as": "sum", "function": 2,
+ "arguments": [{"definition": 3, "value": "left"},
+               {"definition": 4, "value": "right"}],
+ "intention": "Compute the combined value."}
+```
+
+Function, definition and value references must already exist or be created
+in the batch. The operation does not infer a signature, create built-ins or
+attach the call to a parent. It supports aliases and semantic checking like
+other batch operations; all generated node and edge IDs appear in the result.
+
+Other operations are `remove_edge` with an edge `id`; `intention` and
+`constant` with `node` and `value`; and `entry` with a node or null. Reserved
+node IDs must match their built-in kind, and inserting a duplicate edge
+position is rejected. Each batch validates the resulting whole graph using
+`draft`, `executable`, or `library` structural checks. `semantic: true`
+additionally runs the currently supported compiler checks inside the same
+transaction for executable or library profiles; it does not compile native
+code, link dependencies, or validate the complete language. Any failure rolls
+back all operations. Existing unsupported constructs and open ordering
+semantics are not silently reinterpreted.
 
 ## Decisions and open topics
 
@@ -125,7 +195,7 @@ Full semantic rules, program graph indexes and editing APIs remain future work.
 | Errors and memory | Type-only hierarchical catches, finally expressions and scoped cleanup are implemented. Interim checked int64 buffers exist; specialized pointer families remain open. See [MemoryArchitecture.md](MemoryArchitecture.md). |
 | Security/concurrency | No execution sandbox; use ordinary transactions without building complex concurrency management. |
 | Portability | Python/SQLite APIs are portable; cross-platform CI has not yet run. |
-| Database direction | Native format, SQL and structured graph APIs, incrementally implemented in GUBID; [DatabaseArchitecture.md](DatabaseArchitecture.md) distinguishes foundations from future work. |
+| Database direction | Native format and structured graph APIs, incrementally implemented in GUBID; SQL is optional. [DatabaseArchitecture.md](DatabaseArchitecture.md) distinguishes foundations from future work. |
 
 When a decision or feature changes, update the relevant decision record, agent
 skill, knowledge graph, architecture and tests together. Do not present an

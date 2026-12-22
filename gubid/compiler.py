@@ -12,6 +12,62 @@ COMPARISONS = {
     "less": "<", "equal": "==", "not_equal": "!=", "less_equal": "<=",
     "greater": ">", "greater_equal": ">=",
 }
+ARITHMETIC = {
+    "subtract": ("subtract_left_argument", "subtract_right_argument"),
+    "multiply": ("multiply_left_argument", "multiply_right_argument"),
+    "divide": ("divide_left_argument", "divide_right_argument"),
+    "remainder": ("remainder_left_argument", "remainder_right_argument"),
+    "negate": ("negate_value_argument",),
+    "absolute": ("absolute_value_argument",),
+}
+ARITHMETIC_HELPERS = {
+    "subtract": """
+static int gubid_subtract(int64_t a, int64_t b, int64_t *result) {
+    if ((b > 0 && a < INT64_MIN + b) || (b < 0 && a > INT64_MAX + b)) return 1;
+    *result = a - b;
+    return 0;
+}
+""",
+    "multiply": """
+static int gubid_multiply(int64_t a, int64_t b, int64_t *result) {
+    if ((a > 0 && b > 0 && a > INT64_MAX / b) ||
+        (a > 0 && b < 0 && b < INT64_MIN / a) ||
+        (a < 0 && b > 0 && a < INT64_MIN / b) ||
+        (a < 0 && b < 0 && a < INT64_MAX / b)) return 1;
+    *result = a * b;
+    return 0;
+}
+""",
+    "divide": """
+static int gubid_divide(int64_t a, int64_t b, int64_t *result) {
+    if (!b) return DIVISION_BY_ZERO_ID;
+    if (a == INT64_MIN && b == -1) return 1;
+    *result = a / b;
+    return 0;
+}
+""",
+    "remainder": """
+static int gubid_remainder(int64_t a, int64_t b, int64_t *result) {
+    if (!b) return DIVISION_BY_ZERO_ID;
+    *result = (a == INT64_MIN && b == -1) ? 0 : a % b;
+    return 0;
+}
+""",
+    "negate": """
+static int gubid_negate(int64_t a, int64_t *result) {
+    if (a == INT64_MIN) return 1;
+    *result = -a;
+    return 0;
+}
+""",
+    "absolute": """
+static int gubid_absolute(int64_t a, int64_t *result) {
+    if (a == INT64_MIN) return 1;
+    *result = a < 0 ? -a : a;
+    return 0;
+}
+""",
+}
 
 
 class CompileError(ValueError):
@@ -70,6 +126,7 @@ class _Compiler:
         self.lines = []
         self.next_temp = 0
         self.uses_add = False
+        self.uses_arithmetic = set()
         self.functions = {}
         self.signatures = {}
         self.return_types = {}
@@ -106,12 +163,14 @@ class _Compiler:
             BUILTINS["bytes_type"]: K.BUILTIN_TYPE,
         }
         for name in ("if_then_else", "while_loop", "scoped_cleanup",
-                     *(f"{name}_int64" for name in COMPARISONS)):
+                     *(f"{name}_int64" for name in COMPARISONS),
+                     *(f"{name}_int64" for name in ARITHMETIC)):
             builtin_kinds[BUILTINS[name]] = K.BUILTIN_FUNCTION
         for name in ("if_condition_argument", "if_then_argument", "if_else_argument",
                      "while_condition_argument", "while_body_argument",
                      "while_break_argument", "while_continue_argument",
                      "scoped_body_argument", "scoped_finally_argument",
+                     *(argument for arguments in ARITHMETIC.values() for argument in arguments),
                      *(f"{name}_{side}_argument" for name in COMPARISONS
                        for side in ("left", "right"))):
             builtin_kinds[BUILTINS[name]] = K.ARGUMENT_DEFINITION
@@ -129,6 +188,12 @@ class _Compiler:
             BUILTINS["scoped_finally_argument"],
         }:
             raise CompileError("Scoped cleanup requires language registry version 6")
+        if self.language_version < 7 and node_id in {
+            BUILTINS["division_by_zero_exception"],
+            *(BUILTINS[f"{name}_int64"] for name in ARITHMETIC),
+            *(BUILTINS[argument] for arguments in ARITHMETIC.values() for argument in arguments),
+        }:
+            raise CompileError("Checked arithmetic requires language registry version 7")
         builtin_kinds.update({node_id: K.EXCEPTION_TYPE for node_id in self.exception_parents
                               if node_id <= RESERVED_NODE_ID_MAX})
         if node_id <= RESERVED_NODE_ID_MAX and builtin_kinds.get(node_id) != expected:
@@ -265,6 +330,19 @@ class _Compiler:
             self.uses_add = True
             call = f"gubid_add({left}, {right}, &{{}})"
             result_type = BUILTINS["int64_type"]
+        elif function_id in {BUILTINS[f"{name}_int64"] for name in ARITHMETIC}:
+            self.leaf(function_id, K.BUILTIN_FUNCTION)
+            name, argument_names = next((name, arguments) for name, arguments in ARITHMETIC.items()
+                                        if function_id == BUILTINS[f"{name}_int64"])
+            definitions = [BUILTINS[argument] for argument in argument_names]
+            for definition in definitions:
+                self.typed_definition(definition, K.ARGUMENT_DEFINITION)
+                if self.definition_types[definition] != BUILTINS["int64_type"]:
+                    raise CompileError("Arithmetic arguments must be int64")
+            values = self.arguments(argument_list, definitions, depth)
+            self.uses_arithmetic.add(name)
+            call = f"gubid_{name}({', '.join(values)}, &{{}})"
+            result_type = BUILTINS["int64_type"]
         elif function_id in {BUILTINS[f"{name}_int64"] for name in COMPARISONS}:
             self.leaf(function_id, K.BUILTIN_FUNCTION)
             name, operator = next((name, operator) for name, operator in COMPARISONS.items()
@@ -295,7 +373,7 @@ class _Compiler:
                     raise CompileError(f"Unknown standard library {library_id}")
             if entry is not None and entry.get("abi") in (
                 "gubid-text-io-v1", "gubid-bytes-v1", "gubid-binary-file-v1",
-                "gubid-numeric-buffer-v1", "gubid-positioned-file-v1"
+                "gubid-numeric-buffer-v1", "gubid-positioned-file-v1", "gubid-storage-path-v1"
             ):
                 function = next((item for item in entry["functions"]
                                  if item["external_id"] == external_id), None)
@@ -700,6 +778,8 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
     return 0;
 }
 """
+        helper += "".join(ARITHMETIC_HELPERS[name] for name in sorted(self.uses_arithmetic)).replace(
+            "DIVISION_BY_ZERO_ID", str(BUILTINS["division_by_zero_exception"]))
         prototypes = "".join(
             f"static int64_t gubid_fn_{node_id}("
             + "".join(

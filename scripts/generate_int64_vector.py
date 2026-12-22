@@ -1,0 +1,350 @@
+"""Generate the portable GUBID int64-vector library interchange document."""
+
+import json
+from gubid.spec import BUILTINS, NodeKind as K, RESERVED_NODE_ID_MAX
+
+
+class Graph:
+    def __init__(self):
+        self.next_id = RESERVED_NODE_ID_MAX + 1
+        self.nodes = []
+        self.edges = []
+        self.constants = []
+        self.exports = []
+        self.imports = []
+        self.node(K.BUILTIN_TYPE, "Signed 64-bit values.", BUILTINS["int64_type"])
+        self.node(K.BUILTIN_FUNCTION, "Checked signed addition.", BUILTINS["add_int64"])
+        for name in ("add_left_argument", "add_right_argument"):
+            self.node(K.ARGUMENT_DEFINITION, "Operand for checked addition.", BUILTINS[name])
+            self.edge(BUILTINS[name], BUILTINS["int64_type"], 2, 0)
+        for comparison in ("less", "equal"):
+            self.node(K.BUILTIN_FUNCTION, "Compare signed integers.", BUILTINS[f"{comparison}_int64"])
+            for side in ("left", "right"):
+                name = f"{comparison}_{side}_argument"
+                self.node(K.ARGUMENT_DEFINITION, "Operand for signed comparison.", BUILTINS[name])
+                self.edge(BUILTINS[name], BUILTINS["int64_type"], 2, 0)
+        self.node(K.BUILTIN_FUNCTION, "Select a branch from a condition.", BUILTINS["if_then_else"])
+        for name in ("if_condition_argument", "if_then_argument", "if_else_argument"):
+            self.node(K.ARGUMENT_DEFINITION, "Conditional control argument.", BUILTINS[name])
+        self.node(K.BUILTIN_FUNCTION, "Repeat while a condition holds.", BUILTINS["while_loop"])
+        for name in ("while_condition_argument", "while_body_argument",
+                     "while_break_argument", "while_continue_argument"):
+            self.node(K.ARGUMENT_DEFINITION, "Loop control argument.", BUILTINS[name])
+        self.native = {}
+        for external, count in ((1, 1), (2, 1), (3, 2), (4, 3), (5, 4),
+                                (6, 5), (7, 1), (8, 2)):
+            function = self.node(K.EXTERNAL_FUNCTION, f"Checked numeric-buffer operation {external}.")
+            prototype, arguments = self.prototype(count)
+            self.edge(function, prototype, 1, 0)
+            self.imports.append({"local_node_id": function, "library_id": 5,
+                                 "external_id": external, "source": 1, "bundle_version": 5})
+            self.native[external] = function, arguments
+
+    def node(self, kind, intention="", node_id=None):
+        if node_id is None:
+            node_id = self.next_id
+            self.next_id += 1
+        self.nodes.append({"id": node_id, "kind": int(kind), "intention": intention, "activated": 1})
+        return node_id
+
+    def edge(self, source, target, kind, position):
+        self.edges.append({"id": len(self.edges) + 1, "source_id": source, "target_id": target,
+                           "kind": kind, "position": position})
+
+    def prototype(self, count, returns=1):
+        proto = self.node(K.FUNCTION_PROTOTYPE)
+        result_list = self.node(K.RETURN_DEFINITIONS_LIST)
+        arg_list = self.node(K.ARGUMENT_DEFINITIONS_LIST)
+        self.edge(proto, result_list, 1, 0)
+        self.edge(proto, arg_list, 1, 1)
+        if returns:
+            result = self.node(K.RETURN_DEFINITION)
+            self.edge(result_list, result, 1, 0)
+            self.edge(result, BUILTINS["int64_type"], 2, 0)
+        arguments = []
+        for position in range(count):
+            definition = self.node(K.ARGUMENT_DEFINITION)
+            self.edge(arg_list, definition, 1, position)
+            self.edge(definition, BUILTINS["int64_type"], 2, 0)
+            arguments.append(definition)
+        return proto, arguments
+
+    def constant(self, value):
+        node = self.node(K.INTEGER_CONSTANT)
+        self.constants.append({"node_id": node, "value": value})
+        return node
+
+    def argument_value(self, definition):
+        node = self.node(K.ARGUMENT_VALUE)
+        self.edge(node, definition, 2, 0)
+        return node
+
+    def local_value(self, variable):
+        node = self.node(K.VARIABLE_VALUE)
+        self.edge(node, variable, 2, 0)
+        return node
+
+    def call(self, function, definitions, values):
+        node, arguments = self.node(K.FUNCTION_CALL), self.node(K.ARGUMENT_LIST)
+        self.edge(node, function, 2, 0)
+        self.edge(node, arguments, 1, 1)
+        for position, (definition, value) in enumerate(zip(definitions, values)):
+            argument = self.node(K.ARGUMENT)
+            self.edge(arguments, argument, 1, position)
+            self.edge(argument, definition, 2, 0)
+            self.edge(argument, value, 1, 1)
+        return node
+
+    def buffer_call(self, external, *values):
+        function, definitions = self.native[external]
+        assert len(values) == len(definitions)
+        return self.call(function, definitions, values)
+
+    def add(self, left, right):
+        return self.call(BUILTINS["add_int64"],
+                         (BUILTINS["add_left_argument"], BUILTINS["add_right_argument"]),
+                         (left, right))
+
+    def declare(self, block, position, expression, intention):
+        variable = self.node(K.VARIABLE, intention)
+        declaration = self.node(K.VARIABLE_DEFINITION)
+        self.edge(variable, BUILTINS["int64_type"], 2, 0)
+        self.edge(declaration, variable, 1, 0)
+        self.edge(declaration, expression, 1, 1)
+        self.edge(block, declaration, 1, position)
+        return variable
+
+    def assign(self, variable, expression):
+        node = self.node(K.VARIABLE_ASSIGNMENT)
+        self.edge(node, variable, 2, 0)
+        self.edge(node, expression, 1, 1)
+        return node
+
+    def less(self, left, right):
+        return self.call(BUILTINS["less_int64"],
+                         (BUILTINS["less_left_argument"], BUILTINS["less_right_argument"]),
+                         (left, right))
+
+    def equal(self, left, right):
+        return self.call(BUILTINS["equal_int64"],
+                         (BUILTINS["equal_left_argument"], BUILTINS["equal_right_argument"]),
+                         (left, right))
+
+    def branch(self, condition, then):
+        otherwise = self.node(K.BLOCK)
+        return self.call(BUILTINS["if_then_else"],
+                         tuple(BUILTINS[name] for name in (
+                             "if_condition_argument", "if_then_argument", "if_else_argument")),
+                         (condition, then, otherwise))
+
+    def loop(self, condition, body):
+        ghosts = []
+        for _ in range(2):
+            ghost = self.node(K.GHOST_FUNCTION)
+            prototype, _ = self.prototype(0, returns=0)
+            self.edge(ghost, prototype, 1, 0)
+            ghosts.append(ghost)
+        return self.call(BUILTINS["while_loop"],
+                         tuple(BUILTINS[name] for name in (
+                             "while_condition_argument", "while_body_argument",
+                             "while_break_argument", "while_continue_argument")),
+                         (condition, body, *ghosts))
+
+    def function(self, external, count, intention, body):
+        function = self.node(K.FUNCTION_DEFINITION, intention)
+        proto, arguments = self.prototype(count)
+        block = self.node(K.BLOCK, intention)
+        ghost = self.node(K.GHOST_FUNCTION, "Return the completed operation's result.")
+        ghost_proto, ghost_args = self.prototype(1, returns=0)
+        self.edge(function, proto, 1, 0)
+        self.edge(function, block, 1, 1)
+        self.edge(function, ghost, 1, 2)
+        self.edge(ghost, ghost_proto, 1, 0)
+        expression, position = body(block, arguments)
+        self.edge(block, self.call(ghost, ghost_args, (expression,)), 1, position)
+        self.exports.append({"node_id": function, "external_id": external})
+
+    def document(self):
+        return {
+            "format": "gubid-code-database", "format_version": 1, "schema_version": 6,
+            "metadata": [{"singleton": 1, "entry_function_id": None,
+                          "language_version": 6, "library_id": 7}],
+            "public_functions": self.exports, "raw_nodes": self.nodes, "edges": self.edges,
+            "integer_constants": self.constants, "text_constants": [], "library_imports": self.imports,
+        }
+
+
+def build():
+    graph = Graph()
+
+    def value(arguments, position):
+        return graph.argument_value(arguments[position])
+
+    for external, native, count, description in (
+        (1, 1, 1, "Create a zero-initialized vector of the requested length."),
+        (2, 2, 1, "Return the vector length."),
+        (3, 3, 2, "Read an element with checked bounds."),
+        (4, 4, 3, "Replace an element with checked bounds."),
+        (7, 8, 2, "Resize the vector; new elements are zero."),
+        (8, 5, 4, "Fill a checked range with a value."),
+        (9, 6, 5, "Copy a checked range, including overlapping ranges."),
+        (10, 7, 1, "Release a vector handle."),
+    ):
+        graph.function(external, count, description,
+                       lambda block, args, native=native: (
+                           graph.buffer_call(native, *(value(args, index) for index in range(len(args)))), 0))
+
+    def push(block, args):
+        length = graph.declare(block, 0, graph.buffer_call(2, value(args, 0)),
+                               "Remember the old length before extending the vector.")
+        new_length = graph.add(graph.local_value(length), graph.constant(1))
+        graph.edge(block, graph.buffer_call(8, value(args, 0), new_length), 1, 1)
+        return graph.buffer_call(4, value(args, 0), graph.local_value(length), value(args, 1)), 2
+
+    def pop(block, args):
+        length = graph.declare(block, 0, graph.buffer_call(2, value(args, 0)),
+                               "Remember the length to identify the last element.")
+        index = graph.declare(block, 1, graph.add(graph.local_value(length), graph.constant(-1)),
+                              "The last index is negative when the vector is empty.")
+        result = graph.declare(block, 2, graph.buffer_call(3, value(args, 0), graph.local_value(index)),
+                               "Read the element before shortening the vector.")
+        graph.edge(block, graph.buffer_call(8, value(args, 0), graph.local_value(index)), 1, 3)
+        return graph.local_value(result), 4
+
+    graph.function(5, 2, "Append a value after extending the vector.", push)
+    graph.function(6, 1, "Remove and return the final value; reject an empty vector.", pop)
+    graph.function(11, 1, "Remove all values while retaining the vector handle.",
+                   lambda block, args: (graph.buffer_call(8, value(args, 0), graph.constant(0)), 0))
+
+    def insert(block, args):
+        length = graph.declare(block, 0, graph.buffer_call(2, value(args, 0)),
+                               "Preserve the old length while shifting elements.")
+        graph.edge(block, graph.buffer_call(
+            6, value(args, 0), value(args, 1), value(args, 0), value(args, 1), graph.constant(0)), 1, 1)
+        graph.edge(block, graph.buffer_call(
+            8, value(args, 0), graph.add(graph.local_value(length), graph.constant(1))), 1, 2)
+        cursor = graph.declare(block, 3, graph.local_value(length),
+                               "Walk backwards so each move preserves the remaining elements.")
+        loop_body = graph.node(K.BLOCK, "Shift each existing element right by one.")
+        previous = graph.declare(loop_body, 0, graph.add(graph.local_value(cursor), graph.constant(-1)),
+                                 "Identify the element before the current position.")
+        item = graph.buffer_call(3, value(args, 0), graph.local_value(previous))
+        graph.edge(loop_body, graph.buffer_call(4, value(args, 0), graph.local_value(cursor), item), 1, 1)
+        graph.edge(loop_body, graph.assign(cursor, graph.local_value(previous)), 1, 2)
+        graph.edge(block, graph.loop(graph.less(value(args, 1), graph.local_value(cursor)), loop_body), 1, 4)
+        return graph.buffer_call(4, value(args, 0), value(args, 1), value(args, 2)), 5
+
+    def remove(block, args):
+        length = graph.declare(block, 0, graph.buffer_call(2, value(args, 0)),
+                               "Capture the original length before removal.")
+        result = graph.declare(block, 1, graph.buffer_call(3, value(args, 0), value(args, 1)),
+                               "Validate the index and retain the removed value.")
+        last = graph.declare(block, 2, graph.add(graph.local_value(length), graph.constant(-1)),
+                             "Identify the final original element.")
+        cursor = graph.declare(block, 3, value(args, 1),
+                               "Walk forwards so each shift preserves unread elements.")
+        loop_body = graph.node(K.BLOCK, "Shift subsequent elements left by one.")
+        next_index = graph.declare(loop_body, 0, graph.add(graph.local_value(cursor), graph.constant(1)),
+                                   "Identify the next element to retain.")
+        item = graph.buffer_call(3, value(args, 0), graph.local_value(next_index))
+        graph.edge(loop_body, graph.buffer_call(4, value(args, 0), graph.local_value(cursor), item), 1, 1)
+        graph.edge(loop_body, graph.assign(cursor, graph.local_value(next_index)), 1, 2)
+        graph.edge(block, graph.loop(graph.less(graph.local_value(cursor), graph.local_value(last)), loop_body), 1, 4)
+        graph.edge(block, graph.buffer_call(8, value(args, 0), graph.local_value(last)), 1, 5)
+        return graph.local_value(result), 6
+
+    graph.function(12, 3, "Insert a value at a checked position, shifting later values.", insert)
+    graph.function(13, 2, "Remove and return a checked element, shifting later values.", remove)
+
+    def aggregate(block, args, mode):
+        length = graph.declare(block, 0, graph.buffer_call(2, value(args, 0)),
+                               "Capture the length before scanning.")
+        initial = (graph.constant(0) if mode == "sum" else
+                   graph.buffer_call(3, value(args, 0), graph.constant(0)))
+        result = graph.declare(block, 1, initial, "Keep the aggregate while scanning.")
+        cursor = graph.declare(block, 2, graph.constant(0 if mode == "sum" else 1),
+                               "Visit the remaining vector elements in order.")
+        loop_body = graph.node(K.BLOCK, "Accumulate or compare the next element.")
+        item = graph.declare(loop_body, 0, graph.buffer_call(3, value(args, 0), graph.local_value(cursor)),
+                             "Read the next element with checked bounds.")
+        if mode == "sum":
+            graph.edge(loop_body, graph.assign(result, graph.add(graph.local_value(result),
+                                                                 graph.local_value(item))), 1, 1)
+        else:
+            branch_body = graph.node(K.BLOCK)
+            graph.edge(branch_body, graph.assign(result, graph.local_value(item)), 1, 0)
+            left, right = ((graph.local_value(item), graph.local_value(result)) if mode == "min"
+                           else (graph.local_value(result), graph.local_value(item)))
+            graph.edge(loop_body, graph.branch(graph.less(left, right), branch_body), 1, 1)
+        graph.edge(loop_body, graph.assign(cursor, graph.add(graph.local_value(cursor),
+                                                            graph.constant(1))), 1, 2)
+        graph.edge(block, graph.loop(graph.less(graph.local_value(cursor), graph.local_value(length)),
+                                    loop_body), 1, 3)
+        return graph.local_value(result), 4
+
+    for external, mode in ((14, "sum"), (15, "min"), (16, "max")):
+        graph.function(external, 1, f"Compute the vector {mode}.",
+                       lambda block, args, mode=mode: aggregate(block, args, mode))
+
+    def search(block, args, mode):
+        length = graph.declare(block, 0, graph.buffer_call(2, value(args, 0)),
+                               "Capture the length before scanning.")
+        result = graph.declare(block, 1, graph.constant(-1 if mode == "index" else 0),
+                               "Track the match result.")
+        cursor = graph.declare(block, 2, graph.local_value(length),
+                               "Scan backwards so the last recorded index is the first match.")
+        loop_body = graph.node(K.BLOCK, "Examine the preceding vector element.")
+        graph.edge(loop_body, graph.assign(cursor, graph.add(graph.local_value(cursor),
+                                                            graph.constant(-1))), 1, 0)
+        branch_body = graph.node(K.BLOCK)
+        found = (graph.local_value(cursor) if mode == "index" else
+                 graph.add(graph.local_value(result), graph.constant(1)) if mode == "count"
+                 else graph.constant(1))
+        graph.edge(branch_body, graph.assign(result, found), 1, 0)
+        item = graph.buffer_call(3, value(args, 0), graph.local_value(cursor))
+        graph.edge(loop_body, graph.branch(graph.equal(item, value(args, 1)), branch_body), 1, 1)
+        graph.edge(block, graph.loop(graph.less(graph.constant(0), graph.local_value(cursor)), loop_body), 1, 3)
+        return graph.local_value(result), 4
+
+    for external, mode in ((17, "index"), (18, "count"), (19, "contains")):
+        graph.function(external, 2, f"Find the vector {mode} for a value.",
+                       lambda block, args, mode=mode: search(block, args, mode))
+
+    def reverse(block, args):
+        length = graph.declare(block, 0, graph.buffer_call(2, value(args, 0)), "Capture the vector length.")
+        left = graph.declare(block, 1, graph.constant(0), "Advance from the first element.")
+        right = graph.declare(block, 2, graph.add(graph.local_value(length), graph.constant(-1)),
+                              "Retreat from the last element.")
+        loop_body = graph.node(K.BLOCK, "Swap the remaining outer elements.")
+        first = graph.declare(loop_body, 0, graph.buffer_call(3, value(args, 0), graph.local_value(left)),
+                              "Retain the left element until both values have been read.")
+        last = graph.declare(loop_body, 1, graph.buffer_call(3, value(args, 0), graph.local_value(right)),
+                             "Retain the right element for the swap.")
+        graph.edge(loop_body, graph.buffer_call(4, value(args, 0), graph.local_value(left),
+                                                graph.local_value(last)), 1, 2)
+        graph.edge(loop_body, graph.buffer_call(4, value(args, 0), graph.local_value(right),
+                                                graph.local_value(first)), 1, 3)
+        graph.edge(loop_body, graph.assign(left, graph.add(graph.local_value(left), graph.constant(1))), 1, 4)
+        graph.edge(loop_body, graph.assign(right, graph.add(graph.local_value(right), graph.constant(-1))), 1, 5)
+        graph.edge(block, graph.loop(graph.less(graph.local_value(left), graph.local_value(right)), loop_body), 1, 3)
+        return graph.constant(0), 4
+
+    graph.function(20, 1, "Reverse the vector in place.", reverse)
+    return graph.document()
+
+
+if __name__ == "__main__":
+    document = build()
+    print("{")
+    keys = list(document)
+    for index, key in enumerate(keys):
+        item = document[key]
+        suffix = "," if index < len(keys) - 1 else ""
+        if isinstance(item, list):
+            print(f'  "{key}": [')
+            for position, row in enumerate(item):
+                print("    " + json.dumps(row, sort_keys=True) + ("," if position < len(item) - 1 else ""))
+            print(f"  ]{suffix}")
+        else:
+            print(f'  "{key}": {json.dumps(item)}{suffix}')
+    print("}")
