@@ -1818,14 +1818,52 @@ def build():
                       (body.block, cleanup.block)))
         return v(result), s.position
 
-    g.function(42, ("int64",) * 9, "int64", "Delete an overflow value and reclaim its bitmap pages.",
-               lambda block, args: reclaim_overflow(block, args))
+    reclaim_fn, reclaim_args = g.function(
+        42, ("int64",) * 9, "int64", "Delete an overflow value and reclaim its bitmap pages.",
+        lambda block, args: reclaim_overflow(block, args))
     g.function(43, ("int64",) * 13, "int64",
                "Replace an overflow value inline and reclaim its bitmap pages.",
                lambda block, args: reclaim_overflow(block, args, True))
-    g.function(44, ("int64",) * 16, "int64",
-               "Atomically stage an overflow value using one or more free bitmap pages.",
-               lambda block, args: put_reused_overflow(block, args, multi=True))
+    reuse_fn, reuse_args = g.function(
+        44, ("int64",) * 16, "int64",
+        "Atomically stage an overflow value using one or more free bitmap pages.",
+        lambda block, args: put_reused_overflow(block, args, multi=True))
+
+    def replace_reused_overflow(block, args):
+        s = Steps(block)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        state = s.declare(c(0), "Keep source and all work buffers isolated.")
+        handles = (a(args, 0), v(cache), a(args, 2), *(a(args, i) for i in range(5, 11)),
+                   *(a(args, i) for i in range(12, 16)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        s.require(op("less", c(0), a(args, 4)), state, "bounds_exception")
+        source_size = s.declare(g.native_call(6, 11, a(args, 2)), "Validate the complete source slice.")
+        s.require(le(c(0), a(args, 3)), state, "bounds_exception")
+        s.require(le(a(args, 3), v(source_size)), state, "bounds_exception")
+        s.require(le(a(args, 4), op("subtract", v(source_size), a(args, 3))), state, "bounds_exception")
+        size = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the write set.")
+        backup = s.declare(g.native_call(6, 10, v(size)), "Allocate a private working copy.")
+        result = s.declare(c(0), "Return zero when replacement has too few free pages.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(size)))
+        body.edge(g.call(reclaim_fn, reclaim_args,
+                         (v(backup), a(args, 1), *(a(args, i) for i in range(5, 10)),
+                          a(args, 11), a(args, 12))))
+        body.edge(g.assign(result, g.call(reuse_fn, reuse_args,
+                                          (v(backup), *(a(args, i) for i in range(1, 16))))))
+        success, _ = body.branch(op("less", c(0), v(result)))
+        success.edge(g.native_call(6, 15, v(backup), c(0), a(args, 0), c(0), v(size)))
+        cleanup.edge(g.native_call(6, 17, v(backup)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(result), s.position
+
+    g.function(45, ("int64",) * 16, "int64",
+               "Atomically replace an overflow value using reclaimed and free bitmap pages.",
+               replace_reused_overflow)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

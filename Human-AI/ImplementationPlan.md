@@ -105,8 +105,8 @@
   account for one bitmap and free pages. Overflow inserts or inline
   replacements can reuse multiple free pages atomically. Overflow chains within the
   bitmap can be reclaimed on deletion or inline replacement, including reuse
-  in the same transaction. General overflow replacement, splitting, merging
-  and resizing do not yet accept bitmap-backed trees.
+  in the same transaction, including overflow-to-overflow replacement.
+  Splitting, merging and resizing do not yet accept bitmap-backed trees.
   General allocation, scalable reclamation
   and general overflow-value replacement remain open.
 - Experimental source library 25 implements validated single-page allocation

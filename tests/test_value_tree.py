@@ -89,7 +89,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 45)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 46)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -1801,6 +1801,86 @@ class ValueTreeTests(unittest.TestCase):
                                        destination, 0, 3, work), (0, CAPACITY + 10))
             self.assertEqual(self.contents(destination, CAPACITY + 10), data[:CAPACITY + 10])
             self.assertEqual(self.call(24, 40, write_set, 1, root, leaf, overflow, ownership,
+                                       destination, 0, 3, work), (0, 1))
+            self.assertEqual(self.contents(destination, 1), b"x")
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+            self.close_chain(database, cache)
+
+    def test_replace_overflow_with_reclaimed_and_free_pages(self):
+        routing, leaf, scratch, external, bitmap = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(HEADER), self.buffer())
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        for key, first, length in ((1, 6, 2), (2, 5, 1)):
+            self.assertEqual(self.call(23, 2, length, first, external), (0, 0))
+            self.assertEqual(self.call(13, 5, leaf, key, external, 0, HEADER, scratch), (0, 1))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 6), (0, 0))
+        self.assertEqual(self.call(25, 4, bitmap, 7), (0, 0))
+        name = "value-tree-replace-reused"
+        database, cache = self.open_chain(
+            name, [self.contents(routing), self.contents(leaf), self.contents(bitmap),
+                   self.fragment(0, b"b"), self.fragment(0, b"x"), self.fragment(4, b"a"),
+                   bytes(PAGE_SIZE)])
+        _, write_set = self.call(18, 1, cache, 5)
+        root, leaf, overflow, ownership, work, target, indexes, images, encoded = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(8), self.buffer(), self.buffer(),
+            self.buffer(16), self.buffer(2 * PAGE_SIZE), self.buffer(HEADER))
+        data = (bytes(range(251)) * ((3 * CAPACITY + 2) // 251 + 1))[:3 * CAPACITY + 1]
+        source = self.buffer(len(data) + 1)
+        self.write(source, data, 1)
+        args = (root, leaf, overflow, ownership, scratch, encoded, 3, work, target, indexes, images)
+        size = self.call(6, 11, write_set)[1]
+        before = self.contents(write_set, size)
+        self.assertEqual(self.call(24, 45, write_set, 1, source, 1, len(data), *args), (0, 0))
+        self.assertEqual(self.contents(write_set, size), before)
+        self.assertEqual(self.call(24, 45, write_set, 9, source, 1, 1, *args)[0], 16)
+        self.assertEqual(self.contents(write_set, size), before)
+        self.assertEqual(self.call(24, 45, write_set, 1, source, 1, 1, *args), (0, 4))
+        self.assertEqual(self.call(24, 33, write_set, root, leaf, overflow, ownership, 3, work), (0, 2))
+        self.assertEqual(self.call(25, 5, work, 6), (0, 1))
+        self.assertEqual(self.call(25, 5, work, 7), (0, 1))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        _, write_set = self.call(18, 1, cache, 4)
+        size = self.call(6, 11, write_set)[1]
+        before = self.contents(write_set, size)
+        self.assertEqual(self.call(24, 45, write_set, 1, source, 1, 2 * CAPACITY + 1, *args)[0], 16)
+        self.assertEqual(self.contents(write_set, size), before)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        _, write_set = self.call(18, 1, cache, 5)
+        self.assertEqual(self.call(18, 4, write_set, 6, overflow), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 6, overflow), (0, 1))
+        self.assertEqual(self.call(24, 45, write_set, 1, source, 1, 2 * CAPACITY + 1, *args), (0, 7))
+        self.assertEqual(self.call(18, 3, write_set), (0, 5))
+        destination = self.buffer(2 * CAPACITY + 1)
+        self.assertEqual(self.call(24, 40, write_set, 1, root, leaf, overflow, ownership, destination, 0, 3, work),
+                         (0, 2 * CAPACITY + 1))
+        self.assertEqual(self.contents(destination, 2 * CAPACITY + 1), data[:2 * CAPACITY + 1])
+        journal = self.open_journal(f"{name}-temp")
+        commit = self.loaded[24].gubid_lib_24_fn_34
+        commit.argtypes = [ctypes.c_int64] * 12 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        error = commit(write_set, journal, 2423, scratch, self.buffer(40), self.buffer(5 * PAGE_SIZE),
+                       root, leaf, overflow, ownership, 3, work, value(str(self.root).encode()),
+                       value(name.encode()), value(f"{name}-temp".encode()), value(f"{name}-journal".encode()),
+                       ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.close_chain(database, cache)
+        if not error:
+            handle = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(self.root / name).encode()), 1, ctypes.byref(handle)), 0)
+            database = handle.value
+            self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+            error, cache = self.call(11, 1, database, 1, 123, scratch)
+            self.assertEqual(error, 0)
+            _, write_set = self.call(18, 1, cache, 1)
+            self.assertEqual(self.call(24, 40, write_set, 1, root, leaf, overflow, ownership,
+                                       destination, 0, 3, work), (0, 2 * CAPACITY + 1))
+            self.assertEqual(self.contents(destination, 2 * CAPACITY + 1), data[:2 * CAPACITY + 1])
+            self.assertEqual(self.call(24, 40, write_set, 2, root, leaf, overflow, ownership,
                                        destination, 0, 3, work), (0, 1))
             self.assertEqual(self.contents(destination, 1), b"x")
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
