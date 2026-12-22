@@ -1247,8 +1247,100 @@ def build():
                       (body.block, cleanup.block)))
         return v(result), s.position
 
-    g.function(26, ("int64",) * 14, "int64",
-               "Atomically delete an inline value and merge its adjacent leaves.", delete_and_merge)
+    delete_merge_fn, delete_merge_args = g.function(
+        26, ("int64",) * 14, "int64",
+        "Atomically delete an inline value and merge its adjacent leaves.", delete_and_merge)
+
+    def merge_fits(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Measure a candidate merge after inline deletion.")
+        s.edge(call(18, 4, a(args, 0), c(1), a(args, 3)))
+        child = s.declare(call(14, 3, a(args, 3), a(args, 1)), "Locate the candidate left leaf.")
+        count = s.declare(call(14, 2, a(args, 3)), "Count routes.")
+        cursor = s.declare(c(0), "Locate the candidate route.")
+        selected = s.declare(c(-1), "Record the candidate route.")
+        scan = s.loop(op("less", v(cursor), v(count)))
+        match, _ = scan.branch(eq(call(9, 14, a(args, 3), op("add", entry(v(cursor)), c(8))), v(child)))
+        match.edge(g.assign(selected, v(cursor)))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        s.require(le(c(0), v(selected)), state, "binary_format_exception")
+        s.require(op("less", op("add", v(selected), c(1)), v(count)), state, "bounds_exception")
+        right = s.declare(call(9, 14, a(args, 3), op("add", entry(op("add", v(selected), c(1))), c(8))),
+                          "Read the adjacent leaf.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 4)))
+        s.edge(call(18, 4, a(args, 0), v(right), a(args, 5)))
+        total = s.declare(c(RECORD_HEADER), "Measure the compacted merged page.")
+        found = s.declare(c(0), "Require the deleted key in the candidate pair.")
+        for index in (4, 5):
+            key = s.declare(call(13, 7, a(args, index), c(0)), "Visit live keys.")
+            loop = s.loop(op("less", c(0), v(key)))
+            removed, retained = loop.branch(eq(v(key), a(args, 2)))
+            removed.edge(g.assign(found, c(1)))
+            retained.edge(g.assign(total, op("add", v(total),
+                                             op("add", c(SLOT + 8), call(13, 3, a(args, index), v(key))))))
+            loop.edge(g.assign(key, call(13, 7, a(args, index), v(key))))
+        s.require(eq(v(found), c(1)), state, "bounds_exception")
+        return le(v(total), c(PAGE_SIZE)), s.position
+
+    fits_merge_fn, fits_merge_args = g.function(
+        None, ("int64",) * 6, "int64", "Check a tagged merge after deletion.", merge_fits)
+
+    def automatic_delete(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Select an inline deletion or a fitting neighbor merge.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(2, 13)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        for index in (2, 3, 4, 5, 7, 8, 10, 11):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 9)), c(24)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 12)), c(VALUE_HEADER)), state, "bounds_exception")
+        s.edge(g.call(verify_fn, verify_args, (a(args, 0), a(args, 2), a(args, 3), a(args, 5), a(args, 6))))
+        child = s.declare(call(14, 3, a(args, 2), a(args, 1)), "Locate the target leaf.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 3)))
+        found = s.declare(call(13, 2, a(args, 3), a(args, 1)), "Find the requested key.")
+        result = s.declare(c(0), "Return zero when absent.")
+        present, _ = s.branch(le(c(0), v(found)))
+        reject_overflow_replacement(present, a(args, 3), a(args, 1), state)
+        count = present.declare(call(14, 2, a(args, 2)), "Count routed leaves.")
+        cursor = present.declare(c(0), "Find the target route.")
+        selected = present.declare(c(-1), "Record the target route.")
+        scan = present.loop(op("less", v(cursor), v(count)))
+        match, _ = scan.branch(eq(call(9, 14, a(args, 2), op("add", entry(v(cursor)), c(8))), v(child)))
+        match.edge(g.assign(selected, v(cursor)))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        present.require(le(c(0), v(selected)), state, "binary_format_exception")
+        candidate = present.declare(c(0), "Prefer the fitting right neighbor, then the left.")
+        has_right, _ = present.branch(op("less", op("add", v(selected), c(1)), v(count)))
+        right_fits = has_right.declare(g.call(fits_merge_fn, fits_merge_args,
+                                               (a(args, 0), a(args, 1), a(args, 1),
+                                                a(args, 2), a(args, 3), a(args, 4))),
+                                       "Check a right merge.")
+        choose_right, _ = has_right.branch(eq(v(right_fits), c(1)))
+        choose_right.edge(g.assign(candidate, a(args, 1)))
+        need_left, _ = present.branch(eq(v(candidate), c(0)))
+        has_left, _ = need_left.branch(op("less", c(0), v(selected)))
+        left_key = has_left.declare(call(9, 14, a(args, 2), entry(op("subtract", v(selected), c(1)))),
+                                    "Route to the left neighbor.")
+        left_fits = has_left.declare(g.call(fits_merge_fn, fits_merge_args,
+                                             (a(args, 0), v(left_key), a(args, 1),
+                                              a(args, 2), a(args, 3), a(args, 4))),
+                                     "Check a left merge.")
+        choose_left, _ = has_left.branch(eq(v(left_fits), c(1)))
+        choose_left.edge(g.assign(candidate, v(left_key)))
+        merge, inline = present.branch(op("less", c(0), v(candidate)))
+        merge.edge(g.assign(result, g.call(delete_merge_fn, delete_merge_args,
+                                            (a(args, 0), v(candidate), a(args, 1),
+                                             *(a(args, index) for index in range(2, 13))))))
+        inline.edge(g.call(delete_fn, delete_args, (a(args, 0), a(args, 1), a(args, 2), a(args, 3),
+                                                    a(args, 5), a(args, 6))))
+        inline.edge(g.assign(result, c(1)))
+        return v(result), s.position
+
+    g.function(27, ("int64",) * 13, "int64",
+               "Stage inline deletion and choose a fitting adjacent merge.", automatic_delete)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

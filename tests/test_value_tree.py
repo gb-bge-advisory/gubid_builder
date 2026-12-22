@@ -77,7 +77,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 27)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 28)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -1085,7 +1085,9 @@ class ValueTreeTests(unittest.TestCase):
         for key in (1, 52):
             self.assertEqual(self.call(24, 26, write_set, 1, key, *buffers)[0], 16)
             self.assertEqual(self.call(18, 3, write_set), (0, 0))
-        self.assertEqual(self.call(24, 26, write_set, 1, 51, *buffers), (0, 4))
+        self.assertEqual(self.call(24, 27, write_set, 52, *buffers), (0, 0))
+        self.assertEqual(self.call(24, 27, write_set, 1, *buffers)[0], 16)
+        self.assertEqual(self.call(24, 27, write_set, 51, *buffers), (0, 4))
         self.assertEqual(self.call(18, 3, write_set), (0, 3))
         indexes, replacements = self.buffer(40), self.buffer(4 * PAGE_SIZE)
         self.write(replacements, header(123, 4))
@@ -1110,6 +1112,49 @@ class ValueTreeTests(unittest.TestCase):
             self.assertEqual(self.contents(destination, 1), b"x")
             self.assertEqual(self.call(24, 6, write_set, 51, root, left, overflow, new_ownership)[0], 16)
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_automatic_delete_without_merge(self):
+        database, cache, write_set, _, _, _ = self.make_value_tree("value-tree-auto-delete")
+        buffers = (self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(5),
+                   self.buffer(), self.buffer(), self.buffer(24), self.buffer(), self.buffer(), self.buffer(HEADER))
+        self.assertEqual(self.call(24, 27, write_set, 99, *buffers), (0, 0))
+        self.assertEqual(self.call(24, 27, write_set, 2, *buffers)[0], 16)
+        self.assertEqual(self.call(24, 27, write_set, 1, *buffers), (0, 1))
+        self.assertEqual(self.call(24, 1, write_set, buffers[0], buffers[1], buffers[3], buffers[4]), (0, 1))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_automatic_delete_chooses_fitting_left_neighbor(self):
+        routing, scratch, source, short, large = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(HEADER + 1), self.buffer(HEADER + 400))
+        leaves = [self.buffer() for _ in range(3)]
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        self.assertEqual(self.call(14, 6, routing, 0, 50, 3), (0, 0))
+        self.assertEqual(self.call(14, 6, routing, 1, 100, 4), (0, 0))
+        self.write(source, b"v" * 400)
+        self.assertEqual(self.call(23, 1, source, 0, 1, short), (0, 0))
+        self.assertEqual(self.call(23, 1, source, 0, 400, large), (0, 0))
+        for leaf in leaves:
+            self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        for leaf, key, encoded, size in ((leaves[0], 1, short, HEADER + 1),
+                                         (leaves[1], 51, short, HEADER + 1),
+                                         (leaves[1], 52, large, HEADER + 400)):
+            self.assertEqual(self.call(13, 5, leaf, key, encoded, 0, size, scratch), (0, 1))
+        for key in range(101, 109):
+            self.assertEqual(self.call(13, 5, leaves[2], key, large, 0, HEADER + 400, scratch), (0, 1))
+        database, cache = self.open_chain("value-tree-auto-delete-left",
+                                          [self.contents(routing), *(self.contents(leaf) for leaf in leaves)])
+        _, write_set = self.call(18, 1, cache, 3)
+        root, left, right, overflow, ownership, merged, tail, owner_info, auxiliary, work, envelope = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(5),
+            self.buffer(), self.buffer(), self.buffer(24), self.buffer(), self.buffer(), self.buffer(HEADER))
+        self.assertEqual(self.call(24, 27, write_set, 51, root, left, right, overflow, ownership,
+                                   merged, tail, owner_info, auxiliary, work, envelope), (0, 4))
+        replacements = self.buffer(4 * PAGE_SIZE)
+        self.write(replacements, header(123, 4))
+        self.assertEqual(self.call(24, 10, write_set, 4, replacements, root, left, overflow, ownership), (0, 10))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")

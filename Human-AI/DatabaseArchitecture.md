@@ -365,6 +365,13 @@ publishes the whole staged edit to the caller's write set. Any failure leaves
 the caller's write set unchanged. The private intermediate deletion must fit
 the existing write-set capacity even if the final merge would free a slot.
 The caller still prepares and commits the shrink with operations 10 and 11.
+Operation 27 takes operation 25's arguments with the delete key in place of
+the left-route key. It returns zero if absent, one for an in-place inline
+deletion, or the reduced page count if it selects and stages a merge. It
+tries the right neighbor, then the left, based on compacted size; if neither
+fits it deletes in place. A selected merge uses operation 26 and can still
+fail on capacity or journal limits without changing the write set. Overflow
+deletion remains subject to operation 12's tail restriction.
 
 This verifier accepts neither free pages nor other trees in the same file. It
 does not allocate from free pages, reclaim arbitrary chains or automatically integrate
