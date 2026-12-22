@@ -79,7 +79,8 @@
   adjacent merge, atomically stage resizes, and validate and commit them. General balancing
   and general allocation remain open.
 - Experimental source library 20 validates and manipulates checksummed
-  overflow-page fragments; library 21 reads bounded chains; library 22
+  overflow-page fragments; library 21 reads bounded chains and checks shared
+  ownership; library 22
   plans contiguous appended chains for journaled growth. General allocation
   and large-value tree integration remain open.
 - The installable Python CLI bundles provisional int64, text-file, byte and

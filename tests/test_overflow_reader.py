@@ -66,7 +66,7 @@ class OverflowReaderTests(unittest.TestCase):
     def test_fragment_chain_and_empty_chain(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/overflow-reader.json").read_text(encoding="utf-8"))
         self.assertEqual(source, generate())
-        self.assertEqual(json.loads(self.reader_manifests["shared"].read_text())["exports"], [1, 2])
+        self.assertEqual(json.loads(self.reader_manifests["shared"].read_text())["exports"], [1, 2, 3])
         parts = (b"a" * CAPACITY, b"", b"last")
         pages = [bytes(PAGE_SIZE), self.fragment(4, parts[0]), self.fragment(0, parts[2]),
                  self.fragment(3, parts[1])]
@@ -98,6 +98,22 @@ class OverflowReaderTests(unittest.TestCase):
                 self.assertEqual(self.call(21, 2, cache, 2, page, destination, 0)[0], 17)
                 self.assertEqual(self.contents(destination, 9), b"unchanged")
                 self.close_chain(database, cache)
+
+    def test_claim_detects_shared_and_preowned_pages(self):
+        pages = [bytes(PAGE_SIZE), self.fragment(4, b"left"), self.fragment(4, b"right"),
+                 self.fragment(0, b"shared")]
+        database, cache = self.open_chain("shared-overflow", pages)
+        page, ownership = self.buffer(), self.buffer(5)
+        self.assertEqual(self.call(6, 13, ownership, 1, 1), (0, 0))
+        self.assertEqual(self.call(21, 3, cache, 2, page, ownership), (0, 10))
+        self.assertEqual(self.contents(ownership, 5), b"\x00\x01\x01\x00\x01")
+        self.assertEqual(self.call(21, 3, cache, 3, page, ownership)[0], 17)
+        self.assertEqual(self.contents(ownership, 5), b"\x00\x01\x01\x01\x01")
+        self.assertEqual(self.call(21, 3, cache, 2, page, ownership)[0], 17)
+        self.assertEqual(self.call(21, 3, cache, 0, page, ownership), (0, 0))
+        self.assertEqual(self.call(21, 3, cache, 2, page, page)[0], 16)
+        self.assertEqual(self.call(21, 3, cache, 2, page, self.buffer(4))[0], 16)
+        self.close_chain(database, cache)
 
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
     def test_cross_compiles_for_windows(self):

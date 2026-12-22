@@ -116,6 +116,33 @@ def build():
         return v(total), s.position
 
     g.function(2, ("int64",) * 5, "int64", "Copy a complete checked overflow chain.", read)
+
+    def claim(block, args):
+        s = Steps(block)
+        pages = s.declare(call(11, 6, a(args, 0)), "Validate the cache and count physical pages.")
+        handles = tuple(a(args, index) for index in (0, 2, 3))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), pages, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 2)), c(PAGE_SIZE)), pages, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 3)), v(pages)), pages, "bounds_exception")
+        s.require(le(c(0), a(args, 1)), pages, "bounds_exception")
+        s.require(op("less", a(args, 1), v(pages)), pages, "bounds_exception")
+        current = s.declare(a(args, 1), "Follow and claim each page once.")
+        total = s.declare(c(0), "Count the claimed payload bytes.")
+        loop = s.loop(op("less", c(0), v(current)))
+        loop.require(op("less", v(current), v(pages)), pages, "binary_format_exception")
+        loop.require(eq(g.native_call(6, 12, a(args, 3), v(current)), c(0)),
+                     pages, "binary_format_exception")
+        loop.edge(call(11, 3, a(args, 0), v(current), a(args, 2)))
+        length = loop.declare(call(20, 2, a(args, 2)), "Validate the unclaimed fragment.")
+        loop.edge(g.native_call(6, 13, a(args, 3), v(current), c(1)))
+        loop.edge(g.assign(total, op("add", v(total), v(length))))
+        loop.edge(g.assign(current, call(20, 3, a(args, 2))))
+        return v(total), s.position
+
+    g.function(3, ("int64",) * 4, "int64",
+               "Validate and mark every uniquely owned page in an overflow chain.", claim)
     document = g.document()
     document["metadata"][0]["library_id"] = 21
     return document

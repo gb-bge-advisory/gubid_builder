@@ -148,6 +148,14 @@ These checks do not prove exclusive page ownership. Both passes require the
 caller's continuous exclusive lock and no mutation of the file or cache.
 The work buffer may change on failure; a second-pass I/O or consistency error
 may also leave a partially modified destination. General chain allocation, editing and tree integration are not implemented.
+Operation 3 takes the cache, first page, work buffer and a distinct ownership
+buffer with one byte per physical page. It validates each fragment and sets
+its previously zero ownership byte to 1, returning the total payload length;
+any nonzero byte is already owned. Premark headers, tree pages and other
+reserved pages, and reuse the buffer across chains to reject sharing and
+cycles. On failure it can leave earlier claims in the buffer, so discard or
+rebuild that ownership view. It only checks chains passed to it; callers must
+separately account for every other page.
 
 Source library 22 plans contiguous append-only chains, using library 20.
 Operation 1 takes a payload length and returns the number of pages required.
