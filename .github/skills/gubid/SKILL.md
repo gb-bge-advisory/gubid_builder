@@ -134,18 +134,19 @@ Experimental source library 10 prepares ordered multi-page temporary journals,
 validates rollback-journal files and replays only locked fixed-length
 non-header pages. It can prepare and publish a journal on POSIX, under
 trusted-directory assumptions, and has experimental fixed-length page commit
-and recovery operations. It does not implement general transactions or
-automatic recovery-on-open.
+and recovery operations, including opening and exclusively locking an existing
+database before recovery. It does not implement general transactions.
 See `Human-AI/DatabaseArchitecture.md`.
 Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not
 overwrite earlier versions. Exceptions have types and hierarchies but no payloads;
 pointer execution and a full editing helper
 are not implemented. The initial `graph-apply` command supports atomic
-ID-based graph batches with optional compiler-subset validation;
-`function-inspect` summarizes local call graphs and intentions. See
-`Human-AI/Architecture.md` for limits. The numeric handle API does not implement a final pointer
-type or object-reference family. Shared and static GUBID libraries and local bindings are
+ID-based graph batches with optional compiler-subset validation and builds
+initialized locals and value references; `function-inspect` summarizes local
+call graphs and intentions. See `Human-AI/Architecture.md` for limits.
+The numeric handle API does not implement a final pointer type or
+object-reference family. Shared and static GUBID libraries and local bindings are
 implemented for this subset; see `Human-AI/Libraries.md`. See
 `Human-AI/Distribution.md` for the installed CLI, bundled standard library,
 and pinned standard import origins; see `Human-AI/FileIO.md` for I/O behavior

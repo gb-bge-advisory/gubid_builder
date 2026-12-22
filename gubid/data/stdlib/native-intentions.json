@@ -81,7 +81,8 @@
     "21": "Return the lock mode recorded for a live positioned-file handle.",
     "22": "Check locked database and journal identities in one directory, then sync and publish the journal without replacement.",
     "23": "Check that locked database and journal handles match their names in one trusted directory.",
-    "24": "Remove the checked locked journal name and request directory synchronization."
+    "24": "Remove the checked locked journal name and request directory synchronization.",
+    "25": "Discover and exclusively lock a regular journal alongside the locked database, or return zero if absent."
   },
   "8": {
     "1": "Request synchronization of a directory's entries, or report that the platform is unsupported.",

@@ -11,6 +11,9 @@ def build():
     graph = Graph()
     graph.node(K.EXCEPTION_TYPE, node_id=BUILTINS["other_io_exception"])
     graph.node(K.BUILTIN_TYPE, node_id=BUILTINS["text_type"])
+    graph.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["scoped_cleanup"])
+    for name in ("scoped_body_argument", "scoped_finally_argument"):
+        graph.node(K.ARGUMENT_DEFINITION, node_id=BUILTINS[name])
     page = {}
     for external, count in ((4, 1), (5, 3), (6, 3), (8, 1), (9, 1),
                             (12, 1), (13, 2), (14, 2), (15, 3)):
@@ -47,6 +50,15 @@ def build():
     for external in (23, 24):
         function = graph.node(K.EXTERNAL_FUNCTION, f"Check or remove a locked journal: operation {external}.")
         prototype, definitions = graph.prototype(("int64", "int64", "text", "text", "text"), "int64")
+        graph.edge(function, prototype, 1, 0)
+        graph.imports.append({"local_node_id": function, "library_id": 6,
+                              "external_id": external, "source": 1, "bundle_version": 7})
+        graph.native[(6, external)] = function, definitions
+    for external, parameters in ((1, ("text", "int64")), (2, ("int64",)),
+                                 (8, ("int64", "int64")),
+                                 (25, ("int64", "text", "text", "text"))):
+        function = graph.node(K.EXTERNAL_FUNCTION, f"Manage a discovered journal: operation {external}.")
+        prototype, definitions = graph.prototype(parameters, "int64")
         graph.edge(function, prototype, 1, 0)
         graph.imports.append({"local_node_id": function, "library_id": 6,
                               "external_id": external, "source": 1, "bundle_version": 7})
@@ -472,9 +484,9 @@ def build():
         graph.edge(block, call(replay_fn, replay_args, *(value(args, index) for index in range(4))), 1, 1)
         return graph.native_call(6, 24, *paths()), 2
 
-    graph.function(10, ("int64",) * 4 + ("text",) * 3, "int64",
-                   "Recover locked fixed-length pages and remove the checked journal after database sync.",
-                   recover)
+    recover_fn, recover_args = graph.function(
+        10, ("int64",) * 4 + ("text",) * 3, "int64",
+        "Recover locked fixed-length pages and remove the checked journal after database sync.", recover)
 
     def commit_pages(block, args):
         state = graph.declare(block, 0, graph.constant(0), "Check replacement buffers before publication.")
@@ -515,6 +527,55 @@ def build():
     graph.function(11, ("int64",) * 7 + ("text",) * 4, "int64",
                    "Commit locked fixed-length non-header page replacements using a rollback journal.",
                    commit_pages)
+
+    def recover_on_open(block, args):
+        state = graph.declare(block, 0, graph.constant(0), "Check the expected database identity.")
+        require(block, 1, positive(lambda: value(args, 2)), state, "numeric_range_exception")
+        journal = graph.declare(block, 2, graph.native_call(6, 25, value(args, 0),
+                                *(value(args, index) for index in range(3, 6))),
+                                "Discover and lock the designated journal if present.")
+        found, missing = graph.node(K.BLOCK), graph.node(K.BLOCK)
+        body, cleanup = graph.node(K.BLOCK), graph.node(K.BLOCK)
+        graph.edge(body, call(recover_fn, recover_args, value(args, 0), graph.local_value(journal),
+                              value(args, 1), value(args, 2),
+                              *(value(args, index) for index in range(3, 6))), 1, 0)
+        graph.edge(cleanup, graph.native_call(6, 2, graph.local_value(journal)), 1, 0)
+        scope = graph.call(BUILTINS["scoped_cleanup"],
+                           (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                           (body, cleanup))
+        graph.edge(found, scope, 1, 0)
+        graph.edge(block, graph.branch(positive(lambda: graph.local_value(journal)), found, missing), 1, 3)
+        graph.edge(block, call_page(13, value(args, 0), value(args, 1)), 1, 4)
+        identity = call_page(12, value(args, 1))
+        require(block, 5, graph.binary("equal", identity, value(args, 2)), state, "binary_format_exception")
+        return positive(lambda: graph.local_value(journal)), 6
+
+    open_recover_fn, open_recover_args = graph.function(
+        12, ("int64",) * 3 + ("text",) * 3, "int64",
+        "Discover and recover a fixed-page journal under the database lock, then validate the header.",
+        recover_on_open)
+
+    def open_database(block, args):
+        keep = graph.declare(block, 0, graph.constant(0), "Close the database if opening or recovery fails.")
+        database = graph.declare(block, 1, graph.native_call(6, 1, value(args, 0), graph.constant(1)),
+                                 "Open the existing database for exclusive access.")
+        body, cleanup = graph.node(K.BLOCK), graph.node(K.BLOCK)
+        graph.edge(body, graph.native_call(6, 8, graph.local_value(database), graph.constant(2)), 1, 0)
+        graph.edge(body, call(open_recover_fn, open_recover_args, graph.local_value(database),
+                              *(value(args, index) for index in range(1, 6))), 1, 1)
+        graph.edge(body, graph.assign(keep, graph.constant(1)), 1, 2)
+        close, retain = graph.node(K.BLOCK), graph.node(K.BLOCK)
+        graph.edge(close, graph.native_call(6, 2, graph.local_value(database)), 1, 0)
+        graph.edge(cleanup, graph.branch(graph.binary("equal", graph.local_value(keep), graph.constant(0)),
+                                         close, retain), 1, 0)
+        scope = graph.call(BUILTINS["scoped_cleanup"],
+                           (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                           (body, cleanup))
+        graph.edge(block, scope, 1, 2)
+        return graph.local_value(database), 3
+
+    graph.function(13, ("text", "int64", "int64", "text", "text", "text"), "int64",
+                   "Open, exclusively lock and recover an existing fixed-page database.", open_database)
     document = graph.document()
     document["metadata"][0]["library_id"] = 10
     return document

@@ -125,6 +125,36 @@ class HelperTests(unittest.TestCase):
             ]))
         self.assertEqual(export_json(self.path), before)
 
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_local_builder_supports_forward_aliases_and_semantic_rollback(self):
+        operations = [
+            {"op": "shift_edges", "source": self.base + 25, "start": 0, "delta": 1},
+            {"op": "remove_edge", "id": self.right_edge()},
+            {"op": "edge", "source": self.base + 17, "target": "local_value", "kind": 1, "position": 1},
+            {"op": "local", "as": "local", "value_as": "local_value", "type": BUILTINS["int64_type"],
+             "initial": "initial", "block": self.base + 25, "position": 0,
+             "intention": "Keep the replacement operand."},
+            {"op": "node", "as": "initial", "kind": int(K.INTEGER_CONSTANT), "value": 80},
+        ]
+        before = export_json(self.path)
+        invalid = [dict(item) for item in operations]
+        invalid[-1] = {"op": "node", "as": "initial", "kind": int(K.TEXT_CONSTANT), "value": "wrong"}
+        with self.assertRaisesRegex(ValueError, "incompatible initializer"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        duplicate = [dict(item) for item in operations]
+        duplicate[3]["value_as"] = "local"
+        with self.assertRaisesRegex(ValueError, "aliases"):
+            apply_batch(self.path, self.batch(duplicate))
+        self.assertEqual(export_json(self.path), before)
+        result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        self.assertIn(result["aliases"]["local"], result["nodes"])
+        self.assertIn(result["aliases"]["local_value"], result["nodes"])
+        self.assertEqual(len(result["edges"]), 6)
+        _, executable = build(self.path, "local-builder", cc=CC, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "100\n")
+
     def test_shift_edges_preserves_order_and_rolls_back_overflow(self):
         source = self.base + 15
         result = apply_batch(self.path, self.batch([

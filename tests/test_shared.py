@@ -35,7 +35,7 @@ class SharedLibraryTests(unittest.TestCase):
         db = self.root / "binary.sqlite"
         create_binary_example(db)
         _, executable = build(db, "app", cc=CC, ar=AR, output_root=self.output, linkage="shared")
-        runtime = executable.parent / f"gubid-stdlib-t6-b{BUNDLE}-l3.so"
+        runtime = executable.parent / f"gubid-stdlib-t7-b{BUNDLE}-l3.so"
         self.assertTrue(runtime.is_file())
         relocated = self.root / "relocated"
         relocated.mkdir()
@@ -69,7 +69,7 @@ class SharedLibraryTests(unittest.TestCase):
         db = self.root / "binary.sqlite"
         create_binary_example(db)
         _, executable = build(db, "first", cc=CC, ar=AR, output_root=self.output, linkage="shared")
-        runtime = executable.parent / f"gubid-stdlib-t6-b{BUNDLE}-l3.so"
+        runtime = executable.parent / f"gubid-stdlib-t7-b{BUNDLE}-l3.so"
         runtime.write_bytes(b"do not replace")
         with self.assertRaisesRegex(ValueError, "Conflicting shared library"):
             build(db, "second", cc=CC, ar=AR, output_root=self.output, linkage="shared")
@@ -88,7 +88,7 @@ class SharedLibraryTests(unittest.TestCase):
             self.assertEqual(subprocess.run([str(program)], capture_output=True, text=True,
                                             check=True).stdout, "0\n")
             self.assertEqual(data.read_text(), "hello")
-            self.assertTrue((program.parent / f"gubid-stdlib-t6-b{version}-l2.so").is_file())
+            self.assertTrue((program.parent / f"gubid-stdlib-t7-b{version}-l2.so").is_file())
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux loader test")
     def test_cli_defaults_to_shared_but_offers_static(self):
@@ -99,7 +99,7 @@ class SharedLibraryTests(unittest.TestCase):
         command = [sys.executable, "-m", "gubid", "build", str(db)]
         subprocess.run([*command, "--name", "shared"], cwd=self.root, env=env,
                        capture_output=True, text=True, check=True)
-        library = self.root / f"build/test-versions/gubid-stdlib-t6-b{BUNDLE}-l3.so"
+        library = self.root / f"build/test-versions/gubid-stdlib-t7-b{BUNDLE}-l3.so"
         self.assertTrue(library.is_file())
         subprocess.run([*command, "--name", "static", "--link", "static"], cwd=self.root,
                        env=env, capture_output=True, text=True, check=True)
@@ -114,7 +114,7 @@ class SharedLibraryTests(unittest.TestCase):
         create_binary_example(standard)
         _, executable = build(standard, "windows", cc=MINGW, ar=MINGW_AR, windows=True,
                               output_root=self.output, linkage="shared")
-        dll = executable.parent / f"gubid-stdlib-t6-b{BUNDLE}-l3.dll"
+        dll = executable.parent / f"gubid-stdlib-t7-b{BUNDLE}-l3.dll"
         self.assertTrue(dll.is_file())
         imports = subprocess.run([OBJDUMP, "-p", str(executable)], capture_output=True,
                                  text=True, check=True).stdout

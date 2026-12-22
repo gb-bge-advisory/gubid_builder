@@ -261,6 +261,52 @@ sys.exit(0 if code == 0 else 1)
             self.assertEqual(other_path.read_bytes(), b"other")
             self.assertEqual(journal_path.exists(), os.name == "nt")
 
+    def test_discover_locked_journal_and_reject_invalid_names(self):
+        with self.temporary_files() as directory:
+            root = Path(directory)
+            database, other, journal = root / "db", root / "other", root / "journal"
+            database.write_bytes(b"database")
+            other.write_bytes(b"other")
+            code, db = self.call(1, [(ByteValue, value(os.fsencode(database))), (ctypes.c_int64, 1)])
+            self.assertEqual(code, 0)
+
+            def discover(db_name="db", name="journal", handle=db.value):
+                return self.call(25, [(ctypes.c_int64, handle), (ByteValue, value(os.fsencode(root))),
+                                      (ByteValue, value(os.fsencode(db_name))),
+                                      (ByteValue, value(os.fsencode(name)))])
+
+            self.assertEqual(discover()[0], 12)
+            self.assertEqual(self.call(8, [(ctypes.c_int64, db.value), (ctypes.c_int64, 2)])[0], 0)
+            if os.name == "nt":
+                self.assertEqual(discover()[0], 12)
+                self.assertFalse(journal.exists())
+                return
+            code, result = discover()
+            self.assertEqual((code, result.value), (0, 0))
+            self.assertEqual(discover(db_name="other")[0], 12)
+            self.assertEqual(discover(db_name="missing")[0], 10)
+            self.assertEqual(discover(name="../journal")[0], 14)
+            self.assertEqual(discover(name="db")[0], 12)
+            self.assertEqual(discover(handle=-1)[0], 16)
+            (root / "link").symlink_to(other.name)
+            self.assertEqual(discover(name="link")[0], 12)
+            (root / "dir").mkdir()
+            self.assertEqual(discover(name="dir")[0], 12)
+            if hasattr(os, "mkfifo"):
+                os.mkfifo(root / "fifo")
+                self.assertEqual(discover(name="fifo")[0], 12)
+            journal.write_bytes(b"journal")
+            code, handle = discover()
+            self.assertEqual(code, 0)
+            self.assertGreater(handle.value, 0)
+            self.assertEqual(self.call(21, [(ctypes.c_int64, handle.value)])[1].value, 2)
+            self.assertEqual(discover()[0], 12)
+            self.assertEqual(self.call(2, [(ctypes.c_int64, handle.value)])[0], 0)
+            code, handle = discover()
+            self.assertEqual(code, 0)
+            self.assertEqual(self.call(2, [(ctypes.c_int64, handle.value)])[0], 0)
+            self.assertEqual(journal.read_bytes(), b"journal")
+
     @unittest.skipIf(os.name == "nt", "Handle-bound publication is unsupported on Windows")
     def test_locked_publication_concurrent_writers_do_not_replace(self):
         with self.temporary_files() as directory:

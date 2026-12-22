@@ -59,7 +59,7 @@ def apply_batch(path, document):
             maximum = connection.execute("SELECT COALESCE(MAX(id), 0) FROM raw_nodes").fetchone()[0]
             next_id = max(maximum, RESERVED_NODE_ID_MAX) + 1
             aliases, created = {}, []
-            calls = {}
+            calls, locals_ = {}, {}
 
             def allocate():
                 nonlocal next_id
@@ -70,6 +70,26 @@ def apply_batch(path, document):
                 return node_id
 
             for operation in operations:
+                if operation["op"] == "local":
+                    _fields(operation, ("op", "as", "value_as", "type", "initial", "block", "position"),
+                            ("intention",))
+                    alias, value_alias = operation["as"], operation["value_as"]
+                    if (not isinstance(alias, str) or not alias or alias in aliases or
+                            not isinstance(value_alias, str) or not value_alias or value_alias in aliases or
+                            alias == value_alias):
+                        raise ValueError("Node aliases must be unique nonempty strings")
+                    intention = operation.get("intention", "")
+                    if not isinstance(intention, str):
+                        raise ValueError("Invalid node intention")
+                    variable, declaration, value_node = allocate(), allocate(), allocate()
+                    connection.executemany(
+                        "INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)",
+                        [(variable, K.VARIABLE, intention), (declaration, K.VARIABLE_DEFINITION, ""),
+                         (value_node, K.VARIABLE_VALUE, "")])
+                    aliases[alias], aliases[value_alias] = variable, value_node
+                    created.extend([variable, declaration, value_node])
+                    locals_[variable] = (declaration, value_node)
+                    continue
                 if operation["op"] == "call":
                     _fields(operation, ("op", "as", "function", "arguments"), ("intention",))
                     alias, arguments = operation["as"], operation["arguments"]
@@ -146,7 +166,18 @@ def apply_batch(path, document):
                 name = operation["op"]
                 if name == "node":
                     continue
-                if name == "call":
+                if name == "local":
+                    variable = aliases[operation["as"]]
+                    declaration, value_node = locals_[variable]
+                    position = operation["position"]
+                    if type(position) is not int or not -(2**63) <= position < 2**63:
+                        raise ValueError("Edge position must be a signed 64-bit integer")
+                    add_edge(variable, reference(operation["type"]), REFERENCE, 0)
+                    add_edge(declaration, variable, CONTAINMENT, 0)
+                    add_edge(declaration, reference(operation["initial"]), CONTAINMENT, 1)
+                    add_edge(value_node, variable, REFERENCE, 0)
+                    add_edge(reference(operation["block"]), declaration, CONTAINMENT, position)
+                elif name == "call":
                     call = aliases[operation["as"]]
                     argument_list, argument_nodes = calls[call]
                     add_edge(call, reference(operation["function"]), REFERENCE, 0)

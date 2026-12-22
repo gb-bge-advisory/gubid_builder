@@ -133,15 +133,15 @@ class StandardLibraryTests(unittest.TestCase):
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
     def test_previous_toolchain_cache_and_shared_runtime_are_preserved(self):
         database = self.consumer()
-        old = self.output / "compiled-data" / "stdlib" / _target(CC) / "toolchain-v5" / "bundle-7"
+        old = self.output / "compiled-data" / "stdlib" / _target(CC) / "toolchain-v6" / "bundle-7"
         for linkage in ("static", "shared"):
             directory = old / ("library-1" if linkage == "static" else "shared-library-1")
             directory.mkdir(parents=True)
             (directory / "manifest.json").write_text('{"abi": "old"}')
-            old_runtime = self.output / "test-versions" / _shared_name("gubid-stdlib-t5-b7-l1", _target(CC))
+            old_runtime = self.output / "test-versions" / _shared_name("gubid-stdlib-t6-b7-l1", _target(CC))
             old_runtime.parent.mkdir(parents=True, exist_ok=True)
             old_runtime.write_text("old runtime")
-            _, binary = build(database, f"v6-{linkage}", cc=CC, ar=AR,
+            _, binary = build(database, f"v7-{linkage}", cc=CC, ar=AR,
                               output_root=self.output, linkage=linkage)
             self.assertEqual(subprocess.run([str(binary)], capture_output=True, text=True,
                                             check=True).stdout, f"{-(2**63)}\n")
@@ -180,7 +180,7 @@ class StandardLibraryTests(unittest.TestCase):
 
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
     def test_pinned_shared_file_libraries_publish_only_their_bundle_functions(self):
-        for version, count in ((6, 9), (7, 24)):
+        for version, count in ((6, 9), (7, 25)):
             manifest, = resolve([(6, 5, 1, version)], self.output, CC, AR, linkage="shared")
             document = json.loads(manifest.read_text(encoding="utf-8"))
             library = read_library(manifest.parent / document["archive"])

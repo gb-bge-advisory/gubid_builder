@@ -148,7 +148,7 @@ class JournalTests(unittest.TestCase):
         source = json.loads((ROOT / "gubid/data/stdlib/journal.json").read_text(encoding="utf-8"))
         self.assertEqual(source, generate())
         manifest = json.loads(self.manifests["shared"].read_text(encoding="utf-8"))
-        self.assertEqual(manifest["exports"], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+        self.assertEqual(manifest["exports"], list(range(1, 14)))
         intentions = read_library(Path(self.library._name))
         functions = {item["external_id"]: item for item in intentions["exports"]}
         nodes = {item["id"]: item for item in intentions["nodes"]}
@@ -287,30 +287,43 @@ class JournalTests(unittest.TestCase):
                 for offset, byte in enumerate(index.to_bytes(8, "little")):
                     self.assertEqual(self.call(6, 13, indexes, position * 8 + offset, byte)[0], 0)
 
+        def read_locked(handle):
+            error, size = self.call(6, 5, handle)
+            self.assertEqual(error, 0)
+            read = self.runtimes[6].gubid_lib_6_fn_3
+            read.argtypes = [ctypes.c_int64] * 3 + [ctypes.POINTER(Value)]
+            read.restype = ctypes.c_int64
+            result = Value()
+            self.assertEqual(read(handle, 0, size, ctypes.byref(result)), 0)
+            return ctypes.string_at(result.data, result.length)
+
+        write = self.runtimes[6].gubid_lib_6_fn_4
+        write.argtypes = [ctypes.c_int64, ctypes.c_int64, Value, ctypes.POINTER(ctypes.c_int64)]
+        write.restype = ctypes.c_int64
         for invalid, error in (([], 16), ([0], 16), ([1, 1], 16), ([3, 2], 16),
                                ([1, 6], 16), ([1, 2**63], 17), ([1, 2, 3, 4, 5, 6], 16)):
             with self.subTest(invalid=invalid):
                 set_indexes(invalid)
                 self.assertEqual(self.call(10, 8, database, journal, buffer, 123, 456, indexes)[0], error)
-                self.assertEqual(journal_path.read_bytes(), b"")
-                self.assertEqual(db_path.read_bytes(), original)
+                self.assertEqual(read_locked(journal), b"")
+                self.assertEqual(read_locked(database), original)
         self.assertEqual(self.call(6, 16, indexes, 7)[0], 0)
         self.assertEqual(self.call(10, 8, database, journal, buffer, 123, 456, indexes)[0], 16)
         self.assertEqual(self.call(10, 8, database, journal, buffer, 123, 456, buffer)[0], 12)
-        self.assertEqual(journal_path.read_bytes(), b"")
+        self.assertEqual(read_locked(journal), b"")
 
         set_indexes([1, 3, 5])
         self.assertEqual(self.call(10, 8, database, journal, buffer, 123, 456, indexes), (0, 0))
         expected = journal_image(123, 6, 456, [(i, pages[i - 1]) for i in (1, 3, 5)])
-        self.assertEqual(journal_path.read_bytes(), expected)
-        self.assertEqual(db_path.read_bytes(), original)
-        with db_path.open("r+b") as output:
-            for index in (1, 3, 5):
-                output.seek(index * PAGE_SIZE)
-                output.write(bytes([index]) * PAGE_SIZE)
+        self.assertEqual(read_locked(journal), expected)
+        self.assertEqual(read_locked(database), original)
+        for index in (1, 3, 5):
+            result = ctypes.c_int64(-1)
+            self.assertEqual(write(database, index * PAGE_SIZE, value(bytes([index]) * PAGE_SIZE),
+                                   ctypes.byref(result)), 0)
         self.assertEqual(self.call(10, 6, database, journal, buffer, 123), (0, 0))
-        self.assertEqual(db_path.read_bytes(), original)
-        self.assertEqual(journal_path.read_bytes(), expected)
+        self.assertEqual(read_locked(database), original)
+        self.assertEqual(read_locked(journal), expected)
         for handle in (journal, database):
             self.assertEqual(self.call(6, 9, handle)[0], 0)
             self.assertEqual(self.call(6, 2, handle)[0], 0)
@@ -419,6 +432,135 @@ class JournalTests(unittest.TestCase):
                 if not success:
                     self.assertEqual(journal_path.read_bytes(), journal_bytes)
                 self.assertEqual(other.read_bytes(), b"other")
+        self.assertEqual(self.call(6, 17, buffer)[0], 0)
+
+    def test_recover_on_open_discovers_validates_and_closes_journal(self):
+        pages = [bytes([index]) * PAGE_SIZE for index in (11, 22)]
+        changed = [bytes([index]) * PAGE_SIZE for index in (77, 88)]
+        original = database_header(123, 3) + b"".join(pages)
+        modified = database_header(123, 3) + b"".join(changed)
+        image = journal_image(123, 3, 456, [(1, pages[0]), (2, pages[1])])
+        db_path, journal_path = self.root / "open-db", self.root / "open-journal"
+        _, buffer = self.call(6, 10, PAGE_SIZE)
+        operation = self.library.gubid_lib_10_fn_12
+        operation.argtypes = [ctypes.c_int64] * 3 + [Value] * 3 + [ctypes.POINTER(ctypes.c_int64)]
+        operation.restype = ctypes.c_int64
+        cases = (
+            ("no journal", None, 123, 0, 0),
+            ("wrong identity", None, 124, 17, None),
+            ("invalid identity", None, 0, 18, None),
+            ("corrupt journal", image[:-1], 123, 17, None),
+            ("valid journal", image, 123, 0, 1),
+        )
+        for label, journal_bytes, identity, expected, returned in cases:
+            with self.subTest(case=label):
+                db_path.write_bytes(modified)
+                if journal_path.exists():
+                    journal_path.unlink()
+                if journal_bytes is not None:
+                    journal_path.write_bytes(journal_bytes)
+                database = self.open_file(db_path, 1)
+                self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+                result = ctypes.c_int64(-1)
+                arguments = (database, buffer, identity, value(str(self.root).encode("utf-8")),
+                             value(db_path.name.encode()), value(journal_path.name.encode()),
+                             ctypes.byref(result))
+                error = operation(*arguments)
+                if os.name == "nt" and identity != 0:
+                    expected = 12
+                self.assertEqual(error, expected)
+                if not error:
+                    self.assertEqual(result.value, returned)
+                if label == "corrupt journal" and os.name != "nt":
+                    self.assertEqual(operation(*arguments), 17)
+                if label == "valid journal" and os.name != "nt":
+                    self.assertEqual(operation(*arguments), 0)
+                    self.assertEqual(result.value, 0)
+                self.assertEqual(self.call(6, 2, database)[0], 0)
+                success = label == "valid journal" and os.name != "nt"
+                self.assertEqual(db_path.read_bytes(), original if success else modified)
+                self.assertEqual(journal_path.exists(), journal_bytes is not None and not success)
+                if journal_path.exists():
+                    self.assertEqual(journal_path.read_bytes(), journal_bytes)
+        self.assertEqual(self.call(6, 17, buffer)[0], 0)
+
+    def test_open_database_recovers_and_releases_locks_on_error(self):
+        old, changed = bytes([11]) * PAGE_SIZE, bytes([77]) * PAGE_SIZE
+        header = database_header(123, 2)
+        image = journal_image(123, 2, 456, [(1, old)])
+        db_path, journal_path = self.root / "open-db-wrapper", self.root / "open-journal-wrapper"
+        _, buffer = self.call(6, 10, PAGE_SIZE)
+        operation = self.library.gubid_lib_10_fn_13
+        operation.argtypes = [Value, ctypes.c_int64, ctypes.c_int64, Value, Value, Value,
+                              ctypes.POINTER(ctypes.c_int64)]
+        operation.restype = ctypes.c_int64
+        cases = (
+            ("no journal", None, 123, db_path.name, 0),
+            ("valid journal", image, 123, db_path.name, 0),
+            ("corrupt journal", image[:-1], 123, db_path.name, 17),
+            ("corrupt header", None, 123, db_path.name, 17),
+            ("corrupt header with journal", image, 123, db_path.name, 17),
+            ("wrong identity", None, 124, db_path.name, 17),
+            ("wrong path", None, 123, "missing-db", 10),
+            ("invalid identity", None, 0, db_path.name, 18),
+        )
+        for label, journal_bytes, identity, db_name, expected in cases:
+            with self.subTest(case=label):
+                initial = (alter_page(header, 0, {0: 0}, reseal=False)
+                           if label.startswith("corrupt header") else header) + changed
+                db_path.write_bytes(initial)
+                if journal_path.exists():
+                    journal_path.unlink()
+                if journal_bytes is not None:
+                    journal_path.write_bytes(journal_bytes)
+                result = ctypes.c_int64(-1)
+                arguments = (value(str(db_path).encode("utf-8")), buffer, identity,
+                             value(str(self.root).encode("utf-8")), value(db_name.encode("utf-8")),
+                             value(journal_path.name.encode("utf-8")), ctypes.byref(result))
+                error = operation(*arguments)
+                if os.name == "nt" and identity != 0:
+                    expected = 12
+                self.assertEqual(error, expected)
+                if error:
+                    self.assertEqual(operation(*arguments), expected)
+                    probe = self.open_file(db_path, 1)
+                    self.assertEqual(self.call(6, 8, probe, 2)[0], 0)
+                    self.assertEqual(self.call(6, 2, probe)[0], 0)
+                else:
+                    self.assertGreater(result.value, 0)
+                    self.assertEqual(self.call(6, 21, result.value), (0, 2))
+                    probe = self.open_file(db_path, 1)
+                    self.assertEqual(self.call(6, 8, probe, 2)[0], 12)
+                    self.assertEqual(self.call(6, 2, probe)[0], 0)
+                    self.assertEqual(self.call(6, 2, result.value)[0], 0)
+                success = label == "valid journal" and os.name != "nt"
+                self.assertEqual(db_path.read_bytes(), header + old if success else initial)
+                self.assertEqual(journal_path.exists(), journal_bytes is not None and not success)
+
+        db_path.write_bytes(header + changed)
+        if journal_path.exists():
+            journal_path.unlink()
+        held = self.open_file(db_path, 1)
+        self.assertEqual(self.call(6, 8, held, 2)[0], 0)
+        arguments = (value(str(db_path).encode()), buffer, 123, value(str(self.root).encode()),
+                     value(db_path.name.encode()), value(journal_path.name.encode()), ctypes.byref(result))
+        self.assertEqual(operation(*arguments), 12)
+        self.assertEqual(operation(*arguments), 12)
+        self.assertEqual(self.call(6, 2, held)[0], 0)
+        probe = self.open_file(db_path, 1)
+        self.assertEqual(self.call(6, 8, probe, 2)[0], 0)
+        self.assertEqual(self.call(6, 2, probe)[0], 0)
+        journal_path.write_bytes(image)
+        held = self.open_file(journal_path, 1)
+        self.assertEqual(self.call(6, 8, held, 2)[0], 0)
+        self.assertEqual(operation(*arguments), 12)
+        self.assertEqual(operation(*arguments), 12)
+        probe = self.open_file(db_path, 1)
+        self.assertEqual(self.call(6, 8, probe, 2)[0], 0)
+        self.assertEqual(self.call(6, 2, probe)[0], 0)
+        self.assertEqual(self.call(6, 2, held)[0], 0)
+        missing = (value(str(self.root / "missing-open-db").encode()), *arguments[1:])
+        self.assertEqual(operation(*missing), 10)
         self.assertEqual(self.call(6, 17, buffer)[0], 0)
 
     def test_fixed_page_commit_validates_and_replaces_only_journaled_pages(self):
@@ -668,16 +810,18 @@ def call(lib, library, operation, *args):
 open_file = runtime.gubid_lib_6_fn_1
 open_file.argtypes = [Text, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64)]
 open_file.restype = ctypes.c_int64
+parts = mode.split('-')
+stage, fault = parts[:2]
 handles = []
-for path in (database_path, journal_path):
+paths = () if stage == 'openrecover' else (
+    (database_path,) if stage == 'autorecover' else (database_path, journal_path))
+for path in paths:
     handle = ctypes.c_int64()
     assert open_file(text(path), 1, ctypes.byref(handle)) == 0
     assert call(runtime, 6, 8, handle.value, 2)[0] == 0
     handles.append(handle.value)
 error, buffer = call(runtime, 6, 10, 4096)
 assert error == 0
-parts = mode.split('-')
-stage, fault = parts[:2]
 flag = {'write': 'fail_after', 'crash': 'crash_after', 'sync': 'fail_sync',
         'link': 'fail_link', 'unlink': 'fail_unlink',
         'linkcrash': 'crash_link', 'unlinkcrash': 'crash_unlink',
@@ -725,9 +869,31 @@ elif stage == 'recover':
     error = recover(handles[0], handles[1], buffer, 123, text(str(parent)),
                     text(pathlib.Path(database_path).name), text(pathlib.Path(journal_path).name),
                     ctypes.byref(result))
+elif stage == 'autorecover':
+    recover = journal.gubid_lib_10_fn_12
+    recover.argtypes = [ctypes.c_int64] * 3 + [Text] * 3 + [ctypes.POINTER(ctypes.c_int64)]
+    recover.restype = ctypes.c_int64
+    result = ctypes.c_int64()
+    error = recover(handles[0], buffer, 123, text(str(pathlib.Path(database_path).parent)),
+                    text(pathlib.Path(database_path).name), text(pathlib.Path(journal_path).name),
+                    ctypes.byref(result))
+elif stage == 'openrecover':
+    recover = journal.gubid_lib_10_fn_13
+    recover.argtypes = [Text, ctypes.c_int64, ctypes.c_int64, Text, Text, Text,
+                        ctypes.POINTER(ctypes.c_int64)]
+    recover.restype = ctypes.c_int64
+    result = ctypes.c_int64()
+    error = recover(text(database_path), buffer, 123, text(str(pathlib.Path(database_path).parent)),
+                    text(pathlib.Path(database_path).name), text(pathlib.Path(journal_path).name),
+                    ctypes.byref(result))
 else:
     error, _ = call(journal, 10, 6, handles[0], handles[1], buffer, 123)
 assert error == 12, error
+if stage == 'openrecover':
+    probe = ctypes.c_int64()
+    assert open_file(text(database_path), 1, ctypes.byref(probe)) == 0
+    assert call(runtime, 6, 8, probe.value, 2)[0] == 0
+    assert call(runtime, 6, 2, probe.value)[0] == 0
 runtime.gubid_positioned_file_cleanup()
 """
         db_path, journal_path = self.root / "fault-db", self.root / "fault-journal"
@@ -866,6 +1032,61 @@ runtime.gubid_positioned_file_cleanup()
                                               ctypes.byref(recovered)), 0)
                     for handle in (source, database):
                         self.assertEqual(self.call(6, 2, handle)[0], 0)
+                self.assertEqual(db_path.read_bytes(), original)
+                self.assertFalse(journal_path.exists())
+        automatic = self.library.gubid_lib_10_fn_12
+        automatic.argtypes = [ctypes.c_int64] * 3 + [Value] * 3 + [ctypes.POINTER(ctypes.c_int64)]
+        automatic.restype = ctypes.c_int64
+        for mode, journal_exists in (
+            ("write-2", True), ("crash-1", True), ("sync-1", True),
+            ("synccrash-1", True), ("unlink", True), ("unlinkcrash", False),
+            ("sync-2", False), ("synccrash-2", False),
+        ):
+            with self.subTest(automatic_recovery=mode):
+                db_path.write_bytes(modified)
+                journal_path.write_bytes(journal_bytes)
+                result = subprocess.run(
+                    [sys.executable, "-c", child, str(fault_dir), runtime_name,
+                     Path(self.runtimes[3]._name).name, Path(self.page._name).name,
+                     Path(self.library._name).name, str(db_path), str(journal_path), f"autorecover-{mode}"],
+                    capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 92 if "crash" in mode else 0, result.stderr)
+                self.assertEqual(journal_path.exists(), journal_exists)
+                database = self.open_file(db_path, 1)
+                self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+                recovered = ctypes.c_int64(-1)
+                self.assertEqual(automatic(database, buffer, 123, value(str(self.root).encode("utf-8")),
+                                           value(db_path.name.encode()), value(journal_path.name.encode()),
+                                           ctypes.byref(recovered)), 0)
+                self.assertEqual(recovered.value, 1 if journal_exists else 0)
+                self.assertEqual(self.call(6, 2, database)[0], 0)
+                self.assertEqual(db_path.read_bytes(), original)
+                self.assertFalse(journal_path.exists())
+        open_recover = self.library.gubid_lib_10_fn_13
+        open_recover.argtypes = [Value, ctypes.c_int64, ctypes.c_int64, Value, Value, Value,
+                                 ctypes.POINTER(ctypes.c_int64)]
+        open_recover.restype = ctypes.c_int64
+        for mode, journal_exists in (
+            ("write-2", True), ("crash-1", True), ("sync-1", True),
+            ("synccrash-1", True), ("unlink", True), ("unlinkcrash", False),
+            ("sync-2", False), ("synccrash-2", False),
+        ):
+            with self.subTest(open_recovery=mode):
+                db_path.write_bytes(modified)
+                journal_path.write_bytes(journal_bytes)
+                result = subprocess.run(
+                    [sys.executable, "-c", child, str(fault_dir), runtime_name,
+                     Path(self.runtimes[3]._name).name, Path(self.page._name).name,
+                     Path(self.library._name).name, str(db_path), str(journal_path), f"openrecover-{mode}"],
+                    capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 92 if "crash" in mode else 0, result.stderr)
+                self.assertEqual(journal_path.exists(), journal_exists)
+                database = ctypes.c_int64(-1)
+                self.assertEqual(open_recover(value(str(db_path).encode()), buffer, 123,
+                                              value(str(self.root).encode()), value(db_path.name.encode()),
+                                              value(journal_path.name.encode()), ctypes.byref(database)), 0)
+                self.assertEqual(self.call(6, 21, database.value), (0, 2))
+                self.assertEqual(self.call(6, 2, database.value)[0], 0)
                 self.assertEqual(db_path.read_bytes(), original)
                 self.assertFalse(journal_path.exists())
         db_path.write_bytes(modified)
@@ -1061,6 +1282,80 @@ runtime.gubid_positioned_file_cleanup()
                     self.assertEqual(db_path.read_bytes(), database_header(123, 2) + bytes([77]) * PAGE_SIZE)
                     self.assertFalse(temporary.exists())
                     self.assertFalse(published.exists())
+
+    def test_gubid_recovery_on_open_static_and_shared(self):
+        graph = GraphBuilder(self.root / "open-consumer.sqlite")
+        db_path, journal_path = self.root / "open-consumer-db", self.root / "open-consumer-journal"
+        original_page, changed_page = bytes([31]) * PAGE_SIZE, bytes([77]) * PAGE_SIZE
+        header = database_header(123, 2)
+        path = graph.new(NodeKind.TEXT_CONSTANT, str(db_path))
+        mode = graph.new(NodeKind.INTEGER_CONSTANT, 1)
+        opened = graph.call(1, [path, mode], library_id=6)
+        variable, declaration = graph.new(NodeKind.VARIABLE), graph.new(NodeKind.VARIABLE_DEFINITION)
+        lock_ref, recover_ref = graph.new(NodeKind.VARIABLE_VALUE), graph.new(NodeKind.VARIABLE_VALUE)
+        lock = graph.call(8, [lock_ref, graph.new(NodeKind.INTEGER_CONSTANT, 2)], library_id=6)
+        buffer = graph.call(10, [graph.new(NodeKind.INTEGER_CONSTANT, PAGE_SIZE)], library_id=6)
+        operation = graph.call(12, [recover_ref, buffer, graph.new(NodeKind.INTEGER_CONSTANT, 123),
+                                    graph.new(NodeKind.TEXT_CONSTANT, str(self.root)),
+                                    graph.new(NodeKind.TEXT_CONSTANT, db_path.name),
+                                    graph.new(NodeKind.TEXT_CONSTANT, journal_path.name)],
+                               library_id=10, manifest=self.manifests["static"])
+        graph.entry(operation)
+        base = RESERVED_NODE_ID_MAX + 1
+        with closing(sqlite3.connect(graph.path)) as connection, connection:
+            connection.execute("UPDATE edges SET position = 2 WHERE source_id = ? AND target_id = ?",
+                               (base + 5, base + 11))
+            connection.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                [(variable, BUILTINS["int64_type"], 2, 0), (declaration, variable, 1, 0),
+                 (declaration, opened, 1, 1), (lock_ref, variable, 2, 0), (recover_ref, variable, 2, 0),
+                 (base + 5, declaration, 1, 0), (base + 5, lock, 1, 1)],
+            )
+        for linkage in ("static", "shared"):
+            with self.subTest(linkage=linkage):
+                db_path.write_bytes(header + changed_page)
+                journal_path.write_bytes(journal_image(123, 2, 456, [(1, original_page)]))
+                _, executable = build(graph.path, f"open-{linkage}", cc=CC, ar=AR,
+                                      output_root=self.root / "open-consumer-build",
+                                      libraries=[self.manifests[linkage]], linkage=linkage)
+                result = subprocess.run([str(executable)], capture_output=True, text=True)
+                if os.name == "nt":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(db_path.read_bytes(), header + changed_page)
+                    self.assertTrue(journal_path.exists())
+                else:
+                    self.assertEqual((result.returncode, result.stdout), (0, "1\n"), result.stderr)
+                    self.assertEqual(db_path.read_bytes(), header + original_page)
+                    self.assertFalse(journal_path.exists())
+
+    def test_gubid_open_and_recover_static_and_shared(self):
+        graph = GraphBuilder(self.root / "open-recover-consumer.sqlite")
+        db_path, journal_path = self.root / "open-recover-db", self.root / "open-recover-journal"
+        original_page, changed_page = bytes([31]) * PAGE_SIZE, bytes([77]) * PAGE_SIZE
+        header = database_header(123, 2)
+        text = lambda s: graph.new(NodeKind.TEXT_CONSTANT, str(s))
+        integer = lambda n: graph.new(NodeKind.INTEGER_CONSTANT, n)
+        buffer = graph.call(10, [integer(PAGE_SIZE)], library_id=6)
+        opened = graph.call(13, [text(db_path), buffer, integer(123), text(self.root),
+                                 text(db_path.name), text(journal_path.name)],
+                            library_id=10, manifest=self.manifests["static"])
+        graph.entry(graph.call(21, [opened], library_id=6))
+        for linkage in ("static", "shared"):
+            with self.subTest(linkage=linkage):
+                db_path.write_bytes(header + changed_page)
+                journal_path.write_bytes(journal_image(123, 2, 456, [(1, original_page)]))
+                _, executable = build(graph.path, f"open-recover-{linkage}", cc=CC, ar=AR,
+                                      output_root=self.root / "open-recover-consumer-build",
+                                      libraries=[self.manifests[linkage]], linkage=linkage)
+                result = subprocess.run([str(executable)], capture_output=True, text=True)
+                if os.name == "nt":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(db_path.read_bytes(), header + changed_page)
+                    self.assertTrue(journal_path.exists())
+                else:
+                    self.assertEqual((result.returncode, result.stdout), (0, "2\n"), result.stderr)
+                    self.assertEqual(db_path.read_bytes(), header + original_page)
+                    self.assertFalse(journal_path.exists())
 
     @unittest.skipUnless(MINGW and MINGW_AR, "Windows cross-toolchain required")
     def test_journal_and_page_libraries_cross_compile(self):

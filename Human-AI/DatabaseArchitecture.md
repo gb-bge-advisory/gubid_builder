@@ -174,6 +174,7 @@ corruption; caller-supplied identities are not guaranteed unique.
 | 9 | prepare and publish | operation 8 arguments, directory, database name, temporary name, published name | 0 after publication and directory sync |
 | 10 | recover fixed pages | database file, journal file, page buffer, expected identity, directory, database name, journal name | 0 after replay, database sync, removal and directory sync |
 | 11 | commit fixed pages | operation 8 arguments, replacement buffer, directory, database name, temporary name, published name | 0 after publication, page writes, database sync, removal and directory sync |
+| 12 | discover and recover | locked database file, page buffer, expected identity, directory, database name, journal name | 1 if recovered, 0 if absent |
 
 The caller supplies a reusable 4096-byte buffer and must prevent concurrent
 changes to both files throughout validation and replay. Replay checks that
@@ -240,8 +241,8 @@ replay fails, leave the journal intact and retry. If removal or directory
 sync fails, the journal may already be absent; the recovered database was
 synced before removal. A restart must inspect the designated journal name
 under the database lock and retry recovery when it exists. This operation
-does not discover or open files, handle file growth or header restoration,
-or clean orphaned temporary names.
+does not itself discover or open files, handle file growth or header
+restoration, or clean orphaned temporary names.
 
 Operation 11 implements an experimental, fixed-length transaction for
 existing non-header pages only. The index buffer has the format required by
@@ -266,8 +267,33 @@ publication, database-write, synchronization and removal boundaries.
 Interrupted commits are reopened and replayed when a journal remains.
 These tests do not model power loss or prove filesystem durability. Windows
 fails closed before publication, and this behavior has only been
-cross-compiled, not executed natively. This is not a general transaction
-manager, automatic recovery-on-open, allocation scheme, or database engine.
+cross-compiled, not executed natively.
+
+Operation 12 discovers the designated journal relative to the directory of
+an already opened and exclusively locked database, locks it if present,
+performs operation 10 and closes the journal even when recovery fails. It
+then validates the database header and expected identity. A corrupt,
+unopenable or locked journal is an error, not absence. The return value
+distinguishes recovery from a missing journal. Call it before accessing
+pages after opening and locking the database. It cannot infer the correct
+journal name, create or lock the database, repair the header, recover growth,
+clean orphaned temporary names, or protect against an untrusted directory.
+It fails closed on Windows; Linux tests inject interruption and retry recovery.
+
+Operation 13 takes a database path, scratch buffer, expected database identity,
+directory, database name and designated journal name. It opens the existing
+database read/write, acquires its nonblocking exclusive lock and performs
+operation 12. On success it returns the still-open, still-locked database
+handle; the caller owns it and must close it. On failure it closes the database
+handle, including when locking or recovery fails. A cleanup error may replace
+the original error. Recovery can have changed persistent state before an error,
+so close, reopen and retry as appropriate. The directory/name must identify
+the opened database, and all operation 12 limitations and trusted-directory
+assumptions apply. Windows fails closed and closes the database; native Windows
+execution of this operation has not been validated.
+
+These operations are not a general transaction manager, allocation scheme,
+or database engine.
 
 ## Milestones and acceptance gates
 

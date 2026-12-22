@@ -142,9 +142,9 @@ or a transaction-local `as` alias for an automatically allocated ID. Optional
 fields are `intention`, `activated` and `value` for a typed constant.
 `edge` operations require `source`, `target`, numeric `kind` (1 containment,
 2 reference), and signed int64 `position`; source 0 denotes the virtual root.
-Node references may use numeric IDs or aliases, even before their `node`
-or `call` operation. Aliases are temporary batch references, not program identifiers.
-`node` and `call` nodes are created before other operations, which then
+Node references may use numeric IDs or aliases, even before their `node`,
+`call` or `local` operation. Aliases are temporary batch references, not program identifiers.
+`node`, `call` and `local` nodes are created before other operations, which then
 execute in order.
 The response contains the allocated node and edge IDs.
 
@@ -170,6 +170,20 @@ Function, definition and value references must already exist or be created
 in the batch. The operation does not infer a signature, create built-ins or
 attach the call to a parent. It supports aliases and semantic checking like
 other batch operations; all generated node and edge IDs appear in the result.
+
+The `local` operation constructs a typed initialized variable, its declaration
+and a variable-value reference, and attaches the declaration to a block:
+
+```json
+{"op":"local", "as":"buffer", "value_as":"buffer_value", "type":1,
+ "initial":"allocated_buffer", "block":"body", "position":0}
+```
+
+`as` identifies the variable; `value_as` identifies its value reference.
+Both are batch-local aliases. `type`, `initial` and `block` accept numeric
+IDs or aliases. The block position must be free; `shift_edges` can make room.
+This only builds graph structure; request semantic validation to check the
+initializer's type and lexical scope for the supported compiler subset.
 
 Other operations are `remove_edge` with an edge `id`; `intention` and
 `constant` with `node` and `value`; and `entry` with a node or null. Reserved

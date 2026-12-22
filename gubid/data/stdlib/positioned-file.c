@@ -590,3 +590,78 @@ int64_t gubid_lib_6_fn_24(int64_t database, int64_t journal, gubid_text director
                           gubid_text database_name, gubid_text journal_name, int64_t *result) {
     return checked_journal_operation(database, journal, directory, database_name, journal_name, 1, result);
 }
+
+int64_t gubid_lib_6_fn_25(int64_t database, gubid_text directory, gubid_text database_name,
+                          gubid_text journal_name, int64_t *result) {
+    file_handle *db = find(database);
+    if (!db) return BOUNDS;
+    if (!db->writable || db->locked != 2) return IO_ERROR;
+#if defined(_WIN32) || !defined(O_NOFOLLOW)
+    (void)directory;
+    (void)database_name;
+    (void)journal_name;
+    (void)result;
+    return IO_ERROR;
+#else
+    char *dir = NULL, *db_name = NULL, *name = NULL;
+    int error = copy_publication_path(directory, 0, &dir);
+    if (!error) error = copy_publication_path(database_name, 1, &db_name);
+    if (!error) error = copy_publication_path(journal_name, 1, &name);
+    int dir_fd = -1, fd = -1, absent = 0;
+    if (!error) {
+        dir_fd = open(dir, O_RDONLY);
+        if (dir_fd < 0) error = error_code();
+    }
+    struct stat folder, db_opened, db_named, journal_named, journal_opened;
+    if (!error && (fcntl(dir_fd, F_SETFD, FD_CLOEXEC) || fstat(dir_fd, &folder) ||
+                   !S_ISDIR(folder.st_mode) || fstat(db->fd, &db_opened)))
+        error = IO_ERROR;
+    if (!error && fstatat(dir_fd, db_name, &db_named, AT_SYMLINK_NOFOLLOW)) error = error_code();
+    if (!error && (!S_ISREG(db_named.st_mode) || db_opened.st_dev != db_named.st_dev ||
+                   db_opened.st_ino != db_named.st_ino))
+        error = IO_ERROR;
+    if (!error && fstatat(dir_fd, name, &journal_named, AT_SYMLINK_NOFOLLOW)) {
+        if (errno == ENOENT) absent = 1;
+        else error = error_code();
+    }
+    if (!error && !absent && !S_ISREG(journal_named.st_mode)) error = IO_ERROR;
+    if (!error && !absent) {
+        fd = openat(dir_fd, name, O_RDWR | O_NONBLOCK | O_NOFOLLOW);
+        if (fd < 0) error = error_code();
+    }
+    if (!error && !absent &&
+        (fcntl(fd, F_SETFD, FD_CLOEXEC) || fstat(fd, &journal_opened) ||
+         !S_ISREG(journal_opened.st_mode) ||
+         journal_opened.st_dev != journal_named.st_dev ||
+         journal_opened.st_ino != journal_named.st_ino ||
+         (journal_opened.st_dev == db_opened.st_dev && journal_opened.st_ino == db_opened.st_ino) ||
+         lock_file(fd, 2)))
+        error = IO_ERROR;
+    if (dir_fd >= 0 && close(dir_fd) && !error) error = IO_ERROR;
+    free(dir);
+    free(db_name);
+    free(name);
+    file_handle *item = NULL;
+    if (!error && !absent) {
+        if (!next_id) error = RANGE;
+        else if (!(item = malloc(sizeof(*item)))) error = ALLOCATION;
+    }
+    if (error) {
+        if (fd >= 0) close_file(fd);
+        return error;
+    }
+    if (absent) {
+        *result = 0;
+        return 0;
+    }
+    item->id = next_id;
+    next_id = next_id == INT64_MAX ? 0 : next_id + 1;
+    item->fd = fd;
+    item->locked = 2;
+    item->writable = 1;
+    item->next = files;
+    files = item;
+    *result = item->id;
+    return 0;
+#endif
+}

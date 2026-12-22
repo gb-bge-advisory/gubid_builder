@@ -119,7 +119,7 @@ version is an error; no silent upgrade or fallback occurs.
 
 Builds automatically compile and link required bundled libraries on first use,
 then reuse them from
-`build/compiled-data/stdlib/<compiler-target>/toolchain-v6/bundle-<version>/shared-library-<id>/`
+`build/compiled-data/stdlib/<compiler-target>/toolchain-v7/bundle-<version>/shared-library-<id>/`
 (or `library-<id>/` for static builds).
 The generated program C is in `build/compiled-data/` and its executable in
 `build/test-versions/`, relative to the current working directory. Build names

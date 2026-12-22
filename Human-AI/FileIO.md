@@ -164,6 +164,7 @@ bound memory during a long-running process. No operation is thread-safe.
 | 22 | publish locked journal | database file, journal file, directory text, database name text, temporary name text, published name text | 0 after journal-file and directory sync requests |
 | 23 | check locked journal names | database file, journal file, directory text, database name text, journal name text | 0 if both names match the locked handles |
 | 24 | remove locked journal | database file, journal file, directory text, database name text, journal name text | 0 after unlink and directory sync request |
+| 25 | discover locked journal | database file, directory text, database name text, journal name text | 0 if absent; otherwise an exclusively locked file handle |
 
 Ranges are checked; empty ranges can start at the buffer's end, and copy
 supports overlap. Values must be 0–255. Resize preserves the retained prefix,
@@ -211,6 +212,16 @@ and requests directory sync. If unlink succeeds but sync or close fails, the
 name may already be gone: treat the outcome as uncertain. The file handles
 remain open and locked until explicitly released. Both operations fail
 closed on Windows; the trusted-directory and path-race limits above apply.
+
+Operation 25 requires a writable, exclusively locked database handle whose
+name in the supplied directory refers to that file. It returns 0 only when
+the designated journal name is absent; otherwise it opens a distinct regular
+file without following a final-component symlink, verifies its identity and
+acquires a nonblocking exclusive lock. The caller must close the returned
+positive handle, including on errors in later work. Invalid paths, mismatched
+names, non-regular files and lock conflicts fail rather than being treated as
+absence. The operation assumes a trusted, stable directory and fails closed
+on Windows or platforms without `O_NOFOLLOW`; it does not validate contents.
 
 ## Experimental GUBID page I/O
 
