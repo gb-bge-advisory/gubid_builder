@@ -72,7 +72,8 @@ in a dedicated bitmap-backed tree, not a complete graph store.
 Library 30 offers analogous operations for positive-ID edge records in a
 separate dedicated tree; the two stores do not share graph transactions.
 Library 31 checks node and edge records and endpoint references across two
-caller-locked stores; it does not make their commits atomic.
+caller-locked stores and can reject containment cycles; it does not make
+their commits atomic.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -187,6 +188,16 @@ validation. This check is not a shared transaction or snapshot, does not
 detect containment cycles, validate metadata or constants, maintain indexes,
 or enforce references during later edits. It repeatedly scans and validates
 both stores and is not performance-qualified.
+
+Operation 2 takes the same arguments plus a distinct byte workspace of
+exactly 17 times the number of nodes. After endpoint validation it performs
+an iterative topological elimination of containment edges, ignoring root
+source zero and reference edges. It raises a binary-format error on a
+containment cycle and otherwise returns the edge count. Workspace contents
+are modified, including on failure; neither write set is changed. The
+algorithm repeatedly scans both trees and linearly searches workspace, so it
+is a correctness prototype rather than a scalable graph validator. It still
+does not validate metadata, constants, semantic node kinds or transactions.
 
 ## Design and alternatives
 

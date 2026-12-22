@@ -57,7 +57,7 @@ class NodeStoreTests(unittest.TestCase):
             _, _, graph_artifact, graph_manifest = build_library(
                 cls.root / "graph-validation.sqlite", f"graph-validation-{linkage}", cc=base.CC, ar=base.AR,
                 output_root=cls.root / "build", linkage=linkage,
-                libraries=[cls.write_manifests[linkage], records, manifest, edge_manifest])
+                libraries=[manifests["page"], cls.write_manifests[linkage], records, manifest, edge_manifest])
             cls.node_manifests[f"validation-{linkage}"] = graph_manifest
             if linkage == "shared":
                 cls.loaded[27] = ctypes.CDLL(str(records_artifact))
@@ -357,7 +357,7 @@ class NodeStoreTests(unittest.TestCase):
     def test_validate_graph_checks_staged_endpoints_without_mutation(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/graph-validation.json").read_text(encoding="utf-8"))
         self.assertEqual(source, generate_validation())
-        self.assertEqual(json.loads(self.node_manifests["validation-shared"].read_text())["exports"], [1])
+        self.assertEqual(json.loads(self.node_manifests["validation-shared"].read_text())["exports"], [1, 2])
         stores = []
         for name in ("graph-nodes", "graph-edges"):
             routing, leaf, bitmap = self.buffer(), self.buffer(), self.buffer()
@@ -398,12 +398,32 @@ class NodeStoreTests(unittest.TestCase):
             self.assertEqual(self.contents(store[2], len(before)), before)
         self.assertEqual(self.call(29, 1, nodes[2], 2, node, *insertion(nodes)), (0, 1))
         self.assertEqual(self.call(31, 1, *args), (0, 2))
+        workspace = self.buffer(34)
+        self.assertEqual(self.call(31, 2, *args, workspace), (0, 2))
+        self.assertNotEqual(self.call(31, 2, *args, self.buffer(33))[0], 0)
+        self.assertNotEqual(self.call(31, 2, *args, work)[0], 0)
+        self.assertEqual(self.call(27, 6, 2, 1, 1, 1, 1, edge), (0, 0))
+        self.assertEqual(self.call(30, 5, edges[2], 2, edge, *insertion(edges)), (0, 1))
+        self.assertNotEqual(self.call(31, 2, *args, workspace)[0], 0)
         self.assertEqual(self.call(27, 6, 2, 99, 2, 2, 1, edge), (0, 0))
         self.assertEqual(self.call(30, 5, edges[2], 2, edge, *insertion(edges)), (0, 1))
         self.assertNotEqual(self.call(31, 1, *args)[0], 0)
         self.assertEqual(self.call(27, 6, 2, 1, 2, 2, 1, edge), (0, 0))
         self.assertEqual(self.call(30, 5, edges[2], 2, edge, *insertion(edges)), (0, 1))
         self.assertEqual(self.call(31, 1, *args), (0, 2))
+        self.assertEqual(self.call(27, 6, 2, 1, 2, 1, 1, edge), (0, 0))
+        self.assertEqual(self.call(30, 5, edges[2], 2, edge, *insertion(edges)), (0, 1))
+        self.assertEqual(self.call(31, 2, *args, workspace), (0, 2))
+        self.assertEqual(self.call(27, 6, 3, 2, 1, 1, 2, edge), (0, 0))
+        self.assertEqual(self.call(30, 1, edges[2], 3, edge, *insertion(edges)), (0, 1))
+        self.assertEqual(self.call(31, 1, *args), (0, 3))
+        snapshots = [self.contents(store[2], self.call(6, 11, store[2])[1]) for store in stores]
+        self.assertNotEqual(self.call(31, 2, *args, workspace)[0], 0)
+        for store, before in zip(stores, snapshots):
+            self.assertEqual(self.contents(store[2], len(before)), before)
+        self.assertEqual(self.call(27, 6, 3, 2, 1, 2, 2, edge), (0, 0))
+        self.assertEqual(self.call(30, 5, edges[2], 3, edge, *insertion(edges)), (0, 1))
+        self.assertEqual(self.call(31, 2, *args, workspace), (0, 3))
         self.assertNotEqual(self.call(31, 1, *validation(nodes), *validation(nodes), work)[0], 0)
         self.assertEqual(self.call(29, 4, nodes[2], 1, nodes[3], nodes[4], nodes[8], nodes[5], nodes[6],
                                    nodes[9], 3, nodes[10]), (0, 1))
@@ -430,7 +450,8 @@ class NodeStoreTests(unittest.TestCase):
                 ("utf8", "utf8", ()), ("graph-records", "graph-records", ("page", "utf8")),
                 ("node-store", "node-store", ("map", "routing", "write-set", "envelope", "value-tree", "graph-records")),
                 ("edge-store", "edge-store", ("map", "routing", "write-set", "envelope", "value-tree", "graph-records")),
-                ("graph-validation", "graph-validation", ("write-set", "graph-records", "node-store", "edge-store")),
+                ("graph-validation", "graph-validation",
+                 ("page", "write-set", "graph-records", "node-store", "edge-store")),
         ):
             _, _, artifact, manifest = build_library(
                 self.root / f"{database}.sqlite", f"{name}-node-windows",

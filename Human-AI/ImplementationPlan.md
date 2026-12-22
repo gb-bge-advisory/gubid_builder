@@ -140,8 +140,8 @@
   adjacency indexes and graph-wide transactions remain open. Both stores
   provide a bounded-by-available-memory full-record validation scan.
 - Experimental source library 31 validates node and edge records and their
-  staged endpoint references across two caller-locked stores; it does not
-  detect containment cycles or provide a shared graph transaction.
+  staged endpoint references and containment cycles across two caller-locked
+  stores; it does not provide a shared graph transaction.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.

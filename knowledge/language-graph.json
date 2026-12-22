@@ -82,7 +82,7 @@
     {"id": "utf8-buffers", "label": "Checked UTF-8 scalar operations over byte buffers", "status": "prototype", "source": "Human-AI/BinaryData.md#experimental-utf-8-buffer-library"},
     {"id": "node-store", "label": "Restricted bitmap-backed node record store", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-node-store"},
     {"id": "edge-store", "label": "Restricted positive-ID bitmap-backed edge record store", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-edge-store"},
-    {"id": "graph-validation", "label": "Cross-store graph record and endpoint validation", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-graph-endpoint-validation"},
+    {"id": "graph-validation", "label": "Cross-store graph record, endpoint and containment-cycle validation", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-graph-endpoint-validation"},
     {"id": "transactional-tree", "label": "Write-set-aware fixed-root tree with automatic edits and validated resize", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-write-set-aware-fixed-root-tree"},
     {"id": "overflow-page", "label": "Checked overflow-page fragments", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-overflow-pages"},
     {"id": "overflow-reader", "label": "Bounded checked overflow-chain reader", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-overflow-pages"},
