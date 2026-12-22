@@ -58,8 +58,9 @@ Library 19 provides a validated fixed-root tree view over those staged pages.
 Library 20 defines checked overflow-page fragments; it is not yet connected to
 the tree or an allocator.
 Library 21 reads and validates bounded chains of those existing pages.
+Library 22 plans contiguous appended overflow-page images.
 
-**Not implemented:** overflow-chain allocation and large-value integration, a general transactional pager, complete database format, typed records, indexes, query
+**Not implemented:** general overflow-chain allocation and large-value integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
 replacement of the current code database. The layout and algorithms below are
 proposals, not an established file-format specification.
@@ -146,8 +147,23 @@ maximum of `page_count - 1` visits, rejecting cycles and malformed links.
 These checks do not prove exclusive page ownership. Both passes require the
 caller's continuous exclusive lock and no mutation of the file or cache.
 The work buffer may change on failure; a second-pass I/O or consistency error
-may also leave a partially modified destination. Chain allocation, editing,
-journaling and tree integration are not implemented. Linux tests cover
+may also leave a partially modified destination. General chain allocation, editing and tree integration are not implemented.
+
+Source library 22 plans contiguous append-only chains, using library 20.
+Operation 1 takes a payload length and returns the number of pages required.
+Operation 2 takes the first page index, source buffer, source offset, length
+and distinct output buffer; it returns the count and fills exactly
+`count * 4096` bytes with linked, sealed page images. For an empty payload it
+returns zero and requires an empty output; zero is the empty-chain index.
+The caller supplies and owns the contiguous page range, and must ensure it
+does not overlap live pages. It can place these images after the staged
+existing-page images in library 18's growth commit; this has been exercised
+with journaled growth and the chain reader on Linux. Input errors are checked
+before modifying output; discard output after later errors. This planner does
+not allocate or reuse pages, publish changes, track ownership or update tree
+records.
+
+Linux tests cover
 boundaries, noncontiguous chains, cycles, corruption and Windows
 cross-compilation; native Windows execution remains pending.
 

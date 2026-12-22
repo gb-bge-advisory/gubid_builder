@@ -180,8 +180,9 @@ Windows journal publication remains unsupported. See
 Windows journal discovery can detect an absent journal and has native Windows
 tests. Existing journals still fail closed.
 Library 20 provides provisional checksummed overflow-page fragments; library
-21 validates and reads existing chains under the caller's lock. Neither
-allocates chains or integrates them into tree values.
+21 validates and reads existing chains under the caller's lock; library 22
+plans contiguous appended chains. None allocates pages or integrates large
+values into trees.
 Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not
 overwrite earlier versions. Exceptions have types and hierarchies but no payloads;
