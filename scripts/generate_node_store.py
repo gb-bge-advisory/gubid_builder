@@ -9,7 +9,9 @@ from scripts.generate_value_envelope import HEADER as VALUE_HEADER
 MAX_INLINE = PAGE_SIZE - RECORD_HEADER - SLOT - 8 - VALUE_HEADER
 
 
-def build(edge=False):
+def build(edge=False, constant=None):
+    if edge and constant is not None or constant not in (None, "integer", "text"):
+        raise ValueError("Invalid store type")
     g = Graph()
     g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["scoped_cleanup"])
     for name in ("scoped_body_argument", "scoped_finally_argument"):
@@ -26,6 +28,7 @@ def build(edge=False):
         (13, ((2, 2), (3, 2), (4, 4))), (14, ((3, 2),)), (18, ((4, 3), (9, 1))),
         (23, ((3, 1),)),
         (24, ((37, 8), (38, 8), (39, 8), (40, 10), (42, 9), (48, 18), (50, 10), (52, 18))),
+        (32, ((2, 1),) if constant == "integer" else ((4, 1),)) if constant else
         (27, ((7, 1), (8, 1)) if edge else ((13, 1),)),
     ):
         for operation, count in operations:
@@ -104,7 +107,9 @@ def build(edge=False):
         return eq(v(next_key), a(args, 1))
 
     def validate_record(s, args, record_index, state):
-        if edge:
+        if constant:
+            s.edge(call(32, 2 if constant == "integer" else 4, a(args, record_index)))
+        elif edge:
             s.edge(call(27, 7, a(args, record_index)))
             s.require(eq(call(27, 8, a(args, record_index)), a(args, 1)), state, "binary_format_exception")
         else:
@@ -261,7 +266,9 @@ def build(edge=False):
         body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
         body.edge(call(24, 40, a(args, 0), v(key), *(a(args, index) for index in range(1, 5)),
                        v(record), c(0), a(args, 5), a(args, 6)))
-        if edge:
+        if constant:
+            body.edge(call(32, 2 if constant == "integer" else 4, v(record)))
+        elif edge:
             body.edge(call(27, 7, v(record)))
             body.require(eq(call(27, 8, v(record)), v(key)), state, "binary_format_exception")
         else:
@@ -278,10 +285,12 @@ def build(edge=False):
 
     g.function(9, ("int64",) * 7, "int64", "Validate every node record and return its count.", validate_store)
     document = g.document()
-    document["metadata"][0]["library_id"] = 30 if edge else 29
-    if edge:
+    document["metadata"][0]["library_id"] = (
+        33 if constant == "integer" else 34 if constant == "text" else 30 if edge else 29)
+    if edge or constant:
+        noun = f"{constant} constant" if constant else "edge"
         for node in document["raw_nodes"]:
-            node["intention"] = node["intention"].replace("node", "edge").replace("Node", "Edge")
+            node["intention"] = node["intention"].replace("node", noun).replace("Node", noun.capitalize())
     return document
 
 

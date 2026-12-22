@@ -31,7 +31,8 @@ class NodeStoreTests(unittest.TestCase):
     def setUpClass(cls):
         tree.ValueTreeTests.setUpClass.__func__(cls)
         for library, name in ((27, "graph-records"), (28, "utf8"), (29, "node-store"),
-                              (30, "edge-store"), (31, "graph-validation")):
+                              (30, "edge-store"), (31, "graph-validation"), (32, "constant-records"),
+                              (33, "integer-constant-store"), (34, "text-constant-store")):
             import_source(library, cls.root / f"{name}.sqlite")
         cls.node_manifests = {}
         for linkage in ("static", "shared"):
@@ -452,6 +453,11 @@ class NodeStoreTests(unittest.TestCase):
                 ("edge-store", "edge-store", ("map", "routing", "write-set", "envelope", "value-tree", "graph-records")),
                 ("graph-validation", "graph-validation",
                  ("page", "write-set", "graph-records", "node-store", "edge-store")),
+                ("constant-records", "constant-records", ("page", "utf8")),
+                ("integer-constant-store", "integer-constant-store",
+                 ("map", "routing", "write-set", "envelope", "value-tree", "constant-records")),
+                ("text-constant-store", "text-constant-store",
+                 ("map", "routing", "write-set", "envelope", "value-tree", "constant-records")),
         ):
             _, _, artifact, manifest = build_library(
                 self.root / f"{database}.sqlite", f"{name}-node-windows",
