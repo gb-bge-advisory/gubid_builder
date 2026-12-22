@@ -74,11 +74,33 @@ separate dedicated tree; the two stores do not share graph transactions.
 Library 31 checks node and edge records and endpoint references across two
 caller-locked stores and can reject containment cycles; it does not make
 their commits atomic.
+Library 32 encodes integer and UTF-8 text constants, but does not store them
+or enforce links to nodes.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
 replacement of the current code database. The layout and algorithms below are
 proposals, not an established file-format specification.
+
+## Experimental constant record codecs
+
+Source library 32 is imported with `gubid stdlib-source DB 32` and built
+with the library 9 page-I/O and library 28 UTF-8 manifests. It defines
+provisional records, not a complete constant table or stable disk format.
+Integer records are exactly 24 bytes: `GUBIDI01`, a sign byte, seven zero
+reserved bytes, and an eight-byte little-endian nonnegative magnitude.
+Negative `n` stores `-(n + 1)`, including the minimum signed int64.
+Text records contain `GUBIDT01`, an eight-byte nonnegative little-endian
+byte length, and exactly that many valid UTF-8 bytes; empty text and NUL
+characters are valid.
+
+Operations 1 and 2 encode and decode integers; 3 encodes text from a source
+buffer slice; 4 validates text and returns its Unicode scalar count; 5
+returns its byte length; 6 copies a checked byte slice, which need not lie
+on scalar boundaries. Encoding requires an exactly sized output; text input
+and output must be distinct handles, as must the record and destination for
+copying. Invalid arguments are checked before mutation. These codecs do not
+provide uniqueness, referential integrity, transactions or migration.
 
 ## Experimental graph record codecs
 

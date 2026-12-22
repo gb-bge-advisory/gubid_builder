@@ -236,6 +236,9 @@ Library 30 provides analogous positive-ID edge operations in a separate
 tree, without referential integrity, adjacency indexes or graph transactions.
 Both stores offer a full-record validation scan, which repeatedly scans the
 tree and allocates each complete record.
+Library 32 provides provisional signed-int64 and UTF-8 text constant record
+codecs. It does not store constants or validate their node references; see
+`Human-AI/DatabaseArchitecture.md`.
 Library 31 validates edge endpoints against a separately locked node store;
 its second operation also rejects containment cycles using a caller workspace.
 It does not provide a shared transaction or semantic validation.

@@ -139,6 +139,8 @@
   operations in a separate tree. Zero/negative edge IDs, referential integrity,
   adjacency indexes and graph-wide transactions remain open. Both stores
   provide a bounded-by-available-memory full-record validation scan.
+- Experimental source library 32 encodes and validates signed int64 and
+  UTF-8 text constant records; storage and node references remain unfinished.
 - Experimental source library 31 validates node and edge records and their
   staged endpoint references and containment cycles across two caller-locked
   stores; it does not provide a shared graph transaction.
