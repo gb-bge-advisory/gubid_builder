@@ -89,7 +89,7 @@ class ValueTreeTests(unittest.TestCase):
     def test_verifies_tagged_values_and_unique_overflow_ownership(self):
         document = json.loads((base.ROOT / "gubid/data/stdlib/value-tree.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
-        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 53)))
+        self.assertEqual(json.loads(self.value_tree_manifests["shared"].read_text())["exports"], list(range(1, 57)))
         database, cache, write_set, scratch, source, _ = self.make_value_tree("value-tree")
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 2))
@@ -2249,6 +2249,94 @@ class ValueTreeTests(unittest.TestCase):
                                        destination, 0, 3, work), (0, CAPACITY + 1))
             self.assertEqual(self.contents(destination, CAPACITY + 1), data[:CAPACITY + 1])
             self.assertEqual(self.call(24, 39, write_set, 1, root, leaf, overflow, ownership, 3, work), (0, 3970))
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+            self.close_chain(database, cache)
+
+    def test_bitmap_growth_and_free_tail_shrink_commit(self):
+        routing, leaf, bitmap, scratch = (self.buffer() for _ in range(4))
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 2), (0, 0))
+        name = "value-tree-bitmap-resize"
+        database, cache = self.open_chain(name, [self.contents(routing), self.contents(leaf),
+                                                  self.contents(bitmap)])
+        _, write_set = self.call(18, 1, cache, 2)
+        root, leaf, overflow, ownership, work = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(6), self.buffer())
+        replacements, indexes = self.buffer(4 * PAGE_SIZE), self.buffer(16)
+        self.write(replacements, header(123, 6))
+        self.assertEqual(self.call(25, 8, bitmap, 4), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 3, bitmap), (0, 1))
+        self.assertEqual(self.call(24, 53, write_set, 6, replacements, root, leaf, overflow,
+                                   ownership, 3, work)[0], 17)
+        for page_id in (4, 5):
+            self.assertEqual(self.call(25, 4, bitmap, page_id), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 3, bitmap), (0, 0))
+        self.assertEqual(self.call(24, 53, write_set, 6, replacements, root, leaf, overflow,
+                                   ownership, 3, work), (0, 0))
+        self.assertNotEqual(self.call(24, 53, write_set, 6, replacements, root, leaf, overflow,
+                                      ownership, 3, root)[0], 0)
+        journal = self.open_journal(f"{name}-grow-temp")
+        commit = self.loaded[24].gubid_lib_24_fn_54
+        commit.argtypes = [ctypes.c_int64] * 13 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        error = commit(write_set, journal, 2428, scratch, indexes, replacements, 6, root, leaf,
+                       overflow, ownership, 3, work, value(str(self.root).encode()), value(name.encode()),
+                       value(f"{name}-grow-temp".encode()), value(f"{name}-grow-journal".encode()),
+                       ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if not error:
+            _, write_set = self.call(18, 1, cache, 2)
+            self.assertEqual(self.call(24, 33, write_set, root, leaf, overflow, ownership, 3, work), (0, 0))
+            self.assertEqual(self.call(25, 2, work), (0, 2))
+            shrink_images, shrink_indexes = self.buffer(2 * PAGE_SIZE), self.buffer(32)
+            self.write(shrink_images, header(123, 4))
+            self.assertEqual(self.call(18, 5, write_set, 3, work), (0, 1))
+            self.assertNotEqual(self.call(24, 55, write_set, 4, shrink_images, root, leaf, overflow,
+                                          ownership, 3, bitmap)[0], 0)
+            self.assertEqual(self.call(25, 8, work, 2), (0, 0))
+            self.assertEqual(self.call(18, 5, write_set, 3, work), (0, 0))
+            self.assertEqual(self.call(24, 55, write_set, 4, shrink_images, root, leaf, overflow,
+                                       ownership, 3, bitmap), (0, 0))
+            self.assertEqual(self.call(18, 5, write_set, 5, overflow), (0, 1))
+            wrong_size = self.buffer(3 * PAGE_SIZE)
+            self.write(wrong_size, header(123, 4))
+            self.assertNotEqual(self.call(24, 55, write_set, 4, wrong_size, root, leaf, overflow,
+                                          ownership, 3, bitmap)[0], 0)
+            self.assertEqual(self.call(18, 6, write_set, 5), (0, 1))
+            journal = self.open_journal(f"{name}-shrink-temp")
+            commit = self.loaded[24].gubid_lib_24_fn_56
+            commit.argtypes = [ctypes.c_int64] * 13 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+            commit.restype = ctypes.c_int64
+            error = commit(write_set, journal, 2429, scratch, shrink_indexes, shrink_images, 4, root, leaf,
+                           overflow, ownership, 3, bitmap, value(str(self.root).encode()), value(name.encode()),
+                           value(f"{name}-shrink-temp".encode()), value(f"{name}-shrink-journal".encode()),
+                           ctypes.byref(result))
+            self.assertEqual(error, 0)
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+            self.assertEqual(self.call(6, 2, journal)[0], 0)
+            self.assertEqual(self.call(11, 6, cache), (0, 4))
+            _, write_set = self.call(18, 1, cache, 1)
+            self.assertEqual(self.call(24, 33, write_set, root, leaf, overflow, self.buffer(4), 3, work),
+                             (0, 0))
+            self.assertEqual(self.call(25, 2, work), (0, 0))
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+        if not error:
+            handle = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(self.root / name).encode()), 1, ctypes.byref(handle)), 0)
+            database = handle.value
+            self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+            error, cache = self.call(11, 1, database, 1, 123, scratch)
+            self.assertEqual(error, 0)
+            _, write_set = self.call(18, 1, cache, 1)
+            self.assertEqual(self.call(24, 33, write_set, root, leaf, overflow, self.buffer(4), 3, work),
+                             (0, 0))
+            self.assertEqual(self.call(25, 2, work), (0, 0))
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
             self.close_chain(database, cache)
 

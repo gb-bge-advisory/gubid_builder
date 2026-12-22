@@ -125,14 +125,16 @@ def build():
         if resizing:
             handles += (a(args, 2),)
         if bitmap:
-            handles += (a(args, 6),)
+            bitmap_id = a(args, 7 if resizing else 5)
+            bitmap_page = a(args, 8 if resizing else 6)
+            handles += (bitmap_page,)
         for position, first in enumerate(handles):
             for second in handles[position + 1:]:
                 s.require(different(first, second), state, "bounds_exception")
         for buffer in (root, leaf, overflow):
             s.require(eq(g.native_call(6, 11, buffer), c(PAGE_SIZE)), state, "bounds_exception")
         if bitmap:
-            s.require(eq(g.native_call(6, 11, a(args, 6)), c(PAGE_SIZE)), state, "bounds_exception")
+            s.require(eq(g.native_call(6, 11, bitmap_page), c(PAGE_SIZE)), state, "bounds_exception")
         s.require(eq(g.native_call(6, 11, ownership), v(pages)), state, "bounds_exception")
         s.require(op("less", c(2), v(target)), state, "binary_format_exception")
         if resizing:
@@ -161,20 +163,21 @@ def build():
         s.edge(g.native_call(6, 13, ownership, c(0), c(1)))
         s.edge(g.native_call(6, 13, ownership, c(1), c(1)))
         if bitmap:
-            s.require(le(c(2), a(args, 5)), state, "bounds_exception")
-            s.require(op("less", a(args, 5), v(pages)), state, "bounds_exception")
-            s.edge(call(18, 4, a(args, 0), a(args, 5), a(args, 6)))
-            s.edge(call(25, 2, a(args, 6)))
-            base = s.declare(call(9, 14, a(args, 6), c(8)), "Read the bitmap range start.")
-            bitmap_count = s.declare(call(9, 14, a(args, 6), c(16)), "Read the bitmap range length.")
-            s.require(le(v(base), v(pages)), state, "binary_format_exception")
-            s.require(le(v(bitmap_count), op("subtract", v(pages), v(base))),
+            s.require(le(c(2), bitmap_id), state, "bounds_exception")
+            s.require(op("less", bitmap_id, v(target)), state, "bounds_exception")
+            s.require(op("less", bitmap_id, v(old_pages)), state, "bounds_exception")
+            s.edge(call(18, 4, a(args, 0), bitmap_id, bitmap_page))
+            s.edge(call(25, 2, bitmap_page))
+            base = s.declare(call(9, 14, bitmap_page, c(8)), "Read the bitmap range start.")
+            bitmap_count = s.declare(call(9, 14, bitmap_page, c(16)), "Read the bitmap range length.")
+            s.require(le(v(base), v(target)), state, "binary_format_exception")
+            s.require(le(v(bitmap_count), op("subtract", v(target), v(base))),
                       state, "binary_format_exception")
-            s.edge(g.native_call(6, 13, ownership, a(args, 5), c(1)))
+            s.edge(g.native_call(6, 13, ownership, bitmap_id, c(1)))
             bit_index = s.declare(c(0), "Reserve free pages before claiming tree pages.")
             bits = s.loop(op("less", v(bit_index), v(bitmap_count)))
             offset = op("add", c(32), op("divide", v(bit_index), c(8)))
-            byte = bits.declare(g.native_call(6, 12, a(args, 6), offset), "Read the bitmap byte.")
+            byte = bits.declare(g.native_call(6, 12, bitmap_page, offset), "Read the bitmap byte.")
             power = bits.declare(c(1), "Select the bitmap bit.")
             shift = bits.declare(c(0), "Compute the bit mask.")
             shifts = bits.loop(op("less", v(shift), op("remainder", v(bit_index), c(8))))
@@ -2143,6 +2146,35 @@ def build():
     g.function(52, ("int64",) * 18, "int64",
                "Stage an overflow put or automatically split using bitmap pages.",
                lambda block, args: automatic_put(block, args, external=True, bitmap=True))
+
+    bitmap_growth_fn, bitmap_growth_args = g.function(
+        53, ("int64",) * 9, "int64", "Validate a growing tagged tree with one allocation bitmap.",
+        lambda block, args: verify(block, args, True, bitmap=True))
+    bitmap_shrink_fn, bitmap_shrink_args = g.function(
+        55, ("int64",) * 9, "int64", "Validate a shrinking tagged tree with one allocation bitmap.",
+        lambda block, args: verify(block, args, False, True, bitmap=True))
+
+    def commit_bitmap_resize(block, args, growth):
+        s = Steps(block)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        state = s.declare(c(0), "Keep validation and commit buffers isolated.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (3, 4, 5, 7, 8, 9, 10, 12)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        function, definitions = ((bitmap_growth_fn, bitmap_growth_args) if growth
+                                 else (bitmap_shrink_fn, bitmap_shrink_args))
+        s.edge(g.call(function, definitions,
+                      (a(args, 0), a(args, 6), a(args, 5), *(a(args, i) for i in range(7, 13)))))
+        return call(18, 10 if growth else 11,
+                    *(a(args, index) for index in (*range(7), *range(13, 17)))), s.position
+
+    g.function(54, ("int64",) * 13 + ("text",) * 4, "int64",
+               "Validate and commit growth of a tagged tree with one allocation bitmap.",
+               lambda block, args: commit_bitmap_resize(block, args, True))
+    g.function(56, ("int64",) * 13 + ("text",) * 4, "int64",
+               "Validate and commit shrinkage of a tagged tree with one allocation bitmap.",
+               lambda block, args: commit_bitmap_resize(block, args, False))
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

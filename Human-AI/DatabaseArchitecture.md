@@ -145,7 +145,7 @@ reference update. Initialization and newly added range entries are allocated
 deliberately; releasing one without proving it is unused can corrupt data.
 Shrinking rejects any allocated removed page and restores padding bits.
 Errors during validation leave the page unchanged. Library 24 accepts one
-bitmap but does not yet support resizing its file. The implementation scans the full bitmap for validation
+bitmap and validates caller-planned file resizes. The implementation scans the full bitmap for validation
 and linearly searches for a free bit; it has not been performance-qualified.
 
 Source library 26 stages bitmap edits using library 18. Operation 1 takes a
@@ -487,7 +487,8 @@ The value length must be 1–4060 bytes and the leaf must fit the envelope.
 An existing overflow value is rejected. The staged bitmap, overflow image
 and leaf must all fit the write set. Failures leave the write set unchanged,
 though work buffers may change; operation 34 validates and commits it.
-Resize operations remain unsupported in bitmap-backed trees.
+File resize requires the separate bitmap-aware verification and commit
+operations described below.
 Operation 42 takes a write set, key, root, leaf, overflow, ownership, scratch,
 bitmap ID and bitmap work page. It deletes an overflow value and atomically
 releases every fragment in its chain, returning the number released.
@@ -545,6 +546,18 @@ pages exist. They reject existing overflow values, require all affected pages
 to fit the bounded write set, and leave the write set unchanged on failure.
 The split and fragment allocation use a private working copy; work buffers
 may change even when no pages are staged.
+Operations 53 and 55 validate proposed growth and shrinkage respectively.
+They take the corresponding operation 2 or 10 arguments, followed by the
+bitmap page ID and work buffer. Operations 54 and 56 validate and journal
+the corresponding resize, taking operation 3 or 11's integer arguments
+followed by bitmap page ID and work buffer, then its four path arguments.
+The bitmap must already be an existing retained page and its range must fit
+the resulting file. Callers prepare and stage its resized image and all
+reference changes, provide the header and appended images, and maintain the
+lock. Appended free pages can be marked free in the staged bitmap; allocated
+pages must be owned by the resulting tree. Shrinkage rejects staged tail
+pages and references into the removed tail. These are bounded, caller-planned
+resizes, not automatic growth or general multi-bitmap allocation.
 
 The original verifier and editing operations accept neither free pages nor other trees in the same file. They
 does not allocate from free pages, efficiently reclaim arbitrary chains or automatically integrate

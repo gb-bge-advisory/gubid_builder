@@ -108,8 +108,9 @@
   in the same transaction, including overflow-to-overflow replacement.
   Inline and new overflow puts can automatically split by reusing a free leaf page, and
   adjacent leaves can be merged and reclaimed, including automatic
-  fitting-neighbor selection after inline deletion. Resizing remains open
-  for bitmap-backed trees.
+  fitting-neighbor selection after inline deletion. Caller-planned file
+  growth and shrinkage can be validated and journaled with one bitmap;
+  automatic file resizing remains open.
   General allocation, scalable reclamation
   and general overflow-value replacement remain open.
 - Experimental source library 25 implements validated single-page allocation

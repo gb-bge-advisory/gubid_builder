@@ -213,7 +213,8 @@ pages. Operations 46–48 select an inline split pivot, reuse a leaf page and
 automatically choose between in-place insertion and splitting. Operations 49
 and 50 merge adjacent leaves explicitly or after inline deletion. Operations
 51 and 52 insert overflow values with explicit or automatic bitmap-backed
-splits; resizing remains unsupported.
+splits. Operations 53–56 validate and journal caller-planned bitmap-backed
+file growth or shrinkage; automatic resizing remains unsupported.
 Library 25 provides a standalone checked allocation bitmap, initially all
 allocated, with range growth and free-only shrink. It is not a transactional allocator and does not verify ownership,
 or protect metadata pages; library 24 integrates it in a restricted tree.
