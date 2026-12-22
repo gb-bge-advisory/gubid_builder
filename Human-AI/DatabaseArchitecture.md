@@ -775,7 +775,8 @@ path are not validated.
 Linux tests exercise randomized
 read-your-writes, capacity and corruption failures, batch commit and reopen,
 simulated interrupted batch recovery, caller-staged split/merge commits,
-static/shared consumers and Windows cross-compilation. Native Windows
+automatic edit sequences with growth, shrink and reopen against a reference
+map, static/shared consumers and Windows cross-compilation. Native Windows
 staging, validation, fail-closed commit and consumer tests passed for the
 earlier fixed-size operations. Resize operations still need native Windows
 validation; successful journal publication is unsupported there.

@@ -517,6 +517,87 @@ class TransactionalTreeTests(unittest.TestCase):
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, database)[0], 0)
 
+    @unittest.skipIf(os.name == "nt", "Windows journal publication is not implemented")
+    def test_automatic_edits_commit_against_reference(self):
+        database, cache, write_set, root, leaf, destination, source, scratch = self.setup_tree(capacity=16)
+        left, right, tail, merged = (self.buffer() for _ in range(4))
+        batch_indexes, batch_images = self.buffer(16), self.buffer(2 * PAGE_SIZE)
+        expected = {1: b"one", 50: b"", 51: b"fifty-one", 99: b"ninety-nine"}
+        rng = random.Random(21021)
+        operations = [("put", key, 1600) for key in (2, 3, 4)]
+        operations += [("delete", key, 0) for key in (2, 3, 4)]
+        operations += [(rng.choice(("put", "put", "delete")), rng.choice((1, 2, 3, 4, 50, 51, 75, 99)),
+                        rng.choice((0, 100, 800, 1600))) for _ in range(30)]
+        resizes = set()
+        for iteration, (operation, key, size) in enumerate(operations):
+            with self.subTest(iteration=iteration, operation=operation, key=key):
+                if operation == "put":
+                    data = rng.randbytes(size)
+                    self.write(source, data)
+                    error, action = self.call(19, 20, write_set, key, source, 0, size, root, leaf,
+                                              left, right, scratch, batch_indexes, batch_images)
+                    self.assertEqual(error, 0)
+                    expected[key] = data
+                    resize = 1 if action == 1 else 0
+                else:
+                    error, action = self.call(19, 21, write_set, key, root, leaf, right, tail, merged)
+                    self.assertEqual(error, 0)
+                    self.assertEqual(action == 0, key not in expected)
+                    expected.pop(key, None)
+                    resize = -1 if action == 2 else 0
+                    if action == 0:
+                        continue
+                _, count = self.call(18, 3, write_set)
+                temporary, published = f"auto-edit-{iteration}-temp", f"auto-edit-{iteration}-journal"
+                journal = self.open_journal(temporary)
+                if resize:
+                    resizes.add(resize)
+                    _, old_pages = self.call(11, 6, cache)
+                    new_pages = old_pages + resize
+                    indexes = self.buffer((count + (1 if resize > 0 else 2)) * 8)
+                    replacements = self.buffer((count + 1 + (1 if resize > 0 else 0)) * PAGE_SIZE)
+                    self.write(replacements, header(123, new_pages))
+                    if resize > 0:
+                        self.assertEqual(self.call(6, 15, right, 0, replacements,
+                                                   (count + 1) * PAGE_SIZE, PAGE_SIZE), (0, 0))
+                    self.assertEqual(self.commit_resized_tree(
+                        write_set, journal, 3000 + iteration, scratch, indexes, replacements, new_pages,
+                        root, leaf, temporary, published), (0, count))
+                else:
+                    indexes, replacements = self.buffer(count * 8), self.buffer(count * PAGE_SIZE)
+                    self.assertEqual(self.commit_tree(write_set, journal, 3000 + iteration, scratch,
+                                                      indexes, replacements, root, leaf,
+                                                      temporary, published), (0, count))
+                self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                self.assertEqual(self.call(6, 2, journal)[0], 0)
+                _, write_set = self.call(18, 1, cache, 16)
+                self.assertEqual(self.call(19, 1, write_set, root, leaf), (0, len(expected)))
+                for existing, data in expected.items():
+                    self.assertEqual(self.call(19, 3, write_set, existing, root, leaf, destination, 0),
+                                     (0, len(data)))
+                    self.assertEqual(self.contents(destination, len(data)), data)
+        self.assertEqual(resizes, {-1, 1})
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, database)[0], 0)
+        open_file = self.runtimes[6].gubid_lib_6_fn_1
+        open_file.argtypes = [Value, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64)]
+        open_file.restype = ctypes.c_int64
+        reopened = ctypes.c_int64()
+        path = self.root / f"tree-{self._testMethodName}"
+        self.assertEqual(open_file(value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+        self.assertEqual(self.call(6, 8, reopened.value, 2)[0], 0)
+        error, cache = self.call(11, 1, reopened.value, 1, 123, scratch)
+        self.assertEqual(error, 0)
+        _, write_set = self.call(18, 1, cache, 1)
+        self.assertEqual(self.call(19, 1, write_set, root, leaf), (0, len(expected)))
+        for key, data in expected.items():
+            self.assertEqual(self.call(19, 3, write_set, key, root, leaf, destination, 0), (0, len(data)))
+            self.assertEqual(self.contents(destination, len(data)), data)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+
     def test_commit_validated_split_and_merge(self):
         database, cache, write_set, root, leaf, destination, scratch, indexes, replacements = self.stage_split()
         original = self.read_locked(database)
