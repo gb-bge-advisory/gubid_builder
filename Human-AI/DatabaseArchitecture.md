@@ -697,6 +697,7 @@ and commit staged split or merge resizes; it does not allocate pages.
 | 16 | fits put | write set, key, value length, root, leaf | 1 if it fits after compaction, otherwise 0 |
 | 17 | fits merge after delete | write set, range key, delete key, root, left, right | 1 if it fits after deletion, otherwise 0 |
 | 18 | stage split and put | write set, key, source, offset, length, root, leaf, left, right, scratch, indexes, images | original leaf page |
+| 19 | stage merge and delete | write set, range key, root, left, right, tail, merged, delete key | original right leaf page |
 
 Every operation validates the complete staged fixed-root tree: the root is
 page 1, all remaining non-header pages are uniquely owned leaves, and every
@@ -753,9 +754,13 @@ the original last physical page. Stage the resulting root and merged leaf at
 tail buffer at `R`. Unstage `T` if it was previously staged, since the shrink
 commit rejects staged pages in the removed tail. Library 18 operation 13 can
 apply that removal and the resulting retained-page images atomically, so a
-capacity or validation failure cannot leave a partially staged merge. Then prepare the shrink
-buffers and use operation 11. All work buffers must be distinct; failures
-may modify them without changing the set.
+capacity or validation failure cannot leave a partially staged merge. Then
+prepare the shrink buffers and use operation 11. Operation 19 performs this
+merge-and-delete staging automatically, including tail removal and relocation.
+It allocates temporary batch buffers as well as the write-set copy used by
+library 18. The resulting staged tree describes a smaller file and must be
+completed using the resize verifier and shrink commit. All work buffers must
+be distinct; failures may modify them without changing the set.
 
 Linux tests exercise randomized
 read-your-writes, capacity and corruption failures, batch commit and reopen,

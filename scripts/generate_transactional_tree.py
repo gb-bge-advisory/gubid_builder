@@ -9,19 +9,23 @@ from scripts.generate_routing_page import ENTRY, HEADER as ROUTING_HEADER
 def build():
     g = Graph()
     g.node(K.BUILTIN_TYPE, node_id=BUILTINS["text_type"])
-    function = g.node(K.EXTERNAL_FUNCTION, "Copy between positioned byte buffers.")
-    prototype, definitions = g.prototype(("int64",) * 5, "int64")
-    g.edge(function, prototype, 1, 0)
-    g.imports.append({"local_node_id": function, "library_id": 6,
-                      "external_id": 15, "source": 1, "bundle_version": 7})
-    g.native[(6, 15)] = function, definitions
+    g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["scoped_cleanup"])
+    for name in ("scoped_body_argument", "scoped_finally_argument"):
+        g.node(K.ARGUMENT_DEFINITION, node_id=BUILTINS[name])
+    for operation, count in ((10, 1), (15, 5), (17, 1)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call positioned-buffer operation {operation}.")
+        prototype, definitions = g.prototype(("int64",) * count, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 6,
+                          "external_id": operation, "source": 1, "bundle_version": 7})
+        g.native[(6, operation)] = function, definitions
     imports = {}
     for library, operations in (
         (9, ((11, 1), (12, 1), (14, 2), (15, 3))),
         (11, ((6, 1), (9, 1))),
         (13, ((1, 1), (2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2), (9, 2), (11, 4), (12, 3))),
         (14, ((2, 1), (3, 2), (6, 4), (7, 2), (8, 3))),
-        (18, ((3, 1), (4, 3), (5, 3), (9, 1), (12, 3))),
+        (18, ((3, 1), (4, 3), (5, 3), (9, 1), (12, 3), (13, 4))),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -485,8 +489,9 @@ def build():
 
     g.function(14, ("int64",) * 7, "int64", "Plan an adjacent merge using staged leaf images.",
                lambda block, args: merge_plan(block, args, False))
-    g.function(15, ("int64",) * 8, "int64", "Plan an adjacent merge and deletion using staged images.",
-               lambda block, args: merge_plan(block, args, True))
+    merge_fn, merge_args = g.function(
+        15, ("int64",) * 8, "int64", "Plan an adjacent merge and deletion using staged images.",
+        lambda block, args: merge_plan(block, args, True))
 
     def fits_put(block, args):
         s = Steps(block)
@@ -577,6 +582,54 @@ def build():
 
     g.function(18, ("int64",) * 12, "int64",
                "Choose, plan and atomically stage a split and put.", stage_split)
+
+    def stage_merge_delete(block, args):
+        s = Steps(block)
+        _, child = locate(s, args, 1, 2, 3)
+        cache = s.declare(call(18, 9, a(args, 0)), "Use the bound cache.")
+        pages = s.declare(call(11, 6, v(cache)), "Identify the physical tail.")
+        tail = s.declare(op("subtract", v(pages), c(1)), "Remove the last page.")
+        right = s.declare(g.call(merge_fn, merge_args, tuple(a(args, index) for index in range(8))),
+                          "Plan the adjacent merge and deletion.")
+        retained = s.declare(v(child), "Select the retained merged-page ID.")
+        left_tail, _ = s.branch(eq(v(child), v(tail)))
+        left_tail.edge(g.assign(retained, v(right)))
+        entries = s.declare(c(2), "Include the root and merged leaf.")
+        relocate, _ = s.branch(op("multiply", different(v(child), v(tail)), different(v(right), v(tail))))
+        relocate.edge(g.assign(entries, c(3)))
+        removals = s.declare(c(0), "Track temporary buffers for cleanup.")
+        indexes = s.declare(c(0), "Track the ordered page IDs.")
+        images = s.declare(c(0), "Track the ordered page images.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.assign(removals, g.native_call(6, 10, c(8))))
+        body.edge(g.assign(indexes, g.native_call(6, 10, op("multiply", v(entries), c(8)))))
+        body.edge(g.assign(images, g.native_call(6, 10, op("multiply", v(entries), c(PAGE_SIZE)))))
+        body.edge(call(9, 15, v(removals), c(0), v(tail)))
+        body.edge(call(9, 15, v(indexes), c(0), c(1)))
+        body.edge(g.native_call(6, 15, a(args, 2), c(0), v(images), c(0), c(PAGE_SIZE)))
+        extra, simple = body.branch(eq(v(entries), c(3)))
+        before, after = extra.branch(op("less", v(retained), v(right)))
+        for branch, first_id, first_buffer, second_id, second_buffer in (
+            (before, v(retained), a(args, 6), v(right), a(args, 5)),
+            (after, v(right), a(args, 5), v(retained), a(args, 6)),
+        ):
+            branch.edge(call(9, 15, v(indexes), c(8), first_id))
+            branch.edge(call(9, 15, v(indexes), c(16), second_id))
+            branch.edge(g.native_call(6, 15, first_buffer, c(0), v(images), c(PAGE_SIZE), c(PAGE_SIZE)))
+            branch.edge(g.native_call(6, 15, second_buffer, c(0), v(images), c(2 * PAGE_SIZE), c(PAGE_SIZE)))
+        simple.edge(call(9, 15, v(indexes), c(8), v(retained)))
+        simple.edge(g.native_call(6, 15, a(args, 6), c(0), v(images), c(PAGE_SIZE), c(PAGE_SIZE)))
+        body.edge(call(18, 13, a(args, 0), v(removals), v(indexes), v(images)))
+        for buffer in (images, indexes, removals):
+            allocated, _ = cleanup.branch(op("less", c(0), v(buffer)))
+            allocated.edge(g.native_call(6, 17, v(buffer)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(right), s.position
+
+    g.function(19, ("int64",) * 8, "int64",
+               "Plan and atomically stage an adjacent merge and deletion.", stage_merge_delete)
     document = g.document()
     document["metadata"][0]["library_id"] = 19
     return document
