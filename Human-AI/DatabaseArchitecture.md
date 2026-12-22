@@ -331,6 +331,13 @@ tail. It returns the reduced page count for operations 10 and 11. The caller
 can first delete an inline value with operation 9. All buffers must be
 distinct; failures leave the write set unchanged. It does not merge when the
 tail is an overflow page or an unrelated leaf.
+Operation 22 takes the same arguments plus a distinct tail-leaf buffer. It
+merges the selected adjacent pair when the physical tail is a different
+routed leaf, relocating that leaf into the removed right leaf's page. It
+atomically stages the root, merged leaf and relocated leaf, unstages the
+tail, and returns the reduced page count for operations 10 and 11. It rejects
+an overflow tail or a tail in the merged pair; use operation 21 for the latter.
+Failure leaves the write set unchanged.
 
 This verifier accepts neither free pages nor other trees in the same file. It
 does not allocate from free pages, reclaim arbitrary chains or automatically integrate
