@@ -262,8 +262,8 @@ must size the journal index buffer and prepare the replacement header according
 to library 18's shrink contract.
 Operation 12 takes the write set, key and four root/leaf/overflow/ownership
 buffers. It validates the existing tree and stages deletion of an overflow
-value only when its chain comprises the ascending contiguous physical tail,
-after its leaf. It atomically unstages any tail images and stages the edited
+value only when its chain comprises the contiguous physical tail, after its
+leaf; chain links may visit those pages in any order. It atomically unstages any tail images and stages the edited
 leaf, returning the retained page count. The caller must then prepare and
 commit the shrink with operations 10 and 11; until then the staged tree cannot
 pass ordinary full-tree validation. Failure leaves the write set unchanged,

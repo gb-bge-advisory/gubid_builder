@@ -391,8 +391,8 @@ class ValueTreeTests(unittest.TestCase):
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
-    def test_tail_deletion_rejects_noncontiguous_chain_without_staging(self):
-        routing, leaf, source, scratch = (self.buffer() for _ in range(4))
+    def test_tail_deletion_accepts_out_of_order_chain(self):
+        routing, leaf, scratch = (self.buffer() for _ in range(3))
         external = self.buffer(HEADER)
         self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
         self.assertEqual(self.call(13, 10, leaf), (0, 0))
@@ -404,9 +404,30 @@ class ValueTreeTests(unittest.TestCase):
         _, write_set = self.call(18, 1, cache, 2)
         root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(6)
         self.assertEqual(self.call(24, 1, write_set, root, leaf, overflow, ownership), (0, 1))
-        self.assertEqual(self.call(24, 12, write_set, 2, root, leaf, overflow, ownership)[0], 16)
+        self.assertEqual(self.call(24, 12, write_set, 2, root, leaf, overflow, ownership), (0, 3))
+        self.assertEqual(self.call(18, 3, write_set), (0, 1))
+        replacements = self.buffer(2 * PAGE_SIZE)
+        self.write(replacements, header(123, 3))
+        self.assertEqual(self.call(24, 10, write_set, 3, replacements, root, leaf, overflow, ownership), (0, 0))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_tail_deletion_rejects_chain_with_unrelated_tail(self):
+        routing, leaf, scratch, external = self.buffer(), self.buffer(), self.buffer(), self.buffer(HEADER)
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        for key, page in ((1, 3), (2, 4)):
+            self.assertEqual(self.call(23, 2, 1, page, external), (0, 0))
+            self.assertEqual(self.call(13, 5, leaf, key, external, 0, HEADER, scratch), (0, 1))
+        database, cache = self.open_chain(
+            "value-tree-unrelated-tail", [self.contents(routing), self.contents(leaf),
+                                          self.fragment(0, b"a"), self.fragment(0, b"b")])
+        _, write_set = self.call(18, 1, cache, 2)
+        root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(5)
+        self.assertEqual(self.call(24, 12, write_set, 1, root, leaf, overflow, ownership)[0], 16)
         self.assertEqual(self.call(18, 3, write_set), (0, 0))
-        self.assertEqual(self.call(24, 6, write_set, 2, root, leaf, overflow, ownership), (0, CAPACITY + 128))
+        self.assertEqual(self.call(24, 6, write_set, 1, root, leaf, overflow, ownership), (0, 1))
+        self.assertEqual(self.call(24, 6, write_set, 2, root, leaf, overflow, ownership), (0, 1))
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
