@@ -159,6 +159,10 @@
   it for verified, table-ID-addressed inline edits, fixed-size journal
   commits, header-only bootstrap, value reads and ordered scans. Allocation,
   splits, graph validation and full transactions remain unfinished.
+- Experimental source library 46 checks typed code-table records in seven
+  shared trees, with staged puts, reads, deletes and ordered scans. It inherits
+  fixed-leaf limits and does not enforce graph-wide integrity or support
+  nonpositive edge IDs; SQLite remains authoritative.
 - Experimental source library 31 validates node and edge records and their
   staged endpoint references and containment cycles across two caller-locked
   stores; it does not provide a shared graph transaction.

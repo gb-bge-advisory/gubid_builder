@@ -89,6 +89,7 @@ Library 43 checks shared page ownership across multiple staged trees and can
 stage restricted inline edits and journal them together.
 Library 44 encodes a provisional table-root directory page.
 Library 45 uses that directory for restricted shared-tree edits and commits.
+Library 46 adds checked provisional code-table records over those trees.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -223,6 +224,34 @@ bitmap. It does not interpret table IDs, enforce graph semantics, allocate
 or split pages, manage overflow mutations, or validate resize. The root
 directory and bitmap must be mutually consistent. Native Windows journal
 publication remains unsupported.
+
+## Experimental shared code-table catalog
+
+Source library 46 composes library 45 with the node, constant, metadata and
+binding codecs. Its provisional table IDs are 1 metadata, 2 nodes, 3 edges,
+4 integer constants, 5 text constants, 6 exports and 7 imports. Each table
+must already exist in the directory. Keys are positive; metadata uses only
+key 1, and an edge record's ID must match its key. Consequently zero and
+negative edge IDs supported by the current SQLite representation are not yet
+representable. These IDs and the format are not a migration contract.
+
+Operation 1 stages a checked whole-record put with `(write set, directory,
+roots, table ID, key, record, root, leaf, overflow, ownership, bitmap work,
+scratch)`. Operation 2 reads with the same arguments except scratch; the
+destination must have exactly the record size and be distinct from every
+work buffer, the write set and cache. It validates the decoded record after
+copying, so failure may leave the destination changed. Operations 3 and 4
+check existence and delete, while 5 and 6 find next and floor keys; their
+arguments are `(write set, directory, roots, table ID, key or bound, root,
+leaf, overflow, ownership, bitmap work)`. Return values and bounds follow
+library 45. Only put and read validate record contents.
+
+The catalog inherits fixed-leaf inline mutation and journal restrictions
+from library 45. A POSIX test stages records in all seven tables, commits
+them together and reads them after reopening. This is not a validated graph
+transaction: referential integrity, containment cycles, export uniqueness,
+indexes, allocation, splits, overflow mutation, migration, and native Windows
+journal publication remain unsupported. SQLite remains authoritative.
 
 ## Experimental binding record codecs
 

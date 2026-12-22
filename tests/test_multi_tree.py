@@ -34,6 +34,7 @@ class MultiTreeTests(unittest.TestCase):
         tree.ValueTreeTests.setUpClass.__func__(cls)
         for library, name in ((43, "multi-tree"), (44, "root-directory"), (45, "directory-tree")):
             import_source(library, cls.root / f"{name}.sqlite")
+        cls.directory_tree_manifests = {}
         for linkage in ("static", "shared"):
             manifests = cls.all_manifests[linkage]
             _, _, _, bitmap = build_library(
@@ -50,11 +51,12 @@ class MultiTreeTests(unittest.TestCase):
                 cls.root / "root-directory.sqlite", f"multi-root-directory-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[manifests["page"]])
-            _, _, directory_tree_artifact, _ = build_library(
+            _, _, directory_tree_artifact, directory_tree = build_library(
                 cls.root / "directory-tree.sqlite", f"directory-tree-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[manifests["page"], manifests["cache"], manifests["map"], manifests["routing"],
                            cls.write_manifests[linkage], bitmap, multi, directory])
+            cls.directory_tree_manifests[linkage] = directory_tree
             if linkage == "shared":
                 cls.loaded[43] = ctypes.CDLL(str(artifact))
                 cls.loaded[44] = ctypes.CDLL(str(directory_artifact))

@@ -256,6 +256,9 @@ Library 44 provides a provisional checksummed table-root directory page;
 library 45 derives roots from it for verified inline shared-tree edits and
 fixed-size journal commits, can bootstrap empty shared trees, and reads or
 scans values by table ID. Allocation and graph constraints remain open.
+Library 46 checks typed records over seven provisional shared code tables;
+it inherits fixed-leaf limits and does not enforce graph integrity or support
+nonpositive edge IDs. SQLite remains authoritative.
 Library 31 validates edge endpoints against a separately locked node store;
 its second operation also rejects containment cycles using a caller workspace.
 It does not provide a shared transaction or semantic validation.
