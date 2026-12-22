@@ -206,9 +206,9 @@ Its next/floor key lookups validate ownership and scan every leaf. It does
 not replace library 19's raw-value interface. Operations 33–40 verify,
 commit, read and edit inline values in a fixed-size tree with one bitmap and
 free pages. Operation 41 reuses one free page for a new overflow value or
-inline replacement; operations 42 and 43 reclaim bitmap-owned overflow chains
-when deleting or replacing inline. Multi-page allocation, splitting, merging
-and resizing remain unsupported.
+inline replacement; operation 44 supports multiple free pages. Operations 42
+and 43 reclaim bitmap-owned overflow chains when deleting or replacing inline.
+Overflow-to-overflow replacement, splitting, merging and resizing remain unsupported.
 Library 25 provides a standalone checked allocation bitmap, initially all
 allocated. It is not a transactional allocator and does not verify ownership,
 protect metadata pages or integrate free pages into existing trees.

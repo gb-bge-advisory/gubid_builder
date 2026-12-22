@@ -1691,7 +1691,7 @@ def build():
     g.function(40, ("int64",) * 10, "int64", "Read a value in a bitmap-backed tagged tree.",
                lambda block, args: get_value(block, args, True, bitmap=True))
 
-    def put_reused_overflow(block, args):
+    def put_reused_overflow(block, args, multi=False):
         s = Steps(block)
         cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
         state = s.declare(c(0), "Keep source and all work buffers isolated.")
@@ -1705,20 +1705,45 @@ def build():
                             (15, 2 * PAGE_SIZE)):
             s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state, "bounds_exception")
         s.require(op("less", c(0), a(args, 4)), state, "bounds_exception")
-        s.require(le(a(args, 4), c(CAPACITY)), state, "bounds_exception")
+        if not multi:
+            s.require(le(a(args, 4), c(CAPACITY)), state, "bounds_exception")
+        source_size = s.declare(g.native_call(6, 11, a(args, 2)), "Validate the entire source range.")
+        s.require(le(c(0), a(args, 3)), state, "bounds_exception")
+        s.require(le(a(args, 3), v(source_size)), state, "bounds_exception")
+        s.require(le(a(args, 4), op("subtract", v(source_size), a(args, 3))), state, "bounds_exception")
         s.edge(g.call(bitmap_verify_fn, bitmap_verify_args,
                       (a(args, 0), *(a(args, i) for i in range(5, 9)), a(args, 11), a(args, 12))))
         child = s.declare(call(14, 3, a(args, 5), a(args, 1)), "Locate the target leaf.")
         s.edge(call(18, 4, a(args, 0), v(child), a(args, 6)))
         reject_overflow_replacement(s, a(args, 6), a(args, 1), state)
-        s.edge(call(20, 1, a(args, 7), c(0), a(args, 2), a(args, 3), a(args, 4)))
+        if not multi:
+            s.edge(call(20, 1, a(args, 7), c(0), a(args, 2), a(args, 3), a(args, 4)))
         size = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the write set.")
         backup = s.declare(g.native_call(6, 10, v(size)), "Allocate a private copy.")
         result = s.declare(c(0), "Return zero when no free page exists.")
         body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
         body.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(size)))
-        body.edge(g.assign(result, call(26, 1, v(backup), a(args, 11), a(args, 7), a(args, 12),
-                                        a(args, 13), a(args, 14), a(args, 15))))
+        if multi:
+            remaining = body.declare(a(args, 4), "Build the overflow chain from the end of the source.")
+            searching = body.declare(c(1), "Stop once complete or no free page remains.")
+            loop = body.loop(eq(v(searching), c(1)))
+            chunk = loop.declare(v(remaining), "Limit each fragment to one page.")
+            large, _ = loop.branch(op("less", c(CAPACITY), v(chunk)))
+            large.edge(g.assign(chunk, c(CAPACITY)))
+            start = loop.declare(op("subtract", v(remaining), v(chunk)), "Locate this suffix fragment.")
+            loop.edge(call(20, 1, a(args, 7), v(result), a(args, 2), op("add", a(args, 3), v(start)), v(chunk)))
+            page = loop.declare(call(26, 1, v(backup), a(args, 11), a(args, 7), a(args, 12),
+                                     a(args, 13), a(args, 14), a(args, 15)), "Claim a free page.")
+            found, missing = loop.branch(op("less", c(0), v(page)))
+            found.edge(g.assign(result, v(page)))
+            found.edge(g.assign(remaining, v(start)))
+            complete, _ = found.branch(eq(v(remaining), c(0)))
+            complete.edge(g.assign(searching, c(0)))
+            missing.edge(g.assign(result, c(0)))
+            missing.edge(g.assign(searching, c(0)))
+        else:
+            body.edge(g.assign(result, call(26, 1, v(backup), a(args, 11), a(args, 7), a(args, 12),
+                                            a(args, 13), a(args, 14), a(args, 15))))
         allocated, _ = body.branch(op("less", c(0), v(result)))
         allocated.edge(call(18, 4, v(backup), v(child), a(args, 6)))
         allocated.edge(call(23, 2, a(args, 4), v(result), a(args, 10)))
@@ -1798,6 +1823,9 @@ def build():
     g.function(43, ("int64",) * 13, "int64",
                "Replace an overflow value inline and reclaim its bitmap pages.",
                lambda block, args: reclaim_overflow(block, args, True))
+    g.function(44, ("int64",) * 16, "int64",
+               "Atomically stage an overflow value using one or more free bitmap pages.",
+               lambda block, args: put_reused_overflow(block, args, multi=True))
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

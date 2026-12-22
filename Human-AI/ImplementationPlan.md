@@ -102,11 +102,11 @@
   by rewriting their pages and appending contiguous fragments. Ordered
   next/floor lookups validate the tree and scan all staged leaves. A separate
   verifier, fixed-size journal commit, inline edits and ordered/value reads
-  account for one bitmap and free pages. One-page overflow inserts or inline
-  replacements can reuse a free page atomically. Overflow chains within the
+  account for one bitmap and free pages. Overflow inserts or inline
+  replacements can reuse multiple free pages atomically. Overflow chains within the
   bitmap can be reclaimed on deletion or inline replacement, including reuse
-  in the same transaction. Multi-page allocation, splitting, merging and
-  resizing do not yet accept bitmap-backed trees.
+  in the same transaction. General overflow replacement, splitting, merging
+  and resizing do not yet accept bitmap-backed trees.
   General allocation, scalable reclamation
   and general overflow-value replacement remain open.
 - Experimental source library 25 implements validated single-page allocation
