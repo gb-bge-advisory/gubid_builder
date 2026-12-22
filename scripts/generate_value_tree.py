@@ -1,6 +1,7 @@
 """Generate a checked fixed-root tree verifier with overflow values."""
 
 from gubid.spec import BUILTINS, NodeKind as K
+from scripts.generate_allocation_bitmap import CAPACITY as BITMAP_CAPACITY
 from scripts.generate_journal import MAX_ENTRIES
 from scripts.generate_overflow_page import CAPACITY
 from scripts.generate_page_io import Graph, MAX_PAGES, PAGE_SIZE, print_document
@@ -25,12 +26,13 @@ def build():
     imports = {}
     for library, operations in (
         (9, ((10, 3), (11, 1), (12, 1), (14, 2), (15, 3))), (11, ((6, 1), (9, 1))),
-        (13, ((1, 1), (2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2), (9, 2), (11, 4), (12, 3))),
-        (14, ((2, 1), (3, 2), (6, 4), (7, 2), (8, 3))),
+        (13, ((1, 1), (2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2), (9, 2), (10, 1),
+              (11, 4), (12, 3))),
+        (14, ((1, 2), (2, 1), (3, 2), (6, 4), (7, 2), (8, 3))),
         (18, ((3, 1), (4, 3), (5, 3), (6, 2), (8, 1), (9, 1), (12, 3), (13, 4))),
         (20, ((1, 5), (2, 1), (3, 1), (5, 2))), (21, ((5, 5),)), (22, ((2, 5),)),
         (23, ((1, 4), (2, 3), (3, 1), (4, 1), (5, 1), (6, 5), (10, 4), (11, 6))),
-        (25, ((2, 1), (9, 2), (8, 2))),
+        (25, ((1, 3), (2, 1), (9, 2), (8, 2))),
         (26, ((1, 7), (2, 4))),
     ):
         for operation, count in operations:
@@ -157,7 +159,14 @@ def build():
             s.edge(g.native_call(6, 15, a(args, 2), c(0), root, c(0), c(PAGE_SIZE)))
             s.require(eq(call(9, 11, root), v(target)), state, "binary_format_exception")
             s.require(eq(call(9, 12, root), call(11, 9, v(cache))), state, "binary_format_exception")
-        s.edge(call(18, 4, a(args, 0), c(1), root))
+        if growth:
+            existing_root, appended_root = s.branch(op("less", c(1), v(old_pages)))
+            existing_root.edge(call(18, 4, a(args, 0), c(1), root))
+            root_slot = op("add", v(first_append), op("subtract", c(1), v(old_pages)))
+            appended_root.edge(g.native_call(6, 15, a(args, 2), op("multiply", root_slot, c(PAGE_SIZE)),
+                                             root, c(0), c(PAGE_SIZE)))
+        else:
+            s.edge(call(18, 4, a(args, 0), c(1), root))
         count = s.declare(call(14, 2, root), "Validate the root routing page.")
         s.edge(g.native_call(6, 14, ownership, c(0), v(pages), c(0)))
         s.edge(g.native_call(6, 13, ownership, c(0), c(1)))
@@ -165,8 +174,14 @@ def build():
         if bitmap:
             s.require(le(c(2), bitmap_id), state, "bounds_exception")
             s.require(op("less", bitmap_id, v(target)), state, "bounds_exception")
-            s.require(op("less", bitmap_id, v(old_pages)), state, "bounds_exception")
-            s.edge(call(18, 4, a(args, 0), bitmap_id, bitmap_page))
+            if growth:
+                existing_bitmap, appended_bitmap = s.branch(op("less", bitmap_id, v(old_pages)))
+                existing_bitmap.edge(call(18, 4, a(args, 0), bitmap_id, bitmap_page))
+                bitmap_slot = op("add", v(first_append), op("subtract", bitmap_id, v(old_pages)))
+                appended_bitmap.edge(g.native_call(6, 15, a(args, 2), op("multiply", bitmap_slot, c(PAGE_SIZE)),
+                                                   bitmap_page, c(0), c(PAGE_SIZE)))
+            else:
+                s.edge(call(18, 4, a(args, 0), bitmap_id, bitmap_page))
             s.edge(call(25, 2, bitmap_page))
             base = s.declare(call(9, 14, bitmap_page, c(8)), "Read the bitmap range start.")
             bitmap_count = s.declare(call(9, 14, bitmap_page, c(16)), "Read the bitmap range length.")
@@ -2267,6 +2282,42 @@ def build():
 
     g.function(58, ("int64",) * 9, "int64",
                "Prepare staged bitmap shrinkage of a free, unstaged file tail.", prepare_bitmap_shrink)
+
+    def prepare_bitmap_bootstrap(block, args):
+        s = Steps(block)
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        state = s.declare(c(0), "Keep the write set and all work buffers isolated.")
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in range(2, 8)))
+        for position, first in enumerate(handles):
+            for second in handles[position + 1:]:
+                s.require(different(first, second), state, "bounds_exception")
+        s.require(eq(call(11, 6, v(cache)), c(1)), state, "bounds_exception")
+        s.require(eq(call(18, 3, a(args, 0)), c(0)), state, "bounds_exception")
+        s.require(le(c(4), a(args, 1)), state, "bounds_exception")
+        s.require(le(a(args, 1), c(BITMAP_CAPACITY + 2)), state, "bounds_exception")
+        for index in (3, 4, 5, 7):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 6)), a(args, 1)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 2)), op("multiply", a(args, 1), c(PAGE_SIZE))),
+                  state, "bounds_exception")
+        s.edge(g.native_call(6, 14, a(args, 2), c(0), op("multiply", a(args, 1), c(PAGE_SIZE)), c(0)))
+        s.edge(call(9, 10, a(args, 3), call(11, 9, v(cache)), a(args, 1)))
+        s.edge(g.native_call(6, 15, a(args, 3), c(0), a(args, 2), c(0), c(PAGE_SIZE)))
+        s.edge(call(14, 1, a(args, 3), c(2)))
+        s.edge(g.native_call(6, 15, a(args, 3), c(0), a(args, 2), c(PAGE_SIZE), c(PAGE_SIZE)))
+        s.edge(call(13, 10, a(args, 4)))
+        s.edge(g.native_call(6, 15, a(args, 4), c(0), a(args, 2), c(2 * PAGE_SIZE), c(PAGE_SIZE)))
+        s.edge(call(25, 1, a(args, 7), c(2), c(2)))
+        extra, _ = s.branch(op("less", c(4), a(args, 1)))
+        extra.edge(call(25, 9, a(args, 7), op("subtract", a(args, 1), c(2))))
+        s.edge(g.native_call(6, 15, a(args, 7), c(0), a(args, 2), c(3 * PAGE_SIZE), c(PAGE_SIZE)))
+        s.edge(g.call(bitmap_growth_fn, bitmap_growth_args,
+                      (a(args, 0), a(args, 1), a(args, 2), *(a(args, i) for i in (3, 4, 5, 6)),
+                       c(3), a(args, 7))))
+        return op("subtract", a(args, 1), c(4)), s.position
+
+    g.function(59, ("int64",) * 8, "int64",
+               "Prepare an empty bitmap-backed tree in a header-only database.", prepare_bitmap_bootstrap)
     document = g.document()
     document["metadata"][0]["library_id"] = 24
     return document

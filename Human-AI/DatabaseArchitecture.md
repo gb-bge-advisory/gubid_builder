@@ -554,8 +554,9 @@ They take the corresponding operation 2 or 10 arguments, followed by the
 bitmap page ID and work buffer. Operations 54 and 56 validate and journal
 the corresponding resize, taking operation 3 or 11's integer arguments
 followed by bitmap page ID and work buffer, then its four path arguments.
-The bitmap must already be an existing retained page and its range must fit
-the resulting file. Callers prepare and stage its resized image and all
+The bitmap must be a retained page or, for growth, an appended image, and its
+range must fit the resulting file. Growth can also append the root when the
+original file contains only a header. Callers prepare and stage its resized image and all
 reference changes, provide the header and appended images, and maintain the
 lock. Appended free pages can be marked free in the staged bitmap; allocated
 pages must be owned by the resulting tree. Shrinkage rejects staged tail
@@ -582,6 +583,15 @@ The replacement buffer holds one header and every resulting staged page;
 commit with operation 56 and enough journal index space for the removed
 tail as well as the staged pages and header. Failures leave the write set
 unchanged, although output and work buffers may change.
+Operation 59 prepares an empty bitmap-backed tree in a header-only database.
+It takes a write set, new page count, replacement-images buffer, root, leaf,
+overflow, ownership and bitmap work buffers. It builds a root at page 1, an
+empty leaf at page 2 and a bitmap at page 3; any remaining pages are free.
+The count must be between 4 and 32482, the ownership buffer must have that
+many bytes and the images buffer that many pages. It validates the complete
+proposed tree and returns the free-page count without changing the write set.
+Commit with operation 54. This creates a restricted tree, not the complete
+database schema or migration mechanism.
 
 The original verifier and editing operations accept neither free pages nor other trees in the same file. They
 does not allocate from free pages, efficiently reclaim arbitrary chains or automatically integrate

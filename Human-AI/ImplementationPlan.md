@@ -112,7 +112,8 @@
   growth and shrinkage can be validated and journaled with one bitmap.
   Bounded planners stage growth as free pages and shrink a free unstaged tail
   when the bitmap reaches the old file end; automatic insert retry and general
-  resizing remain open.
+  resizing remain open. A bootstrap planner builds an empty bitmap-backed tree
+  and free pages from a header-only file for a journaled growth commit.
   General allocation, scalable reclamation
   and general overflow-value replacement remain open.
 - Experimental source library 25 implements validated single-page allocation

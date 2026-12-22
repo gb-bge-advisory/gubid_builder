@@ -216,7 +216,8 @@ and 50 merge adjacent leaves explicitly or after inline deletion. Operations
 splits. Operations 53–56 validate and journal caller-planned bitmap-backed
 file growth or shrinkage; operations 57 and 58 prepare bounded growth with
 free appended pages and shrinkage of a free, unstaged tail. Automatic insert
-retry and general resizing remain unsupported.
+retry and general resizing remain unsupported. Operation 59 prepares a new
+bitmap-backed tree from a header-only file for a growth commit.
 Library 25 provides a standalone checked allocation bitmap, initially all
 allocated, with range growth, batched growth as free and free-only shrink.
 It is not a transactional allocator and does not verify ownership,
