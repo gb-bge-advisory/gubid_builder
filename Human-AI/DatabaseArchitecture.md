@@ -44,6 +44,8 @@ Experimental source library 13 provides a single-page numeric-key map on
 those records; it is not a multi-page index.
 Experimental source library 14 adds numeric key-range routing pages, and
 library 15 validates and reads a root plus map leaves. Neither manages a tree.
+Library 16 stages limited two-level updates in memory; callers still own
+locking, page ownership, journal commits and cache coordination.
 
 **Not implemented:** a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -372,6 +374,74 @@ changes. Linux tests exercise randomized lookups and ordered scans, invalid
 ranges and children, a journaled leaf split and cache refresh, and
 static/shared consumers. The user reported native Windows validation passed
 for this milestone (`20261222-131758-3c60b0f3`).
+
+## Experimental staged two-level updates
+
+Source library 16 composes libraries 9, 11, 13, 14 and 15. Import it with
+`gubid stdlib-source DB 16` and build it with the reader manifest and all
+required transitive source-library manifests, using matching linkage. It
+prepares caller-owned page buffers only: it never writes a file, reserves a
+page, commits a journal or updates a cache.
+
+| ID | Operation | Int64 parameters | Result |
+| --- | --- | --- | --- |
+| 1 | put | cache, root page, key, source, source offset, length, root buffer, leaf buffer, staged leaf, scratch | affected leaf page |
+| 2 | delete | cache, root page, key, root buffer, leaf buffer, staged leaf | affected leaf page, or 0 if absent |
+| 3 | split | cache, root page, key, pivot, new child, root buffer, leaf buffer, left output, right output, root output | original leaf page |
+| 4 | merge | cache, root page, key, root buffer, left buffer, right buffer, root output, leaf output | retained left child |
+| 5 | split and put | cache, root page, key, source, source offset, length, pivot, new child, root buffer, leaf buffer, left output, right output, root output, scratch | original leaf page |
+| 6 | merge and delete | cache, root page, range key, root buffer, left buffer, right buffer, root output, leaf output, delete key | retained left child |
+
+Each operation first verifies the entire root and its referenced leaves using
+library 15. Put removes any previous value from a copy of the routed leaf,
+then compacts the copy before inserting the new value. It can still fail if
+the new value does not fit, and does not automatically split. Delete returns
+0 when absent. Split
+partitions the selected leaf at an inclusive pivot and updates a root copy;
+the new right child must equal the current file page count. Merge combines the
+selected leaf and its immediate right neighbor, retaining the left child; the
+right child must be the physical final page and both maps must fit in one
+page. Split and put prepares the split and its triggering insert or
+replacement in the same outputs, so the caller can include all changes in one
+growth commit. Its pivot is chosen by the caller; an unbalanced selection can
+still leave insufficient space. Merge and delete removes an existing positive
+delete key from either selected leaf before merging, so its space can be
+reclaimed, and prepares both changes for one shrink commit. A missing delete
+key, including one outside the selected pair, is an error. Empty leaves are
+valid. The selection key determines a range and need not be present for split
+or merge.
+
+All listed page and scratch buffers must be distinct 4096-byte buffers and
+distinct from the cache's private buffer. The source of put or split and put
+must also be distinct from those buffers and the cache buffer. Use handles
+from the same runtime.
+Buffers and cache entries may be modified even on failure; discard all staged
+outputs on failure.
+
+The caller must hold the required exclusive database lock continuously from
+verification and staging through commit. It must ensure that the root and
+affected pages are exclusively owned by this tree and that removing the tail
+cannot invalidate another structure: verification does not check unreferenced
+pages or global ownership. Do not change the database or relevant buffers
+between staging and commit. There is no generation check or automatic
+coordination with other caches.
+
+To persist changes, explicitly prepare library 10's journal inputs and
+replacement pages, including the updated header for growth or shrinkage.
+Invalidate **every** cache before mutating the database or unlocking; commit
+the affected pages with the appropriate fixed-page, growth or shrink operation,
+then refresh caches after success. Follow the journal's locking, trusted
+directory and failure rules below. After an uncertain outcome, discard caches,
+reopen and recover before reading again. Journal publication and automatic
+discovery/recovery fail closed on Windows.
+
+Linux tests cover staged and journaled updates, split and put in one growth
+commit, merge and delete in one shrink commit, capacity and alias failures,
+repeated reopen against a reference map, static and shared consumers, and
+simulated interrupted growth and shrink recovery. These are not power-loss
+durability proofs. Native Windows execution of library 16 has not yet been
+validated. This is not a full B-tree, allocator, root catalog, pager or
+transaction manager; verification remains deliberately expensive.
 
 ## Experimental journal preparation, validation and limited replay
 

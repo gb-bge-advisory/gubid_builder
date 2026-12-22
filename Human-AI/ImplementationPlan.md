@@ -54,6 +54,10 @@
   with ordered scans and page partition/merge; it is not a multi-page index.
 - Experimental source library 14 adds checked routing pages; library 15
   validates and reads a root with map leaves, but does not manage a tree.
+- Experimental source library 16 stages leaf put/delete, append-only split
+  and split-and-put, and tail-only merge and merge-and-delete in caller-owned
+  buffers. Locking, ownership, journal
+  commits and cache coordination remain the caller's responsibility.
 - The installable Python CLI bundles provisional int64, text-file, byte and
   binary-file libraries;
   builds discover, compile and cache required standard libraries automatically.

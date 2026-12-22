@@ -146,6 +146,11 @@ Experimental source library 13 adds a single-page numeric-key map with ordered
 scans and partition/merge on those records; it does not implement a B-tree or transactions.
 Library 14 adds routing pages, and library 15 validates and reads one routing
 root with map leaves. Neither manages a full index or transactions.
+Library 16 stages limited two-level leaf updates, append-only split and
+split-and-put, and tail-only merge and merge-and-delete in caller buffers.
+The caller must enforce locking and exclusive page ownership,
+coordinate every cache and explicitly journal changes; it is not a pager or
+transaction manager. See `Human-AI/DatabaseArchitecture.md`.
 Build data belongs in `build/compiled-data/` and uniquely named test
 executables in `build/test-versions/`; use `python -m gubid build` and do not
 overwrite earlier versions. Exceptions have types and hierarchies but no payloads;
