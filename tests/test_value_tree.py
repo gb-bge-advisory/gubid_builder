@@ -537,6 +537,29 @@ class ValueTreeTests(unittest.TestCase):
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
+    def test_equal_length_overwrite_skips_unrelated_pages(self):
+        routing, leaf, scratch, external = self.buffer(), self.buffer(), self.buffer(), self.buffer(HEADER)
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        for key, first, length in ((1, 3, 2), (2, 4, 1)):
+            self.assertEqual(self.call(23, 2, length, first, external), (0, 0))
+            self.assertEqual(self.call(13, 5, leaf, key, external, 0, HEADER, scratch), (0, 1))
+        database, cache = self.open_chain(
+            "value-tree-overwrite-gap", [self.contents(routing), self.contents(leaf),
+                                         self.fragment(5, b"a"), self.fragment(0, b"x"),
+                                         self.fragment(0, b"b")])
+        _, write_set = self.call(18, 1, cache, 2)
+        root, leaf, overflow, ownership = self.buffer(), self.buffer(), self.buffer(), self.buffer(6)
+        source, destination = self.buffer(2), self.buffer(2)
+        self.write(source, b"yz")
+        self.assertEqual(self.call(24, 14, write_set, 1, root, leaf, overflow, ownership, source, 0, 2), (0, 2))
+        self.assertEqual(self.call(24, 7, write_set, 1, root, leaf, overflow, ownership, destination, 0), (0, 2))
+        self.assertEqual(self.contents(destination, 2), b"yz")
+        self.assertEqual(self.call(24, 7, write_set, 2, root, leaf, overflow, ownership, destination, 0), (0, 1))
+        self.assertEqual(self.contents(destination, 1), b"x")
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
     def test_cross_compiles_for_windows(self):
         manifests = {}
