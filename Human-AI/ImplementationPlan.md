@@ -206,6 +206,9 @@
   Bytes, whole-file/range I/O and a restricted page-transaction prototype
   are implemented; the database engine itself, general transactions, SQL,
   proven durability and migration are not.
+- The read-only `migration-preflight` command checks a SQLite snapshot for
+  selected catalog incompatibilities and reports storage lower bounds; it is
+  not a migration or readiness test.
 - The helper can inspect node intention graphs and resolve explicitly supplied
   library metadata; GUBID-built libraries embed reachable public-function
   graphs. See `Intentions.md` for disclosure, native-library and dependency limits.

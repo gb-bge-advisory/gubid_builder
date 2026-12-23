@@ -15,6 +15,7 @@ from .interchange import export_json, import_json
 from .intention import describe_node, read_library, set_intention
 from .helper import apply_batch, inspect_function
 from .library import bind_function, export_function, library_info, set_library_id
+from .migration import migration_preflight
 from .stdlib import catalog, import_source
 
 
@@ -26,7 +27,8 @@ def main(argv=None):
                  "compile-c", "build", "library-id", "library-export", "library-bind",
                  "library-info", "library-build", "example-library", "example-consumer",
                  "example-io", "example-binary", "example-control", "intention-set", "intention-graph",
-                 "library-intentions", "stdlib-source", "graph-apply", "function-inspect"):
+                 "library-intentions", "stdlib-source", "graph-apply", "function-inspect",
+                 "migration-preflight"):
         command = commands.add_parser(name)
         command.add_argument("path", help=("Path to the compiled library" if name == "library-intentions"
                                            else "Path to the SQLite code database"))
@@ -120,6 +122,10 @@ def main(argv=None):
         if args.command == "function-inspect":
             print(json.dumps(inspect_function(args.path, args.node_id), indent=2, ensure_ascii=False))
             return 0
+        if args.command == "migration-preflight":
+            report = migration_preflight(args.path)
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+            return 1 if report["issues"] else 0
         if args.command == "init":
             initialize(args.path)
             print(f"Created experimental database: {args.path}")

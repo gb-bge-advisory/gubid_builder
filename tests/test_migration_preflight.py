@@ -1,0 +1,108 @@
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from gubid.database import initialize
+from gubid.interchange import export_json
+from gubid.migration import (
+    BITMAP_CAPACITY, MAX_INLINE, OVERFLOW_CAPACITY, ROUTING_CAPACITY, migration_preflight,
+)
+from gubid.spec import NodeKind
+from scripts.generate_allocation_bitmap import CAPACITY as GENERATED_BITMAP_CAPACITY
+from scripts.generate_node_store import MAX_INLINE as GENERATED_MAX_INLINE
+from scripts.generate_overflow_page import CAPACITY as GENERATED_OVERFLOW_CAPACITY
+from scripts.generate_routing_page import MAX_ENTRIES
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class MigrationPreflightTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "source.sqlite"
+        initialize(self.path)
+
+    def test_sizes_signed_edges_and_does_not_change_source(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.executemany("INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)", [
+                (1, int(NodeKind.INTEGER_CONSTANT), ""),
+                (2, int(NodeKind.TEXT_CONSTANT), ""),
+                (3, 100, "\u00e9" * 2050),
+            ])
+            connection.execute("INSERT INTO integer_constants VALUES (?, ?)", (1, -(2**63)))
+            connection.execute("INSERT INTO text_constants VALUES (?, ?)", (2, "a" * 4000))
+            connection.executemany(
+                "INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (?, 0, 3, 1, 0)",
+                [(edge_id,) for edge_id in (-(2**63), -1, 0, 1, 2**63 - 1)])
+        before = export_json(self.path)
+        report = migration_preflight(self.path)
+        self.assertEqual(export_json(self.path), before)
+        self.assertEqual(report["issues"], [])
+        self.assertFalse(report["migration_supported"])
+        self.assertEqual(report["tables"][2]["leaf_bytes"], 232)
+        self.assertEqual(report["tables"][2]["overflow_pages"], 2)
+        self.assertEqual(report["tables"][5]["overflow_pages"], 1)
+        self.assertEqual([report["tables"][i]["records"] for i in (3, 8, 9)], [2, 1, 2])
+        self.assertEqual(report["cycle_workspace_bytes"], 51)
+        self.assertEqual(report["minimum_pages"], 24)
+        self.assertEqual(
+            (MAX_INLINE, OVERFLOW_CAPACITY, BITMAP_CAPACITY, ROUTING_CAPACITY),
+            (GENERATED_MAX_INLINE, GENERATED_OVERFLOW_CAPACITY, GENERATED_BITMAP_CAPACITY, MAX_ENTRIES))
+        result = subprocess.run([sys.executable, "-m", "gubid", "migration-preflight", str(self.path)],
+                                capture_output=True, text=True, cwd=ROOT, check=True)
+        self.assertFalse(json.loads(result.stdout)["migration_supported"])
+
+    def test_detects_necessary_routing_capacity_exhaustion(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.executemany("INSERT INTO raw_nodes (id, kind, intention) VALUES (?, 100, ?)",
+                                   ((node_id, "x" * 3976) for node_id in range(1, 256)))
+        report = migration_preflight(self.path)
+        self.assertEqual(report["tables"][2]["minimum_leaves"], 255)
+        self.assertTrue(any("single routing-page capacity" in issue for issue in report["issues"]))
+
+    def test_diagnostics_include_invalid_graph_and_constant_kind(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", (1, 100))
+            connection.execute("INSERT INTO integer_constants VALUES (?, ?)", (1, 42))
+            connection.execute("INSERT INTO edges VALUES (1, 1, 1, 1, 0)")
+            connection.execute("INSERT INTO edges VALUES (2, 1, 9, 2, 0)")
+        before = export_json(self.path)
+        report = migration_preflight(self.path)
+        self.assertTrue(any("incompatible kind" in issue for issue in report["issues"]))
+        self.assertTrue(any("missing target" in issue for issue in report["issues"]))
+        self.assertTrue(any("Containment cycle" in issue for issue in report["issues"]))
+        self.assertEqual(export_json(self.path), before)
+        result = subprocess.run([sys.executable, "-m", "gubid", "migration-preflight", str(self.path)],
+                                capture_output=True, text=True, cwd=ROOT)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(json.loads(result.stdout)["issues"], report["issues"])
+
+    def test_all_counts_use_one_sqlite_snapshot(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("PRAGMA journal_mode = WAL")
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (1, 100)")
+        from gubid import migration
+        original = migration._validate_connection
+
+        def mutate_after_validation(connection, profile):
+            issues = original(connection, profile)
+            with closing(sqlite3.connect(self.path)) as writer, writer:
+                writer.execute("INSERT INTO raw_nodes (id, kind) VALUES (2, 100)")
+            return issues
+
+        with patch.object(migration, "_validate_connection", side_effect=mutate_after_validation):
+            report = migration_preflight(self.path)
+        self.assertEqual(report["tables"][2]["records"], 1)
+        self.assertEqual(migration_preflight(self.path)["tables"][2]["records"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

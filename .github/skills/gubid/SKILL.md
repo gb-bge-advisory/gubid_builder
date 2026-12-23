@@ -66,6 +66,8 @@ not approved decisions.
   numeric-ID/graph API rather than human-readable SQL; SQL is optional for
   this stage. Do not replace the existing SQLite code database until the
   migration is validated and explicitly approved.
+  `migration-preflight` reports selected SQLite snapshot incompatibilities and
+  storage lower bounds; it neither migrates data nor establishes readiness.
 
 ## Described node shapes
 

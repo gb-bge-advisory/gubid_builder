@@ -440,6 +440,24 @@ records, exhaustion, signed edge placement, validation and reopen. Windows
 has cross-compilation only. File growth requires library 52 or 53; SQLite
 migration remains unfinished.
 
+## SQLite migration preflight
+
+`python -m gubid migration-preflight PATH` reads one consistent SQLite
+snapshot and emits a JSON report. It checks draft structural integrity and
+the experimental catalog's constant-node kinds, counts records in the nine
+physical tables (including the three signed-edge partitions), and reports
+per-table minimum leaf and overflow-page counts. UTF-8 byte lengths are used
+for node intentions and text constants. It also reports the cycle workspace
+size and detects when the calculated minimum necessarily exceeds one routing
+page or bitmap. The command exits 1 when it reports issues and 2 on errors.
+
+These are necessary checks and lower bounds, not a proof that a catalog fits
+or can be migrated: page fragmentation, write-set limits, runtime failures,
+complete language semantics, crash safety and platform behavior are not
+validated. The report always sets `migration_supported` to false. It does
+not write a native-format database or modify SQLite. SQLite remains
+authoritative until real migration, validation and explicit approval.
+
 ## Experimental shared-tree file growth
 
 Source library 52 operation 1 validates the current directory-backed shared
