@@ -63,6 +63,19 @@ def _validate_batch_document(document, *, max_operations=None):
         raise ValueError("Semantic validation requires an executable or library profile")
     expanded = []
     for operation in operations:
+        if isinstance(operation, dict) and operation.get("op") == "unary":
+            _fields(operation, ("op", "as", "operator", "value"), ("intention",))
+            operator = operation["operator"]
+            if not isinstance(operator, str) or operator not in ("negate", "absolute"):
+                raise ValueError("Unsupported unary operator")
+            call = {
+                "op": "call", "as": operation["as"], "function": BUILTINS[f"{operator}_int64"],
+                "arguments": [{"definition": BUILTINS[f"{operator}_value_argument"], "value": operation["value"]}],
+            }
+            if "intention" in operation:
+                call["intention"] = operation["intention"]
+            expanded.append(call)
+            continue
         if not isinstance(operation, dict) or operation.get("op") != "binary":
             expanded.append(operation)
             continue

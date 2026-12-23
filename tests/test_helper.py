@@ -801,6 +801,59 @@ class HelperTests(unittest.TestCase):
                 self.assertEqual(export_json(binary_path), export_json(call_path))
         self.assertEqual(export_json(self.path), before)
 
+    def test_unary_builder_matches_explicit_calls_and_rejects_bad_batches(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            for operator in ("negate", "absolute"):
+                for name, kind in ((f"{operator}_int64", K.BUILTIN_FUNCTION),
+                                   (f"{operator}_value_argument", K.ARGUMENT_DEFINITION)):
+                    connection.execute("INSERT OR IGNORE INTO raw_nodes (id, kind) VALUES (?, ?)",
+                                       (BUILTINS[name], int(kind)))
+        before = export_json(self.path)
+        for operator in ("negate", "absolute"):
+            unary = {"op": "unary", "as": "result", "operator": operator,
+                     "value": "operand", "intention": "Checked unary operation."}
+            call = {"op": "call", "as": "result", "function": BUILTINS[f"{operator}_int64"],
+                    "arguments": [{"definition": BUILTINS[f"{operator}_value_argument"], "value": "operand"}],
+                    "intention": "Checked unary operation."}
+            tail = [{"op": "node", "as": "operand", "kind": int(K.INTEGER_CONSTANT), "value": -3}]
+            with self.subTest(operator=operator):
+                unary_path, call_path = (self.root / f"{operator}-{suffix}.sqlite"
+                                         for suffix in ("unary", "call"))
+                shutil.copyfile(self.path, unary_path)
+                shutil.copyfile(self.path, call_path)
+                self.assertEqual(apply_batch(unary_path, self.batch([unary, *tail])),
+                                 apply_batch(call_path, self.batch([call, *tail])))
+                self.assertEqual(export_json(unary_path), export_json(call_path))
+        for invalid in ("unknown", 1, []):
+            operation = {"op": "unary", "as": "result", "operator": invalid, "value": 1}
+            with self.subTest(operator=invalid), self.assertRaisesRegex(ValueError, "unary operator"):
+                apply_batch(self.path, self.batch([operation]))
+        with self.assertRaisesRegex(ValueError, "Unknown node alias"):
+            apply_batch(self.path, self.batch([
+                {"op": "unary", "as": "result", "operator": "negate", "value": "missing"}]))
+        self.assertEqual(export_json(self.path), before)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_unary_builder_compiles_checked_arithmetic(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                               (BUILTINS["negate_int64"], int(K.BUILTIN_FUNCTION)))
+            node = BUILTINS["negate_value_argument"]
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                               (node, int(K.ARGUMENT_DEFINITION)))
+            connection.execute("INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, 2, 0)",
+                               (node, BUILTINS["int64_type"]))
+        operations = [
+            {"op": "remove_edge", "id": self.right_edge()},
+            {"op": "edge", "source": self.base + 17, "target": "negative", "kind": 1, "position": 1},
+            {"op": "unary", "as": "negative", "operator": "negate", "value": "operand"},
+            {"op": "node", "as": "operand", "kind": int(K.INTEGER_CONSTANT), "value": 22},
+        ]
+        apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        _, executable = build(self.path, "unary-builder", cc=CC, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "-2\n")
+
     @unittest.skipUnless(CC, "C compiler required")
     def test_binary_builder_preserves_noncommutative_operand_order(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:

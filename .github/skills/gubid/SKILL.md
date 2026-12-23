@@ -47,6 +47,8 @@ not approved decisions.
   and IDs and commit feasibility are not guaranteed.
   Graph apply and preview accept an optional top-level operation limit; it
   does not bound parsed input, nested arguments, generated records or memory.
+  Graph batches can build checked unary `negate` and `absolute` calls using
+  existing built-in function and argument-definition nodes.
   `native-edit-preview` stages and validates structured native edits without
   publishing them. It requires current capacity; recovery can still write.
   The Python `apply_native_graph_batch_with_growth` retries free-page

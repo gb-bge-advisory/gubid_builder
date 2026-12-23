@@ -231,7 +231,7 @@ For byte constants, `value` is an even-length hexadecimal string.
 Node references may use numeric IDs or aliases, even before their creating
 operation. Aliases are temporary batch references, not program identifiers.
 Nodes from `node`, `function`, `call`, `if`, `while`, `cleanup`, `local`, `local_ref`,
-`argument_ref`, `assign`, `binary`, `exception_type`, `throw` and `try` are created before other operations, which then
+`argument_ref`, `assign`, `binary`, `unary`, `exception_type`, `throw` and `try` are created before other operations, which then
 execute in order.
 The response contains the allocated node and edge IDs.
 `{"op":"remove_edge","id":ID}` accepts any existing signed-int64 edge ID,
@@ -342,6 +342,12 @@ and `equal`. Operands accept forward node aliases and `intention` is optional.
 The relevant built-in function and argument-definition nodes must already exist
 or be created in the batch; this builder neither creates them nor changes their
 semantics. Request compiler-subset checking to validate types and language version.
+
+`{"op":"unary", "as":"negative", "operator":"negate", "value":"operand"}`
+similarly builds a checked built-in call for `negate` or `absolute`. It accepts
+forward operand aliases and optional `intention`; the corresponding built-in
+function and argument-definition nodes must already exist or be created in the
+batch. Use compiler-subset checking to validate types and language version.
 
 The `local` operation constructs a typed initialized variable, its declaration
 and a variable-value reference, and attaches the declaration to a block:
