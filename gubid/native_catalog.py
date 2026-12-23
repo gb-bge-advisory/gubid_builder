@@ -1070,13 +1070,24 @@ def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capa
 
 
 def apply_structured_native_catalog_edits(runtime, edits, cache, journal, transaction, capacity,
-                                          node_count, *, directory_path, database_name,
-                                          temporary_name, journal_name, max_record_bytes=None):
-    """Encode structured row puts and logical-key deletes, then validate and journal them."""
+                                          node_count=None, *, directory_path, database_name,
+                                          temporary_name, journal_name, max_record_bytes=None,
+                                          max_edits=None):
+    """Encode structured row puts and logical-key deletes, then validate and journal them.
+
+    Without node_count, materialize the edits, validate the original graph and
+    derive the exact final node count before staging. The caller must keep
+    the locked view stable throughout both passes.
+    """
     from .migration import encode_catalog_key, encode_catalog_row
 
+    if max_edits is not None and (type(max_edits) is not int or max_edits < 0):
+        raise ValueError("Maximum edits must be a nonnegative integer")
+
     def physical_edits():
-        for edit in edits:
+        for index, edit in enumerate(edits):
+            if max_edits is not None and index >= max_edits:
+                raise ValueError("Native catalog edit count exceeds limit")
             if not isinstance(edit, dict) or edit.get("op") not in ("put", "delete"):
                 raise ValueError("Invalid structured native catalog edit")
             if edit["op"] == "put" and set(edit) == {"op", "table", "row"}:
@@ -1088,11 +1099,64 @@ def apply_structured_native_catalog_edits(runtime, edits, cache, journal, transa
             else:
                 raise ValueError("Invalid structured native catalog edit fields")
 
+    records = physical_edits()
+    if node_count is None:
+        records = list(records)
+        targets = {record["key"] for record in records if record["table"] == 2}
+        node_count, found = _count_native_catalog_nodes(runtime, cache, capacity, targets)
+        for record in records:
+            if record["table"] != 2:
+                continue
+            key = record["key"]
+            if record["op"] == "put" and key not in found:
+                found.add(key)
+                node_count += 1
+            elif record["op"] == "delete" and key in found:
+                found.remove(key)
+                node_count -= 1
     return apply_native_catalog_edits(
-        runtime, physical_edits(), cache, journal, transaction, capacity, node_count,
+        runtime, records, cache, journal, transaction, capacity, node_count,
         directory_path=directory_path, database_name=database_name,
         temporary_name=temporary_name, journal_name=journal_name, max_record_bytes=max_record_bytes,
     )
+
+
+def _count_native_catalog_nodes(call, cache, capacity, targets):
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    found = set()
+    with NativeCatalogWorkspace(call, cache, 0) as work, ExitStack() as stack:
+        write_set = _invoke(call, 18, 1, cache, capacity)
+        stack.callback(_invoke, call, 18, 2, write_set)
+        common = (write_set, work.directory, work.roots)
+        buffers = (work.root, work.leaf, work.overflow, work.ownership, work.bitmap)
+        count, key = 0, 0
+        while True:
+            next_key = _invoke(call, 45, 9, *common, 2, key, *buffers)
+            if next_key == 0:
+                break
+            if not key < next_key < 2**63:
+                raise ValueError("Invalid native catalog key order")
+            key = next_key
+            if key in targets:
+                found.add(key)
+            count += 1
+            if count > (2**63 - 1) // 17:
+                raise ValueError("Node count must fit the native cycle workspace")
+    with NativeCatalogWorkspace(call, cache, count) as work, ExitStack() as stack:
+        write_set = _invoke(call, 18, 1, cache, capacity)
+        stack.callback(_invoke, call, 18, 2, write_set)
+        records = _invoke(call, 49, 1, write_set, work.directory, work.roots, work.root,
+                          work.leaf, work.overflow, work.ownership, work.bitmap, work.cycle_workspace)
+        if records < 0:
+            raise ValueError("Invalid native catalog record count")
+    return count, found
+
+
+def count_native_catalog_nodes(call, cache, capacity):
+    """Count nodes and validate a stable, exclusively locked native catalog."""
+    count, _ = _count_native_catalog_nodes(call, cache, capacity, set())
+    return count
 
 
 def _read_catalog_buffer(call, buffer, size, read_buffer):

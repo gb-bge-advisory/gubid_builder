@@ -826,10 +826,20 @@ database transaction. The snapshot encoder uses the same row encoder.
 `{"op":"put","table":...,"row":...}` and logical-key deletes
 `{"op":"delete","table":...,"key":...}` using interchange table names.
 It maps signed edge IDs through `encode_catalog_key`, encodes individual
-rows and delegates to the same private validated journal commit. Caller
-ownership, exact final node count, failure recovery and capacity limits are
-unchanged. This remains a provisional numeric-ID interface, not full
-language-semantic validation.
+rows and delegates to the same private validated journal commit. An exact
+final node count can be supplied; otherwise it materializes the edit stream,
+validates the original graph and derives the final count from ordered node
+puts and deletes before staging. `max_edits` can bound that materialization.
+The view must stay locked and unchanged across all passes. Explicit counts
+permit callers to construct a valid final graph from an initially invalid
+view, while automatic counts require a valid original graph. Caller ownership,
+failure recovery and capacity limits are unchanged. This remains a
+provisional numeric-ID interface, not full language-semantic validation.
+
+`count_native_catalog_nodes(call, cache, capacity)` counts nodes in a stable
+locked view and validates the graph with a correctly sized workspace. It
+performs multiple expensive passes and does not establish language semantics
+or durability.
 
 `get_native_catalog_row(call, cache, capacity, node_count, table, key)`
 validates a stable locked nine-table view, maps the logical key, reads and

@@ -13,7 +13,7 @@ from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
     NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
-    apply_native_catalog_edits, apply_structured_native_catalog_edits, create_native_catalog,
+    apply_native_catalog_edits, apply_structured_native_catalog_edits, count_native_catalog_nodes, create_native_catalog,
     export_native_catalog_sqlite, get_native_catalog_row, grow_native_catalog, import_catalog_snapshot,
     import_snapshot_to_new_native, iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
     native_incoming_edges, native_outgoing_edges, plan_native_migration,
@@ -322,6 +322,7 @@ class SignedEdgesTests(unittest.TestCase):
             runtime, str(self.root / "planned-published"), 1, 126, directory_path=str(self.root),
             database_name="planned-published", journal_name="planned-published-journal",
         ) as planned_view:
+            self.assertEqual(count_native_catalog_nodes(runtime, planned_view.cache, 16), 3)
             restored = self.root / "planned-restored.sqlite"
             export_native_catalog_sqlite(runtime, planned_view.cache, 16, restored)
             self.assertEqual(export_json(restored), original_json)
@@ -331,29 +332,32 @@ class SignedEdgesTests(unittest.TestCase):
                 {"op": "delete", "table": "edges", "key": 0},
                 {"op": "put", "table": "edges",
                  "row": {"id": 0, "source_id": 0, "target_id": 3, "kind": 1, "position": MIN_ID}},
+                {"op": "put", "table": "raw_nodes",
+                 "row": {"id": 4, "kind": MIN_ID, "intention": "new", "activated": 1}},
                 {"op": "delete", "table": "raw_nodes", "key": 9999},
             ]
             with NativeCatalogJournal(runtime, str(self.root / "planned-edit-temp")) as journal:
                 result = apply_structured_native_catalog_edits(
-                    runtime, edits, planned_view.cache, journal.handle, 5700, 16, 3,
+                    runtime, edits, planned_view.cache, journal.handle, 5700, 16,
                     directory_path=str(self.root), database_name="planned-published",
                     temporary_name="planned-edit-temp", journal_name="planned-edit-journal",
                 )
-            self.assertEqual((result["puts"], result["deleted"], result["missing"]), (2, 1, 1))
+            self.assertEqual((result["puts"], result["deleted"], result["missing"]), (3, 1, 1))
             self.assertGreater(result["staged_pages"], 0)
         with RecoveredNativeCatalog(
             runtime, str(self.root / "planned-published"), 1, 126, directory_path=str(self.root),
             database_name="planned-published", journal_name="planned-edit-journal",
         ) as edited:
-            self.assertEqual(get_native_catalog_row(runtime, edited.cache, 16, 3, "raw_nodes", 3),
+            self.assertEqual(count_native_catalog_nodes(runtime, edited.cache, 16), 4)
+            self.assertEqual(get_native_catalog_row(runtime, edited.cache, 16, 4, "raw_nodes", 3),
                              {"id": 3, "kind": MIN_ID, "intention": "updated", "activated": 1})
             for edge in (MIN_ID, -1, 0, 1, 2**63 - 1):
-                self.assertEqual(get_native_catalog_row(runtime, edited.cache, 16, 3, "edges", edge),
+                self.assertEqual(get_native_catalog_row(runtime, edited.cache, 16, 4, "edges", edge),
                                  {"id": edge, "source_id": 0, "target_id": 3,
                                   "kind": 1, "position": MIN_ID})
-            self.assertIsNone(get_native_catalog_row(runtime, edited.cache, 16, 3, "edges", -100))
+            self.assertIsNone(get_native_catalog_row(runtime, edited.cache, 16, 4, "edges", -100))
             scan = lambda **bounds: iter_native_catalog_rows(
-                runtime, edited.cache, 16, 3, "edges", **bounds)
+                runtime, edited.cache, 16, 4, "edges", **bounds)
             self.assertEqual([row["id"] for row in scan()], [MIN_ID, -1, 0, 1, 2**63 - 1])
             self.assertEqual([row["id"] for row in scan(lower=-1, upper=2**63 - 1)], [-1, 0, 1])
             self.assertEqual([row["id"] for row in scan(lower=MIN_ID, upper=-1)], [MIN_ID])
@@ -362,18 +366,18 @@ class SignedEdgesTests(unittest.TestCase):
             with closing(scan()) as rows:
                 self.assertEqual(next(rows)["id"], MIN_ID)
             self.assertEqual([row["id"] for row in iter_native_catalog_rows(
-                runtime, edited.cache, 16, 3, "raw_nodes", lower=2, upper=3)], [2])
+                runtime, edited.cache, 16, 4, "raw_nodes", lower=2, upper=3)], [2])
             self.assertEqual([row["id"] for row in native_outgoing_edges(
-                runtime, edited.cache, 16, 3, 0)], [MIN_ID, -1, 0, 1, 2**63 - 1])
+                runtime, edited.cache, 16, 4, 0)], [MIN_ID, -1, 0, 1, 2**63 - 1])
             self.assertEqual([row["id"] for row in native_incoming_edges(
-                runtime, edited.cache, 16, 3, 3)], [MIN_ID, -1, 0, 1, 2**63 - 1])
-            self.assertEqual(native_outgoing_edges(runtime, edited.cache, 16, 3, 0, kind=2), [])
+                runtime, edited.cache, 16, 4, 3)], [MIN_ID, -1, 0, 1, 2**63 - 1])
+            self.assertEqual(native_outgoing_edges(runtime, edited.cache, 16, 4, 0, kind=2), [])
             with self.assertRaisesRegex(ValueError, "exceeds limit"):
-                native_incoming_edges(runtime, edited.cache, 16, 3, 3, max_edges=4)
+                native_incoming_edges(runtime, edited.cache, 16, 4, 3, max_edges=4)
             with self.assertRaisesRegex(ValueError, "size limit"):
                 list(scan(max_record_bytes=55))
             with self.assertRaisesRegex(ValueError, "size limit"):
-                get_native_catalog_row(runtime, edited.cache, 16, 3, "raw_nodes", 3,
+                get_native_catalog_row(runtime, edited.cache, 16, 4, "raw_nodes", 3,
                                        max_record_bytes=0)
             restored = self.root / "edited-restored.sqlite"
             export_native_catalog_sqlite(runtime, edited.cache, 16, restored)
@@ -383,7 +387,7 @@ class SignedEdgesTests(unittest.TestCase):
             with NativeCatalogJournal(runtime, str(self.root / "planned-noop-temp")) as journal:
                 result = apply_native_catalog_edits(
                     runtime, [{"op": "delete", "table": 2, "key": 9999}],
-                    edited.cache, journal.handle, 5702, 16, 3, directory_path=str(self.root),
+                    edited.cache, journal.handle, 5702, 16, 4, directory_path=str(self.root),
                     database_name="planned-published", temporary_name="planned-noop-temp",
                     journal_name="planned-noop-journal",
                 )
@@ -392,7 +396,7 @@ class SignedEdgesTests(unittest.TestCase):
                 with self.assertRaises(NativeCatalogError):
                     apply_structured_native_catalog_edits(
                         runtime, [{"op": "delete", "table": "raw_nodes", "key": 3}],
-                        edited.cache, journal.handle, 5701, 16, 2, directory_path=str(self.root),
+                        edited.cache, journal.handle, 5701, 16, directory_path=str(self.root),
                         database_name="planned-published", temporary_name="planned-invalid-temp",
                         journal_name="planned-invalid-journal",
                     )

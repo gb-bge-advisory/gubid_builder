@@ -23,7 +23,7 @@ from gubid.native_catalog import (
     NativeCatalogCache, NativeCatalogCapacityError, NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime,
     NativeCatalogWorkspace, RecoveredNativeCatalog,
     apply_native_catalog_edits, apply_structured_native_catalog_edits, bootstrap_native_catalog,
-    create_native_catalog, export_native_catalog_sqlite, get_native_catalog_row, grow_native_catalog,
+    count_native_catalog_nodes, create_native_catalog, export_native_catalog_sqlite, get_native_catalog_row, grow_native_catalog,
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
     migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
     plan_native_migration, publish_verified_native_catalog, _grow_native_catalog,
@@ -123,6 +123,39 @@ class MigrationPreflightTests(unittest.TestCase):
                         {"op": "delete", "table": "edges", "key": 0, "extra": 1}):
                 with self.assertRaises(ValueError):
                     apply_structured_native_catalog_edits(None, [bad], 1, 2, 3, 4, 5, **paths)
+
+    def test_structured_edits_derive_node_count_from_ordered_operations(self):
+        edits = [
+            {"op": "delete", "table": "raw_nodes", "key": 3},
+            {"op": "put", "table": "raw_nodes",
+             "row": {"id": 3, "kind": 7, "intention": "", "activated": 1}},
+            {"op": "put", "table": "raw_nodes",
+             "row": {"id": 4, "kind": 7, "intention": "", "activated": 1}},
+            {"op": "delete", "table": "raw_nodes", "key": 5},
+            {"op": "delete", "table": "raw_nodes", "key": 5},
+            {"op": "delete", "table": "edges", "key": 0},
+        ]
+        paths = {"directory_path": "/tmp", "database_name": "database",
+                 "temporary_name": "temporary", "journal_name": "journal"}
+
+        def count(runtime, cache, capacity, targets):
+            self.assertEqual(targets, {3, 4, 5})
+            return 10, {3, 5}
+
+        def apply(runtime, physical, cache, journal, transaction, capacity, node_count, **kwargs):
+            self.assertEqual(node_count, 10)
+            self.assertEqual(len(list(physical)), len(edits))
+            return {"puts": 2}
+
+        with patch("gubid.native_catalog._count_native_catalog_nodes", side_effect=count), \
+             patch("gubid.native_catalog.apply_native_catalog_edits", side_effect=apply) as applied:
+            self.assertEqual(apply_structured_native_catalog_edits(
+                None, iter(edits), 1, 2, 3, 4, **paths), {"puts": 2})
+            with self.assertRaisesRegex(ValueError, "exceeds limit"):
+                apply_structured_native_catalog_edits(None, iter(edits), 1, 2, 3, 4, max_edits=5, **paths)
+            self.assertEqual(applied.call_count, 1)
+            with self.assertRaises(ValueError):
+                apply_structured_native_catalog_edits(None, [], 1, 2, 3, 4, max_edits=True, **paths)
 
     def test_native_commit_adapter_reports_journal_failures(self):
         class FailCommit:
@@ -1167,6 +1200,44 @@ class MigrationPreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "count changed"):
             list(scan())
         self.assertFalse(buffers)
+
+    def test_native_node_count_validates_view_and_releases_resources(self):
+        state = {"buffers": {}, "sets": set(), "repeat": False, "invalid": False}
+        handles = iter(range(10, 1000))
+
+        def call(library, operation, *args):
+            if (library, operation) == (11, 6):
+                return 0, 24
+            if (library, operation) == (18, 1):
+                state["sets"].add(9)
+                return 0, 9
+            if (library, operation) == (18, 2):
+                state["sets"].remove(args[0])
+                return 0, 0
+            if (library, operation) == (6, 10):
+                handle = next(handles)
+                state["buffers"][handle] = args[0]
+                return 0, handle
+            if (library, operation) == (6, 17):
+                del state["buffers"][args[0]]
+                return 0, 0
+            if (library, operation) == (45, 9):
+                previous = args[4]
+                if state["repeat"] and previous:
+                    return 0, previous
+                return 0, next((key for key in (2, 5, 10) if key > previous), 0)
+            if (library, operation) == (49, 1):
+                return (17, 0) if state["invalid"] else (0, 10)
+            raise AssertionError((library, operation))
+
+        self.assertEqual(count_native_catalog_nodes(call, 1, 4), 3)
+        for flag in ("repeat", "invalid"):
+            state[flag] = True
+            with self.subTest(flag=flag), self.assertRaises(ValueError):
+                count_native_catalog_nodes(call, 1, 4)
+            state[flag] = False
+            self.assertFalse(state["buffers"])
+            self.assertFalse(state["sets"])
 
     def test_native_row_lookup_validates_and_releases_resources(self):
         row = {"id": 3, "kind": 7, "intention": "updated", "activated": 1}

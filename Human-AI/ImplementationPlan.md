@@ -258,7 +258,8 @@
   `encode_catalog_row` and `decode_catalog_record` convert individual
   structured rows and provisional physical records.
   `apply_structured_native_catalog_edits` accepts logical rows and signed
-  edge IDs, then uses the same validated private commit.
+  edge IDs, can derive the final node count from a validated original view,
+  and uses the same validated private commit.
   `get_native_catalog_row` validates the graph and reads a logical key from
   an exclusively locked stable view, returning a structured row or absence.
   `iter_native_catalog_rows` scans logical key ranges, including signed edges
