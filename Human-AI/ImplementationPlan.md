@@ -390,6 +390,7 @@
   the caller's unchanged lock, avoiding repeated validation and scans across
   pages; persistent adjacency indexes remain unfinished.
   Optional retained node summaries allow node search in the same native view.
+  Node-only views can omit adjacency indexes but still scan and count edges.
   `edges-batch` and `native-edges-batch` serve multiple bounded page requests
   under one snapshot, with explicit request and aggregate page-size limits.
   Mixed graph-query batches combine node searches and edge pages in the same

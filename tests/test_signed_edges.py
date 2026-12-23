@@ -669,6 +669,17 @@ class SignedEdgesTests(unittest.TestCase):
                         NativeGraphReadSnapshot(runtime, view.cache, 32, 2, max_nodes=2, max_edges=2,
                                                 include_nodes=True, max_node_intention_bytes=3,
                                                 table_count=table_count)
+                    with NativeGraphReadSnapshot(runtime, view.cache, 32, 2, max_nodes=2, max_edges=2,
+                                                 include_nodes=True, include_edges=False,
+                                                 table_count=table_count) as graph_view:
+                        self.assertEqual(graph_view.nodes_page(max_results=1),
+                                         search_nodes(restored, max_results=1))
+                        with self.assertRaisesRegex(ValueError, "without edge indexes"):
+                            graph_view.edges_page(0, max_results=1)
+                    with self.assertRaisesRegex(ValueError, "edge count exceeds"):
+                        NativeGraphReadSnapshot(runtime, view.cache, 32, 2, max_nodes=2, max_edges=1,
+                                                include_nodes=True, include_edges=False,
+                                                table_count=table_count)
                     batch = self.root / f"{prefix}-edge-pages.json"
                     batch.write_text(json.dumps({"format": "gubid-edge-page-requests", "version": 1,
                                                  "requests": [
@@ -688,6 +699,26 @@ class SignedEdgesTests(unittest.TestCase):
                             "--capacity", "32", "--table-count", str(table_count),
                             "--max-nodes", "2", "--max-edges", "2",
                             "--max-requests", "2", "--max-total-results", "3",
+                            "--build-root", str(self.root), "--build-name", "unused",
+                        ]), 0)
+                    self.assertEqual(json.loads(native_output.getvalue())["pages"],
+                                     json.loads(sqlite_output.getvalue())["pages"])
+                    batch.write_text(json.dumps({"format": "gubid-graph-query-requests", "version": 1,
+                                                 "requests": [{"type": "nodes", "max_results": 1}]}),
+                                     encoding="utf-8")
+                    sqlite_output, native_output = io.StringIO(), io.StringIO()
+                    with redirect_stdout(sqlite_output):
+                        self.assertEqual(main(["graph-query-batch", str(restored), str(batch),
+                                               "--max-requests", "1", "--max-total-results", "1"]), 0)
+                    with redirect_stdout(native_output), \
+                         patch("gubid.__main__._build_native_runtime", return_value=runtime), \
+                         patch("gubid.native_catalog.RecoveredNativeCatalog", return_value=nullcontext(view)):
+                        self.assertEqual(main([
+                            "native-graph-query-batch", str(self.root / prefix), str(batch),
+                            "--identity", "123", "--journal", f"{prefix}-move-journal",
+                            "--capacity", "32", "--table-count", str(table_count),
+                            "--max-nodes", "2", "--max-edges", "2",
+                            "--max-requests", "1", "--max-total-results", "1",
                             "--build-root", str(self.root), "--build-name", "unused",
                         ]), 0)
                     self.assertEqual(json.loads(native_output.getvalue())["pages"],

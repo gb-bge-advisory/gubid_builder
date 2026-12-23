@@ -792,6 +792,8 @@ def main(argv=None):
                     if mixed:
                         snapshot_options["include_nodes"] = True
                         snapshot_options["max_node_intention_bytes"] = args.max_node_intention_bytes
+                        if not any(request["type"] == "edges" for request in requests):
+                            snapshot_options["include_edges"] = False
                     with NativeGraphReadSnapshot(runtime, recovered.cache, args.capacity, count,
                                                  **snapshot_options) as snapshot:
                         pages = execute(snapshot, requests)

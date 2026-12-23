@@ -541,6 +541,18 @@ class NativeBuildTests(unittest.TestCase):
             pages = json.loads(output.getvalue())["pages"]
             self.assertEqual((pages[0]["next_lower"], pages[1]["edges"]), (4, [{"id": -1}]))
             self.assertFalse(errors.getvalue())
+            batch.write_text(json.dumps({**document, "requests": [document["requests"][0]]}), encoding="utf-8")
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                 patch("gubid.__main__._build_native_runtime", return_value=1), \
+                 patch("gubid.native_catalog._require_posix_publication"), \
+                 patch("gubid.native_catalog.RecoveredNativeCatalog",
+                       return_value=nullcontext(SimpleNamespace(cache=2))), \
+                 patch("gubid.native_catalog._scan_native_node_count", return_value=(7, {})), \
+                 patch("gubid.native_catalog.NativeGraphReadSnapshot",
+                       return_value=nullcontext(snapshot)) as graph:
+                self.assertEqual(main(["native-graph-query-batch", path, str(batch), *options]), 0)
+            self.assertFalse(graph.call_args.kwargs["include_edges"])
+            batch.write_text(json.dumps(document), encoding="utf-8")
             with redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()), \
                  patch("gubid.__main__._build_native_runtime", return_value=1), \
                  patch("gubid.native_catalog._require_posix_publication"), \

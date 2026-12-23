@@ -168,7 +168,9 @@ the catalog locked and unchanged while relying on the view. This is not a
 persistent adjacency index or a direct-native compiler; see
 `DatabaseArchitecture.md` for memory, validation and platform limits.
 Pass `include_nodes=True` to retain node summaries and use `nodes_page` in
-the same snapshot; this increases memory use. `max_node_intention_bytes`
+the same snapshot; this increases memory use. With `include_edges=False`,
+node-only snapshots do not retain adjacency indexes; `edges_page` is unavailable.
+The edge scan and its `max_edges` limit still apply. `max_node_intention_bytes`
 optionally limits the total UTF-8 length of retained intentions, not memory
 or decoding. Its `max_scanned_nodes` limits
 node summaries consumed during the in-memory search, including nonmatches.
@@ -210,8 +212,9 @@ native options as the edge-only commands. For example:
 Node requests accept `lower`, `upper`, `kind`, `activated`, `intention`,
 `max_results` and optional `max_scanned_nodes` as in `nodes-search`; edge requests use the edge-page fields
 above. Results preserve request order and include the normalized request and
-its page, with `next_lower` or `next_cursor`. Native mixed batches retain node
-summaries in memory as well as adjacency indexes; `--max-node-intention-bytes`
+its page, with `next_lower` or `next_cursor`. Native batches retain node
+summaries and, when an edge page is requested, adjacency indexes; node-only
+batches still scan and limit edges. `--max-node-intention-bytes`
 optionally bounds their aggregate UTF-8 intention lengths. Counts do not bound input,
 output, per-record bytes, validation, total memory or execution time.
 The edge scan budget bounds records consumed from a snapshot page, not SQLite

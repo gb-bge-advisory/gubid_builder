@@ -2233,7 +2233,8 @@ class NativeGraphReadSnapshot:
     """Bounded in-memory adjacency view of a caller-locked, unchanged catalog."""
 
     def __init__(self, call, cache, capacity, node_count, *, max_nodes, max_edges,
-                 include_nodes=False, max_node_intention_bytes=None, max_record_bytes=None, table_count=9):
+                 include_nodes=False, include_edges=True, max_node_intention_bytes=None,
+                 max_record_bytes=None, table_count=9):
         from .edge_page import edge_page_key
         from .migration import encode_catalog_key
 
@@ -2241,6 +2242,8 @@ class NativeGraphReadSnapshot:
         _limit(max_record_bytes)
         if type(include_nodes) is not bool:
             raise ValueError("Include nodes must be a boolean")
+        if type(include_edges) is not bool:
+            raise ValueError("Include edges must be a boolean")
         _validate_node_intention_limit(max_node_intention_bytes)
         if max_node_intention_bytes is not None and not include_nodes:
             raise ValueError("Node intention byte limit requires node summaries")
@@ -2254,7 +2257,8 @@ class NativeGraphReadSnapshot:
             raise ValueError("Node count must fit the native cycle workspace")
         if node_count > max_nodes:
             raise ValueError("Native graph snapshot node count exceeds limit")
-        nodes, node_rows, outgoing, incoming = set(), {} if include_nodes else None, {}, {}
+        nodes, node_rows = set(), {} if include_nodes else None
+        outgoing, incoming = ({}, {}) if include_edges else (None, None)
         intention_bytes = 0
         with _validated_native_read(call, cache, capacity, node_count, **options) as (common, buffers):
             physical, _ = encode_catalog_key("raw_nodes", 1, **options)
@@ -2280,11 +2284,13 @@ class NativeGraphReadSnapshot:
                 "Native graph snapshot edge count exceeds limit")
             with closing(records):
                 for row in records:
-                    outgoing.setdefault(row["source_id"], []).append((edge_page_key(row, False), row))
-                    incoming.setdefault(row["target_id"], []).append((edge_page_key(row, True), row))
-        for groups in (outgoing, incoming):
-            for edges in groups.values():
-                edges.sort(key=lambda item: item[0])
+                    if include_edges:
+                        outgoing.setdefault(row["source_id"], []).append((edge_page_key(row, False), row))
+                        incoming.setdefault(row["target_id"], []).append((edge_page_key(row, True), row))
+        if include_edges:
+            for groups in (outgoing, incoming):
+                for edges in groups.values():
+                    edges.sort(key=lambda item: item[0])
         self._nodes, self._outgoing, self._incoming = nodes, outgoing, incoming
         self._node_rows = node_rows
         self._node_ids = sorted(nodes) if include_nodes else None
@@ -2326,6 +2332,8 @@ class NativeGraphReadSnapshot:
 
         if self._nodes is None:
             raise RuntimeError("Native graph read snapshot is closed")
+        if self._outgoing is None:
+            raise ValueError("Native graph read snapshot was created without edge indexes")
         cursor = validate_edge_page(node_id, incoming, kind, max_results, cursor)
         validate_edge_scan_limit(max_scanned_edges)
         if node_id and node_id not in self._nodes:

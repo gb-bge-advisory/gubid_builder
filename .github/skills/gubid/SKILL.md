@@ -47,6 +47,8 @@ not approved decisions.
   searches in the same view; `max_node_intention_bytes` optionally limits their
   aggregate UTF-8 intention lengths, not total memory or decoding. The optional search budget counts consumed
   summaries, not validation or construction memory.
+  `include_edges=False` omits adjacency indexes for node-only native snapshots;
+  edge requests then fail, but the edge scan and `max_edges` limit still apply.
   `edges-batch` and `native-edges-batch` serve multiple page requests in one
   snapshot with required request and total-page-size limits. Native also
   requires node and edge count limits; these limits do not bound input/output
@@ -55,7 +57,8 @@ not approved decisions.
   SQLite `edges --page` also accepts `--max-scanned-edges`.
   `graph-query-batch` and `native-graph-query-batch` also mix node searches and
   edge pages in one snapshot; native retains node summaries and supports
-  `--max-node-intention-bytes`. Node requests
+  `--max-node-intention-bytes`. Native node-only batches omit adjacency indexes
+  but still scan edges and enforce `--max-edges`. Node requests
   may set `max_scanned_nodes` to limit consumed in-range matches and nonmatches.
   `native-nodes-inspect` batches those views in order under one lock and one
   validation and edge scan, with optional per-node edge and total request limits.

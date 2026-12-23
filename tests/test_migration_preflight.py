@@ -2851,6 +2851,17 @@ class MigrationPreflightTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "edge count exceeds"):
                 NativeGraphReadSnapshot(None, 1, 4, 3, max_nodes=3, max_edges=4)
             self.assertEqual((state["views"], state["closed"][-2:]), (0, ["raw_nodes", "edges"]))
+            with NativeGraphReadSnapshot(None, 1, 4, 3, max_nodes=3, max_edges=5,
+                                         include_nodes=True, include_edges=False) as snapshot:
+                self.assertEqual([row["id"] for row in snapshot.nodes_page(max_results=3)[0]], [1, 2, 3])
+                with self.assertRaisesRegex(ValueError, "without edge indexes"):
+                    snapshot.edges_page(1, max_results=1)
+                self.assertIsNone(snapshot._outgoing)
+                self.assertIsNone(snapshot._incoming)
+            self.assertEqual((state["views"], state["closed"][-2:]), (0, ["raw_nodes", "edges"]))
+            with self.assertRaisesRegex(ValueError, "edge count exceeds"):
+                NativeGraphReadSnapshot(None, 1, 4, 3, max_nodes=3, max_edges=4,
+                                        include_nodes=True, include_edges=False)
             nodes[0]["intention"] = "é"
             with NativeGraphReadSnapshot(None, 1, 4, 3, max_nodes=3, max_edges=5,
                                          include_nodes=True, max_node_intention_bytes=11) as snapshot:
@@ -2866,6 +2877,7 @@ class MigrationPreflightTests(unittest.TestCase):
                 self.assertEqual(len(snapshot.nodes_page(max_results=3)[0]), 3)
             for options in ({"max_nodes": None, "max_edges": 5}, {"max_nodes": 3, "max_edges": True},
                             {"max_nodes": 3, "max_edges": 5, "include_nodes": 1},
+                            {"max_nodes": 3, "max_edges": 5, "include_edges": 1},
                             {"max_nodes": 3, "max_edges": 5, "max_node_intention_bytes": 1},
                             {"max_nodes": 3, "max_edges": 5, "include_nodes": True,
                              "max_node_intention_bytes": True},
