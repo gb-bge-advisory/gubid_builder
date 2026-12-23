@@ -2145,6 +2145,45 @@ journal atomicity, and does not change existing catalog behavior. Operation 2
 is a fixed-size validation primitive, not a commit or allocator: pending
 growth/shrink and appended images are outside its view and scope.
 
+## Experimental multi-bitmap staging
+
+Source library 64 stages fixed-size allocation edits using an active library 18
+write set and the complete library 61 range sequence. Import with `gubid
+stdlib-source DB 64` and build explicitly with the transitive manifests for
+libraries 9, 18, 25, 26, 60, 61 and 62. It returns int64 values:
+
+| ID | Parameters | Result |
+| --- | --- | --- |
+| 1 | write set, sequence, descriptor scratch, vector, verify scratch, page ID, input image, bitmap scratch, target scratch, index batch, image batch | claimed page ID |
+| 2 | write set, sequence, descriptor scratch, vector, verify scratch, input image, bitmap scratch, target scratch, index batch, image batch | lowest claimed free page ID, or zero when full |
+| 3 | write set, sequence, descriptor scratch, vector, verify scratch, page ID, bitmap scratch, target scratch, index batch, image batch | number of newly staged pages (0 or 1) |
+
+Descriptor scratch is 32 bytes; all page and image buffers are exactly 4096
+bytes. Claim operations require a 16-byte index batch and an 8192-byte image
+batch; release requires 8 and 4096 bytes respectively. Every byte-buffer
+handle, including the borrowed cache and write set, must be distinct; vector
+handles use a separate registry. Keep handles, sequence and write set stable,
+and use a correctly refreshed cache for the same exclusively locked, unchanged
+file. No concurrent cache or workspace changes are permitted.
+
+Every call first verifies complete staged-or-original bitmap coverage and
+bitmap-page allocation through library 62. Explicit claims and releases also
+reject every bitmap page, including cross-range owners, and require the target
+to have no staged image. Find-claim fails rather than skipping the lowest free
+page if it has a staged image. A claim atomically stages its bitmap and page
+image together; a release stages only the bitmap. On error, the file, sequence,
+input image and write set are unchanged; scratch buffers, vector and cache
+state may change.
+
+The caller must prove claimed pages are genuinely free and unreserved, and
+released pages have no live or staged references and are not reserved; this
+library protects bitmap pages but does not validate other page ownership.
+Callers must coordinate reference changes and commit the complete consistent
+write set. It supports neither file growth/shrink, persistent range directories,
+general transaction validation nor commit and does not change existing catalog
+behavior. Each call revalidates the range sequence and bitmaps; find-claim may
+scan all ranges. It is not performance-qualified.
+
 ## Experimental overflow pages
 
 Source library 20 uses library 9 and bundle 7 positioned buffers. Import with
