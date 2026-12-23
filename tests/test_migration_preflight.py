@@ -16,7 +16,7 @@ from gubid.catalog_interchange import (
     catalog_records_json, decode_byte_constant_record, decode_catalog_record, write_catalog_sqlite,
 )
 from gubid.compiler import compile_executable, compile_library
-from gubid.database import initialize
+from gubid.database import GraphReadSnapshot, initialize
 from gubid.example import create_example, create_library_example
 from gubid.helper import _apply_batch_connection, inspect_function
 from gubid.intention import describe_node
@@ -2855,6 +2855,57 @@ class MigrationPreflightTests(unittest.TestCase):
                             {"max_nodes": 3, "max_edges": 5, "include_nodes": 1}):
                 with self.assertRaises(ValueError):
                     NativeGraphReadSnapshot(None, 1, 4, 3, **options)
+
+    def test_native_snapshot_pages_match_sqlite_on_signed_tied_graph(self):
+        rng = random.Random(773)
+        nodes = [{"id": node, "kind": node % 3, "intention": ("é" if node % 2 else "beta"),
+                  "activated": node % 2} for node in range(1, 10)]
+        ids = [-(2**63), -1, 0, 1, 2**63 - 1, *range(-12, -1), *range(2, 15)]
+        edges = [{"id": edge, "source_id": rng.randrange(10), "target_id": rng.randrange(1, 10),
+                  "kind": rng.randrange(1, 3), "position": rng.choice([-(2**63), -1, 0, 0, 1, 2**63 - 1])}
+                 for edge in ids]
+        for edge in edges:
+            if edge["source_id"] == 0:
+                edge["kind"] = 1
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.executemany("INSERT INTO raw_nodes (id, kind, intention, activated) VALUES (:id, :kind, :intention, :activated)", nodes)
+            conn.executemany("INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (:id, :source_id, :target_id, :kind, :position)", edges)
+        rng.shuffle(nodes)
+        rng.shuffle(edges)
+
+        @contextmanager
+        def view(*args, **kwargs):
+            yield (), ()
+
+        def scan(call, common, buffers, table, *args, **kwargs):
+            yield from nodes if table == "raw_nodes" else edges
+
+        with patch("gubid.native_catalog._validated_native_read", side_effect=view), \
+             patch("gubid.native_catalog._iter_validated_native_rows", side_effect=scan), \
+             GraphReadSnapshot(self.path) as sqlite_view, \
+             NativeGraphReadSnapshot(None, 1, 4, len(nodes), max_nodes=len(nodes),
+                                     max_edges=len(edges), include_nodes=True) as native_view:
+            for incoming in (False, True):
+                for node_id in range(1 if incoming else 0, 10):
+                    for kind in (None, 1, 2):
+                        cursor = None
+                        while True:
+                            options = {"incoming": incoming, "kind": kind, "max_results": 2, "cursor": cursor}
+                            expected = sqlite_view.edges_page(node_id, **options)
+                            self.assertEqual(native_view.edges_page(node_id, **options), expected)
+                            cursor = expected[1]
+                            if cursor is None:
+                                break
+            for options in ({"kind": 1}, {"activated": 1}, {"intention": "é"}, {"lower": 3, "upper": 8},
+                            {"kind": 2, "intention": "beta"}, {"lower": 8, "upper": 3}):
+                lower = options.get("lower")
+                while True:
+                    query = {**options, "lower": lower, "max_results": 2}
+                    expected = sqlite_view.nodes_page(**query)
+                    self.assertEqual(native_view.nodes_page(**query), expected)
+                    lower = expected[1]
+                    if lower is None:
+                        break
 
     def test_native_edits_are_atomic_and_handle_signed_edge_keys(self):
         state = {"buffers": {}, "sets": set(), "staged": 0, "calls": [], "failure": None,
