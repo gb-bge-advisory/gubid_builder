@@ -385,3 +385,44 @@ def commit_rooted_bitmap_directory(runtime, write_set, journal, transaction, *,
             max_directory_pages=max_directory_pages, max_ranges=max_ranges,
             max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
             max_staged_pages=max_staged_pages)
+
+
+def replace_rooted_bitmap_directory(runtime, write_set, descriptors, page_ids, *, other_pages=(),
+                                    max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                    max_write_set_bytes, ranges_per_page=126):
+    """Stage a replacement chain, head update and old-page release atomically.
+
+    The descriptor sequence must match the current directory and new page IDs
+    must be free. The caller must validate table requirements and graph
+    references and ensure no other references to the retired chain exist.
+    """
+    _, page_ids = _stage_inputs(descriptors, page_ids, max_directory_pages,
+                                max_ranges, ranges_per_page)
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    _invoke(runtime, 18, 3, write_set)
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    with ExitStack() as resources:
+        private = _invoke(runtime, 6, 10, size)
+        resources.callback(_invoke, runtime, 6, 17, private)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        with _rooted_view(runtime, private) as (_, old_head, _):
+            old_descriptors, _ = read_bitmap_directory(
+                runtime, private, old_head, max_pages=max_directory_pages, max_ranges=max_ranges)
+        if old_descriptors != descriptors:
+            raise ValueError("Replacement bitmap descriptors differ from the existing directory")
+        claim_and_stage_bitmap_directory(
+            runtime, private, descriptors, page_ids, max_pages=max_directory_pages,
+            max_ranges=max_ranges, max_write_set_bytes=max_write_set_bytes,
+            ranges_per_page=ranges_per_page)
+        stage_bitmap_directory_head(runtime, private, page_ids[0])
+        release_bitmap_directory(
+            runtime, private, old_head, max_pages=max_directory_pages,
+            max_ranges=max_ranges, max_write_set_bytes=max_write_set_bytes)
+        validate_rooted_bitmap_directory(
+            runtime, private, other_pages=other_pages, max_directory_pages=max_directory_pages,
+            max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return len(page_ids)

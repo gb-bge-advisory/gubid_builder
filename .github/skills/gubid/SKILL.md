@@ -627,6 +627,10 @@ bitmap-directory head. It is not compatible with existing `GUBIDD01` catalogs
 and does not itself follow or validate the chain.
 Rooted validation and commit helpers derive roots and head from staged page 1;
 callers must still validate required tables, graph semantics and reservations.
+`replace_rooted_bitmap_directory` stages a new chain, head update and old
+chain release on a private write-set copy and validates final ownership. It
+requires unchanged bitmap descriptors and does not commit or validate graph
+semantics or other references to the old chain.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full

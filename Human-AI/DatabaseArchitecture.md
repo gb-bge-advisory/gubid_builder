@@ -2282,6 +2282,17 @@ and uncertain-outcome rules. Loading each root currently revalidates the
 root page; this is not performance-qualified. These helpers do not migrate or
 integrate the existing catalog.
 
+`replace_rooted_bitmap_directory` claims a caller-selected new chain, stages
+the root-page head update, retires the old chain and validates the resulting
+rooted ownership on a private write-set copy. It requires the descriptor
+sequence to be unchanged and imposes explicit workspace limits. Only after
+all checks succeed is the original set replaced; a pre-replacement failure
+leaves it unchanged, although cache state may change. Discard the set after
+an unexpected failure during replacement. The caller must ensure there are
+no other references to the retired chain and validate table requirements and
+graph semantics before journal commit. This does not resize or migrate a
+catalog; repeated traversal and private copies are not performance-qualified.
+
 Source library 69 encodes a provisional, checksummed page of bitmap range
 descriptors. Import with `gubid stdlib-source DB 69` and provide library 61
 and its transitive dependencies when building. The 4096-byte page contains

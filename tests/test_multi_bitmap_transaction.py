@@ -8,7 +8,8 @@ import unittest
 from gubid.build import build_library
 from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, claim_and_stage_bitmap_directory,
                                            commit_bitmap_directory, commit_rooted_bitmap_directory,
-                                           read_bitmap_directory, release_bitmap_directory, stage_bitmap_directory,
+                                           read_bitmap_directory, release_bitmap_directory,
+                                           replace_rooted_bitmap_directory, stage_bitmap_directory,
                                            stage_bitmap_directory_head, validate_bitmap_directory,
                                            validate_rooted_bitmap_directory)
 from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
@@ -390,19 +391,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.write(args[6], recovered)
         self.assertEqual(self.call(68, 1, *args), (0, 8))
         set_size = self.call(6, 11, ws)[1]
-        self.assertEqual(claim_and_stage_bitmap_directory(
-            runtime, ws, descriptors, (12,), max_pages=1, max_ranges=2,
-            max_write_set_bytes=set_size, ranges_per_page=2), 1)
-        self.assertEqual(stage_bitmap_directory_head(runtime, ws, 12), 1)
         saved = self.contents(ws, set_size)
         with self.assertRaises(ValueError):
             release_bitmap_directory(runtime, ws, 6, max_pages=1, max_ranges=2,
                                      max_write_set_bytes=set_size)
         self.assertEqual(self.contents(ws, set_size), saved)
         with self.assertRaises(ValueError):
-            validate_bitmap_directory(runtime, ws, roots, 12, **limits)
-        self.assertEqual(release_bitmap_directory(runtime, ws, 6, max_pages=2, max_ranges=2,
-                                                  max_write_set_bytes=set_size), 2)
+            replace_rooted_bitmap_directory(runtime, ws, b"X" + descriptors[1:], (12,),
+                                            max_write_set_bytes=set_size, ranges_per_page=2, **limits)
+        self.assertEqual(self.contents(ws, set_size), saved)
+        with self.assertRaises(NativeCatalogError):
+            replace_rooted_bitmap_directory(runtime, ws, descriptors, (6,),
+                                            max_write_set_bytes=set_size, ranges_per_page=2, **limits)
+        self.assertEqual(self.contents(ws, set_size), saved)
+        with self.assertRaises(NativeCatalogError):
+            replace_rooted_bitmap_directory(runtime, ws, descriptors, (12,), other_pages=(12,),
+                                            max_write_set_bytes=set_size, ranges_per_page=2, **limits)
+        self.assertEqual(self.contents(ws, set_size), saved)
+        self.assertEqual(replace_rooted_bitmap_directory(runtime, ws, descriptors, (12,),
+                                                         max_write_set_bytes=set_size, ranges_per_page=2,
+                                                         **limits), 1)
         self.assertEqual(validate_bitmap_directory(runtime, ws, roots, 12, **limits),
                          {"ordinary_pages": 7, "bitmap_ranges": 2, "directory_pages": (12,)})
         journal = self.open_journal("transaction-temp-replacement")
