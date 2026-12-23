@@ -103,6 +103,15 @@ class BitmapOwnershipTests(unittest.TestCase):
         for page in inventory:
             self.check(20, records, [x for x in inventory if x != page], 17, releases={2: free})
 
+    def test_multiple_cross_range_owners_at_byte_boundaries(self):
+        records = [(2, 9, 12), (11, 10, 22), (21, 9, 3)]
+        free = {12: (2, 4, 10), 22: (11, 15, 20), 3: (21, 29)}
+        excluded = set().union(*free.values(), (3, 12, 22))
+        inventory = [page for page in reversed(range(2, 30)) if page not in excluded]
+        self.check(30, records, inventory, 0, releases=free)
+        self.check(30, records, inventory[:-1], 17, releases=free)
+        self.check(30, records, inventory + [29], 17, releases=free)
+
     def test_staged_changes_and_error_atomicity(self):
         records = [(2, 4, 6), (6, 4, 3)]
         _, before_file, file_id, cache = self.database(10, records, releases={6: (4,)})
