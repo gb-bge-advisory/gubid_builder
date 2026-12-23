@@ -124,6 +124,23 @@ class HelperTests(unittest.TestCase):
             with self.subTest(node=node), self.assertRaises(ValueError):
                 apply_batch(self.path, self.batch([{"op": "remove_node", "node": node}]))
             self.assertEqual(export_json(self.path), before)
+        with self.assertRaises(ValueError):
+            apply_batch(self.path, self.batch([
+                {"op": "remove_export", "node": export},
+                {"op": "remove_import", "node": export},
+            ]))
+        self.assertEqual(export_json(self.path), before)
+        apply_batch(self.path, self.batch([
+            {"op": "remove_node", "node": export},
+            {"op": "remove_import", "node": imported},
+            {"op": "remove_node", "node": imported},
+            {"op": "remove_export", "node": export},
+        ]))
+        with closing(sqlite3.connect(self.path)) as connection:
+            for table, column in (("raw_nodes", "id"), ("public_functions", "node_id"),
+                                  ("library_imports", "local_node_id")):
+                self.assertEqual(connection.execute(
+                    f"SELECT COUNT(*) FROM {table} WHERE {column} IN (?, ?)", (export, imported)).fetchone()[0], 0)
 
     def test_function_inspection_separates_direct_and_transitive_calls(self):
         result = inspect_function(self.path, self.base)

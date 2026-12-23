@@ -463,6 +463,13 @@ def apply_batch(path, document):
                         raise ValueError(f"Node {node} does not exist")
                     for table in ("integer_constants", "text_constants", "bytes_constants"):
                         connection.execute(f"DELETE FROM {table} WHERE node_id = ?", (node,))
+                elif name in ("remove_export", "remove_import"):
+                    _fields(operation, ("op", "node"))
+                    node = reference(operation["node"])
+                    table, column = (("public_functions", "node_id") if name == "remove_export" else
+                                     ("library_imports", "local_node_id"))
+                    if not connection.execute(f"DELETE FROM {table} WHERE {column} = ?", (node,)).rowcount:
+                        raise ValueError(f"{name.replace('_', ' ').capitalize()} binding for node {node} does not exist")
                 elif name == "shift_edges":
                     _fields(operation, ("op", "source", "start", "delta"))
                     source = reference(operation["source"], allow_root=True)

@@ -171,6 +171,12 @@ metadata, exports or imports: the completed batch must remove or redirect all
 such references, or it rolls back. The node may be a batch alias, including
 a forward alias. Result `nodes` and `aliases` report creations, even if a
 subsequent operation in the same batch removes one.
+`{"op":"remove_export","node":ID}` and
+`{"op":"remove_import","node":ID}` remove existing public-function and
+library-import bindings respectively, without deleting their node or edges.
+They can be combined with `remove_node` in either order; absent bindings
+reject the batch. Compiler-subset validation is optional and still needed
+to detect uses incompatible with a removed binding.
 
 `{"op":"activation","node":1000001,"value":0}` deactivates an existing
 node; value 1 reactivates it. The node may also be a batch-local alias,

@@ -77,8 +77,9 @@ the bind command alone does not authenticate a library.
 For a bundled function add `--standard`; its catalog entry must exist. Bundled
 text-file functions support typed arguments and returns; binding them also
 creates their local prototypes. See `FileIO.md`.
-`library-info` shows a database's imports and exports. The current helper does
-not yet provide a general graph-editing CLI.
+`library-info` shows a database's imports and exports. `graph-apply` supports
+explicit `remove_export` and `remove_import` operations in an atomic graph
+batch; they do not cascade to nodes or calls. See `Architecture.md`.
 
 ## End-to-end example
 

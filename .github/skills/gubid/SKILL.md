@@ -44,6 +44,8 @@ not approved decisions.
   ID, including zero and negative imported IDs. `remove_node` deletes a
   non-reserved node and its constant row but never cascades graph or binding
   references; final structural validation rejects dangling references.
+  `remove_export` and `remove_import` explicitly remove bindings without
+  deleting nodes or edges and can be batched with node removal.
   `graph-apply` builds single-result typed functions with argument definitions,
   body and return ghost, statement-form `if`, `while` and `cleanup` calls,
   and typed exception hierarchies, `throw` and ordered `try`/catch/finally expressions;
