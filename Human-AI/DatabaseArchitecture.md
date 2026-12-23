@@ -2085,13 +2085,17 @@ performance-qualified. It does not check bitmap page contents, file bounds,
 global page or metadata ownership, concurrent writes, allocation or
 transactions, and does not provide a persistent multi-bitmap catalog.
 
-## Experimental cached bitmap range verification
+## Experimental cached and staged bitmap range verification
 
 Source library 62 verifies a caller-locked file through library 11's active
 cache and an in-memory library 61 sequence. Import with `gubid stdlib-source
-DB 62` and build with matching libraries 7, 9, 11, 25, 60 and 61. Its only
-operation, **1**, takes `(cache, sequence, descriptor scratch, ID vector,
-page scratch)` as int64 handles and returns the descriptor count on success.
+DB 62` and build with matching libraries 7, 9, 11, 18, 25, 60 and 61 and
+their dependencies. Both operations return the descriptor count on success:
+
+| ID | Int64 parameters | Page view |
+| --- | --- | --- |
+| 1 | cache, sequence, descriptor scratch, ID vector, page scratch | cached file |
+| 2 | write set, sequence, descriptor scratch, ID vector, page scratch | staged-or-original existing pages |
 
 It calls library 61 validation once, including global bitmap-ID uniqueness,
 then requires consecutive ranges covering exactly `[2, cache page_count)`.
@@ -2099,8 +2103,13 @@ Each bitmap ID must be in that file. Library 11 loads each bitmap and library
 60 checks its complete library 25 validation and range metadata. For every
 bitmap page ID, a binary search of the already validated sequence finds the
 range responsible for that ID; its bitmap must mark the page allocated. This
-also checks non-self-hosted bitmap pages. An empty sequence succeeds only for
-a two-page file. Invalid handles, workspace sizes and byte-buffer aliases
+also checks non-self-hosted bitmap pages. Operation 2 obtains the borrowed
+cache using library 18 operation 9 and uses its checked operation 4 for both
+the range-metadata and ownership passes, so an owner's staged bitmap controls
+its allocation checks. Library 18 checks that the write set is active and
+still bound to its original cache generation. Both operations use that cache's
+unchanged physical page count. An empty sequence succeeds only for a
+two-page file. Invalid handles, workspace sizes and byte-buffer aliases
 raise bounds errors; malformed sequences, missing or excess coverage,
 out-of-file bitmap IDs, inconsistent or corrupt bitmaps and free bitmap pages
 raise binary-format errors. Cache and I/O errors propagate.
@@ -2108,26 +2117,33 @@ raise binary-format errors. Cache and I/O errors propagate.
 The sequence is a library 6 byte buffer of exactly `32*n` bytes; descriptor
 scratch is exactly 32 bytes, page scratch exactly 4096 bytes, and the library 7
 int64 vector has exactly `n` elements. The cache, sequence and both byte
-scratch handles must all be distinct. Numeric vector handles use a separate
+scratch handles must all be distinct. For operation 2 the write set must also
+be distinct from each of these byte buffers. Numeric vector handles use a separate
 registry and can have the same numeric value as a byte handle. The sequence
-and file are never written. Both scratch buffers, the vector and the cache
+and file are never written; operation 2 does not modify the write set. Both scratch buffers, the vector and the cache
 contents/replacement state may change even on error. Keep all handles live,
-the source stable, and the file exclusively locked and unchanged throughout;
+the sequence and write set stable, and the file exclusively locked and unchanged throughout;
 use a correctly refreshed cache for that same locked file. Do not concurrently
-read, invalidate, refresh or otherwise change the cache. Library 62 does not
-pin or compare its generation, and relies on the cache's previously validated
-file length rather than rechecking it. The cache cannot detect unobserved
+read, invalidate, refresh or otherwise change the cache. Operation 1 does not
+pin or compare its generation; operation 2 relies on library 18's binding
+checks. Both rely on the cache's previously validated file length rather than
+rechecking it. The cache cannot detect unobserved
 external writes.
 
 For `n` descriptors, `s` cache slots and bitmap page size `B`, verification
 uses O(n log n + n(s + B)) comparisons/scanning and O(n) caller vector
 elements plus fixed scratch. On success it requests 2n cache reads; each scans
-the slots and copies a page, and misses read the file. Bitmap validation
+the slots and copies a page, and misses read the file. Operation 2 requests
+2n checked write-set reads instead: each validates and scans its `t` staged
+entries, and unstaged pages use the cache. Its bound is
+O(n log n + n(t + s + B)). Bitmap validation
 rechecks complete page contents, including on the ownership pass. Handle
 lookup and I/O costs are additional; it is not performance-qualified.
 This does not validate ownership of ordinary allocated data pages, persistent
 directories, page-reference graphs, transactional allocation, writes or
-journal atomicity, and does not change existing catalog behavior.
+journal atomicity, and does not change existing catalog behavior. Operation 2
+is a fixed-size validation primitive, not a commit or allocator: pending
+growth/shrink and appended images are outside its view and scope.
 
 ## Experimental overflow pages
 

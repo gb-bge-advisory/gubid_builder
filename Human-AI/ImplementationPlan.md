@@ -168,8 +168,9 @@
   in-memory descriptor sequence, checking sorted disjoint ranges and unique
   bitmap IDs. It does not validate file-wide page ownership or allocate pages.
 - Experimental source library 62 checks complete range coverage and bitmap
-  page contents and allocation against a stable locked cache. It does not
-  validate ordinary-page ownership or implement multi-bitmap transactions.
+  page contents and allocation against a stable locked cache or an active
+  write set's staged-or-original existing pages. Pending resize images,
+  ordinary-page ownership and multi-bitmap transactions remain unsupported.
 - Experimental source library 26 atomically stages a bitmap claim with its
   reused page image, or stages a bitmap release, through library 18. Callers
   still own reference updates, ownership validation and the journal commit.

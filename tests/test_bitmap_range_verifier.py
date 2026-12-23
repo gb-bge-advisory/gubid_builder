@@ -27,11 +27,17 @@ class BitmapRangeVerifierTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         sequence.BitmapRangeSequenceTests.setUpClass.__func__(cls)
-        import_source(62, cls.root / "verifier.sqlite")
+        for library, name in ((18, "write-set"), (62, "verifier")):
+            import_source(library, cls.root / f"{name}.sqlite")
         cls.verifier_manifests = {}
         for linkage in ("static", "shared"):
             directory = cls.root / "build" / "compiled-data"
             dependencies = [cls.all_manifests[linkage]["page"], cls.all_manifests[linkage]["cache"]]
+            _, _, write_artifact, write_manifest = build_library(
+                cls.root / "write-set.sqlite", f"verifier-write-set-{linkage}", cc=base.CC, ar=base.AR,
+                output_root=cls.root / "build", linkage=linkage,
+                libraries=[cls.all_manifests[linkage]["cache"], cls.all_manifests[linkage]["journal"]])
+            dependencies.append(write_manifest)
             dependencies += [directory / f"sequence-{name}-{linkage}.library.json"
                              for name in ("vector", "bitmap", "descriptor", "sequence")]
             _, _, artifact, manifest = build_library(
@@ -39,6 +45,7 @@ class BitmapRangeVerifierTests(unittest.TestCase):
                 output_root=cls.root / "build", linkage=linkage, libraries=dependencies)
             cls.verifier_manifests[linkage] = manifest
             if linkage == "shared":
+                cls.loaded[18] = ctypes.CDLL(str(write_artifact))
                 cls.loaded[62] = ctypes.CDLL(str(artifact))
 
     @classmethod
@@ -97,7 +104,7 @@ class BitmapRangeVerifierTests(unittest.TestCase):
                               (11, 3, 14), (14, 3, 2)], 0)
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/bitmap-range-verifier.json").read_text()),
                          generate())
-        self.assertEqual(json.loads(self.verifier_manifests["shared"].read_text())["exports"], [1])
+        self.assertEqual(json.loads(self.verifier_manifests["shared"].read_text())["exports"], [1, 2])
 
     def test_empty_coverage_and_out_of_file_rejection(self):
         self.verify_case(2, [], 0)
@@ -189,16 +196,161 @@ class BitmapRangeVerifierTests(unittest.TestCase):
         before_source = self.contents(source, SIZE)
         scratch, page = self.buffer(SIZE), self.buffer()
         self.assertEqual(self.call(62, 1, cache, source, scratch, vector, page), (0, 1))
+        error, write_set = self.call(18, 1, cache, 1)
+        self.assertEqual(error, 0)
+        self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page), (0, 1))
         self.assertEqual(self.contents(source, SIZE), before_source)
         self.assertEqual(path.read_bytes(), before_file)
+
+    def test_staged_cross_range_allocations_and_preservation(self):
+        records = [(2, 4, 6), (6, 4, 3)]
+        path, before_file, _, cache = self.database(10, records)
+        source, scratch, vector = self.work(records)
+        page = self.buffer()
+        error, write_set = self.call(18, 1, cache, 3)
+        self.assertEqual(error, 0)
+        self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page), (0, 2))
+        self.assertEqual(self.call(11, 3, cache, 6, page)[0], 0)
+        self.assertEqual(self.call(25, 4, page, 4), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 6, page), (0, 1))
+        self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page), (0, 2))
+        self.assertEqual(self.call(18, 4, write_set, 6, page), (0, 1))
+        self.assertEqual(self.call(25, 4, page, 3), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 6, page), (0, 0))
+        self.assertEqual(self.call(62, 1, cache, source, scratch, vector, page), (0, 2))
+        size = self.call(6, 11, write_set)[1]
+        before_write_set = self.contents(write_set, size)
+        before_source = self.contents(source, 2 * SIZE)
+        for _ in range(2):
+            self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page)[0], 17)
+            self.assertEqual(self.contents(write_set, size), before_write_set)
+            self.assertEqual(self.contents(source, 2 * SIZE), before_source)
+            self.assertEqual(path.read_bytes(), before_file)
+        self.assertEqual(self.call(18, 6, write_set, 6), (0, 1))
+        self.assertEqual(self.call(18, 4, write_set, 3, page), (0, 0))
+        self.assertEqual(self.call(25, 4, page, 6), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 3, page), (0, 1))
+        self.assertEqual(self.call(62, 1, cache, source, scratch, vector, page), (0, 2))
+        self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page)[0], 17)
+
+    def test_staged_owner_can_repair_invalid_cached_allocation(self):
+        records = [(2, 4, 6), (6, 4, 3)]
+        path, before_file, _, cache = self.database(10, records, releases={6: (3,)})
+        source, scratch, vector = self.work(records)
+        page = self.buffer()
+        error, write_set = self.call(18, 1, cache, 2)
+        self.assertEqual(error, 0)
+        self.assertEqual(self.call(62, 1, cache, source, scratch, vector, page)[0], 17)
+        self.assertEqual(self.call(18, 4, write_set, 6, page), (0, 0))
+        self.assertEqual(self.call(25, 3, page, 3), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 6, page), (0, 1))
+        size = self.call(6, 11, write_set)[1]
+        before_set = self.contents(write_set, size)
+        before_source = self.contents(source, 2 * SIZE)
+        for _ in range(2):
+            self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page), (0, 2))
+            self.assertEqual(self.contents(write_set, size), before_set)
+            self.assertEqual(self.contents(source, 2 * SIZE), before_source)
+            self.assertEqual(path.read_bytes(), before_file)
+        self.assertEqual(self.call(62, 1, cache, source, scratch, vector, page)[0], 17)
+
+    def test_staged_mismatch_corruption_and_empty(self):
+        path, before_file, _, cache = self.database(6, [(2, 4, 2)])
+        source, scratch, vector = self.work([(2, 4, 2)])
+        page = self.buffer()
+        error, write_set = self.call(18, 1, cache, 1)
+        self.assertEqual(error, 0)
+        self.assertEqual(self.call(25, 1, page, 2, 3), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 2, page), (0, 1))
+        self.assertEqual(self.call(62, 1, cache, source, scratch, vector, page), (0, 1))
+        self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page)[0], 17)
+        self.assertEqual(self.call(18, 4, write_set, 2, page), (0, 1))
+        self.assertEqual(self.call(6, 13, page, 0, 0), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 2, page), (0, 0))
+        self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page)[0], 17)
+        self.assertEqual(path.read_bytes(), before_file)
+        _, _, _, empty_cache = self.database(2, [])
+        empty, empty_scratch, empty_vector = self.work([])
+        error, empty_set = self.call(18, 1, empty_cache, 1)
+        self.assertEqual(error, 0)
+        self.assertEqual(self.call(62, 2, empty_set, empty, empty_scratch, empty_vector, page), (0, 0))
+
+    def test_staged_consistent_claim_and_invalid_coverage(self):
+        path, before_file, _, cache = self.database(6, [(2, 4, 2)], releases={2: (3,)})
+        source, scratch, vector = self.work([(2, 4, 2)])
+        page = self.buffer()
+        error, write_set = self.call(18, 1, cache, 1)
+        self.assertEqual(error, 0)
+        self.assertEqual(self.call(18, 4, write_set, 2, page), (0, 0))
+        self.assertEqual(self.call(25, 3, page, 3), (0, 0))
+        self.assertEqual(self.call(18, 5, write_set, 2, page), (0, 1))
+        self.assertEqual(self.call(62, 1, cache, source, scratch, vector, page), (0, 1))
+        self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page), (0, 1))
+        for records in ([(2, 3, 2)], [(2, 5, 2)], [(2, 4, 6)]):
+            bad, bad_scratch, bad_vector = self.work(records)
+            before = self.contents(bad, SIZE)
+            self.assertEqual(self.call(62, 2, write_set, bad, bad_scratch, bad_vector, page)[0], 17)
+            self.assertEqual(self.contents(bad, SIZE), before)
+        self.assertEqual(path.read_bytes(), before_file)
+
+    def test_staged_duplicate_ids_and_direct_cache_refresh(self):
+        records = [(2, 4, 6), (6, 4, 3)]
+        path, before_file, _, cache = self.database(10, records)
+        source, scratch, vector = self.work(records)
+        page = self.buffer()
+        error, write_set = self.call(18, 1, cache, 1)
+        self.assertEqual(error, 0)
+        bad, bad_scratch, bad_vector = self.work([(2, 3, 2), (5, 3, 3), (8, 2, 2)])
+        before_bad = self.contents(bad, 3 * SIZE)
+        size = self.call(6, 11, write_set)[1]
+        before_set = self.contents(write_set, size)
+        self.assertEqual(self.call(62, 2, write_set, bad, bad_scratch, bad_vector, page)[0], 17)
+        self.assertEqual(self.contents(bad, 3 * SIZE), before_bad)
+        self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page), (0, 2))
+        self.assertEqual(self.call(11, 4, cache, page), (0, 0))
+        self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page)[0], 12)
+        self.assertEqual(self.contents(write_set, size), before_set)
+        self.assertEqual(path.read_bytes(), before_file)
+
+    def test_staged_aliases_invalid_and_stale_write_set(self):
+        path, before_file, _, cache = self.database(6, [(2, 4, 2)])
+        source, scratch, vector = self.work([(2, 4, 2)])
+        page = self.buffer()
+        error, write_set = self.call(18, 1, cache, 1)
+        self.assertEqual(error, 0)
+        before_source = self.contents(source, SIZE)
+        size = self.call(6, 11, write_set)[1]
+        before_set = self.contents(write_set, size)
+        for other in (write_set, cache, scratch, page):
+            self.assertEqual(self.call(62, 2, write_set, other, scratch, vector, page)[0], 16)
+        for other in (write_set, cache, source, page):
+            self.assertEqual(self.call(62, 2, write_set, source, other, vector, page)[0], 16)
+        for other in (write_set, cache, source, scratch):
+            self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, other)[0], 16)
+        for bad in (-1, cache):
+            self.assertNotEqual(self.call(62, 2, bad, source, scratch, vector, page)[0], 0)
+        self.assertEqual(self.call(62, 2, write_set, source, scratch, -1, page)[0], 16)
+        self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, self.buffer(PAGE_SIZE - 1))[0], 16)
+        self.assertEqual(self.contents(source, SIZE), before_source)
+        self.assertEqual(self.contents(write_set, size), before_set)
+        self.assertEqual(path.read_bytes(), before_file)
+        self.assertEqual(self.call(9, 15, write_set, 56, 0), (0, 0))
+        self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page)[0], 12)
+        self.assertEqual(self.call(9, 15, write_set, 56, 1), (0, 0))
+        self.assertEqual(self.call(11, 7, cache), (0, 0))
+        self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page)[0], 12)
+        self.assertEqual(self.call(11, 4, cache, page), (0, 0))
+        self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page)[0], 12)
+        self.assertEqual(self.contents(write_set, size), before_set)
 
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
     def test_cross_compiles_for_windows(self):
         manifests = {}
-        for name, dependencies in (("page", ()), ("cache", ("page",)), ("vector", ()),
+        for name, dependencies in (("page", ()), ("cache", ("page",)), ("journal", ("page",)),
+                                   ("write-set", ("cache", "journal")), ("vector", ()),
                                    ("bitmap", ("page",)), ("descriptor", ("page", "bitmap")),
                                    ("sequence", ("vector", "page", "bitmap", "descriptor")),
-                                   ("verifier", ("cache", "vector", "page", "bitmap",
+                                   ("verifier", ("cache", "write-set", "vector", "page", "bitmap",
                                                  "descriptor", "sequence"))):
             _, _, artifact, manifest = build_library(
                 self.root / f"{name}.sqlite", f"verifier-{name}-windows", cc=base.MINGW,
@@ -236,10 +388,12 @@ extern int64_t gubid_lib_6_fn_8(int64_t, int64_t, int64_t *);
 extern int64_t gubid_lib_6_fn_10(int64_t, int64_t *);
 extern int64_t gubid_lib_7_fn_1(int64_t, int64_t *);
 extern int64_t gubid_lib_11_fn_1(int64_t, int64_t, int64_t, int64_t, int64_t *);
+extern int64_t gubid_lib_18_fn_1(int64_t, int64_t, int64_t *);
 extern int64_t gubid_lib_60_fn_1(int64_t, int64_t, int64_t, int64_t, int64_t *);
 extern int64_t gubid_lib_62_fn_1(int64_t, int64_t, int64_t, int64_t, int64_t, int64_t *);
+extern int64_t gubid_lib_62_fn_2(int64_t, int64_t, int64_t, int64_t, int64_t, int64_t *);
 int main(int argc, char **argv) {
-    int64_t source, scratch, page, vector, result, file, cache;
+    int64_t source, scratch, page, vector, result, file, cache, write_set;
     if (argc != 2) return 1;
     text path = {(const unsigned char *)argv[1], strlen(argv[1])};
     if (gubid_lib_6_fn_1(path, 1, &file) || gubid_lib_6_fn_8(file, 2, &result)) return 2;
@@ -248,6 +402,8 @@ int main(int argc, char **argv) {
     if (gubid_lib_11_fn_1(file, 1, 123, page, &cache)) return 4;
     if (gubid_lib_60_fn_1(source, 2, 4, 2, &result)) return 5;
     if (gubid_lib_62_fn_1(cache, source, scratch, vector, page, &result) || result != 1) return 6;
+    if (gubid_lib_18_fn_1(cache, 1, &write_set)) return 7;
+    if (gubid_lib_62_fn_2(write_set, source, scratch, vector, page, &result) || result != 1) return 8;
     return 0;
 }
 """)

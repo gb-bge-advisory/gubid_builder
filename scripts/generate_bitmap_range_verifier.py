@@ -1,4 +1,4 @@
-"""Generate read-only verification of cached bitmap range sequences."""
+"""Generate read-only verification of cached or staged bitmap ranges."""
 
 from gubid.spec import NodeKind as K
 from scripts.generate_bitmap_range_descriptor import SIZE
@@ -10,6 +10,7 @@ def build():
     imports = {}
     for library, operation, count, source, version in (
         (6, 15, 5, 1, 7), (11, 3, 3, 0, None), (11, 6, 1, 0, None),
+        (18, 4, 3, 0, None), (18, 9, 1, 0, None),
         (25, 5, 2, 0, None), (60, 3, 1, 0, None), (60, 4, 1, 0, None),
         (60, 5, 1, 0, None), (60, 6, 2, 0, None),
         (60, 8, 2, 0, None), (61, 1, 3, 0, None),
@@ -75,14 +76,21 @@ def build():
         s.edge(call(6, 15, a(args, 1), op("multiply", index, c(SIZE)),
                     a(args, 2), c(0), c(SIZE)))
 
-    def verify(block, args):
+    def verify(block, args, staged):
         s = Steps(block)
         state = s.declare(c(0), "Check byte-buffer aliases and workspace sizes.")
         for left, right in ((0, 1), (0, 2), (0, 4), (1, 2), (1, 4), (2, 4)):
             s.require(eq(eq(a(args, left), a(args, right)), c(0)), state, "bounds_exception")
         s.require(eq(g.native_call(6, 11, a(args, 2)), c(SIZE)), state, "bounds_exception")
         s.require(eq(g.native_call(6, 11, a(args, 4)), c(PAGE_SIZE)), state, "bounds_exception")
-        pages = s.declare(call(11, 6, a(args, 0)), "Check the active locked cache and page count.")
+        if staged:
+            cache = s.declare(call(18, 9, a(args, 0)), "Check the active write set and borrow its cache.")
+            for other in (0, 1, 2, 4):
+                s.require(eq(eq(v(cache), a(args, other)), c(0)), state, "bounds_exception")
+            cache_handle = v(cache)
+        else:
+            cache_handle = a(args, 0)
+        pages = s.declare(call(11, 6, cache_handle), "Check the active locked cache and page count.")
         s.require(le(c(2), v(pages)), state, "binary_format_exception")
         count = s.declare(call(61, 1, a(args, 1), a(args, 2), a(args, 3)),
                           "Validate the entire sequence once.")
@@ -97,7 +105,8 @@ def build():
         loop.edge(g.assign(expected, op("add", v(first), v(length))))
         loop.require(le(v(expected), v(pages)), state, "binary_format_exception")
         loop.require(op("less", v(bitmap), v(pages)), state, "binary_format_exception")
-        loop.edge(call(11, 3, a(args, 0), v(bitmap), a(args, 4)))
+        loop.edge(call(18, 4, a(args, 0), v(bitmap), a(args, 4)) if staged else
+                  call(11, 3, cache_handle, v(bitmap), a(args, 4)))
         loop.require(eq(call(60, 8, a(args, 2), a(args, 4)), c(1)), state, "binary_format_exception")
         loop.edge(g.assign(index, op("add", v(index), c(1))))
         s.require(eq(v(expected), v(pages)), state, "binary_format_exception")
@@ -120,13 +129,18 @@ def build():
         copy_record(owners, args, op("subtract", v(left), c(1)))
         owners.require(eq(call(60, 6, a(args, 2), v(target)), c(1)), state, "binary_format_exception")
         owner = owners.declare(call(60, 5, a(args, 2)), "Read the owning bitmap's page ID.")
-        owners.edge(call(11, 3, a(args, 0), v(owner), a(args, 4)))
+        owners.edge(call(18, 4, a(args, 0), v(owner), a(args, 4)) if staged else
+                    call(11, 3, cache_handle, v(owner), a(args, 4)))
         owners.require(eq(call(25, 5, a(args, 4), v(target)), c(0)), state, "binary_format_exception")
         owners.edge(g.assign(index, op("add", v(index), c(1))))
         return v(count), s.position
 
     g.function(1, ("int64",) * 5, "int64",
-               "Verify complete cached bitmap coverage and bitmap-page allocation.", verify)
+               "Verify complete cached bitmap coverage and bitmap-page allocation.",
+               lambda block, args: verify(block, args, False))
+    g.function(2, ("int64",) * 5, "int64",
+               "Verify complete staged-or-original bitmap coverage and bitmap-page allocation.",
+               lambda block, args: verify(block, args, True))
     document = g.document()
     document["metadata"][0]["library_id"] = 62
     return document
