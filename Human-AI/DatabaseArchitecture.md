@@ -614,6 +614,27 @@ hold the lock and supply the exact final node count; rebuild the workspace if
 the page or node count changes. This only manages memory, not locks, files,
 write sets, journal buffers, durability or concurrent mutation.
 
+`import_catalog_snapshot(runtime, snapshot, cache, journal, transaction,
+capacity, ...)` composes those primitives for a **pre-existing empty** native
+catalog. It sizes workspaces from the pinned `CatalogSnapshot`, stages its
+records in a private write set, validates the graph, allocates correctly sized
+commit buffers and calls the restricted journal commit. It returns the record
+count and releases its write set and temporary buffers; the snapshot, cache,
+file and journal handles remain caller-owned. Cleanup failures can replace
+the original exception.
+
+The caller must first create and bootstrap the destination, recover it, hold
+the exclusive lock, supply a private locked empty journal and stable trusted
+paths, and keep the snapshot open. The bounded single-bitmap, root, free-page,
+write-set and journal limits still apply; there is no automatic growth or
+retry. After a commit failure or an error after commit, the outcome may be
+uncertain: close, reopen and recover before accessing the destination. On
+success the caller must reopen and independently scan and compare the
+destination against the same pinned snapshot. This is not a no-overwrite
+publication protocol, a complete migration command, a durability guarantee
+or approval to switch the compiler. Windows journal publication remains
+unsupported.
+
 ## Experimental shared-tree file growth
 
 Source library 52 operation 1 validates the current directory-backed shared

@@ -229,6 +229,8 @@
   restricted bootstrap, recovered open and validated journal commit bindings;
   `NativeCatalogWorkspace` sizes and releases catalog work buffers. Callers
   still own file handles, locking, write sets and recovery.
+  `import_catalog_snapshot` stages and commits a pinned snapshot to a
+  pre-bootstrapped empty locked view; the caller must reopen and verify it.
   Automated native file opening and
   transactional import orchestration remain open.
 - The helper can inspect node intention graphs and resolve explicitly supplied

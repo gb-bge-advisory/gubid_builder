@@ -17,7 +17,7 @@ from gubid.migration import (
 )
 from gubid.native_catalog import (
     NativeCatalogCapacityError, NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace,
-    iter_native_catalog, stage_native_catalog, stage_new_native_catalog,
+    import_catalog_snapshot, iter_native_catalog, stage_native_catalog, stage_new_native_catalog,
 )
 from gubid.spec import NodeKind
 from scripts.generate_allocation_bitmap import CAPACITY as GENERATED_BITMAP_CAPACITY
@@ -121,6 +121,63 @@ class MigrationPreflightTests(unittest.TestCase):
         allocated.clear()
         with self.assertRaisesRegex(ValueError, "Node count"):
             NativeCatalogWorkspace(call, 1, True)
+
+    def test_native_import_releases_owned_resources_after_commit_or_failure(self):
+        state = {"buffers": set(), "set_released": False, "records_closed": False,
+                 "commit_error": False}
+
+        class Runtime:
+            def __call__(self, library, operation, *args):
+                if (library, operation) == (11, 6):
+                    return 0, 24
+                if (library, operation) == (6, 10):
+                    handle = max(state["buffers"], default=0) + 1
+                    state["buffers"].add(handle)
+                    return 0, handle
+                if (library, operation) == (6, 17):
+                    state["buffers"].remove(args[0])
+                    return 0, 0
+                if (library, operation) == (18, 3):
+                    return 0, 2
+                if (library, operation) == (18, 2):
+                    state["set_released"] = args[0] == 99
+                    return 0, 0
+                self.fail(f"unexpected operation {library}:{operation}")
+
+            def write_buffer(self, buffer, data):
+                pass
+
+            def commit_catalog(self, *args, **kwargs):
+                if state["commit_error"]:
+                    raise NativeCatalogError(49, 2, 12)
+                return 2
+
+        class Snapshot:
+            report = {"tables": {2: {"records": 0}}}
+
+            def records(self):
+                try:
+                    yield (1, 1, b"record")
+                finally:
+                    state["records_closed"] = True
+
+        def stage(runtime, records, *args, **kwargs):
+            return 99, len(list(records))
+
+        paths = {"directory_path": "/tmp", "database_name": "database",
+                 "temporary_name": "temporary", "journal_name": "journal"}
+        with patch("gubid.native_catalog.stage_new_native_catalog", side_effect=stage):
+            for commit_error in (False, True):
+                state.update(commit_error=commit_error, set_released=False, records_closed=False)
+                if commit_error:
+                    with self.assertRaises(NativeCatalogError):
+                        import_catalog_snapshot(Runtime(), Snapshot(), 1, 2, 3, 10, **paths)
+                else:
+                    self.assertEqual(import_catalog_snapshot(Runtime(), Snapshot(), 1, 2, 3, 10,
+                                                             **paths), 1)
+                self.assertTrue(state["set_released"])
+                self.assertTrue(state["records_closed"])
+                self.assertFalse(state["buffers"])
 
     def test_native_scan_errors_release_buffers_and_reject_unstable_views(self):
         records = {(1, 1): b"meta", (2, 5): b"node", (9, 2): b"edge"}

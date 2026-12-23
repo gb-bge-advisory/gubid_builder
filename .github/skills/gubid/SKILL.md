@@ -100,6 +100,9 @@ not approved decisions.
   recovery rules; Windows journal publication remains unsupported.
   `NativeCatalogWorkspace` allocates and frees the view's distinct buffers;
   rebuild it when the page or node count changes and close it before runtime cleanup.
+  `import_catalog_snapshot` stages and journals a pinned snapshot into a
+  pre-bootstrapped empty locked view; callers own paths, handles and recovery,
+  must reopen and verify, and must not treat it as no-overwrite publication.
 
 ## Described node shapes
 

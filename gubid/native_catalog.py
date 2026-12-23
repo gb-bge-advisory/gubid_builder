@@ -1,6 +1,7 @@
 """Scan a caller-locked experimental native catalog through its GUBID libraries."""
 
 import ctypes
+from contextlib import ExitStack, closing
 
 
 class _Bytes(ctypes.Structure):
@@ -182,6 +183,43 @@ class NativeCatalogWorkspace:
                     error = failure
         if error is not None:
             raise error
+
+
+def import_catalog_snapshot(runtime, snapshot, cache, journal, transaction, capacity, *,
+                            directory_path, database_name, temporary_name, journal_name,
+                            max_record_bytes=None):
+    """Stage and commit one pinned snapshot into an empty locked native view.
+
+    The caller owns the snapshot, cache, locked database and private journal.
+    This does not open or publish a destination, or verify its reopened bytes.
+    On commit failure close and reopen for recovery before further access.
+    """
+    node_count = snapshot.report["tables"][2]["records"]
+    with NativeCatalogWorkspace(runtime, cache, node_count) as work, ExitStack() as stack:
+        with closing(snapshot.records()) as records:
+            write_set, count = stage_new_native_catalog(
+                runtime, records, cache, capacity, work.directory, work.roots, work.root,
+                work.leaf, work.overflow, work.ownership, work.left, work.right, work.scratch,
+                work.bitmap, work.page, work.indexes, work.images, work.cycle_workspace,
+                max_record_bytes=max_record_bytes, write_buffer=runtime.write_buffer,
+            )
+            stack.callback(_invoke, runtime, 18, 2, write_set)
+        staged = _invoke(runtime, 18, 3, write_set)
+        if not 0 < staged <= (2**63 - 1) // 4096:
+            raise ValueError("Invalid native catalog staged-page count")
+        indexes = _invoke(runtime, 6, 10, staged * 8)
+        stack.callback(_invoke, runtime, 6, 17, indexes)
+        images = _invoke(runtime, 6, 10, staged * 4096)
+        stack.callback(_invoke, runtime, 6, 17, images)
+        committed = runtime.commit_catalog(
+            write_set, journal, transaction, work.scratch, indexes, images, work.directory,
+            work.roots, work.root, work.leaf, work.overflow, work.ownership, work.bitmap,
+            work.cycle_workspace, directory_path=directory_path, database_name=database_name,
+            temporary_name=temporary_name, journal_name=journal_name,
+        )
+        if committed != staged:
+            raise ValueError("Native catalog committed-page count does not match staged pages")
+        return count
 
 
 def stage_new_native_catalog(call, records, cache, capacity, directory, roots, root,

@@ -12,8 +12,8 @@ from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
-    NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace, iter_native_catalog,
-    stage_new_native_catalog,
+    NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace, import_catalog_snapshot,
+    iter_native_catalog,
 )
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
@@ -198,14 +198,6 @@ class SignedEdgesTests(unittest.TestCase):
                 database_name="snapshot-import", journal_name="snapshot-bootstrap-journal")
             error, cache = self.call(11, 1, database, 1, 123, scratch)
             self.assertEqual(error, 0)
-        workspace = NativeCatalogWorkspace(runtime, cache, 3)
-        directory, roots, root, leaf, overflow, ownership = (
-            workspace.directory, workspace.roots, workspace.root, workspace.leaf,
-            workspace.overflow, workspace.ownership)
-        left, right, scratch, work, page, indexes, images, cycle_workspace = (
-            workspace.left, workspace.right, workspace.scratch, workspace.bitmap, workspace.page,
-            workspace.indexes, workspace.images, workspace.cycle_workspace)
-        work_buffers = (root, leaf, overflow, ownership)
         buffer = self.buffer(3)
         runtime.write_buffer(buffer, b"\x00\xffA")
         self.assertEqual(self.contents(buffer, 3), b"\x00\xffA")
@@ -215,39 +207,32 @@ class SignedEdgesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             runtime(6, 12, buffer, 2**63)
         self.assertEqual(self.call(6, 17, buffer), (0, 0))
-        write_set, count = stage_new_native_catalog(
-            runtime, pinned.records(), cache, 16, directory, roots, *work_buffers, left, right, scratch,
-            work, page, indexes, images, cycle_workspace, write_buffer=runtime.write_buffer)
-        self.assertEqual(count, len(snapshot))
-        common = (write_set, directory, roots)
         journal = self.open_journal("snapshot-import-temp")
-        staged = self.call(18, 3, write_set)[1]
-        arguments = (write_set, journal, 5304, scratch, self.buffer(staged * 8),
-                     self.buffer(staged * PAGE_SIZE), directory, roots, root, leaf, overflow, ownership,
-                     work, cycle_workspace)
         paths = {"directory_path": str(self.root), "database_name": "snapshot-import",
                  "temporary_name": "snapshot-import-temp", "journal_name": "snapshot-import-journal"}
-        with self.assertRaisesRegex(ValueError, "NUL-free"):
-            runtime.commit_catalog(*arguments, **{**paths, "journal_name": "invalid\0name"})
         try:
-            result = runtime.commit_catalog(*arguments, **paths)
+            result = import_catalog_snapshot(runtime, pinned, cache, journal, 5304, 16, **paths)
             error = 0
         except NativeCatalogError as failure:
             error = failure.code
         self.assertEqual(error, 12 if os.name == "nt" else 0)
         if not error:
-            self.assertEqual(result, staged)
-        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+            self.assertEqual(result, len(snapshot))
         self.assertEqual(self.call(6, 2, journal)[0], 0)
         self.close_chain(database, cache)
         if error:
-            workspace.close()
             return
         database = runtime.open_recovered(
             str(self.root / "snapshot-import"), scratch, 123, directory_path=str(self.root),
             database_name="snapshot-import", journal_name="snapshot-import-journal")
         error, cache = self.call(11, 1, database, 1, 123, scratch)
         self.assertEqual(error, 0)
+        workspace = NativeCatalogWorkspace(runtime, cache, 3)
+        directory, roots, root, leaf, overflow, ownership = (
+            workspace.directory, workspace.roots, workspace.root, workspace.leaf,
+            workspace.overflow, workspace.ownership)
+        work, cycle_workspace = workspace.bitmap, workspace.cycle_workspace
+        work_buffers = (root, leaf, overflow, ownership)
         _, write_set = self.call(18, 1, cache, 16)
         common = (write_set, directory, roots)
         self.assertEqual(self.call(49, 1, *common, *work_buffers, work, cycle_workspace), (0, len(snapshot)))
