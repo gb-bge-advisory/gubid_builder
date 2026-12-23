@@ -103,7 +103,9 @@ not approved decisions.
   `function-inspect` and its native staging equivalent report contained
   exception constructs with ordered reference and containment IDs and raw
   edge IDs, kinds and positions; these preserve draft ambiguity and do not
-  analyze exception reachability.
+  analyze exception reachability. Their `value_constructs` likewise expose
+  raw variables, declarations, assignments and variable/argument references;
+  they do not resolve scope, types or data flow.
   Int64 vector library 7 offers binary-search bounds, counts and first matches
   for nondecreasing vectors; callers must check sortedness when needed. It
   also provides an in-place, non-stable heapsort and checked range removal and

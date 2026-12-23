@@ -1150,7 +1150,7 @@ def _inspect_function_snapshot(node_id, max_nodes, max_edges, connect, owned):
                                 "type_ids": [target for target, role in children(definition)
                                              if role == REFERENCE],
                             })
-            visited, pending, calls, exceptions = set(), [blocks[0]], [], []
+            visited, pending, calls, exceptions, values = set(), [blocks[0]], [], [], []
             while pending:
                 current = pending.pop()
                 if current in visited:
@@ -1199,14 +1199,19 @@ def _inspect_function_snapshot(node_id, max_nodes, max_edges, connect, owned):
                                   "target_kind": target_kind, "intention": item["intention"],
                                   "activated": item["activated"], "import": binding,
                                   "argument_lists": argument_lists})
-                if item["kind"] in (K.THROW, K.CATCH, K.CATCH_LIST, K.TRY_CATCH_FINALLY) or is_statement_try:
+                is_exception = (item["kind"] in (K.THROW, K.CATCH, K.CATCH_LIST, K.TRY_CATCH_FINALLY)
+                                or is_statement_try)
+                is_value = item["kind"] in (K.VARIABLE, K.VARIABLE_DEFINITION, K.VARIABLE_ASSIGNMENT,
+                                             K.VARIABLE_VALUE, K.ARGUMENT_VALUE)
+                if is_exception or is_value:
                     edges = list(inspection_edges(current))
-                    exceptions.append({
+                    construct = {
                         "node_id": current, "kind": item["kind"], "activated": item["activated"],
                         "intention": item["intention"], "edges": edges,
                         "reference_ids": [edge["target_id"] for edge in edges if edge["kind"] == REFERENCE],
                         "contained_ids": [edge["target_id"] for edge in edges if edge["kind"] == CONTAINMENT],
-                    })
+                    }
+                    (exceptions if is_exception else values).append(construct)
                 if current != blocks[0] and item["kind"] == K.FUNCTION_DEFINITION:
                     continue
                 pending.extend(target for target, kind in children(current) if kind == CONTAINMENT)
@@ -1218,6 +1223,7 @@ def _inspect_function_snapshot(node_id, max_nodes, max_edges, connect, owned):
                               "signature": signature,
                               "calls": sorted(calls, key=lambda item: item["node_id"]),
                               "exception_constructs": sorted(exceptions, key=lambda item: item["node_id"]),
+                              "value_constructs": sorted(values, key=lambda item: item["node_id"]),
                               "intentions": [{"node_id": item, "intention": node(item)["intention"],
                                               "activated": node(item)["activated"]}
                                              for item in sorted(visited) if node(item)["intention"]]})

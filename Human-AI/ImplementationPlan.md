@@ -422,7 +422,8 @@
   flag updates, optionally checking the executable compiler subset. See `Architecture.md`;
   additional higher-level builders and complete semantic validation remain future work.
   Inspection also reports raw contained exception constructs without claiming
-  their reachability or validating their semantics.
+  their reachability or validating their semantics, and raw variable and
+  argument constructs without resolving scope or data flow.
   `ensure_builtins` provisions known built-ins and their argument dependencies
   transactionally without changing the language version.
   SQLite `graph-apply --preview` runs the same checks and rolls back; its

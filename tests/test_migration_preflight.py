@@ -920,6 +920,9 @@ class MigrationPreflightTests(unittest.TestCase):
             {"op": "try_statement", "as": "guarded", "body": "body",
              "catches": [{"type": BUILTINS["exception"], "block": "handler"}], "finally": "finally",
              "block": RESERVED_NODE_ID_MAX + 6, "position": 0},
+            {"op": "local", "as": "local", "value_as": "local_value", "type": BUILTINS["int64_type"],
+             "initial": "initial", "block": "body", "position": 0},
+            {"op": "node", "as": "initial", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 7},
             *({"op": "node", "as": name, "kind": int(NodeKind.BLOCK)}
               for name in ("body", "handler", "finally")),
             {"op": "node", "id": BUILTINS["exception"], "kind": int(NodeKind.EXCEPTION_TYPE)},
@@ -968,6 +971,7 @@ class MigrationPreflightTests(unittest.TestCase):
                     inspection = inspect_native_function(None, 1, 4, entry)
                     self.assertEqual(inspection, inspect_function(path, entry))
                     self.assertTrue(inspection["functions"][0]["exception_constructs"])
+                    self.assertTrue(inspection["functions"][0]["value_constructs"])
                     self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
                     calls.clear()
                     self.assertEqual(inspect_native_intention_graph(None, 1, 4, entry),

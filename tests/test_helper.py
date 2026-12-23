@@ -1292,6 +1292,11 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(export_json(self.path), before)
         result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
         self.assertIn(result["aliases"]["argument_value"], result["nodes"])
+        inspected = next(item for item in inspect_function(self.path, self.base)["functions"]
+                         if item["node_id"] == self.base + 20)["value_constructs"]
+        argument = next(item for item in inspected if item["node_id"] == result["aliases"]["argument_value"])
+        self.assertEqual(argument["kind"], K.ARGUMENT_VALUE)
+        self.assertEqual(argument["reference_ids"], [result["aliases"]["parameter"]])
         _, executable = build(self.path, "argument-reference", cc=CC, output_root=self.root / "build")
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True).stdout, "100\n")
@@ -1371,6 +1376,31 @@ class HelperTests(unittest.TestCase):
         _, executable = build(self.path, "variable-builders", cc=CC, output_root=self.root / "build")
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True).stdout, "100\n")
+        aliases = result["aliases"]
+        values = next(item for item in inspect_function(self.path, self.base)["functions"]
+                      if item["node_id"] == self.base + 20)["value_constructs"]
+        self.assertEqual([item["node_id"] for item in values], sorted(item["node_id"] for item in values))
+        values = {item["node_id"]: item for item in values}
+        self.assertEqual(values[aliases["local"]]["reference_ids"], [BUILTINS["int64_type"]])
+        self.assertEqual(values[aliases["update"]]["reference_ids"], [aliases["local"]])
+        self.assertEqual(values[aliases["update"]]["contained_ids"], [aliases["sum"]])
+        self.assertEqual(values[aliases["answer"]]["reference_ids"], [aliases["local"]])
+        declarations = [item for item in values.values() if item["kind"] == K.VARIABLE_DEFINITION]
+        self.assertEqual(len(declarations), 1)
+        self.assertEqual(declarations[0]["contained_ids"], [aliases["local"], aliases["initial"]])
+
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE raw_nodes SET activated = 0 WHERE id = ?", (aliases["update"],))
+            connection.execute(
+                "INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (?, ?, ?, ?, ?)",
+                (-123, aliases["update"], aliases["initial"], 2, 0))
+        values = next(item for item in inspect_function(self.path, self.base)["functions"]
+                      if item["node_id"] == self.base + 20)["value_constructs"]
+        draft = next(item for item in values if item["node_id"] == aliases["update"])
+        self.assertEqual(draft["activated"], 0)
+        self.assertEqual(draft["reference_ids"], [aliases["initial"], aliases["local"]])
+        self.assertEqual(draft["edges"][0],
+                         {"edge_id": -123, "target_id": aliases["initial"], "kind": 2, "position": 0})
 
     @unittest.skipUnless(CC, "C compiler required")
     def test_control_flow_builders_create_scoped_ghosts_and_forward_aliases(self):

@@ -275,6 +275,10 @@ intention, ordered reference IDs and ordered containment IDs. These raw
 arrays and the ordered `edges` entries (ID, target, kind and signed position)
 preserve missing or ambiguous draft edges; they do not prove exception
 reachability, handler selection or valid exception semantics.
+Each function's `value_constructs` similarly reports contained local-variable
+definitions, variables, assignments, variable values and argument values,
+with ordered raw edges. It preserves inactive and malformed draft constructs;
+it does not resolve lexical scope, check types or determine data flow.
 The `recursive_groups` array lists sorted strongly connected groups of local
 function IDs, including a one-function group for a self-call. It describes
 potential cycles in the inspected static graph, including inactive or
