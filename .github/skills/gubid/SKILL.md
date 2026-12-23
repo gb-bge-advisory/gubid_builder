@@ -76,6 +76,8 @@ not approved decisions.
   its source storage or durability.
   `gubid.catalog_interchange.catalog_records_json` validates supplied
   provisional records and produces canonical interchange, not native-file export.
+  `write_catalog_sqlite` publishes validated supplied records as a new SQLite
+  file via a no-replace hard link, but does not scan native files or prove durability.
 
 ## Described node shapes
 

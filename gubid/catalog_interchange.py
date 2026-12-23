@@ -2,10 +2,13 @@
 
 from contextlib import closing
 import json
+import os
+from pathlib import Path
 import sqlite3
+import tempfile
 
 from .database import SCHEMA, SCHEMA_VERSION
-from .interchange import FORMAT, FORMAT_VERSION, ORDER, TABLES
+from .interchange import FORMAT, FORMAT_VERSION, ORDER, TABLES, import_json
 from .migration import MIN_EDGE_ID, TABLE_NAMES, _preflight
 
 
@@ -114,3 +117,17 @@ def catalog_records_json(records):
             rows = connection.execute(f"SELECT {', '.join(columns)} FROM {name} ORDER BY {ORDER[name]}")
             document[name] = [dict(zip(columns, row)) for row in rows]
         return json.dumps(document, indent=2, ensure_ascii=True, sort_keys=True) + "\n"
+
+
+def write_catalog_sqlite(records, path):
+    """Publish a new SQLite database from validated records without replacement.
+
+    The parent directory must be trusted and support same-filesystem hard
+    links. This does not read a native catalog or promise crash durability.
+    """
+    document = catalog_records_json(records)
+    destination = Path(path)
+    with tempfile.TemporaryDirectory(prefix=".gubid-catalog-", dir=destination.parent) as temp:
+        candidate = Path(temp) / "database.sqlite"
+        import_json(candidate, document)
+        os.link(candidate, destination)

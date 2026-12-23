@@ -7,7 +7,7 @@ import unittest
 from contextlib import closing
 
 from gubid.build import build_library
-from gubid.catalog_interchange import catalog_records_json
+from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
 from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.migration import catalog_snapshot, verify_catalog_snapshot
@@ -232,6 +232,9 @@ class SignedEdgesTests(unittest.TestCase):
         self.assertEqual(recovered, list(snapshot))
         self.assertEqual(verify_catalog_snapshot(source, iter(recovered)), len(recovered))
         self.assertEqual(catalog_records_json(recovered), export_json(source))
+        restored = self.root / "catalog-restored.sqlite"
+        write_catalog_sqlite(iter(recovered), restored)
+        self.assertEqual(export_json(restored), export_json(source))
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 

@@ -491,6 +491,17 @@ to the source's canonical interchange after scanning all nine tables without
 using the source keys. This is not yet a streaming native export or migration
 tool.
 
+`write_catalog_sqlite(records, path)` validates supplied records and publishes
+a new SQLite file using a same-directory temporary database and a no-replace
+hard link. Existing paths are not overwritten. The parent must be trusted and
+its filesystem must support hard links; failures before publication leave no
+destination. A cleanup error after linking may be reported even though the
+destination exists; inspect it before retrying. A process interruption can
+leave a temporary directory, and directory synchronization and crash
+durability are not promised. It does
+not scan or validate native storage itself and currently materializes the
+interchange in memory.
+
 ## Experimental shared-tree file growth
 
 Source library 52 operation 1 validates the current directory-backed shared

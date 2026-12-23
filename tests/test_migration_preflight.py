@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from gubid.catalog_interchange import catalog_records_json
+from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
 from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.migration import (
@@ -216,6 +216,28 @@ class MigrationPreflightTests(unittest.TestCase):
             connection.executemany("INSERT INTO library_imports VALUES (?, ?, ?, ?, ?)",
                                    [(1, 1, 2, 0, None), (2, 3, 4, 1, 5)])
         self.assertEqual(catalog_records_json(reversed(catalog_snapshot(self.path))), export_json(self.path))
+
+    def test_write_catalog_sqlite_is_validated_and_never_replaces(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT INTO raw_nodes (id, kind, intention) VALUES (1, 100, 'snowman')")
+            connection.execute("INSERT INTO edges VALUES (-1, 0, 1, 1, 0)")
+        records = catalog_snapshot(self.path)
+        destination = self.path.with_name("restored.sqlite")
+        write_catalog_sqlite(iter(records), destination)
+        self.assertEqual(export_json(destination), export_json(self.path))
+        before = destination.read_bytes()
+        with self.assertRaises(FileExistsError):
+            write_catalog_sqlite(records, destination)
+        self.assertEqual(destination.read_bytes(), before)
+        invalid = self.path.with_name("invalid.sqlite")
+        with self.assertRaises(ValueError):
+            write_catalog_sqlite(records[1:], invalid)
+        self.assertFalse(invalid.exists())
+        with patch("gubid.catalog_interchange.os.link", side_effect=OSError("publication failed")):
+            with self.assertRaisesRegex(OSError, "publication failed"):
+                write_catalog_sqlite(records, invalid)
+        self.assertFalse(invalid.exists())
+        self.assertEqual(list(self.path.parent.glob(".gubid-catalog-*")), [])
 
     def test_catalog_records_reject_corruption_and_inconsistent_graph(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:

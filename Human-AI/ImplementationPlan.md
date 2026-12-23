@@ -212,9 +212,10 @@
 - `iter_catalog_snapshot` encodes sorted provisional records from one SQLite
   snapshot without accumulating the encoded collection; `catalog_snapshot`
   materializes it and `verify_catalog_snapshot` compares an ordered record
-  stream against a fresh snapshot. `catalog_records_json` validates supplied records
-  and converts them back to canonical SQLite interchange; actual native file
-  import and export remain open.
+  stream against a fresh snapshot. `catalog_records_json` validates supplied
+  records and converts them back to canonical SQLite interchange;
+  `write_catalog_sqlite` publishes a new SQLite file without replacement.
+  Native file import and native scanning for export remain open.
 - The helper can inspect node intention graphs and resolve explicitly supplied
   library metadata; GUBID-built libraries embed reachable public-function
   graphs. See `Intentions.md` for disclosure, native-library and dependency limits.
