@@ -225,7 +225,7 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     name = operation["op"]
                     required = (("op", "as", "exception", "result_type") if name == "throw" else
                                 ("op", "as", "body", "catches", "finally"))
-                    _fields(operation, required, ("intention",))
+                    _fields(operation, required, ("intention", "catch_list_as") if name == "try" else ("intention",))
                     alias = operation["as"]
                     if not isinstance(alias, str) or not alias or alias in aliases:
                         raise ValueError("Node aliases must be unique nonempty strings")
@@ -239,11 +239,23 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                         if not isinstance(clauses, list) or not clauses:
                             raise ValueError("Try catches must be a nonempty list")
                         for clause in clauses:
-                            _fields(clause, ("type", "value"))
+                            _fields(clause, ("type", "value"), ("as",))
+                        names = [alias]
+                        if "catch_list_as" in operation:
+                            names.append(operation["catch_list_as"])
+                        names.extend(clause["as"] for clause in clauses if "as" in clause)
+                        if (any(not isinstance(item, str) or not item or item in aliases for item in names)
+                                or len(set(names)) != len(names)):
+                            raise ValueError("Node aliases must be unique nonempty strings")
                         catch_list = allocate()
                         catch_nodes = [allocate() for _ in clauses]
                         nodes.extend([(catch_list, K.CATCH_LIST, ""),
                                       *((item, K.CATCH, "") for item in catch_nodes)])
+                        if "catch_list_as" in operation:
+                            aliases[operation["catch_list_as"]] = catch_list
+                        for clause, catch in zip(clauses, catch_nodes):
+                            if "as" in clause:
+                                aliases[clause["as"]] = catch
                         tries[node] = (catch_list, catch_nodes)
                     connection.executemany("INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)", nodes)
                     aliases[alias] = node
@@ -290,7 +302,7 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     continue
                 if operation["op"] == "try_statement":
                     _fields(operation, ("op", "as", "body", "catches", "finally", "block", "position"),
-                            ("intention",))
+                            ("intention", "catch_list_as"))
                     alias, clauses = operation["as"], operation["catches"]
                     if not isinstance(alias, str) or not alias or alias in aliases:
                         raise ValueError("Node aliases must be unique nonempty strings")
@@ -300,7 +312,14 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     if not isinstance(clauses, list) or not clauses:
                         raise ValueError("Try catches must be a nonempty list")
                     for clause in clauses:
-                        _fields(clause, ("type", "block"))
+                        _fields(clause, ("type", "block"), ("as",))
+                    names = [alias]
+                    if "catch_list_as" in operation:
+                        names.append(operation["catch_list_as"])
+                    names.extend(clause["as"] for clause in clauses if "as" in clause)
+                    if (any(not isinstance(item, str) or not item or item in aliases for item in names)
+                            or len(set(names)) != len(names)):
+                        raise ValueError("Node aliases must be unique nonempty strings")
                     call, argument_list, catch_list = allocate(), allocate(), allocate()
                     argument_nodes = [allocate() for _ in range(3)]
                     catch_nodes = [allocate() for _ in clauses]
@@ -310,6 +329,11 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                              *((item, K.CATCH, "") for item in catch_nodes)]
                     connection.executemany("INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)", nodes)
                     aliases[alias] = call
+                    if "catch_list_as" in operation:
+                        aliases[operation["catch_list_as"]] = catch_list
+                    for clause, catch in zip(clauses, catch_nodes):
+                        if "as" in clause:
+                            aliases[clause["as"]] = catch
                     created.extend(item[0] for item in nodes)
                     statement_tries[call] = (argument_list, argument_nodes, catch_list, catch_nodes)
                     continue

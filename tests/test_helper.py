@@ -788,8 +788,8 @@ class HelperTests(unittest.TestCase):
             {"op": "call", "as": "done", "function": "return",
              "arguments": [{"definition": "return_argument", "value": "guarded"}],
              "block": "body", "position": 0},
-            {"op": "try", "as": "guarded", "body": "failure",
-             "catches": [{"type": BUILTINS["io_exception"], "value": "caught"},
+            {"op": "try", "as": "guarded", "body": "failure", "catch_list_as": "catch_list",
+             "catches": [{"type": BUILTINS["io_exception"], "value": "caught", "as": "io_clause"},
                          {"type": BUILTINS["exception"], "value": "fallback"}],
              "finally": "cleanup"},
             {"op": "throw", "as": "failure", "exception": "custom_exception",
@@ -819,7 +819,14 @@ class HelperTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exception type"):
             apply_batch(self.path, self.batch(invalid))
         self.assertEqual(export_json(self.path), original)
-        applied = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        invalid = [dict(operation) for operation in operations]
+        invalid[2] = {**invalid[2], "catch_list_as": "io_clause"}
+        with self.assertRaisesRegex(ValueError, "aliases"):
+            apply_batch(self.path, self.batch(invalid))
+        self.assertEqual(export_json(self.path), original)
+        applied = apply_batch(self.path, self.batch([
+            {"op": "intention", "node": "io_clause", "value": "Handle I/O failures."}, *operations
+        ], profile="executable", semantic=True))
         function = next(item for item in inspect_function(self.path, applied["aliases"]["main"])["functions"]
                         if item["node_id"] == applied["aliases"]["main"])
         constructs = {item["node_id"]: item for item in function["exception_constructs"]}
@@ -827,6 +834,8 @@ class HelperTests(unittest.TestCase):
                          [applied["aliases"]["custom_exception"], BUILTINS["int64_type"]])
         self.assertEqual(constructs[applied["aliases"]["guarded"]]["kind"], K.TRY_CATCH_FINALLY)
         self.assertEqual(sum(item["kind"] == K.CATCH for item in constructs.values()), 2)
+        self.assertEqual(constructs[applied["aliases"]["catch_list"]]["kind"], K.CATCH_LIST)
+        self.assertEqual(constructs[applied["aliases"]["io_clause"]]["intention"], "Handle I/O failures.")
         _, executable = build(self.path, "exception-builders", cc=CC, output_root=self.root / "build")
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True).stdout, "42\n")
@@ -836,8 +845,8 @@ class HelperTests(unittest.TestCase):
         operations = [
             {"op": "function", "as": "main", "body_as": "main_body", "return_as": "return",
              "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
-            {"op": "try_statement", "as": "try", "body": "protected",
-             "catches": [{"type": BUILTINS["io_exception"], "block": "handler"}],
+            {"op": "try_statement", "as": "try", "body": "protected", "catch_list_as": "catch_list",
+             "catches": [{"type": BUILTINS["io_exception"], "block": "handler", "as": "io_clause"}],
              "finally": "cleanup", "block": "main_body", "position": 1},
             {"op": "local", "as": "value", "value_as": "value_ref", "type": BUILTINS["int64_type"],
              "initial": "zero", "block": "main_body", "position": 0},
@@ -865,6 +874,7 @@ class HelperTests(unittest.TestCase):
         for invalid in (
                 {**operations[1], "catches": []},
                 {**operations[1], "catches": [{"type": BUILTINS["io_exception"], "block": "zero"}]},
+                {**operations[1], "catch_list_as": "io_clause"},
                 {**operations[1], "position": True}):
             with self.assertRaises(ValueError):
                 apply_batch(self.path, self.batch([operations[0], invalid, *operations[2:]]))
@@ -879,6 +889,8 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(constructs[applied["aliases"]["failure"]]["reference_ids"],
                          [BUILTINS["other_io_exception"], BUILTINS["int64_type"]])
         clause = next(item for item in constructs.values() if item["kind"] == K.CATCH)
+        self.assertEqual(clause["node_id"], applied["aliases"]["io_clause"])
+        self.assertEqual(constructs[applied["aliases"]["catch_list"]]["kind"], K.CATCH_LIST)
         self.assertEqual((clause["reference_ids"], clause["contained_ids"]),
                          ([BUILTINS["io_exception"]], [applied["aliases"]["handler"]]))
         _, executable = build(self.path, "statement-try-builder", cc=CC, output_root=self.root / "build")

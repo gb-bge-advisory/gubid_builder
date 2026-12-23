@@ -108,6 +108,8 @@ not approved decisions.
   they do not resolve scope, types or data flow.
   The `local` graph builder can expose its declaration through optional
   `definition_as`, in addition to the variable and value aliases.
+  Expression and statement try builders can expose the catch list using
+  `catch_list_as` and individual catch nodes using each catch's `as`.
   Int64 vector library 7 offers binary-search bounds, counts and first matches
   for nondecreasing vectors; callers must check sortedness when needed. It
   also provides an in-place, non-stable heapsort and checked range removal and

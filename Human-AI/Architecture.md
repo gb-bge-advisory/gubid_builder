@@ -425,8 +425,8 @@ scope; the whole batch rolls back if any check fails.
 ```json
 {"op":"exception_type", "as":"custom", "parent":10}
 {"op":"throw", "as":"failure", "exception":"custom", "result_type":1}
-{"op":"try", "as":"guarded", "body":"failure",
- "catches":[{"type":8, "value":"fallback"}], "finally":"cleanup"}
+{"op":"try", "as":"guarded", "body":"failure", "catch_list_as":"handlers",
+ "catches":[{"as":"io_handler", "type":8, "value":"fallback"}], "finally":"cleanup"}
 ```
 
 Exception types and result types reference existing or batch-created nodes.
@@ -449,6 +449,9 @@ list of typed block handlers:
 Block and exception-type references accept forward aliases. The built-in
 `try_statement` and its three argument-definition nodes must already exist
 or be added in the batch. Semantic checking verifies scopes and control flow.
+Both try builders accept an optional `catch_list_as` and an optional `as` on
+each catch entry to expose the created nodes as unique forward-referenceable
+batch aliases.
 
 The higher-level `call` operation constructs a call, its argument list and
 argument nodes, in the supplied order. For example:
