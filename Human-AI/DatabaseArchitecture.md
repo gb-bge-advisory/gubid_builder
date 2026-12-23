@@ -1322,8 +1322,11 @@ order, with optional inclusive `lower` and exclusive `upper` bounds.
 For edges it merges the three physical trees into signed-int64 order,
 including `INT64_MIN` and zero; other tables use positive keys. Reversed or
 equal bounds produce no rows. Positive-key scans use the bounded packed-record
-batch operation and separately read values that do not fit; signed-edge scans
-still use individual ordered lookups. A bounded scan stops at its exclusive
+batch operation and separately read values that do not fit. Signed-edge scans
+batch the minimum and zero special keys, descending negative magnitudes and
+ascending positive keys in logical order; they use individual lookups when
+the record-size limit is below the 56-byte edge-record size to preserve
+existing limit behavior. Positive-key bounded scans stop at their exclusive
 upper key without enforcing the record-size limit on excluded rows. The
 caller must keep the database exclusively
 locked and unchanged, supply the exact node count, exhaust or close the

@@ -12,8 +12,8 @@
   explicit ten-table POSIX migration supports them experimentally.
 - Native catalog scans batch keys and values into an 8192-byte buffer per
   shared-view validation; oversized values use separately checked reads.
-  Positive-key table scans and node searches use the same batching; signed-edge
-  scans still perform individual ordered lookups.
+  Table scans, signed-edge scans and node searches use packed batches; edge
+  scans fall back to individual lookups for record-size limits below 56 bytes.
 - Source library 32 and matching Python codecs encode, validate and copy
   provisional byte-constant records. Library 55 stores them in an independent
   experimental tree, and library 35 checks its node references and kinds.

@@ -2301,8 +2301,8 @@ class MigrationPreflightTests(unittest.TestCase):
         node_rows = {key: {"id": key, "kind": 7, "intention": str(key), "activated": 1}
                      for key in (2, 5, 10)}
         state = {"buffers": {}, "sets": set(), "repeat": False, "bad_read": False,
-                 "invalid": False, "validations": 0}
-        handles = iter(range(10, 1000))
+                 "invalid": False, "validations": 0, "scans": []}
+        handles = iter(range(10, 100000))
 
         class Runtime:
             def __call__(self, library, operation, *args):
@@ -2339,10 +2339,27 @@ class MigrationPreflightTests(unittest.TestCase):
                     return 0, 1
                 if (library, operation) == (45, 9):
                     return 0, next((key for key in node_rows if key > args[4]), 0)
-                if (library, operation) == (45, 15):
+                if library == 45 and operation in (15, 16):
+                    physical, previous = args[3:5]
+                    state["scans"].append((physical, previous, operation))
+                    if physical == 2:
+                        encoded = {key: encode_catalog_row("raw_nodes", row)[2]
+                                   for key, row in node_rows.items()}
+                    else:
+                        encoded = {}
+                        for row in edge_rows.values():
+                            table, key, data = encode_catalog_row("edges", row)
+                            if table == physical:
+                                encoded[key] = data
+                    if operation == 16:
+                        keys = sorted((key for key in encoded if previous == 0 or key < previous), reverse=True)
+                    else:
+                        keys = sorted(key for key in encoded if key > previous)
+                    if state["repeat"] and previous in encoded:
+                        keys = [previous]
                     output, count = bytearray(8), 0
-                    for key in (key for key in node_rows if key > args[4]):
-                        data = encode_catalog_row("raw_nodes", node_rows[key])[2]
+                    for key in keys:
+                        data = encoded[key]
                         if len(output) + 24 > 8192:
                             break
                         permitted = len(data) <= args[-1]
@@ -2378,6 +2395,29 @@ class MigrationPreflightTests(unittest.TestCase):
         self.assertEqual([row["id"] for row in scan("edges")], list(edge_ids))
         self.assertEqual([row["id"] for row in scan("edges", lower=-7, upper=5)], [-7, 0])
         self.assertEqual([row["id"] for row in scan("edges", lower=2**63 - 1)], [2**63 - 1])
+        bounds = (None, -(2**63), -(2**63) + 1, -8, -7, -6, -1, 0, 1, 5, 6, 2**63 - 1)
+        for lower in bounds:
+            for upper in bounds:
+                with self.subTest(lower=lower, upper=upper):
+                    expected = [edge for edge in edge_ids
+                                if (lower is None or edge >= lower) and (upper is None or edge < upper)]
+                    self.assertEqual([row["id"] for row in scan("edges", lower=lower, upper=upper,
+                                                                  max_record_bytes=56)], expected)
+        self.assertEqual(list(scan("edges", lower=-(2**63), upper=-(2**63), max_record_bytes=0)), [])
+        with self.assertRaisesRegex(ValueError, "size limit"):
+            list(scan("edges", upper=-(2**63), max_record_bytes=55))
+        original_edges, original_ids = dict(edge_rows), edge_ids
+        edge_ids = (-(2**63), *range(-300, 0), 0, *range(1, 301), 2**63 - 1)
+        edge_rows.clear()
+        edge_rows.update({edge: {"id": edge, "source_id": 0, "target_id": 1, "kind": 1, "position": 0}
+                          for edge in edge_ids})
+        state["scans"].clear()
+        self.assertEqual([row["id"] for row in scan("edges")], list(edge_ids))
+        self.assertLessEqual(len([item for item in state["scans"] if item[0] == 8]), 4)
+        self.assertLessEqual(len([item for item in state["scans"] if item[0] == 3]), 4)
+        edge_rows.clear()
+        edge_rows.update(original_edges)
+        edge_ids = original_ids
         self.assertEqual([row["id"] for row in scan("raw_nodes", lower=3, upper=10)], [5])
         self.assertEqual(list(scan("raw_nodes", lower=5, upper=5)), [])
         with closing(scan("edges")) as records:

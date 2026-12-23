@@ -109,8 +109,9 @@ not approved decisions.
   sizes after one validation, and operation 15 batches packed records.
   Catalog scans use an 8192-byte buffer and perform separately checked reads
   for oversized values; they are not persistent cursors or performance-qualified.
-  Positive-key native table scans and node searches also use packed batches;
-  logical signed-edge scans still use individual ordered lookups.
+  Native table scans and node searches also use packed batches, including
+  signed edges via reverse negative-key scans; edge scans fall back to
+  individual lookups when the record-size limit is below 56 bytes.
 - Specialized types or alternative representations may coexist when they
   provide a real long-term benefit, such as a demonstrated performance/memory
   tradeoff. Avoid unnecessary alternatives that evade design decisions.

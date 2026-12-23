@@ -1995,7 +1995,7 @@ def _iter_validated_native_rows(call, common, buffers, table, physical, lower, u
         return
     with ExitStack() as stack:
         read_buffer = getattr(call, "read_buffer", None)
-        if table == "edges":
+        if table == "edges" and max_record_bytes is not None and max_record_bytes < 56:
             output = _invoke(call, 6, 10, 56)
             stack.callback(_invoke, call, 6, 17, output)
             previous = None if lower is None or lower == -(2**63) else lower - 1
@@ -2021,6 +2021,37 @@ def _iter_validated_native_rows(call, common, buffers, table, physical, lower, u
                     raise ValueError("Native catalog record table changed during scan")
                 previous = edge_id
                 yield row
+        elif table == "edges":
+            batch_buffer = _invoke(call, 6, 10, _NATIVE_SCAN_BUFFER_SIZE)
+            stack.callback(_invoke, call, 6, 17, batch_buffer)
+            minimum = -(2**63)
+            partitions = []
+            if (lower is None or lower <= minimum) and (upper is None or minimum < upper):
+                partitions.append((9, 0, False, 2))
+            if (lower is None or lower < 0) and (upper is None or upper > minimum + 1):
+                start = 0 if lower is None or lower <= minimum + 1 else -lower + 1
+                stop = -upper if upper is not None and upper < 0 else None
+                partitions.append((8, start, True, stop))
+            if (lower is None or lower <= 0) and (upper is None or upper > 0):
+                partitions.append((9, 1, False, None))
+            if upper is None or upper > 0:
+                start = max(1, lower if lower is not None else 1) - 1
+                partitions.append((3, start, False, upper))
+            previous = None
+            for physical, start, reverse, stop in partitions:
+                records = _iter_packed_native_records(
+                    call, common, buffers, physical, start, batch_buffer, max_record_bytes, read_buffer,
+                    reverse=reverse, upper=stop)
+                with closing(records):
+                    for physical_key, data in records:
+                        name, row = decode_catalog_record(physical, physical_key, data, **options)
+                        edge_id = row["id"]
+                        if (name != table or (previous is not None and edge_id <= previous) or
+                                (lower is not None and edge_id < lower) or
+                                (upper is not None and edge_id >= upper)):
+                            raise ValueError("Invalid native catalog key order")
+                        previous = edge_id
+                        yield row
         else:
             previous = (lower if lower is not None else 1) - 1
             batch_buffer = _invoke(call, 6, 10, _NATIVE_SCAN_BUFFER_SIZE)
@@ -2256,10 +2287,10 @@ _NATIVE_SCAN_BUFFER_SIZE = 8192
 
 
 def _iter_packed_native_records(call, common, work, table, key, batch_buffer,
-                                max_record_bytes, read_buffer, *, upper=None):
+                                max_record_bytes, read_buffer, *, upper=None, reverse=False):
     record_limit = min(max_record_bytes if max_record_bytes is not None else 2**63 - 1, 2**63 - 1)
     while True:
-        used = _invoke(call, 45, 15, *common, table, key, *work, batch_buffer, record_limit)
+        used = _invoke(call, 45, 16 if reverse else 15, *common, table, key, *work, batch_buffer, record_limit)
         if not 8 <= used <= _NATIVE_SCAN_BUFFER_SIZE:
             raise ValueError("Invalid native catalog scan result")
         batch = _read_catalog_buffer(call, batch_buffer, used, read_buffer)
@@ -2278,9 +2309,11 @@ def _iter_packed_native_records(call, common, work, table, key, batch_buffer,
             size = int.from_bytes(batch[offset + 8:offset + 16], "little")
             copied = int.from_bytes(batch[offset + 16:offset + 24], "little")
             offset += 24
-            if not key < next_key < 2**63:
+            if not 0 < next_key < 2**63 or (
+                (reverse and key != 0 and next_key >= key) or (not reverse and next_key <= key)
+            ):
                 raise ValueError("Invalid native catalog key order")
-            if upper is not None and next_key >= upper:
+            if upper is not None and (next_key <= upper if reverse else next_key >= upper):
                 return
             key = next_key
             if size >= 2**63 or (max_record_bytes is not None and size > max_record_bytes):
