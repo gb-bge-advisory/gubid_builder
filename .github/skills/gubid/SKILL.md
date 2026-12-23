@@ -45,6 +45,9 @@ not approved decisions.
   `native-graph-preview` reports that staged result; `--stage-native` also
   validates a private native write set. Recovery can still write the catalog,
   and IDs and commit feasibility are not guaranteed.
+  `native-compare` verifies the recovered native records against a pinned
+  SQLite snapshot; recovery may write the catalog and comparison is not a
+  durability or complete semantic check.
   Graph apply and preview accept an optional top-level operation limit; it
   does not bound parsed input, nested arguments, generated records or memory.
   Graph batches can build checked unary `negate` and `absolute` calls using

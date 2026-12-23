@@ -28,6 +28,36 @@ CC, AR = shutil.which("cc"), shutil.which("ar")
 
 
 class NativeBuildTests(unittest.TestCase):
+    def test_native_compare_cli_forwards_options_and_rejects_bad_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "catalog")
+            sqlite_path = str(Path(directory) / "source.sqlite")
+            options = ["--sqlite", sqlite_path, "--identity", "1", "--journal", "journal",
+                       "--table-count", "10", "--capacity", "4", "--cache-capacity", "2",
+                       "--max-record-bytes", "128", "--build-root", directory, "--build-name", "native-test"]
+            snapshot = object()
+            output, errors = io.StringIO(), io.StringIO()
+            with redirect_stdout(output), redirect_stderr(errors), \
+                 patch("gubid.__main__.CatalogSnapshot", return_value=nullcontext(snapshot)) as pin, \
+                 patch("gubid.__main__._build_native_runtime", return_value=1), \
+                 patch("gubid.native_catalog._require_posix_publication"), \
+                 patch("gubid.native_catalog.RecoveredNativeCatalog",
+                       return_value=nullcontext(SimpleNamespace(cache=2))) as recover, \
+                 patch("gubid.native_catalog.verify_native_catalog", return_value=3) as compare:
+                self.assertEqual(main(["native-compare", path, *options]), 0)
+            self.assertEqual(json.loads(output.getvalue()), {
+                "format": "gubid-native-comparison-result", "version": 1,
+                "source": path, "sqlite": sqlite_path, "records": 3,
+            })
+            pin.assert_called_once_with(sqlite_path, table_count=10)
+            self.assertEqual(recover.call_args.kwargs["journal_name"], "journal")
+            compare.assert_called_once_with(1, snapshot, 2, 4, max_record_bytes=128)
+            self.assertEqual(errors.getvalue(), "")
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                 patch("gubid.__main__._build_native_runtime") as build:
+                self.assertEqual(main(["native-compare", path, *options, "--capacity", "0"]), 2)
+            build.assert_not_called()
+
     def test_native_trim_uses_locked_capacity_and_skips_empty_tail(self):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "catalog")

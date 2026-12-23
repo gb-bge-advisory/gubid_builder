@@ -141,6 +141,49 @@ class SignedEdgesTests(unittest.TestCase):
         base.TwoLevelTests.tearDownClass.__func__(cls)
 
     @unittest.skipUnless(os.name == "posix", "POSIX journal publication required")
+    def test_native_compare_cli_checks_pinned_nine_and_ten_table_snapshots(self):
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        for table_count in (9, 10):
+            with self.subTest(table_count=table_count):
+                prefix = f"compare-{table_count}"
+                source = self.root / f"{prefix}.sqlite"
+                initialize(source)
+                with sqlite3.connect(source) as connection:
+                    kind = NodeKind.INTEGER_CONSTANT if table_count == 9 else NodeKind.BYTES_CONSTANT
+                    connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", (1000001, int(kind)))
+                    if table_count == 9:
+                        connection.execute("INSERT INTO integer_constants VALUES (?, ?)", (1000001, -3))
+                    else:
+                        connection.execute("INSERT INTO bytes_constants VALUES (?, ?)", (1000001, b"\x00\xff"))
+                with CatalogSnapshot(source, table_count=table_count) as snapshot:
+                    import_snapshot_to_new_native(
+                        runtime, snapshot, directory_path=str(self.root), database_name=prefix,
+                        bootstrap_temporary_name=f"{prefix}-bootstrap-temp",
+                        bootstrap_journal_name=f"{prefix}-bootstrap-journal",
+                        import_temporary_name=f"{prefix}-import-temp", import_journal_name=f"{prefix}-import-journal",
+                        identity=123, bootstrap_transaction=8001, import_transaction=8002, free_pages=3, capacity=16)
+                path = self.root / prefix
+                before = path.read_bytes()
+                command = ["native-compare", str(path), "--sqlite", str(source), "--identity", "123",
+                           "--journal", f"{prefix}-import-journal", "--table-count", str(table_count),
+                           "--build-root", str(self.root / "build"), "--build-name", f"{prefix}-runtime"]
+                output, errors = io.StringIO(), io.StringIO()
+                with redirect_stdout(output), redirect_stderr(errors), \
+                     patch("gubid.__main__._build_native_runtime", return_value=runtime):
+                    self.assertEqual(main(command), 0, errors.getvalue())
+                self.assertEqual(json.loads(output.getvalue())["records"], 3)
+                self.assertEqual(path.read_bytes(), before)
+                with sqlite3.connect(source) as connection:
+                    connection.execute("UPDATE metadata SET library_id = 123")
+                output, errors = io.StringIO(), io.StringIO()
+                with redirect_stdout(output), redirect_stderr(errors), \
+                     patch("gubid.__main__._build_native_runtime", return_value=runtime):
+                    self.assertEqual(main(command), 2)
+                self.assertEqual(output.getvalue(), "")
+                self.assertIn("Catalog record differs", errors.getvalue())
+                self.assertEqual(path.read_bytes(), before)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX journal publication required")
     def test_managed_shrink_preserves_graph_and_rejects_allocated_tail(self):
         runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
         for table_count in (9, 10):

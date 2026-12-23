@@ -1088,6 +1088,19 @@ staging; record limits do not bound input, SQLite or diff memory. It uses the ex
 while recovering that journal before previewing; it does not apply the proposed
 batch to the native file. POSIX and trusted-directory requirements still apply.
 
+`native-compare NATIVE --sqlite SOURCE` compares the validated native catalog
+record-by-record with one pinned, preflighted SQLite read snapshot, without
+creating an export file. It reports the matching record count and rejects
+missing, extra or different records. `--table-count 10` is required for byte
+literals. It holds the SQLite snapshot while building the native runtime and
+while the recovered native catalog is exclusively locked; concurrent SQLite
+changes after the snapshot are not included. It may modify the native catalog
+by recovering the exact supplied journal before comparison. The result can
+become stale after either lock is released and does not prove complete
+language semantics, crash durability or production readiness. It inherits
+the native validation, workspace, record-size, POSIX and trusted-directory
+limits; use a fresh build name and the exact recovery journal.
+
 For `native-apply` and `native-graph-apply`, optional repeated
 `--growth-pages N` enables the bounded growth retry described above; it
 requires an explicit, distinct `--recovery-journal`.

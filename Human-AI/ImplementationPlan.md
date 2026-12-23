@@ -344,7 +344,9 @@
   process isolation. The experimental `native-migrate` CLI builds that closure
   and runs the pinned, planned POSIX migration in a fresh process;
   `native-export` recovers the specified native journal, if present, and writes a new
-  SQLite file without replacement. `native-apply` applies versioned structured
+  SQLite file without replacement. `native-compare` compares a recovered native
+  catalog with one pinned SQLite snapshot without an export; recovery may write
+  the catalog and the result does not establish durability. `native-apply` applies versioned structured
   edit batches, `native-get` reads logical-key batches, and `native-scan`
   scans bounded result ranges after recovery and graph validation; all remain
   experimental POSIX interfaces.
