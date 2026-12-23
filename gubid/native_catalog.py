@@ -1322,6 +1322,7 @@ def apply_native_graph_batch(runtime, document, cache, journal, transaction, cap
 
 
 def _scan_native_node_count(call, cache, capacity, targets, *, table_count=9):
+    """Count keys without graph validation; validate the locked view before exposing results."""
     options = _layout_options(table_count)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")

@@ -1,4 +1,4 @@
-from contextlib import redirect_stderr
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 import io
 import json
 import os
@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 from gubid.__main__ import _bounded_native_scan, _native_edits, _native_lookup_keys, _native_scan_page, main
 from gubid.compiler import compile_c
@@ -26,6 +27,44 @@ CC, AR = shutil.which("cc"), shutil.which("ar")
 
 
 class NativeBuildTests(unittest.TestCase):
+    def test_native_read_commands_validate_even_empty_results(self):
+        batch = json.dumps({"format": "gubid-native-lookup", "version": 1, "keys": []})
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "catalog")
+            options = ["--identity", "1", "--journal", "journal",
+                       "--build-root", directory, "--build-name", "native-test"]
+            for command in (["native-get", path, "-"] + options,
+                            ["native-scan", path, "raw_nodes", "--max-results", "0"] + options):
+                for invalid in (False, True):
+                    with self.subTest(command=command[0], invalid=invalid):
+                        output, errors = io.StringIO(), io.StringIO()
+
+                        def scan(*args, **kwargs):
+                            if invalid:
+                                raise ValueError("Invalid native catalog graph")
+                            yield from ()
+
+                        def lookup(*args, **kwargs):
+                            if invalid:
+                                raise ValueError("Invalid native catalog graph")
+                            return []
+
+                        with patch("sys.stdin", io.StringIO(batch)), redirect_stdout(output), \
+                             redirect_stderr(errors), patch("gubid.__main__._build_native_runtime", return_value=1), \
+                             patch("gubid.native_catalog._require_posix_publication"), \
+                             patch("gubid.native_catalog.RecoveredNativeCatalog",
+                                   return_value=nullcontext(SimpleNamespace(cache=2))), \
+                             patch("gubid.native_catalog._scan_native_node_count", return_value=(3, set())) as count, \
+                             patch("gubid.native_catalog.get_native_catalog_rows", side_effect=lookup), \
+                             patch("gubid.native_catalog.iter_native_catalog_rows", side_effect=scan):
+                            self.assertEqual(main(command), 2 if invalid else 0)
+                        count.assert_called_once_with(1, 2, 16, set(), table_count=9)
+                        if invalid:
+                            self.assertEqual(output.getvalue(), "")
+                            self.assertIn("Invalid native catalog graph", errors.getvalue())
+                        else:
+                            self.assertEqual(json.loads(output.getvalue())["rows"], [])
+
     def test_build_rejects_bad_names_before_creating_files(self):
         with tempfile.TemporaryDirectory() as directory:
             for name in ("", "../escape", "bad name", 3):

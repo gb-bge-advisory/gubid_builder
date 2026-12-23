@@ -1020,8 +1020,8 @@ and the JSON result contains ordered `rows`, including `null` for missing
 keys and duplicate rows for duplicate requests. Byte values are hex and
 require `--table-count 10`. `--max-requests` and `--max-record-bytes` limit
 request count and individual encoded records, not input or total output
-memory. It derives the node count and validates the whole graph before the
-lookup, so this is not an indexed or performance-qualified interface.
+memory. It derives the node count and validates the whole graph once before
+the lookup, including for an empty batch; it is not performance-qualified.
 Recovery can modify the catalog: PRIOR must be the exact pending journal name.
 Use trusted paths and a fresh process. POSIX publication support is required.
 
@@ -1037,8 +1037,8 @@ reopens and locks independently: pages do not form a pinned snapshot, and
 concurrent edits can change or omit results between pages. The command reads
 one extra row to establish a continuation key.
 Byte rows require `--table-count 10` and use hexadecimal values. It validates
-the graph and holds the exclusive lock for the whole scan; the result is
-materialized in memory. The row limit does not bound total bytes, and
+the graph once even for an empty range and holds the exclusive lock for the
+whole scan; the result is materialized in memory. The row limit does not bound total bytes, and
 `--max-record-bytes` limits only individual encoded records. Recovery,
 platform, build and performance limitations are the same as `native-get`.
 

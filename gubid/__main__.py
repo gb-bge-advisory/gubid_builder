@@ -458,7 +458,7 @@ def main(argv=None):
             return 0
         if args.command in ("native-get", "native-scan"):
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
-                                         _limit, _require_posix_publication, count_native_catalog_nodes,
+                                         _limit, _require_posix_publication, _scan_native_node_count,
                                          get_native_catalog_rows, iter_native_catalog_rows)
             from .migration import encode_catalog_key
 
@@ -490,7 +490,7 @@ def main(argv=None):
             with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
                                         directory_path=directory, database_name=name,
                                         journal_name=args.journal) as recovered:
-                count = count_native_catalog_nodes(runtime, recovered.cache, args.capacity,
+                count, _ = _scan_native_node_count(runtime, recovered.cache, args.capacity, set(),
                                                    table_count=args.table_count)
                 if args.command == "native-get":
                     rows = get_native_catalog_rows(runtime, recovered.cache, args.capacity, count, keys,
