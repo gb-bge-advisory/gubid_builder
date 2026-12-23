@@ -221,17 +221,19 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                                            ghost_returns, ghost_arguments, return_definition,
                                            ghost_argument, definitions)
                     continue
-                if operation["op"] in ("if", "while", "cleanup"):
+                if operation["op"] in ("if", "while", "for", "cleanup"):
                     name = operation["op"]
                     required = {
                         "if": ("op", "as", "condition", "then", "else", "block", "position"),
                         "while": ("op", "as", "condition", "body", "break_as", "continue_as",
                                   "block", "position"),
+                        "for": ("op", "as", "before", "after", "condition", "body", "break_as",
+                                "continue_as", "block", "position"),
                         "cleanup": ("op", "as", "body", "finally", "block", "position"),
                     }[name]
                     _fields(operation, required, ("intention",))
                     names = [operation["as"]]
-                    if name == "while":
+                    if name in ("while", "for"):
                         names.extend((operation["break_as"], operation["continue_as"]))
                     if (any(not isinstance(alias, str) or not alias or alias in aliases for alias in names)
                             or len(set(names)) != len(names)):
@@ -240,11 +242,11 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     if not isinstance(intention, str):
                         raise ValueError("Invalid node intention")
                     call, argument_list = allocate(), allocate()
-                    argument_nodes = [allocate() for _ in range({"if": 3, "while": 4, "cleanup": 2}[name])]
+                    argument_nodes = [allocate() for _ in range({"if": 3, "while": 4, "for": 6, "cleanup": 2}[name])]
                     nodes = [(call, K.FUNCTION_CALL, intention), (argument_list, K.ARGUMENT_LIST, ""),
                              *((node, K.ARGUMENT, "") for node in argument_nodes)]
                     ghosts = []
-                    if name == "while":
+                    if name in ("while", "for"):
                         for alias in names[1:]:
                             ghost, prototype, returns, arguments = (allocate() for _ in range(4))
                             aliases[alias] = ghost
@@ -429,7 +431,7 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     add_edge(ghost_prototype, ghost_arguments, CONTAINMENT, 1)
                     add_edge(ghost_arguments, ghost_argument, CONTAINMENT, 0)
                     add_edge(ghost_argument, result_type, REFERENCE, 0)
-                elif name in ("if", "while", "cleanup"):
+                elif name in ("if", "while", "for", "cleanup"):
                     call = aliases[operation["as"]]
                     argument_list, argument_nodes, ghosts = controls[call]
                     position = operation["position"]
@@ -447,6 +449,15 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                         definitions = ("while_condition_argument", "while_body_argument",
                                        "while_break_argument", "while_continue_argument")
                         values = (reference(operation["condition"]),
+                                  typed_reference(operation["body"], K.BLOCK, "a block"),
+                                  *(ghost[0] for ghost in ghosts))
+                    elif name == "for":
+                        function = "for_loop"
+                        definitions = ("for_before_argument", "for_after_argument", "for_condition_argument",
+                                       "for_body_argument", "for_break_argument", "for_continue_argument")
+                        values = (typed_reference(operation["before"], K.BLOCK, "a block"),
+                                  typed_reference(operation["after"], K.BLOCK, "a block"),
+                                  reference(operation["condition"]),
                                   typed_reference(operation["body"], K.BLOCK, "a block"),
                                   *(ghost[0] for ghost in ghosts))
                     else:

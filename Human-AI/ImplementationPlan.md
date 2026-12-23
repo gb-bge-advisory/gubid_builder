@@ -50,6 +50,9 @@
   nonlocal control transfer, with explicit limitations in `IntegerSubset.md`.
 - Registry version 7 adds checked int64 subtraction, multiplication, division,
   remainder, negation and absolute value, including typed zero-division errors.
+- Registry version 9 adds statement-form for loops, scoped initialization,
+  break/continue ghosts and a graph helper builder. See `IntegerSubset.md` for
+  their provisional scope and cleanup rules.
 - Local user functions, including library exports, support direct and mutual
   recursion. Native stack exhaustion remains unchecked and is not catchable.
 - Bundle 5 adds native checked mutable int64 buffers with explicit release and
@@ -385,7 +388,7 @@
   recursive groups and ordered argument bindings, and `graph-apply`
   applies structurally checked edits atomically, including call, return, binary and unary expression, initialized
   local, typed function, variable-reference, argument-reference, assignment,
-  if, while, cleanup, exception-type, throw and try/catch/finally builders,
+  if, while, for, cleanup, exception-type, throw and try/catch/finally builders,
   optional call-statement attachment, bidirectional edge shifts and activation
   flag updates, optionally checking the executable compiler subset. See `Architecture.md`;
   additional higher-level builders and complete semantic validation remain future work.

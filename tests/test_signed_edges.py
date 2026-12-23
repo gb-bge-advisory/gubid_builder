@@ -34,7 +34,7 @@ from gubid.native_catalog import (
     preview_native_graph_batch, preview_structured_native_catalog_edits, publish_verified_native_catalog, shrink_native_catalog,
     validate_native_catalog_semantics, verify_native_catalog,
 )
-from gubid.spec import NodeKind
+from gubid.spec import BUILTINS, NodeKind, RESERVED_NODE_ID_MAX
 from gubid.stdlib import import_source
 from scripts.generate_graph_records import EDGE_SIZE, NODE_HEADER
 from scripts.generate_byte_graph_validation import build as generate_byte_validation
@@ -645,6 +645,24 @@ class SignedEdgesTests(unittest.TestCase):
                 create_library_example(source)
             else:
                 create_example(source)
+                definitions = ("for_before_argument", "for_after_argument", "for_condition_argument",
+                               "for_body_argument", "for_break_argument", "for_continue_argument")
+                graph = {"format": "gubid-graph-batch", "version": 1, "profile": "executable",
+                         "semantic": True, "operations": [
+                    {"op": "shift_edges", "source": RESERVED_NODE_ID_MAX + 6, "start": 0, "delta": 1},
+                    {"op": "for", "as": "loop", "before": "before", "after": "after",
+                     "condition": "zero", "body": "body", "break_as": "stop", "continue_as": "again",
+                     "block": RESERVED_NODE_ID_MAX + 6, "position": 0},
+                    {"op": "call", "as": "break_call", "function": "stop", "arguments": [],
+                     "block": "body", "position": 0},
+                    *({"op": "node", "as": name, "kind": int(NodeKind.BLOCK)}
+                      for name in ("before", "after", "body")),
+                    {"op": "node", "as": "zero", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 0},
+                    {"op": "node", "id": BUILTINS["for_loop"], "kind": int(NodeKind.BUILTIN_FUNCTION)},
+                    *({"op": "node", "id": BUILTINS[name], "kind": int(NodeKind.ARGUMENT_DEFINITION)}
+                      for name in definitions),
+                ]}
+                apply_batch(source, graph)
             with CatalogSnapshot(source) as snapshot:
                 plan = plan_native_migration(
                     snapshot, directory_path=str(self.root), destination_name=f"native-compile-{profile}",

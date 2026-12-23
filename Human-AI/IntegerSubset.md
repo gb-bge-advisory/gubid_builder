@@ -2,7 +2,7 @@
 
 This is the currently implemented subset, not the complete GUBID language.
 The user approved a signed 64-bit first program, overflow errors, return-ghost
-semantics, provisional IDs, and direct C generation. Registry versions 1 to 8
+semantics, provisional IDs, and direct C generation. Registry versions 1 to 9
 and their IDs are **provisional**. The schema records the registry version in metadata;
 the compiler rejects unknown or mismatched versions. Schema 1/2 migrations are
 marked unknown until reviewed; schema 3 retains its language version.
@@ -26,6 +26,7 @@ the source of node-kind and built-in IDs used by the prototype.
 - Registry version 6 adds the `scoped_cleanup` statement and its two argument IDs.
 - Registry version 7 adds checked subtraction, multiplication, division,
   remainder, negation, absolute value and a division-by-zero exception.
+- Registry version 9 adds statement-form `for` calls and their argument IDs.
 - Node IDs 1-999999 are provisionally reserved. Built-in node 1 is the int64
   type, 2 is int64 Add, and 3 and 4 are the left and right Add argument
   definitions. All four must be present in a database that calls Add. The
@@ -70,7 +71,7 @@ there is no depth check, guaranteed tail-call optimization, or catchable
 stack-exhaustion error. Unbounded recursion can terminate or crash the process.
 Expression nesting and compile-time traversal of distinct active functions are
 each limited to 100 levels; these are not runtime recursion limits.
-For loops, multiple returns/yields, and other types are not implemented.
+Multiple returns/yields and other types are not implemented.
 
 ## Checked arithmetic (version 7)
 
@@ -129,6 +130,21 @@ branches and loops. A function's outermost block must end with an unconditional
 return ghost call, even if an earlier statement returns. Expression-form
 try/catch/finally completes before its containing statement transfers control.
 Conditions and other expressions propagate exceptions normally.
+
+## For loops (version 9)
+
+`for_loop` is a statement call whose argument definitions are, in order:
+`for_before_argument` (block), `for_after_argument` (block),
+`for_condition_argument` (int64 expression), `for_body_argument` (block),
+`for_break_argument` and `for_continue_argument` (distinct empty-prototype
+ghosts). The before block runs once. Its top-level locals are visible to the
+condition, body and after block, but not after the loop. The condition is
+evaluated before every iteration; zero ends the loop. The after block runs
+after a normal body or continue, but not after break. The loop's own ghosts
+are in scope only in its body; as with while, an inner loop body hides outer
+loop ghosts. The before and after blocks do not expose this loop's ghosts.
+These are provisional subset rules, not a complete language specification.
+Exceptions and scoped cleanup follow the existing control-transfer rules.
 
 ## Scoped cleanup (version 6)
 

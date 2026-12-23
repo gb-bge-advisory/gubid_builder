@@ -1233,6 +1233,49 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True, timeout=10).stdout, "100\n")
 
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_for_builder_supports_forward_aliases_and_semantic_checks(self):
+        definitions = ("for_before_argument", "for_after_argument", "for_condition_argument",
+                       "for_body_argument", "for_break_argument", "for_continue_argument")
+        operations = [
+            {"op": "shift_edges", "source": self.base + 25, "start": 0, "delta": 1},
+            {"op": "for", "as": "loop", "before": "before", "after": "after",
+             "condition": "zero", "body": "body", "break_as": "stop", "continue_as": "again",
+             "block": self.base + 25, "position": 0},
+            {"op": "call", "as": "break_call", "function": "stop", "arguments": [],
+             "block": "body", "position": 0},
+            *({"op": "node", "as": name, "kind": int(K.BLOCK)} for name in ("before", "after", "body")),
+            {"op": "node", "as": "zero", "kind": int(K.INTEGER_CONSTANT), "value": 0},
+            {"op": "node", "id": BUILTINS["for_loop"], "kind": int(K.BUILTIN_FUNCTION)},
+            *({"op": "node", "id": BUILTINS[name], "kind": int(K.ARGUMENT_DEFINITION)}
+              for name in definitions),
+        ]
+        before = export_json(self.path)
+        for field, value, error in (("continue_as", "stop", "aliases"),
+                                    ("before", "zero", "not a block"),
+                                    ("after", "zero", "not a block")):
+            invalid = [dict(operation) for operation in operations]
+            invalid[1][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, error):
+                apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+            self.assertEqual(export_json(self.path), before)
+        invalid = [dict(operation) for operation in operations]
+        invalid[2]["block"] = "after"
+        with self.assertRaisesRegex(ValueError, "out of scope"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        invalid = [dict(operation) for operation in operations]
+        invalid[1]["condition"] = "text"
+        invalid.append({"op": "node", "as": "text", "kind": int(K.TEXT_CONSTANT), "value": "wrong"})
+        with self.assertRaisesRegex(ValueError, "condition must be int64"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        self.assertNotEqual(result["aliases"]["stop"], result["aliases"]["again"])
+        _, executable = build(self.path, "for-builder", cc=CC, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True, timeout=10).stdout, "42\n")
+
     def test_shift_edges_preserves_order_and_rolls_back_overflow(self):
         source = self.base + 15
         result = apply_batch(self.path, self.batch([

@@ -177,7 +177,7 @@ not approved decisions.
   The `binary` graph operation constructs supported arithmetic/comparison
   calls with forward operand aliases; built-in nodes must already exist.
   `graph-apply` builds single-result typed functions with argument definitions,
-  body and return ghost, statement-form `if`, `while` and `cleanup` calls,
+  body and return ghost, statement-form `if`, `while`, `for` and `cleanup` calls,
   and typed exception hierarchies, `throw` and ordered `try`/catch/finally expressions;
   loop builders expose fresh break/continue ghost aliases. Built-in nodes must
   already exist, and semantic checking is needed for types and control scope.
@@ -381,11 +381,13 @@ open.
 
 ## Current implementation
 
-The Python/SQLite prototype supports schema-6 edges and registry-7 arithmetic, int64/text constants,
+The Python/SQLite prototype supports schema-7 edges and registry-9 control flow, int64/text/bytes constants,
 structural profiles, migration, JSON interchange, and C99 generation for a
 narrow int64/text/bytes subset with direct and mutual recursive user calls, scoped initialized
-locals, if/while, loop ghosts, typed catches, finally expressions and scoped
+locals, if/while/for, loop ghosts, typed catches, finally expressions and scoped
 cleanup on exits and errors. Cleanup blocks cannot initiate control transfer.
+For-loop before-block locals are scoped to the loop; its own break/continue
+ghosts are available only in the body, and continue executes the after block.
 Recursion uses the native stack without a checked depth limit or catchable
 stack-exhaustion error; compile-time active-function nesting remains bounded.
 Bundled text-file operations support UTF-8, create-only

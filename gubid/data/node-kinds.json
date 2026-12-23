@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "language_version": 8,
+  "language_version": 9,
   "status": "provisional",
   "reserved_node_id_max": 999999,
   "builtins": {
@@ -68,7 +68,14 @@
     "negate_int64": 62,
     "negate_value_argument": 63,
     "absolute_int64": 64,
-    "absolute_value_argument": 65
+    "absolute_value_argument": 65,
+    "for_loop": 66,
+    "for_before_argument": 67,
+    "for_after_argument": 68,
+    "for_condition_argument": 69,
+    "for_body_argument": 70,
+    "for_break_argument": 71,
+    "for_continue_argument": 72
   },
   "exception_parents": {
     "exception": null,

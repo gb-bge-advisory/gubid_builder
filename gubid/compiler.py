@@ -163,13 +163,15 @@ class _Compiler:
             BUILTINS["text_type"]: K.BUILTIN_TYPE,
             BUILTINS["bytes_type"]: K.BUILTIN_TYPE,
         }
-        for name in ("if_then_else", "while_loop", "scoped_cleanup",
+        for name in ("if_then_else", "while_loop", "for_loop", "scoped_cleanup",
                      *(f"{name}_int64" for name in COMPARISONS),
                      *(f"{name}_int64" for name in ARITHMETIC)):
             builtin_kinds[BUILTINS[name]] = K.BUILTIN_FUNCTION
         for name in ("if_condition_argument", "if_then_argument", "if_else_argument",
                      "while_condition_argument", "while_body_argument",
                      "while_break_argument", "while_continue_argument",
+                     "for_before_argument", "for_after_argument", "for_condition_argument",
+                     "for_body_argument", "for_break_argument", "for_continue_argument",
                      "scoped_body_argument", "scoped_finally_argument",
                      *(argument for arguments in ARITHMETIC.values() for argument in arguments),
                      *(f"{name}_{side}_argument" for name in COMPARISONS
@@ -195,6 +197,12 @@ class _Compiler:
             *(BUILTINS[argument] for arguments in ARITHMETIC.values() for argument in arguments),
         }:
             raise CompileError("Checked arithmetic requires language registry version 7")
+        if self.language_version < 9 and node_id in {
+            BUILTINS[name] for name in (
+                "for_loop", "for_before_argument", "for_after_argument", "for_condition_argument",
+                "for_body_argument", "for_break_argument", "for_continue_argument")
+        }:
+            raise CompileError("For loops require language registry version 9")
         builtin_kinds.update({node_id: K.EXCEPTION_TYPE for node_id in self.exception_parents
                               if node_id <= RESERVED_NODE_ID_MAX})
         if node_id <= RESERVED_NODE_ID_MAX and builtin_kinds.get(node_id) != expected:
@@ -598,7 +606,7 @@ class _Compiler:
             self.lines.append("    }")
         self.lines.append("    }")
 
-    def block(self, node_id, ghost, ghost_arguments, depth=0, function_body=False):
+    def block(self, node_id, ghost, ghost_arguments, depth=0, function_body=False, preserve_locals=False):
         if depth > 100:
             raise CompileError("Block nesting exceeds the prototype limit of 100")
         self.node(node_id, K.BLOCK)
@@ -663,7 +671,7 @@ class _Compiler:
                 self.transfer(statement, target_depth)
             elif self.nodes[target][0] == K.GHOST_FUNCTION:
                 raise CompileError(f"Ghost function {target} is out of scope")
-            elif target in (BUILTINS["if_then_else"], BUILTINS["while_loop"],
+            elif target in (BUILTINS["if_then_else"], BUILTINS["while_loop"], BUILTINS["for_loop"],
                              BUILTINS["scoped_cleanup"]):
                 self.leaf(target, K.BUILTIN_FUNCTION)
                 if target == BUILTINS["scoped_cleanup"]:
@@ -679,6 +687,43 @@ class _Compiler:
                     self.lines.append("    } else {")
                     self.block(otherwise, ghost, ghost_arguments, depth + 1)
                     self.lines.append("    }")
+                elif target == BUILTINS["for_loop"]:
+                    before, after, condition, body, break_ghost, continue_ghost = self.control_arguments(
+                        argument_list, ("for_before_argument", "for_after_argument", "for_condition_argument",
+                                        "for_body_argument", "for_break_argument", "for_continue_argument"))
+                    if (break_ghost == continue_ghost or ghost in (break_ghost, continue_ghost)
+                            or break_ghost in self.loop_ghosts or continue_ghost in self.loop_ghosts):
+                        raise CompileError("Loop ghost functions must be distinct")
+                    for loop_ghost in (break_ghost, continue_ghost):
+                        self.node(loop_ghost, K.GHOST_FUNCTION)
+                        prototype, = self.children(loop_ghost, (CONTAINMENT,))
+                        self.prototype(prototype, 0, 0)
+                    number = self.next_temp
+                    self.next_temp += 1
+                    loop_continue, loop_break = f"loop_continue_{number}", f"loop_break_{number}"
+                    previous_locals = self.locals.copy()
+                    self.lines.append("    {")
+                    self.block(before, ghost, ghost_arguments, depth + 1, preserve_locals=True)
+                    self.lines.extend([
+                        f"    if (0) goto {loop_continue};", f"    if (0) goto {loop_break};", "    for (;;) {",
+                    ])
+                    value, value_type = self.expression(condition)
+                    if value_type != BUILTINS["int64_type"]:
+                        raise CompileError("For condition must be int64")
+                    self.lines.append(f"    if ({value} == 0) break;")
+                    previous_ghosts = self.loop_ghosts
+                    target_depth = len(self.cleanup_frames)
+                    self.loop_ghosts = {
+                        break_ghost: (f"goto {loop_break};", target_depth),
+                        continue_ghost: (f"goto {loop_continue};", target_depth),
+                    }
+                    self.block(body, ghost, ghost_arguments, depth + 1)
+                    self.loop_ghosts = {}
+                    self.lines.append(f"    {loop_continue}: ;")
+                    self.block(after, ghost, ghost_arguments, depth + 1)
+                    self.loop_ghosts = previous_ghosts
+                    self.lines.extend(["    }", f"    {loop_break}: ;", "    }"])
+                    self.locals = previous_locals
                 else:
                     condition, body, break_ghost, continue_ghost = self.control_arguments(
                         argument_list, ("while_condition_argument", "while_body_argument",
@@ -714,7 +759,8 @@ class _Compiler:
             else:
                 value, _ = self.expression(statement)
                 self.lines.append(f"    (void)({value});")
-        self.locals = outer_locals
+        if not preserve_locals:
+            self.locals = outer_locals
 
     def function(self, function_id):
         if function_id in self.functions or function_id in self.compiling:

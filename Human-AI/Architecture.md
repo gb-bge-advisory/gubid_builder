@@ -104,15 +104,16 @@ An external C compiler builds the executable;
 it prints the result or reports an unhandled error. See
 [IntegerSubset.md](IntegerSubset.md) for precise semantics and limitations.
 Node-kind and built-in IDs in `gubid/data/node-kinds.json` are provisional;
-new databases record registry version 8. Schema 1/2 migrations and version-2 JSON
+new databases record registry version 9. Schema 1/2 migrations and version-2 JSON
 imports have an unknown (`NULL`) registry version and cannot compile until
 their node IDs and meanings are reviewed and the version is explicitly set.
 Version-3 migration retains its recorded language version. Language versions
-1 to 8 are supported; imported library functions require version 2,
+1 to 9 are supported; imported library functions require version 2,
 user-function arguments require version 3, and byte values and their errors
 require version 4. Scoped initialized locals, comparisons and statement-form
 if/while require version 5; scoped cleanup requires version 6; checked
-arithmetic beyond addition requires version 7; byte literals require version 8; see
+arithmetic beyond addition requires version 7; byte literals require version 8;
+statement-form for loops require version 9; see
 [IntegerSubset.md](IntegerSubset.md).
 Full semantic rules, program graph indexes and editing APIs remain future work.
 
@@ -231,7 +232,7 @@ For byte constants, `value` is an even-length hexadecimal string.
 2 reference), and signed int64 `position`; source 0 denotes the virtual root.
 Node references may use numeric IDs or aliases, even before their creating
 operation. Aliases are temporary batch references, not program identifiers.
-Nodes from `node`, `function`, `call`, `if`, `while`, `cleanup`, `local`, `local_ref`,
+Nodes from `node`, `function`, `call`, `if`, `while`, `for`, `cleanup`, `local`, `local_ref`,
 `argument_ref`, `assign`, `binary`, `unary`, `return`, `exception_type`, `throw` and `try` are created before other operations, which then
 execute in order.
 The response contains the allocated node and edge IDs.
@@ -403,7 +404,7 @@ The definition can be a forward alias. This checks the target node kind, not
 whether it is a parameter of the containing function; use semantic validation
 to check scope for the supported compiler subset.
 
-`if` and `while` construct statement-form control-flow calls and attach them
+`if`, `while` and `for` construct statement-form control-flow calls and attach them
 to a block. All referenced blocks must be existing or batch-created blocks:
 
 ```json
@@ -411,9 +412,12 @@ to a block. All referenced blocks must be existing or batch-created blocks:
  "else":"no_block", "block":"body", "position":1}
 {"op":"while", "as":"loop", "condition":"test", "body":"loop_body",
  "break_as":"stop", "continue_as":"again", "block":"body", "position":2}
+{"op":"for", "as":"loop2", "before":"setup", "after":"step",
+ "condition":"test2", "body":"loop_body2", "break_as":"stop2",
+ "continue_as":"again2", "block":"body", "position":3}
 ```
 
-The loop creates distinct empty-prototype break and continue ghosts, exposed
+Each loop creates distinct empty-prototype break and continue ghosts, exposed
 through the supplied aliases for ordinary no-argument `call` operations.
 The relevant control-flow built-ins and their argument-definition nodes must
 exist; these builders do not create them. Optional `intention` describes the
