@@ -223,17 +223,27 @@ class NativeCatalogCapacityError(ValueError):
     """The staged catalog needs free pages that are not available."""
 
 
-class NativeCatalogGraphRetryError(ValueError):
-    """A graph batch or growth attempt failed; the named journal may need recovery."""
+class NativeCatalogRetryError(ValueError):
+    """A managed edit or growth attempt failed; the named journal may need recovery."""
 
-    def __init__(self, phase, journal_name, growth_steps, cause):
+    def __init__(self, operation, phase, journal_name, growth_steps, cause):
         self.phase = phase
         self.journal_name = journal_name
         self.growth_steps = growth_steps
         recovery = (f"recover journal {journal_name!r}" if journal_name is not None
                     else "inspect the conflicting files and determine the exact recovery journal")
-        super().__init__(f"Native graph {phase} failed; {recovery} before access "
+        super().__init__(f"Native {operation} {phase} failed; {recovery} before access "
                          f"({growth_steps} completed growth steps): {cause}")
+
+
+class NativeCatalogGraphRetryError(NativeCatalogRetryError):
+    def __init__(self, phase, journal_name, growth_steps, cause):
+        super().__init__("graph", phase, journal_name, growth_steps, cause)
+
+
+class NativeCatalogEditRetryError(NativeCatalogRetryError):
+    def __init__(self, phase, journal_name, growth_steps, cause):
+        super().__init__("structured edit", phase, journal_name, growth_steps, cause)
 
 
 def _invoke(call, library, operation, *arguments):
@@ -1254,6 +1264,44 @@ def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capa
         return summary
 
 
+def _encode_structured_native_edits(edits, *, max_edits=None, table_count=9):
+    from .migration import encode_catalog_key, encode_catalog_row
+
+    options = _layout_options(table_count)
+    if max_edits is not None and (type(max_edits) is not int or max_edits < 0):
+        raise ValueError("Maximum edits must be a nonnegative integer")
+    for index, edit in enumerate(edits):
+        if max_edits is not None and index >= max_edits:
+            raise ValueError("Native catalog edit count exceeds limit")
+        if not isinstance(edit, dict) or edit.get("op") not in ("put", "delete"):
+            raise ValueError("Invalid structured native catalog edit")
+        if edit["op"] == "put" and set(edit) == {"op", "table", "row"}:
+            table, key, data = encode_catalog_row(edit["table"], edit["row"], **options)
+            yield {"op": "put", "table": table, "key": key, "data": data}
+        elif edit["op"] == "delete" and set(edit) == {"op", "table", "key"}:
+            table, key = encode_catalog_key(edit["table"], edit["key"], **options)
+            yield {"op": "delete", "table": table, "key": key}
+        else:
+            raise ValueError("Invalid structured native catalog edit fields")
+
+
+def _native_edit_node_counts(runtime, cache, capacity, records, *, table_count=9):
+    targets = {record["key"] for record in records if record["table"] == 2}
+    original, found = _count_native_catalog_nodes(runtime, cache, capacity, targets, **_layout_options(table_count))
+    final = original
+    for record in records:
+        if record["table"] != 2:
+            continue
+        key = record["key"]
+        if record["op"] == "put" and key not in found:
+            found.add(key)
+            final += 1
+        elif record["op"] == "delete" and key in found:
+            found.remove(key)
+            final -= 1
+    return original, final
+
+
 def apply_structured_native_catalog_edits(runtime, edits, cache, journal, transaction, capacity,
                                           node_count=None, *, directory_path, database_name,
                                           temporary_name, journal_name, max_record_bytes=None,
@@ -1264,44 +1312,15 @@ def apply_structured_native_catalog_edits(runtime, edits, cache, journal, transa
     derive the exact final node count before staging. The caller must keep
     the locked view stable throughout both passes.
     """
-    from .migration import encode_catalog_key, encode_catalog_row
-
     options = _layout_options(table_count)
     if semantic_profile not in (None, "executable", "library"):
         raise ValueError("Semantic profile must be executable, library or None")
     if max_edits is not None and (type(max_edits) is not int or max_edits < 0):
         raise ValueError("Maximum edits must be a nonnegative integer")
-
-    def physical_edits():
-        for index, edit in enumerate(edits):
-            if max_edits is not None and index >= max_edits:
-                raise ValueError("Native catalog edit count exceeds limit")
-            if not isinstance(edit, dict) or edit.get("op") not in ("put", "delete"):
-                raise ValueError("Invalid structured native catalog edit")
-            if edit["op"] == "put" and set(edit) == {"op", "table", "row"}:
-                table, key, data = encode_catalog_row(edit["table"], edit["row"], **options)
-                yield {"op": "put", "table": table, "key": key, "data": data}
-            elif edit["op"] == "delete" and set(edit) == {"op", "table", "key"}:
-                table, key = encode_catalog_key(edit["table"], edit["key"], **options)
-                yield {"op": "delete", "table": table, "key": key}
-            else:
-                raise ValueError("Invalid structured native catalog edit fields")
-
-    records = physical_edits()
+    records = _encode_structured_native_edits(edits, max_edits=max_edits, **options)
     if node_count is None:
         records = list(records)
-        targets = {record["key"] for record in records if record["table"] == 2}
-        node_count, found = _count_native_catalog_nodes(runtime, cache, capacity, targets, **options)
-        for record in records:
-            if record["table"] != 2:
-                continue
-            key = record["key"]
-            if record["op"] == "put" and key not in found:
-                found.add(key)
-                node_count += 1
-            elif record["op"] == "delete" and key in found:
-                found.remove(key)
-                node_count -= 1
+        _, node_count = _native_edit_node_counts(runtime, cache, capacity, records, **options)
     return apply_native_catalog_edits(
         runtime, records, cache, journal, transaction, capacity, node_count,
         directory_path=directory_path, database_name=database_name,
@@ -1394,31 +1413,15 @@ def plan_native_graph_growth(*, directory_path, database_name, recovery_journal_
     return attempts
 
 
-def apply_native_graph_batch_with_growth(runtime, document, *, directory_path, database_name,
-                                         recovery_journal_name, identity, attempts, capacity,
-                                         cache_capacity=1, max_record_bytes=None, max_changes=None,
-                                         table_count=9):
-    """Retry a graph batch after free-page exhaustion while retaining the exclusive lock.
-
-    Growth is a separate committed transaction, not part of the graph edit.
-    Each attempt and growth step must use distinct, initially absent paths and
-    transactions, in the same format as import_snapshot_with_growth. The
-    directory and input document must remain trusted and stable. On failure,
-    discard the view and recover the journal named by
-    NativeCatalogGraphRetryError. After process interruption inspect all
-    planned journal names before reopening.
-    """
-    from .helper import _validate_batch_document
-
+def _apply_native_edits_with_growth(runtime, prepare, error_type, *, directory_path, database_name,
+                                    recovery_journal_name, identity, attempts, capacity, cache_capacity,
+                                    max_record_bytes, table_count):
     options = _layout_options(table_count)
-    _validate_batch_document(document)
     _validate_import_attempts(directory_path, database_name, recovery_journal_name, attempts)
     _cache_arguments(1, cache_capacity, identity)
     _limit(max_record_bytes)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
-    if max_changes is not None and (type(max_changes) is not int or not 0 <= max_changes < 2**63):
-        raise ValueError("Maximum changes must be a nonnegative signed 64-bit integer")
     _require_posix_publication()
 
     def check_attempt_paths():
@@ -1427,7 +1430,7 @@ def apply_native_graph_batch_with_growth(runtime, document, *, directory_path, d
                 if step is not None:
                     for name in (step["temporary_name"], step["journal_name"]):
                         if os.path.lexists(os.path.join(directory_path, name)):
-                            raise ValueError(f"Native graph attempt path already exists: {name!r}; "
+                            raise ValueError(f"Native edit attempt path already exists: {name!r}; "
                                              "inspect all planned files and determine the exact recovery journal")
 
     check_attempt_paths()
@@ -1440,10 +1443,7 @@ def apply_native_graph_batch_with_growth(runtime, document, *, directory_path, d
             current_journal, phase = None, "preflight"
             check_attempt_paths()
             current_journal, phase = recovery_journal_name, "prepare"
-            graph_result, edits, final_nodes, original_nodes, profile = _prepare_native_graph_batch(
-                runtime, document, view.cache, capacity, max_record_bytes=max_record_bytes,
-                max_changes=max_changes, **options,
-            )
+            extra, edits, final_nodes, original_nodes, profile = prepare(view.cache)
             for attempt in attempts:
                 current_journal, phase = attempt["journal_name"], "edit"
                 try:
@@ -1468,11 +1468,67 @@ def apply_native_graph_batch_with_growth(runtime, document, *, directory_path, d
                     growth_steps += 1
                     growth_pages += growth["pages"]
                     continue
-                return {"graph": graph_result, "changes": len(edits), **summary,
-                        "growth_steps": growth_steps, "growth_pages": growth_pages,
+                return {**extra, **summary, "growth_steps": growth_steps, "growth_pages": growth_pages,
                         "journal_name": current_journal}
     except Exception as error:
-        raise NativeCatalogGraphRetryError(phase, current_journal, growth_steps, error) from error
+        raise error_type(phase, current_journal, growth_steps, error) from error
+
+
+def apply_native_graph_batch_with_growth(runtime, document, *, directory_path, database_name,
+                                         recovery_journal_name, identity, attempts, capacity,
+                                         cache_capacity=1, max_record_bytes=None, max_changes=None,
+                                         table_count=9):
+    """Retry a graph batch after free-page exhaustion while retaining the exclusive lock.
+
+    Growth is a separate committed transaction, not part of the graph edit.
+    Each attempt and growth step must use distinct, initially absent paths and
+    transactions, in the same format as import_snapshot_with_growth. The
+    directory and input document must remain trusted and stable. On failure,
+    discard the view and recover the journal named by
+    NativeCatalogGraphRetryError. After process interruption inspect all
+    planned journal names before reopening.
+    """
+    from .helper import _validate_batch_document
+
+    options = _layout_options(table_count)
+    _validate_batch_document(document)
+    if max_changes is not None and (type(max_changes) is not int or not 0 <= max_changes < 2**63):
+        raise ValueError("Maximum changes must be a nonnegative signed 64-bit integer")
+
+    def prepare(cache):
+        graph_result, edits, final_nodes, original_nodes, profile = _prepare_native_graph_batch(
+            runtime, document, cache, capacity, max_record_bytes=max_record_bytes, max_changes=max_changes, **options,
+        )
+        return {"graph": graph_result, "changes": len(edits)}, edits, final_nodes, original_nodes, profile
+
+    return _apply_native_edits_with_growth(
+        runtime, prepare, NativeCatalogGraphRetryError, directory_path=directory_path, database_name=database_name,
+        recovery_journal_name=recovery_journal_name, identity=identity, attempts=attempts, capacity=capacity,
+        cache_capacity=cache_capacity, max_record_bytes=max_record_bytes, table_count=table_count,
+    )
+
+
+def apply_structured_native_catalog_edits_with_growth(runtime, edits, *, directory_path, database_name,
+                                                      recovery_journal_name, identity, attempts, capacity,
+                                                      cache_capacity=1, max_record_bytes=None, max_edits=None,
+                                                      semantic_profile=None, table_count=9):
+    """Apply structured edits with separately journaled free-page growth under one lock."""
+    options = _layout_options(table_count)
+    if semantic_profile not in (None, "executable", "library"):
+        raise ValueError("Semantic profile must be executable, library or None")
+    if max_edits is not None and (type(max_edits) is not int or max_edits < 0):
+        raise ValueError("Maximum edits must be a nonnegative integer")
+    records = list(_encode_structured_native_edits(edits, max_edits=max_edits, **options))
+
+    def prepare(cache):
+        original_nodes, final_nodes = _native_edit_node_counts(runtime, cache, capacity, records, **options)
+        return {}, records, final_nodes, original_nodes, semantic_profile
+
+    return _apply_native_edits_with_growth(
+        runtime, prepare, NativeCatalogEditRetryError, directory_path=directory_path, database_name=database_name,
+        recovery_journal_name=recovery_journal_name, identity=identity, attempts=attempts, capacity=capacity,
+        cache_capacity=cache_capacity, max_record_bytes=max_record_bytes, table_count=table_count,
+    )
 
 
 def _scan_native_node_count(call, cache, capacity, targets, *, table_count=9):

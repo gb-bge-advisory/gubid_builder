@@ -1,4 +1,4 @@
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from copy import deepcopy
 import json
 import os
@@ -26,11 +26,12 @@ from gubid.migration import (
     iter_catalog_snapshot, migration_preflight, verify_catalog_snapshot,
 )
 from gubid.native_catalog import (
-    NativeCatalogCache, NativeCatalogCapacityError, NativeCatalogError, NativeCatalogGraphRetryError,
+    NativeCatalogCache, NativeCatalogCapacityError, NativeCatalogEditRetryError, NativeCatalogError,
+    NativeCatalogGraphRetryError,
     NativeCatalogJournal, NativeCatalogRuntime,
     NativeCatalogWorkspace, RecoveredNativeCatalog,
     apply_native_catalog_edits, apply_native_graph_batch_with_growth, apply_structured_native_catalog_edits,
-    bootstrap_native_catalog,
+    apply_structured_native_catalog_edits_with_growth, bootstrap_native_catalog,
     compile_native_executable, compile_native_library, count_native_catalog_nodes, create_native_catalog,
     export_native_catalog_sqlite, get_native_catalog_row,
     get_native_catalog_rows, grow_native_catalog,
@@ -59,6 +60,46 @@ class MigrationPreflightTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "source.sqlite"
         initialize(self.path)
+
+    @unittest.skipIf(os.name == "nt", "POSIX publication only")
+    def test_structured_growth_reuses_encoded_edits_and_reports_failure(self):
+        events = []
+        attempts = [
+            {"temporary_name": "e1", "journal_name": "ej1", "transaction": 1,
+             "growth": {"temporary_name": "g1", "journal_name": "gj1", "transaction": 2, "pages": 3}},
+            {"temporary_name": "e2", "journal_name": "ej2", "transaction": 3, "growth": None},
+        ]
+        options = dict(directory_path=str(self.path.parent), database_name="db",
+                       recovery_journal_name="initial", identity=1, attempts=attempts, capacity=16)
+        edits = [{"op": "put", "table": "raw_nodes",
+                  "row": {"id": 1000001, "kind": int(NodeKind.BLOCK), "intention": "", "activated": 1}}]
+        view = nullcontext(SimpleNamespace(cache=11))
+        journal = nullcontext(SimpleNamespace(handle=12))
+
+        def edit(*args, **kwargs):
+            events.append((kwargs["temporary_name"], args[1], args[6]))
+            if kwargs["temporary_name"] == "e1":
+                raise NativeCatalogCapacityError("full")
+            return {"puts": 1, "deleted": 0, "missing": 0, "staged_pages": 2}
+
+        with patch("gubid.native_catalog.RecoveredNativeCatalog", return_value=view), \
+             patch("gubid.native_catalog.NativeCatalogJournal", return_value=journal), \
+             patch("gubid.native_catalog._native_edit_node_counts", return_value=(7, 8)) as count, \
+             patch("gubid.native_catalog.apply_native_catalog_edits", side_effect=edit), \
+             patch("gubid.native_catalog.grow_native_catalog", return_value=3) as growth:
+            result = apply_structured_native_catalog_edits_with_growth(None, iter(edits), **options)
+            self.assertEqual((result["growth_steps"], result["growth_pages"], result["journal_name"]), (1, 3, "ej2"))
+            self.assertEqual([event[0] for event in events], ["e1", "e2"])
+            self.assertIs(events[0][1], events[1][1])
+            self.assertEqual([event[2] for event in events], [8, 8])
+            count.assert_called_once()
+            self.assertEqual(growth.call_args.args[4:6], (3, 7))
+            with self.assertRaisesRegex(ValueError, "edit count"):
+                apply_structured_native_catalog_edits_with_growth(None, edits, max_edits=0, **options)
+            with patch("gubid.native_catalog.grow_native_catalog", side_effect=NativeCatalogError(53, 1, 12)):
+                with self.assertRaises(NativeCatalogEditRetryError) as failure:
+                    apply_structured_native_catalog_edits_with_growth(None, edits, **options)
+                self.assertEqual((failure.exception.phase, failure.exception.journal_name), ("growth", "gj1"))
 
     @unittest.skipIf(os.name == "nt", "POSIX publication only")
     def test_graph_growth_retries_under_one_lock_and_reports_recovery_phase(self):

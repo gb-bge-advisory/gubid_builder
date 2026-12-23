@@ -290,10 +290,11 @@
   backend or a replacement for SQLite.
   `apply_native_graph_batch_with_growth` retries staged free-page exhaustion
   under one lock with separately journaled growth, explicit attempt names and
-  transactions, and phase-specific recovery reporting. `native-graph-plan`
-  prints deterministic recovery names; `native-graph-apply` can opt in to
-  retries with `--growth-pages`. This does not retry write-set capacity failures
-  or make growth atomic with the graph edit.
+  transactions, and phase-specific recovery reporting. Structured native
+  edits can use the same mechanism. `native-graph-plan` prints deterministic
+  recovery names; `native-apply` and `native-graph-apply` can opt in to retries
+  with `--growth-pages`. This does not retry write-set capacity failures or
+  make growth atomic with the edit.
   `native-compile-c` generates executable or library C from the same
   full-catalog in-memory staging path; dependency resolution and linking
   remain separate.

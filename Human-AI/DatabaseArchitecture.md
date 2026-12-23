@@ -996,9 +996,9 @@ bypass recovery. The database, temporary and each journal name must be simple;
 TEMP must differ from the database and both journal names, and each journal
 must differ from the database. TEMP must be unused and JOURNAL must be absent
 after recovery. The caller must coordinate names and reserve transaction IDs.
-The command
-does not grow or retry, and even an unchanged batch can leave its private
-temporary journal. Errors or interruption can leave files or an uncertain
+By default the command does not grow or retry, and even an unchanged batch can
+leave its private temporary journal. The opt-in `--growth-pages` behavior and
+recovery planning are described below. Errors or interruption can leave files or an uncertain
 commit; close, inspect, reopen and recover with the correct journal before
 reuse. Use trusted directories and a fresh build name. This experimental
 command does not establish crash durability or authorize a backend switch.
@@ -1038,6 +1038,14 @@ publication is required. A Linux integration test checks that another process
 cannot take the database lock before, during or after growth and before retry;
 it can acquire the lock after the operation returns.
 
+`apply_structured_native_catalog_edits_with_growth` provides the same retry,
+locking, naming and recovery rules for ordered structured edits. It encodes
+the edits and derives original and final node counts once, then reuses them
+across attempts. `NativeCatalogEditRetryError` reports the same recovery
+details as the graph-specific error. Validation of the staged graph and any
+requested compiler subset occurs after staging, so a separate growth commit
+can persist even when later validation rejects the edit.
+
 `native-graph-apply NATIVE BATCH.json` wraps this in a fresh POSIX process
 with the same identity, journal, transaction, build, capacity and layout
 options as `native-apply`; `-` reads the batch from stdin. `--max-changes`
@@ -1048,8 +1056,9 @@ native graph editor or a performance-qualified compiler backend. Large edits
 may exceed the bounded write set or available free pages. `--table-count 10`
 is required for byte literals.
 
-The optional repeated `--growth-pages N` enables the bounded growth retry
-described above; it requires an explicit, distinct `--recovery-journal`.
+For `native-apply` and `native-graph-apply`, optional repeated
+`--growth-pages N` enables the bounded growth retry described above; it
+requires an explicit, distinct `--recovery-journal`.
 Without it, the command does not grow or retry and JOURNAL defaults to the
 recovery name. Before an opted-in operation, save the output of the read-only
 planner with the same names, transaction and page arguments:

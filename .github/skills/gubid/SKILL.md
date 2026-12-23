@@ -43,6 +43,8 @@ not approved decisions.
   can persist if the edit fails, and exact-journal recovery remains mandatory.
   `native-graph-plan` prints deterministic retry names, and repeated
   `native-graph-apply --growth-pages` opts into the same retry behavior.
+  Structured edits and `native-apply --growth-pages` use the same recovery
+  rules; growth can persist before later structural or semantic rejection.
   `native-compile-c` generates executable or library C through the same
   staging approach; it does not resolve or link dependencies.
   `native-validate` checks the executable or library compiler subset and

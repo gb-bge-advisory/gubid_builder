@@ -262,8 +262,8 @@ def main(argv=None):
                 command.add_argument("--semantic-profile", choices=("executable", "library"))
             else:
                 command.add_argument("--max-changes", type=int, help="Maximum number of changed physical records")
-                command.add_argument("--growth-pages", type=int, action="append",
-                                     help="Opt in to growth and retry; repeat for further growth steps")
+            command.add_argument("--growth-pages", type=int, action="append",
+                                 help="Opt in to growth and retry; repeat for further growth steps")
             command.add_argument("--build-root", required=True, help="Trusted build output directory")
             command.add_argument("--build-name", required=True, help="Fresh native library build name")
             command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
@@ -367,7 +367,8 @@ def main(argv=None):
             from .native_catalog import (NativeCatalogJournal, RecoveredNativeCatalog, _cache_arguments,
                                          _catalog_names, _limit, _require_posix_publication,
                                          apply_native_graph_batch, apply_native_graph_batch_with_growth,
-                                         apply_structured_native_catalog_edits, plan_native_graph_growth)
+                                         apply_structured_native_catalog_edits,
+                                         apply_structured_native_catalog_edits_with_growth, plan_native_graph_growth)
 
             path = os.path.abspath(args.path)
             directory, name = os.path.split(path)
@@ -391,24 +392,27 @@ def main(argv=None):
                 _validate_batch_document(document)
                 if args.max_changes is not None and not 0 <= args.max_changes < 2**63:
                     raise ValueError("Maximum changes must be a nonnegative signed 64-bit integer")
-                if args.growth_pages is not None:
-                    if args.recovery_journal is None:
-                        raise ValueError("Growth retry requires an explicit --recovery-journal")
-                    attempts = plan_native_graph_growth(
-                        directory_path=directory, database_name=name, recovery_journal_name=recovery_journal,
-                        temporary_name=args.temporary, journal_name=args.journal,
-                        first_transaction=args.transaction, growth_pages=args.growth_pages,
-                    )
+            if args.growth_pages is not None:
+                if args.recovery_journal is None:
+                    raise ValueError("Growth retry requires an explicit --recovery-journal")
+                attempts = plan_native_graph_growth(
+                    directory_path=directory, database_name=name, recovery_journal_name=recovery_journal,
+                    temporary_name=args.temporary, journal_name=args.journal,
+                    first_transaction=args.transaction, growth_pages=args.growth_pages,
+                )
             _require_posix_publication()
             runtime = _build_native_runtime(args)
-            if args.command == "native-graph-apply" and args.growth_pages is not None:
-                summary = apply_native_graph_batch_with_growth(
-                    runtime, document, directory_path=directory, database_name=name,
-                    recovery_journal_name=recovery_journal, identity=args.identity,
-                    attempts=attempts, capacity=args.capacity, cache_capacity=args.cache_capacity,
-                    max_record_bytes=args.max_record_bytes, max_changes=args.max_changes,
-                    table_count=args.table_count,
-                )
+            if args.growth_pages is not None:
+                common = dict(directory_path=directory, database_name=name, recovery_journal_name=recovery_journal,
+                              identity=args.identity, attempts=attempts, capacity=args.capacity,
+                              cache_capacity=args.cache_capacity, max_record_bytes=args.max_record_bytes,
+                              table_count=args.table_count)
+                if args.command == "native-apply":
+                    summary = apply_structured_native_catalog_edits_with_growth(
+                        runtime, edits, max_edits=args.max_edits, semantic_profile=args.semantic_profile, **common)
+                else:
+                    summary = apply_native_graph_batch_with_growth(
+                        runtime, document, max_changes=args.max_changes, **common)
             else:
                 with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
                                         directory_path=directory, database_name=name,

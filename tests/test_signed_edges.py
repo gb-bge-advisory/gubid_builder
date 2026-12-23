@@ -20,10 +20,10 @@ from gubid.helper import apply_batch, inspect_node, search_nodes
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
-    NativeCatalogError, NativeCatalogGraphRetryError, NativeCatalogJournal, NativeCatalogRuntime,
+    NativeCatalogEditRetryError, NativeCatalogError, NativeCatalogGraphRetryError, NativeCatalogJournal, NativeCatalogRuntime,
     NativeCatalogWorkspace, RecoveredNativeCatalog,
     apply_native_catalog_edits, apply_native_graph_batch, apply_native_graph_batch_with_growth,
-    apply_structured_native_catalog_edits,
+    apply_structured_native_catalog_edits, apply_structured_native_catalog_edits_with_growth,
     compile_native_executable, compile_native_library, count_native_catalog_nodes, create_native_catalog,
     export_native_catalog_sqlite, get_native_catalog_row, get_native_catalog_rows, grow_native_catalog, import_catalog_snapshot,
     import_snapshot_to_new_native, inspect_native_node, inspect_native_nodes, iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
@@ -231,6 +231,59 @@ class SignedEdgesTests(unittest.TestCase):
                     actual = self.root / f"{prefix}-actual.sqlite"
                     export_native_catalog_sqlite(runtime, view.cache, 32, actual, table_count=table_count)
                 self.assertEqual(export_json(actual), export_json(source))
+                node_id = expected["aliases"]["value"] + 1
+                structured = [
+                    {"op": "put", "table": "raw_nodes",
+                     "row": {"id": node_id, "kind": int(NodeKind.TEXT_CONSTANT), "intention": "", "activated": 1}},
+                    {"op": "put", "table": "text_constants", "row": {"node_id": node_id, "value": "y" * 16000}},
+                ]
+                with closing(sqlite3.connect(source)) as connection, connection:
+                    connection.execute("INSERT INTO raw_nodes (id, kind, intention, activated) VALUES (?, ?, '', 1)",
+                                       (node_id, int(NodeKind.TEXT_CONSTANT)))
+                    connection.execute("INSERT INTO text_constants (node_id, value) VALUES (?, ?)", (node_id, "y" * 16000))
+                if table_count == 10:
+                    batch = self.root / f"{prefix}-structured.json"
+                    batch.write_text(json.dumps({"format": "gubid-native-edits", "version": 1,
+                                                 "edits": structured}), encoding="utf-8")
+                    output, errors = io.StringIO(), io.StringIO()
+                    with redirect_stdout(output), redirect_stderr(errors), \
+                         patch("gubid.__main__._build_native_runtime", return_value=runtime):
+                        status = main([
+                            "native-apply", str(self.root / prefix), str(batch), "--identity", "123",
+                            "--recovery-journal", result["journal_name"], "--temporary", f"{prefix}-edit-temp",
+                            "--journal", f"{prefix}-edit-journal", "--transaction", "7040", "--growth-pages", "8",
+                            "--table-count", "10", "--capacity", "32", "--build-root", str(self.root),
+                            "--build-name", "unused",
+                        ])
+                    self.assertEqual(status, 0, errors.getvalue())
+                    structured_result = json.loads(output.getvalue())
+                else:
+                    structured_result = apply_structured_native_catalog_edits_with_growth(
+                        runtime, structured, **{**options, "recovery_journal_name": result["journal_name"]},
+                        attempts=attempts("structured", 8))
+                self.assertEqual((structured_result["growth_steps"], structured_result["puts"]), (1, 2))
+                with RecoveredNativeCatalog(
+                    runtime, str(self.root / prefix), 1, 123, directory_path=str(self.root),
+                    database_name=prefix, journal_name=structured_result["journal_name"],
+                ) as view:
+                    structured_actual = self.root / f"{prefix}-structured-actual.sqlite"
+                    export_native_catalog_sqlite(runtime, view.cache, 32, structured_actual, table_count=table_count)
+                self.assertEqual(export_json(structured_actual), export_json(source))
+                if table_count == 10:
+                    invalid = [{"op": "put", "table": "text_constants",
+                                "row": {"node_id": node_id + 1, "value": "z" * 50000}}]
+                    with self.assertRaises(NativeCatalogEditRetryError) as failure:
+                        apply_structured_native_catalog_edits_with_growth(
+                            runtime, invalid, **{**options, "recovery_journal_name": structured_result["journal_name"]},
+                            attempts=attempts("invalid-structured", 16))
+                    self.assertEqual((failure.exception.phase, failure.exception.growth_steps), ("edit", 1))
+                    with RecoveredNativeCatalog(
+                        runtime, str(self.root / prefix), 1, 123, directory_path=str(self.root),
+                        database_name=prefix, journal_name=failure.exception.journal_name,
+                    ) as view:
+                        unchanged = self.root / f"{prefix}-invalid-unchanged.sqlite"
+                        export_native_catalog_sqlite(runtime, view.cache, 32, unchanged, table_count=table_count)
+                    self.assertEqual(export_json(unchanged), export_json(source))
 
     @unittest.skipUnless(os.name == "posix", "POSIX journal publication required")
     def test_native_executable_and_library_compile_match_sqlite(self):
