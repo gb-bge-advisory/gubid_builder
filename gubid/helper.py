@@ -70,6 +70,20 @@ def apply_batch(path, document):
                 return node_id
 
             for operation in operations:
+                if operation["op"] == "exception_type":
+                    _fields(operation, ("op", "as"), ("parent", "intention"))
+                    alias = operation["as"]
+                    if not isinstance(alias, str) or not alias or alias in aliases:
+                        raise ValueError("Node aliases must be unique nonempty strings")
+                    intention = operation.get("intention", "")
+                    if not isinstance(intention, str):
+                        raise ValueError("Invalid node intention")
+                    node = allocate()
+                    connection.execute("INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)",
+                                       (node, K.EXCEPTION_TYPE, intention))
+                    aliases[alias] = node
+                    created.append(node)
+                    continue
                 if operation["op"] in ("throw", "try"):
                     name = operation["op"]
                     required = (("op", "as", "exception", "result_type") if name == "throw" else
@@ -301,7 +315,12 @@ def apply_batch(path, document):
                 name = operation["op"]
                 if name == "node":
                     continue
-                if name == "throw":
+                if name == "exception_type":
+                    if "parent" in operation:
+                        add_edge(aliases[operation["as"]],
+                                 typed_reference(operation["parent"], K.EXCEPTION_TYPE, "an exception type"),
+                                 REFERENCE, 0)
+                elif name == "throw":
                     node = aliases[operation["as"]]
                     exception = typed_reference(operation["exception"], K.EXCEPTION_TYPE, "an exception type")
                     result = typed_reference(operation["result_type"], K.BUILTIN_TYPE, "a built-in type")

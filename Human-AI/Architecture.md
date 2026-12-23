@@ -158,7 +158,7 @@ fields are `intention`, `activated` and `value` for a typed constant.
 Node references may use numeric IDs or aliases, even before their creating
 operation. Aliases are temporary batch references, not program identifiers.
 Nodes from `node`, `function`, `call`, `if`, `while`, `cleanup`, `local`, `local_ref`,
-`argument_ref`, `assign`, `throw` and `try` are created before other operations, which then
+`argument_ref`, `assign`, `exception_type`, `throw` and `try` are created before other operations, which then
 execute in order.
 The response contains the allocated node and edge IDs.
 
@@ -195,15 +195,18 @@ definition; it does not add a return call, entry point or export. Use
 Semantic validation checks supported types, signatures, control flow and
 scope; the whole batch rolls back if any check fails.
 
-`throw` and `try` build typed exception expressions:
+`exception_type`, `throw` and `try` build typed exceptions and expressions:
 
 ```json
-{"op":"throw", "as":"failure", "exception":10, "result_type":1}
+{"op":"exception_type", "as":"custom", "parent":10}
+{"op":"throw", "as":"failure", "exception":"custom", "result_type":1}
 {"op":"try", "as":"guarded", "body":"failure",
  "catches":[{"type":8, "value":"fallback"}], "finally":"cleanup"}
 ```
 
 Exception types and result types reference existing or batch-created nodes.
+An exception type without `parent` implicitly derives from the built-in
+exception type; semantic checking detects invalid or cyclic hierarchies.
 The ordered, nonempty catches each specify an exception type and handler
 expression; `finally` is always an expression. All three expressions can use
 forward aliases. Semantic checking enforces supported result types and

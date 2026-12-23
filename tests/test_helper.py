@@ -232,8 +232,10 @@ class HelperTests(unittest.TestCase):
              "catches": [{"type": BUILTINS["io_exception"], "value": "caught"},
                          {"type": BUILTINS["exception"], "value": "fallback"}],
              "finally": "cleanup"},
-            {"op": "throw", "as": "failure", "exception": BUILTINS["not_found_exception"],
+            {"op": "throw", "as": "failure", "exception": "custom_exception",
              "result_type": BUILTINS["int64_type"]},
+            {"op": "exception_type", "as": "custom_exception",
+             "parent": BUILTINS["not_found_exception"]},
             {"op": "node", "id": BUILTINS["io_exception"], "kind": int(K.EXCEPTION_TYPE)},
             {"op": "node", "id": BUILTINS["not_found_exception"], "kind": int(K.EXCEPTION_TYPE)},
             {"op": "node", "id": BUILTINS["exception"], "kind": int(K.EXCEPTION_TYPE)},
@@ -249,6 +251,11 @@ class HelperTests(unittest.TestCase):
             apply_batch(self.path, self.batch(invalid))
         self.assertEqual(export_json(self.path), original)
         invalid[2] = {**operations[2], "catches": [{"type": "caught", "value": "fallback"}]}
+        with self.assertRaisesRegex(ValueError, "exception type"):
+            apply_batch(self.path, self.batch(invalid))
+        self.assertEqual(export_json(self.path), original)
+        invalid = [dict(operation) for operation in operations]
+        invalid[4] = {**invalid[4], "parent": "caught"}
         with self.assertRaisesRegex(ValueError, "exception type"):
             apply_batch(self.path, self.batch(invalid))
         self.assertEqual(export_json(self.path), original)
