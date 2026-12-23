@@ -112,6 +112,8 @@ not approved decisions.
   Native table scans and node searches also use packed batches, including
   signed edges via reverse negative-key scans; edge scans fall back to
   individual lookups when the record-size limit is below 56 bytes.
+  Point lookups combine successor discovery and size measurement, then
+  separately validate and copy present values.
 - Specialized types or alternative representations may coexist when they
   provide a real long-term benefit, such as a demonstrated performance/memory
   tradeoff. Avoid unnecessary alternatives that evade design decisions.

@@ -1898,27 +1898,38 @@ def _read_validated_native_rows(call, common, buffers, requests, max_record_byte
     from .catalog_interchange import decode_catalog_record
 
     rows = []
-    for table, physical, physical_key in requests:
-        query = (*common, physical, physical_key, *buffers)
-        present = _invoke(call, 45, 6, *query)
-        if present == 0:
-            rows.append(None)
-            continue
-        if present != 1:
-            raise ValueError("Invalid native catalog presence result")
-        size = _invoke(call, 45, 7, *query)
-        if size < 0 or (max_record_bytes is not None and size > max_record_bytes):
-            raise ValueError("Native catalog record exceeds size limit")
-        with ExitStack() as record_stack:
-            output = _invoke(call, 6, 10, size)
-            record_stack.callback(_invoke, call, 6, 17, output)
-            if _invoke(call, 45, 8, *query, output, 0) != size:
-                raise ValueError("Native catalog record size changed during read")
-            data = _read_catalog_buffer(call, output, size, getattr(call, "read_buffer", None))
-            name, row = decode_catalog_record(physical, physical_key, data, table_count=table_count)
-            if name != table:
-                raise ValueError("Native catalog record table changed during read")
-            rows.append(row)
+    if not requests:
+        return rows
+    with ExitStack() as stack:
+        key_buffer = _invoke(call, 6, 10, 8)
+        stack.callback(_invoke, call, 6, 17, key_buffer)
+        read_buffer = getattr(call, "read_buffer", None)
+        for table, physical, physical_key in requests:
+            size = _invoke(call, 45, 13, *common, physical, physical_key - 1, *buffers, key_buffer)
+            found = int.from_bytes(_read_catalog_buffer(call, key_buffer, 8, read_buffer), "little")
+            if found == 0:
+                if size != 0:
+                    raise ValueError("Invalid native catalog lookup result")
+                rows.append(None)
+                continue
+            if not physical_key <= found < 2**63:
+                raise ValueError("Invalid native catalog key order")
+            if found != physical_key:
+                rows.append(None)
+                continue
+            if size < 0 or (max_record_bytes is not None and size > max_record_bytes):
+                raise ValueError("Native catalog record exceeds size limit")
+            query = (*common, physical, physical_key, *buffers)
+            with ExitStack() as record_stack:
+                output = _invoke(call, 6, 10, size)
+                record_stack.callback(_invoke, call, 6, 17, output)
+                if _invoke(call, 45, 8, *query, output, 0) != size:
+                    raise ValueError("Native catalog record size changed during read")
+                data = _read_catalog_buffer(call, output, size, read_buffer)
+                name, row = decode_catalog_record(physical, physical_key, data, table_count=table_count)
+                if name != table:
+                    raise ValueError("Native catalog record table changed during read")
+                rows.append(row)
     return rows
 
 

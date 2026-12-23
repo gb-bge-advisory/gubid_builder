@@ -2239,25 +2239,27 @@ class MigrationPreflightTests(unittest.TestCase):
                 if (library, operation) == (49, 1):
                     state["seen"].append("validate")
                     return 0, 7
-                if (library, operation) == (45, 6):
-                    state["seen"].append(("presence", args[3:5]))
-                    return 0, state["presence"]
-                if (library, operation) == (45, 7):
-                    return 0, len(record)
+                if (library, operation) == (45, 13):
+                    table, bound = args[3:5]
+                    state["seen"].append(("lookup", (table, bound + 1)))
+                    found = {0: 0, 1: bound + 1, 2: bound, 3: bound + 2}[state["presence"]]
+                    state["buffers"][args[-1]] = found.to_bytes(8, "little")
+                    return 0, len(record) if found else 0
                 if (library, operation) == (45, 8):
+                    state["buffers"][args[-2]] = record
                     return 0, len(record) - int(state["short"])
                 raise AssertionError((library, operation))
 
             def read_buffer(self, buffer, size):
-                return b"" if state["bad_read"] else record
+                return b"" if state["bad_read"] else state["buffers"][buffer][:size]
 
         runtime = Runtime()
         self.assertEqual(get_native_catalog_row(runtime, 1, 4, 3, "raw_nodes", 3), row)
-        self.assertEqual(state["seen"][:2], ["validate", ("presence", (2, 3))])
+        self.assertEqual(state["seen"][:2], ["validate", ("lookup", (2, 3))])
         state["seen"] = []
         self.assertEqual(get_native_catalog_rows(runtime, 1, 4, 3, [
             ("raw_nodes", 3), ("raw_nodes", 3)], max_requests=2), [row, row])
-        self.assertEqual(state["seen"], ["validate", ("presence", (2, 3)), ("presence", (2, 3))])
+        self.assertEqual(state["seen"], ["validate", ("lookup", (2, 3)), ("lookup", (2, 3))])
         for keys, bound in (([("raw_nodes", 3)], 0), ([("raw_nodes", 3)] * 2, 1)):
             with self.assertRaisesRegex(ValueError, "exceeds limit"):
                 get_native_catalog_rows(runtime, 1, 4, 3, keys, max_requests=bound)
@@ -2272,7 +2274,7 @@ class MigrationPreflightTests(unittest.TestCase):
 
             def read_buffer(self, buffer, size):
                 self.reads += 1
-                return record if self.reads == 1 else b""
+                return super().read_buffer(buffer, size) if self.reads == 1 else b""
 
         with self.assertRaisesRegex(ValueError, "buffer read"):
             get_native_catalog_rows(ShortSecondRead(), 1, 4, 3, [("raw_nodes", 3)] * 2)
@@ -2280,7 +2282,9 @@ class MigrationPreflightTests(unittest.TestCase):
         self.assertFalse(state["sets"])
         state.update(presence=0, seen=[])
         self.assertIsNone(get_native_catalog_row(runtime, 1, 4, 3, "edges", -(2**63)))
-        self.assertEqual(state["seen"][-1], ("presence", (9, 1)))
+        self.assertEqual(state["seen"][-1], ("lookup", (9, 1)))
+        state["presence"] = 3
+        self.assertIsNone(get_native_catalog_row(runtime, 1, 4, 3, "raw_nodes", 3, max_record_bytes=0))
         for flag, value in (("presence", 2), ("short", True), ("bad_read", True)):
             state.update(presence=1, short=False, bad_read=False)
             state[flag] = value

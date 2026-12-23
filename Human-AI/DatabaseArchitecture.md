@@ -1314,7 +1314,10 @@ a row or `None` per `(table, key)`, preserving duplicate requests. The request
 iterable and results are materialized; `max_requests` bounds request count and
 `max_record_bytes` bounds each record, not total memory. As with individual
 lookups, callers must hold a stable exclusive lock and supply the exact node
-count. It is not a secondary graph index.
+count. Each request combines successor discovery and size measurement in one
+shared-view validation; present values require a second validation to copy.
+Missing keys do not enforce the size limit on a later unrelated record. It is
+not a secondary graph index.
 
 `iter_native_catalog_rows(call, cache, capacity, node_count, table, ...)`
 validates a stable locked view and yields structured rows in logical key
