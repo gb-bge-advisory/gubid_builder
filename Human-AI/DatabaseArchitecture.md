@@ -978,6 +978,17 @@ lookup, so this is not an indexed or performance-qualified interface.
 Recovery can modify the catalog: PRIOR must be the exact pending journal name.
 Use trusted paths and a fresh process. POSIX publication support is required.
 
+`python -m gubid native-scan NATIVE TABLE --identity ID --journal PRIOR
+--max-results N --build-root BUILD_DIR --build-name FRESH_NAME` scans logical
+keys in ascending order, optionally restricted to `[--lower, --upper)`.
+Signed edge IDs retain logical order across physical trees. The command
+fails without output if more than N rows match; it never silently truncates.
+Byte rows require `--table-count 10` and use hexadecimal values. It validates
+the graph and holds the exclusive lock for the whole scan; the result is
+materialized in memory. The row limit does not bound total bytes, and
+`--max-record-bytes` limits only individual encoded records. Recovery,
+platform, build and performance limitations are the same as `native-get`.
+
 `count_native_catalog_nodes(call, cache, capacity)` counts nodes in a stable
 locked view and validates the graph with a correctly sized workspace. It
 performs multiple expensive passes and does not establish language semantics

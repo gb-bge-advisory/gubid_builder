@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from gubid.__main__ import _native_edits, _native_lookup_keys, main
+from gubid.__main__ import _bounded_native_scan, _native_edits, _native_lookup_keys, main
 from gubid.native_build import NATIVE_CATALOG_LIBRARIES, _source_order, build_native_catalog_libraries
 from gubid.database import initialize
 from gubid.interchange import export_json
@@ -163,6 +163,15 @@ class NativeBuildTests(unittest.TestCase):
             self.assertEqual(rows, [{"node_id": 3, "value": "00ff41"}, None,
                                     {"node_id": 2, "value": ("00ff" * 2500)},
                                     {"node_id": 3, "value": "00ff41"}])
+            result = subprocess.run(
+                [sys.executable, "-m", "gubid", "native-scan", str(native), "bytes_constants",
+                 "--identity", "1234", "--journal", ".byte-catalog.import-1.journal", "--table-count", "10",
+                 "--lower", "2", "--upper", "4", "--max-results", "2", "--build-root", str(root / "build"),
+                 "--build-name", "native-byte-scan", "--cc", CC, "--ar", AR],
+                text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["rows"],
+                             [{"node_id": 2, "value": "00ff" * 2500}, {"node_id": 3, "value": "00ff41"}])
             command = [sys.executable, "-m", "gubid", "native-export", str(native),
                        "--output", str(restored), "--identity", "1234",
                        "--journal", ".byte-catalog.import-1.journal", "--table-count", "10",
@@ -257,6 +266,30 @@ class NativeBuildTests(unittest.TestCase):
             result = subprocess.run(command, input=json.dumps(batch), text=True, capture_output=True)
             self.assertEqual(result.returncode, 2)
             self.assertIn("byte literals", result.stderr)
+            self.assertFalse((root / "build").exists())
+
+    def test_native_scan_enforces_result_limit_and_closes(self):
+        closed = []
+
+        def rows():
+            try:
+                yield from (1, 2)
+            finally:
+                closed.append(True)
+
+        self.assertEqual(_bounded_native_scan(rows(), 2), [1, 2])
+        with self.assertRaises(ValueError):
+            _bounded_native_scan(rows(), 1)
+        self.assertEqual(closed, [True, True])
+
+    def test_native_scan_rejects_invalid_range_before_building(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            command = [sys.executable, "-m", "gubid", "native-scan", str(root / "catalog"), "raw_nodes",
+                       "--identity", "1", "--journal", "journal", "--lower", "-1", "--max-results", "1",
+                       "--build-root", str(root / "build"), "--build-name", "native-test"]
+            result = subprocess.run(command, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 2)
             self.assertFalse((root / "build").exists())
 
     def test_cli_rejects_bad_plan_before_building(self):

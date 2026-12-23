@@ -181,6 +181,9 @@ not approved decisions.
   `native-get` reads an ordered batch of logical keys under a recovered lock;
   missing rows are null and byte values use hex. It requires the exact pending
   journal name, validates the entire graph and is not performance-qualified.
+  `native-scan` reads a logical key range, including signed edges, under the
+  same rules. Its required result limit rejects excess rows rather than
+  truncating; it materializes the complete result and does not bound total bytes.
   `verify_native_catalog` checks a recovered locked view against the pinned
   snapshot without asserting durability or complete language semantics.
   `export_native_catalog_sqlite` scans a stable recovered locked view to a
