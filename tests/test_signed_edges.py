@@ -11,6 +11,7 @@ from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
 from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
+from gubid.native_catalog import iter_native_catalog
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
 from scripts.generate_graph_records import EDGE_SIZE, NODE_HEADER
@@ -249,27 +250,20 @@ class SignedEdgesTests(unittest.TestCase):
         _, write_set = self.call(18, 1, cache, 16)
         common = (write_set, directory, roots)
         self.assertEqual(self.call(49, 1, *common, *work_buffers, work, workspace), (0, len(snapshot)))
-        recovered = []
-        for table in range(1, 10):
-            key = 0
-            while True:
-                error, key = self.call(45, 9, *common, table, key, *work_buffers, work)
-                self.assertEqual(error, 0)
-                if key == 0:
-                    break
-                query = (*common, table, key, *work_buffers, work)
-                error, size = self.call(45, 7, *query)
-                self.assertEqual(error, 0)
-                output = self.buffer(size)
-                self.assertEqual(self.call(45, 8, *query, output, 0), (0, size))
-                recovered.append((table, key, self.contents(output, size)))
+        def scan():
+            return iter_native_catalog(self.call, *common, *work_buffers, work, workspace)
+
+        with self.assertRaisesRegex(ValueError, "size limit"):
+            list(iter_native_catalog(self.call, *common, *work_buffers, work, workspace,
+                                     max_record_bytes=0))
+        recovered = list(scan())
         self.assertEqual(recovered, list(snapshot))
-        self.assertEqual(pinned.verify(iter(recovered)), len(recovered))
+        self.assertEqual(pinned.verify(scan()), len(recovered))
         with self.assertRaises(ValueError):
-            verify_catalog_snapshot(source, iter(recovered))
-        self.assertEqual(catalog_records_json(recovered), original_json)
+            verify_catalog_snapshot(source, scan())
+        self.assertEqual(catalog_records_json(scan()), original_json)
         restored = self.root / "catalog-restored.sqlite"
-        write_catalog_sqlite(iter(recovered), restored)
+        write_catalog_sqlite(scan(), restored)
         self.assertEqual(export_json(restored), original_json)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)

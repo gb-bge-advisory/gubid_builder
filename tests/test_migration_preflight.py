@@ -15,6 +15,7 @@ from gubid.migration import (
     BITMAP_CAPACITY, MAX_INLINE, OVERFLOW_CAPACITY, ROUTING_CAPACITY, CatalogSnapshot, catalog_snapshot,
     iter_catalog_snapshot, migration_preflight, verify_catalog_snapshot,
 )
+from gubid.native_catalog import NativeCatalogError, iter_native_catalog
 from gubid.spec import NodeKind
 from scripts.generate_allocation_bitmap import CAPACITY as GENERATED_BITMAP_CAPACITY
 from scripts.generate_node_store import MAX_INLINE as GENERATED_MAX_INLINE
@@ -31,6 +32,63 @@ class MigrationPreflightTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "source.sqlite"
         initialize(self.path)
+
+    def test_native_scan_errors_release_buffers_and_reject_unstable_views(self):
+        records = {(1, 1): b"meta", (2, 5): b"node", (9, 2): b"edge"}
+        buffers, freed = {}, []
+        state = {"count": 3, "read_error": False, "short_read": False, "repeat_key": False}
+
+        def call(library, operation, *args):
+            if (library, operation) == (49, 1):
+                return 0, state["count"]
+            if (library, operation) == (45, 9):
+                table, previous = args[3:5]
+                if state["repeat_key"] and table == 1 and previous:
+                    return 0, previous
+                return 0, next((key for t, key in sorted(records)
+                                if t == table and key > previous), 0)
+            if (library, operation) == (45, 7):
+                return 0, len(records[args[3:5]])
+            if (library, operation) == (45, 8):
+                if state["read_error"]:
+                    return 12, 0
+                data = records[args[3:5]]
+                buffers[args[-2]] = data
+                return 0, len(data) - int(state["short_read"])
+            if (library, operation) == (6, 10):
+                handle = len(freed) + len(buffers) + 1
+                buffers[handle] = None
+                return 0, handle
+            if (library, operation) == (6, 12):
+                return 0, buffers[args[0]][args[1]]
+            if (library, operation) == (6, 17):
+                freed.append(args[0])
+                del buffers[args[0]]
+                return 0, 0
+            self.fail(f"unexpected operation {library}:{operation}")
+
+        def scan(**options):
+            return iter_native_catalog(call, *range(1, 10), **options)
+
+        self.assertEqual(list(scan()), [(table, key, data)
+                                        for (table, key), data in sorted(records.items())])
+        self.assertFalse(buffers)
+        with self.assertRaisesRegex(ValueError, "size limit"):
+            list(scan(max_record_bytes=3))
+        with self.assertRaisesRegex(ValueError, "nonnegative integer"):
+            list(scan(max_record_bytes=True))
+        for flag, error in (("read_error", NativeCatalogError), ("short_read", ValueError),
+                            ("repeat_key", ValueError)):
+            with self.subTest(flag=flag):
+                state[flag] = True
+                with self.assertRaises(error):
+                    list(scan())
+                state[flag] = False
+                self.assertFalse(buffers)
+        state["count"] = 4
+        with self.assertRaisesRegex(ValueError, "count changed"):
+            list(scan())
+        self.assertFalse(buffers)
 
     def test_sizes_signed_edges_and_does_not_change_source(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:

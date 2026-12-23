@@ -218,8 +218,10 @@
   across repeated scans and verification. `catalog_records_json` validates supplied
   records and converts them back to canonical SQLite interchange;
   `write_catalog_sqlite` loads them into a temporary database and publishes a
-  new SQLite file without replacement.
-  Native file import and native scanning for export remain open.
+  new SQLite file without replacement. `iter_native_catalog` validates and
+  scans a caller-locked native view for those consumers; callers must open,
+  recover, lock and maintain the supplied native runtime and handles.
+  Automated native file import and opening remain open.
 - The helper can inspect node intention graphs and resolve explicitly supplied
   library metadata; GUBID-built libraries embed reachable public-function
   graphs. See `Intentions.md` for disclosure, native-library and dependency limits.

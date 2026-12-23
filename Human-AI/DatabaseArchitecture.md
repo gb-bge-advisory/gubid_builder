@@ -513,6 +513,31 @@ not scan or validate native storage itself. Records are loaded individually
 into the temporary SQLite database, though graph preflight can use memory
 proportional to the graph.
 
+`iter_native_catalog(call, write_set, directory, roots, root, leaf, overflow,
+ownership, bitmap, cycle_workspace)` scans a caller-supplied nine-table native
+view. The callable dispatches integer-only GUBID library operations and returns
+`(error, result)`; the handles must belong to its loaded runtimes. The scanner
+first invokes library 49's graph validation, then scans each physical table in
+key order via library 45, copies each record to a temporary positioned buffer,
+and releases that buffer before yielding `(table, key, bytes)`. It checks
+strict key order, record-copy lengths and the final record count. Optionally
+set `max_record_bytes` to reject oversized records before allocation.
+`NativeCatalogError` reports the library, operation and GUBID error code;
+cleanup errors can replace an earlier failure.
+
+The caller must open and recover the database, hold its exclusive lock, and
+keep the write set, cache and all work buffers stable until iteration finishes
+or is closed. Work buffers can change, and partial results must be discarded
+on any error, including a final count mismatch. Native mutation or unlocking
+can invalidate the view without detection. Validation and every scan repeatedly
+check storage and the byte copy currently performs one runtime call per byte;
+this is not performance-qualified. Linux integration bootstraps, commits,
+reopens and validates all nine tables, then passes this scanner directly to
+snapshot verification and SQLite publication. The scanner does not open a
+file, build or load libraries, establish a migration transaction, prove
+durability, or validate complete language semantics. Successful Windows
+journal publication is still unsupported; SQLite remains authoritative.
+
 ## Experimental shared-tree file growth
 
 Source library 52 operation 1 validates the current directory-backed shared

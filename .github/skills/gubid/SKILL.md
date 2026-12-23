@@ -84,6 +84,10 @@ not approved decisions.
   provisional records and produces canonical interchange, not native-file export.
   `write_catalog_sqlite` loads supplied records into a temporary SQLite file
   before no-replace publication; it does not scan native files or prove durability.
+  `iter_native_catalog` validates and scans a caller-locked native nine-table
+  write-set view using supplied GUBID library dispatch and work buffers. It does
+  not open or recover files; discard partial results on failure, maintain the
+  lock and stable view throughout, and do not infer durability or readiness.
 
 ## Described node shapes
 
