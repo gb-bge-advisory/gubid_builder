@@ -440,6 +440,8 @@ their operands eagerly. Shifts and rotations accept counts 0–63; invalid
 counts raise numeric-range exception 18. Shifts discard bits without overflow.
 Source library 63 offers population/zero counts, bit reversal, set-bit
 indexes and checked extraction/insertion; see `Human-AI/IntegerSubset.md`.
+Source library 65 provides signed min/max, clamp, sign, saturating arithmetic
+and floor/ceiling division; zero division and non-saturating overflow propagate.
 Recursion uses the native stack without a checked depth limit or catchable
 stack-exhaustion error; compile-time active-function nesting remains bounded.
 Bundled text-file operations support UTF-8, create-only

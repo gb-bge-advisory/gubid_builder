@@ -59,6 +59,8 @@
   with cleanup on errors and outgoing transfers.
 - Experimental source library 63 provides int64 bit counts, searches, reversal
   and checked range extraction/insertion without requiring CPU intrinsics.
+- Experimental source library 65 provides signed min/max, clamp, sign,
+  saturating arithmetic and floor/ceiling division.
 - Local user functions, including library exports, support direct and mutual
   recursion. Native stack exhaustion remains unchecked and is not catchable.
 - Bundle 5 adds native checked mutable int64 buffers with explicit release and

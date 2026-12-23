@@ -133,6 +133,27 @@ an empty insertion preserves the destination. A 64-bit range preserves the
 complete signed bit pattern. Counts use portable loops and bytewise population
 counting; they are not performance-qualified and do not require CPU intrinsics.
 
+## Experimental signed int64 utilities
+
+Source library 65 requires registry 7 and is imported with
+`gubid stdlib-source DB 65`; build it explicitly and bind through its manifest.
+All inputs and results are signed int64.
+
+| ID | Operation |
+| --- | --- |
+| 1, 2 | Minimum or maximum of two values. |
+| 3 | Clamp `(value, lower, upper)` to an inclusive interval. |
+| 4 | Sign: -1, 0 or 1. |
+| 5 | Absolute value, saturating at the maximum. |
+| 6, 7, 8 | Saturating addition, subtraction or multiplication. |
+| 9, 10 | Division rounded toward negative or positive infinity. |
+
+An inverted clamp interval raises `numeric_range_exception` (18).
+Saturating operations return the nearest int64 endpoint on arithmetic
+overflow. Rounded division raises `division_by_zero_exception` (49) for a
+zero divisor and overflow for minimum int64 divided by -1. This is a portable
+GUBID implementation, not a performance-qualified intrinsic.
+
 ## Variables and control flow (version 5)
 
 The following are provisional executable rules, not a complete specification

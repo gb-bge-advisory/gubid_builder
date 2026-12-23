@@ -120,6 +120,8 @@ the input while concatenation allocates; see [BinaryData.md](BinaryData.md#exper
 for the ABI, complexity and Unicode limitations.
 Source library 63 supplies int64 bit-pattern counts, searches, reversal and
 range extraction/insertion; see [IntegerSubset.md](IntegerSubset.md#experimental-int64-bit-utilities).
+Source library 65 adds signed min/max, clamp, sign, saturating arithmetic and
+rounded division; see [IntegerSubset.md](IntegerSubset.md#experimental-signed-int64-utilities).
 
 Newly built GUBID libraries also publish their reachable intention graphs.
 Inspect them without loading the binary using `gubid library-intentions`.
