@@ -172,7 +172,6 @@ class SignedEdgesTests(unittest.TestCase):
         left, right, scratch, page, indexes, images = (
             self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
         common, work_buffers = (write_set, directory, roots), (root, leaf, overflow, ownership)
-        recovered = []
         for table, key, encoded in snapshot:
             data = self.buffer(len(encoded))
             self.write(data, encoded)
@@ -216,16 +215,21 @@ class SignedEdgesTests(unittest.TestCase):
         _, write_set = self.call(18, 1, cache, 16)
         common = (write_set, directory, roots)
         self.assertEqual(self.call(49, 1, *common, *work_buffers, work, workspace), (0, len(snapshot)))
-        for table, key, encoded in snapshot:
-            output = self.buffer(len(encoded))
-            if table in (3, 8, 9):
-                edge_id = key if table == 3 else -key if table == 8 else MIN_ID if key == 1 else 0
-                read = self.call(48, 2, *common, edge_id, output, *work_buffers, work)
-            else:
-                read = self.call(46, 2, *common, table, key, output, *work_buffers, work)
-            self.assertEqual(read, (0, len(encoded)))
-            self.assertEqual(self.contents(output, len(encoded)), encoded)
-            recovered.append((table, key, self.contents(output, len(encoded))))
+        recovered = []
+        for table in range(1, 10):
+            key = 0
+            while True:
+                error, key = self.call(45, 9, *common, table, key, *work_buffers, work)
+                self.assertEqual(error, 0)
+                if key == 0:
+                    break
+                query = (*common, table, key, *work_buffers, work)
+                error, size = self.call(45, 7, *query)
+                self.assertEqual(error, 0)
+                output = self.buffer(size)
+                self.assertEqual(self.call(45, 8, *query, output, 0), (0, size))
+                recovered.append((table, key, self.contents(output, size)))
+        self.assertEqual(recovered, list(snapshot))
         self.assertEqual(catalog_records_json(recovered), export_json(source))
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)

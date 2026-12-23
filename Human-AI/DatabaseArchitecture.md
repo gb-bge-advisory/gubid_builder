@@ -474,8 +474,9 @@ placement, UTF-8, SQLite constraints and the same preliminary graph checks.
 It rejects duplicate or inconsistent records and uses an in-memory SQLite
 database; it does not read native files or establish crash safety or semantic
 readiness. A Linux test compares the reopened, graph-validated catalog records
-to the source's canonical interchange. This is not yet a streaming native
-export or migration tool.
+to the source's canonical interchange after scanning all nine tables without
+using the source keys. This is not yet a streaming native export or migration
+tool.
 
 ## Experimental shared-tree file growth
 
