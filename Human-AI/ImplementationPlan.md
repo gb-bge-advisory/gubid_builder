@@ -176,6 +176,9 @@
 - Experimental source library 64 stages fixed-size multi-bitmap page claims
   and releases after checking the staged bitmap view. The caller still proves
   ordinary-page ownership and coordinates reference changes and commit.
+- Experimental source library 66 checks cached or staged allocation bits
+  against a complete caller-supplied ordinary-page inventory and bitmap pages.
+  Graph traversal, reference validity and journal atomicity remain separate.
 - Experimental source library 26 atomically stages a bitmap claim with its
   reused page image, or stages a bitmap release, through library 18. Callers
   still own reference updates, ownership validation and the journal commit.

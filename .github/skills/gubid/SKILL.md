@@ -583,6 +583,10 @@ Source library 64 stages specific or lowest-free claims and releases across a
 verified fixed-size range sequence. It protects bitmap pages but callers must
 prove ordinary-page ownership and coordinate reference changes and commit;
 pending resize images and persistent range routing are unsupported.
+Source library 66 compares all cached or staged allocation bits with bitmap
+pages and a complete caller-supplied ordinary-page ownership inventory. It
+does not derive that inventory or validate reachability, references, resizing
+or journal atomicity.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full

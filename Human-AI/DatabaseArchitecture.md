@@ -2184,6 +2184,43 @@ general transaction validation nor commit and does not change existing catalog
 behavior. Each call revalidates the range sequence and bitmaps; find-claim may
 scan all ranges. It is not performance-qualified.
 
+## Experimental bitmap ownership inventory checking
+
+Source library 66 compares every managed allocation bit against a caller's
+complete ordinary-page ownership inventory and the bitmap-page IDs. Import
+with `gubid stdlib-source DB 66` and build explicitly with the transitive
+manifests for libraries 7, 11, 18, 60 and 62. Both operations take
+`(view, sequence, descriptor scratch, bitmap-ID vector, page scratch,
+inventory vector, ownership vector)` and return the inventory count.
+Operation 1 uses a locked cache; operation 2 uses an active write set's
+staged-or-original existing pages.
+
+The inventory is an unordered int64 vector of all owned ordinary physical page
+IDs. Descriptor scratch is 32 bytes, page scratch is 4096 bytes, the bitmap-ID
+vector has one element per range, and the ownership vector has exactly the
+inventory length plus the range count. All byte handles, including the hidden
+cache in operation 2, must be distinct; the three numeric vector handles must
+be distinct from each other but may numerically equal byte handles. The caller
+must keep all handles, the sequence, inventory and write set stable and use a
+correctly refreshed cache for the same exclusively locked, unchanged file.
+
+The verifier first checks library 62's complete coverage, bitmap contents and
+cross-range bitmap-page allocation. It copies bitmap IDs and inventory IDs to
+the ownership vector, sorts them, rejects duplicates and out-of-file IDs, and
+compares each managed bit to the sorted owners. Missing owners, owners of free
+pages and inventory entries that duplicate bitmap pages are rejected. The
+sequence, inventory, file and write set remain unchanged on failure; scratch
+buffers, vectors and cache state may change. It scans `p` managed pages and
+sorts `n+r` owners in O(p + (n+r) log(n+r)) work and O(n+r) caller vector
+space, beyond the verifier's and cache/write-set lookup costs. It is not
+performance-qualified.
+
+The caller must independently obtain a complete, correctly classified
+inventory from validated graph traversal. Equality with this inventory alone
+does not prove references, reachability, semantic correctness or journal
+atomicity. Resizing, persistent range routing and transaction commit are
+outside scope; this does not change existing catalog behavior.
+
 ## Experimental overflow pages
 
 Source library 20 uses library 9 and bundle 7 positioned buffers. Import with
