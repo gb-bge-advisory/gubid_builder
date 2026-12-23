@@ -9,7 +9,7 @@ import tempfile
 
 from .database import SCHEMA, SCHEMA_VERSION
 from .interchange import FORMAT, FORMAT_VERSION, ORDER, TABLES
-from .migration import MIN_EDGE_ID, TABLE_NAMES, _preflight, encode_catalog_row
+from .migration import MIN_EDGE_ID, TABLE_NAMES, _check_table_count, _preflight, encode_catalog_row
 
 
 def _uint(data):
@@ -79,6 +79,8 @@ def _decode(table, key, data):
         return "integer_constants", (key, _signed(data[8], data[16:24]))
     if table == 5:
         return "text_constants", (key, _text(data, b"GUBIDT01", 16))
+    if table == 10:
+        return "bytes_constants", (key, decode_byte_constant_record(data))
     if table == 6:
         _header(data, b"GUBIDP01", 24, range(10, 16))
         flag, sign = data[8:10]
@@ -96,24 +98,28 @@ def _decode(table, key, data):
     return "library_imports", (key, library, external, source, version if source else None)
 
 
-def decode_catalog_record(table, key, data):
+def decode_catalog_record(table, key, data, *, table_count=9):
     """Decode one provisional physical catalog record into its structured row."""
-    if (type(table) is not int or table not in TABLE_NAMES or type(key) is not int or
+    _check_table_count(table_count)
+    if (type(table) is not int or (table not in TABLE_NAMES and not (table_count == 10 and table == 10)) or
+            type(key) is not int or
             not 1 <= key < 2**63 or not isinstance(data, bytes)):
         raise ValueError("Invalid catalog record")
     name, values = _decode(table, key, data)
     row = dict(zip(TABLES[name], values))
-    if encode_catalog_row(name, row) != (table, key, data):
+    if encode_catalog_row(name, row, table_count=table_count) != (table, key, data):
         raise ValueError("Noncanonical catalog record")
     return name, row
 
 
-def _load_records(connection, records):
+def _load_records(connection, records, *, table_count=9):
+    _check_table_count(table_count)
     connection.executescript(SCHEMA)
     connection.execute("DELETE FROM metadata")
     try:
         for table, key, data in records:
-            if type(table) is not int or table not in TABLE_NAMES or type(key) is not int or not 1 <= key < 2**63:
+            if (type(table) is not int or (table not in TABLE_NAMES and not (table_count == 10 and table == 10))
+                    or type(key) is not int or not 1 <= key < 2**63):
                 raise ValueError("Invalid catalog table or key")
             if not isinstance(data, bytes):
                 raise ValueError("Catalog record must be bytes")
@@ -121,7 +127,7 @@ def _load_records(connection, records):
             columns = TABLES[name]
             placeholders = ", ".join("?" for _ in columns)
             connection.execute(f"INSERT INTO {name} ({', '.join(columns)}) VALUES ({placeholders})", row)
-        report = _preflight(connection)
+        report = _preflight(connection, table_count=table_count)
         if report["issues"]:
             raise ValueError("; ".join(report["issues"]))
         connection.commit()
@@ -129,30 +135,34 @@ def _load_records(connection, records):
         raise ValueError(f"Invalid catalog records: {error}") from error
 
 
-def catalog_records_json(records):
+def catalog_records_json(records, *, table_count=9):
     """Validate provisional records and return canonical SQLite interchange JSON.
 
     The input is an iterable of (physical table, key, record bytes). This is
     not a native database reader and materializes the result in memory.
     """
     with closing(sqlite3.connect(":memory:")) as connection:
-        _load_records(connection, records)
+        _load_records(connection, records, table_count=table_count)
         document = {"format": FORMAT, "format_version": FORMAT_VERSION, "schema_version": SCHEMA_VERSION}
         for name, columns in TABLES.items():
             rows = connection.execute(f"SELECT {', '.join(columns)} FROM {name} ORDER BY {ORDER[name]}")
             document[name] = [dict(zip(columns, row)) for row in rows]
+            if name == "bytes_constants":
+                for row in document[name]:
+                    row["value"] = row["value"].hex()
         return json.dumps(document, indent=2, ensure_ascii=True, sort_keys=True) + "\n"
 
 
-def write_catalog_sqlite(records, path):
+def write_catalog_sqlite(records, path, *, table_count=9):
     """Publish a new SQLite database from validated records without replacement.
 
     The parent directory must be trusted and support same-filesystem hard
     links. This does not read a native catalog or promise crash durability.
     """
+    _check_table_count(table_count)
     destination = Path(path)
     with tempfile.TemporaryDirectory(prefix=".gubid-catalog-", dir=destination.parent) as temp:
         candidate = Path(temp) / "database.sqlite"
         with closing(sqlite3.connect(candidate)) as connection:
-            _load_records(connection, records)
+            _load_records(connection, records, table_count=table_count)
         os.link(candidate, destination)

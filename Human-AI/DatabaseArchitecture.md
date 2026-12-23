@@ -478,7 +478,10 @@ nodes even when their value is absent. Python callers may explicitly use
 `migration_preflight(..., table_count=10)` to size byte records and check their
 node kinds. `CatalogSnapshot(..., table_count=10)` and the corresponding
 snapshot/key/row encoders produce ordered ten-table records, including raw
-bytes; their defaults remain nine-table. These checks do not enable migration:
+bytes; their defaults remain nine-table. `decode_catalog_record`,
+`catalog_records_json` and `write_catalog_sqlite` also accept explicit
+`table_count=10` for checked byte-record interchange and new SQLite files.
+JSON represents byte values as hexadecimal. These checks do not enable migration:
 structured and physical native staging still reject byte-literal nodes and
 table 10, and the CLI remains nine-table. Native integration is mandatory
 before switching backends.

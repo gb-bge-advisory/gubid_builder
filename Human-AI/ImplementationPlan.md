@@ -20,7 +20,8 @@
   library 58 validates ten-table file growth and shrinkage. Explicit managed
   ten-table bootstrap, commit and growth exist; high-level staging and
   migration remain open. Opt-in ten-table SQLite preflight and pinned snapshots
-  now include byte records without enabling migration.
+  now include byte records; explicit ten-table record interchange round-trips
+  bytes to new SQLite files without enabling native migration.
 - A provisional int64/Add subset supports user functions with int64 arguments and
   generates C99; the example reports overflow as an unhandled runtime error.
   Build data and uniquely named test executables go in separate directories.

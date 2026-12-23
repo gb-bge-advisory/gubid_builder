@@ -123,6 +123,33 @@ class MigrationPreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incompatible kind"):
             CatalogSnapshot(self.path, table_count=10)
 
+    def test_ten_table_interchange_round_trips_bytes_and_rejects_bad_records(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                                   ((1, int(NodeKind.BYTES_CONSTANT)), (2, int(NodeKind.BYTES_CONSTANT))))
+            connection.executemany("INSERT INTO bytes_constants VALUES (?, ?)", ((1, b""), (2, b"\x00\x80\xff")))
+        records = catalog_snapshot(self.path, table_count=10)
+        byte_record = next(record for record in records if record[:2] == (10, 2))
+        self.assertEqual(decode_catalog_record(*byte_record, table_count=10),
+                         ("bytes_constants", {"node_id": 2, "value": b"\x00\x80\xff"}))
+        with self.assertRaises(ValueError):
+            decode_catalog_record(*byte_record)
+        with self.assertRaises(ValueError):
+            catalog_records_json(records)
+        self.assertEqual(catalog_records_json(records, table_count=10), export_json(self.path))
+        destination = self.path.parent / "roundtrip.sqlite"
+        write_catalog_sqlite(records, destination, table_count=10)
+        self.assertEqual(export_json(destination), export_json(self.path))
+        with self.assertRaises(FileExistsError):
+            write_catalog_sqlite(records, destination, table_count=10)
+        bad = [(table, key, b"bad" if table == 10 and key == 2 else data) for table, key, data in records]
+        with self.assertRaises(ValueError):
+            write_catalog_sqlite(bad, self.path.parent / "invalid.sqlite", table_count=10)
+        self.assertFalse((self.path.parent / "invalid.sqlite").exists())
+        missing_node = [record for record in records if record[:2] != (2, 2)]
+        with self.assertRaises(ValueError):
+            catalog_records_json(missing_node, table_count=10)
+
     def test_native_semantic_check_supports_executable_and_library_profiles(self):
         executable = self.path.parent / "executable.sqlite"
         library = self.path.parent / "library.sqlite"
