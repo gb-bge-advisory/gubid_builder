@@ -13,8 +13,8 @@ from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
     NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
-    create_native_catalog, export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot, iter_native_catalog,
-    verify_native_catalog,
+    create_native_catalog, export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot,
+    import_snapshot_to_new_native, iter_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
@@ -265,6 +265,20 @@ class SignedEdgesTests(unittest.TestCase):
             export_native_catalog_sqlite(runtime, cache, 16, restored)
             self.assertEqual(export_json(restored), original_json)
         self.assertEqual(self.call(6, 21, database)[0], 16)
+        self.assertEqual(import_snapshot_to_new_native(
+            runtime, pinned, directory_path=str(self.root), database_name="composed-import",
+            bootstrap_temporary_name="composed-bootstrap-temp",
+            bootstrap_journal_name="composed-bootstrap-journal",
+            import_temporary_name="composed-import-temp", import_journal_name="composed-import-journal",
+            identity=124, bootstrap_transaction=5401, import_transaction=5402,
+            free_pages=3, capacity=16), len(snapshot))
+        with RecoveredNativeCatalog(
+            runtime, str(self.root / "composed-import"), 1, 124, directory_path=str(self.root),
+            database_name="composed-import", journal_name="composed-import-journal"
+        ) as composed:
+            restored = self.root / "composed-restored.sqlite"
+            export_native_catalog_sqlite(runtime, composed.cache, 16, restored)
+            self.assertEqual(export_json(restored), original_json)
 
     def test_signed_edges_and_ordered_scans(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/signed-edges.json").read_text(encoding="utf-8"))

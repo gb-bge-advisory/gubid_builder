@@ -20,7 +20,7 @@ from gubid.native_catalog import (
     NativeCatalogCache, NativeCatalogCapacityError, NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime,
     NativeCatalogWorkspace, RecoveredNativeCatalog,
     bootstrap_native_catalog, create_native_catalog, export_native_catalog_sqlite, grow_native_catalog,
-    import_catalog_snapshot,
+    import_catalog_snapshot, import_snapshot_to_new_native,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
@@ -391,6 +391,94 @@ class MigrationPreflightTests(unittest.TestCase):
                     create_native_catalog(runtime, **options)
                 (directory / "database").unlink()
                 (directory / "temporary").unlink()
+
+    def test_new_native_import_validates_then_reopens_before_verification(self):
+        events = []
+        state = {"fail_import": False, "fail_verify": False, "wrong_count": False}
+        options = {
+            "directory_path": str(self.path.parent), "database_name": "database",
+            "bootstrap_temporary_name": "bootstrap-temp", "bootstrap_journal_name": "bootstrap-journal",
+            "import_temporary_name": "import-temp", "import_journal_name": "import-journal",
+            "identity": 123, "bootstrap_transaction": 1, "import_transaction": 2,
+            "free_pages": 2, "capacity": 4,
+        }
+
+        class View:
+            def __init__(self, runtime, path, capacity, identity, **kwargs):
+                self.journal = kwargs["journal_name"]
+                self.cache = 11
+
+            def __enter__(self):
+                events.append(("open", self.journal))
+                return self
+
+            def __exit__(self, *args):
+                events.append(("close", self.journal))
+
+        class Journal:
+            def __init__(self, runtime, path):
+                self.handle = 12
+
+            def __enter__(self):
+                events.append(("journal", "open"))
+                return self
+
+            def __exit__(self, *args):
+                events.append(("journal", "close"))
+
+        def create(*args, **kwargs):
+            events.append(("create", kwargs["database_name"]))
+
+        def stage(*args, **kwargs):
+            events.append(("import", "attempt"))
+            if state["fail_import"]:
+                raise NativeCatalogError(49, 2, 12)
+            return 4 if state["wrong_count"] else 5
+
+        def verify(*args, **kwargs):
+            events.append(("verify", "attempt"))
+            if state["fail_verify"]:
+                raise ValueError("verification failed")
+            return 5
+
+        with CatalogSnapshot(self.path) as snapshot, \
+             patch("gubid.native_catalog.create_native_catalog", side_effect=create), \
+             patch("gubid.native_catalog.RecoveredNativeCatalog", View), \
+             patch("gubid.native_catalog.NativeCatalogJournal", Journal), \
+             patch("gubid.native_catalog.import_catalog_snapshot", side_effect=stage), \
+             patch("gubid.native_catalog.verify_native_catalog", side_effect=verify):
+            for field, value in (("import_journal_name", "bootstrap-temp"),
+                                 ("capacity", 0), ("import_transaction", 1),
+                                 ("import_temporary_name", "../escape"), ("max_record_bytes", True)):
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    import_snapshot_to_new_native(None, snapshot, **{**options, field: value})
+            self.assertFalse(events)
+            state["fail_import"] = True
+            with self.assertRaises(NativeCatalogError):
+                import_snapshot_to_new_native(None, snapshot, **options)
+            self.assertEqual(events[-2:], [("journal", "close"), ("close", "bootstrap-journal")])
+            self.assertNotIn(("verify", "attempt"), events)
+            state.update(fail_import=False, fail_verify=True)
+            events.clear()
+            with self.assertRaisesRegex(ValueError, "verification failed"):
+                import_snapshot_to_new_native(None, snapshot, **options)
+            self.assertEqual(events[-1], ("close", "import-journal"))
+            state["fail_verify"] = False
+            events.clear()
+            state["wrong_count"] = True
+            with self.assertRaisesRegex(ValueError, "record counts differ"):
+                import_snapshot_to_new_native(None, snapshot, **options)
+            self.assertEqual(events[-1], ("close", "import-journal"))
+            state["wrong_count"] = False
+            events.clear()
+            self.assertEqual(import_snapshot_to_new_native(None, snapshot, **options), 5)
+            self.assertLess(events.index(("close", "bootstrap-journal")),
+                            events.index(("open", "import-journal")))
+            self.assertEqual(events[-2:], [("verify", "attempt"), ("close", "import-journal")])
+        events.clear()
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            import_snapshot_to_new_native(None, snapshot, **options)
+        self.assertFalse(events)
 
     def test_native_bootstrap_owns_temporary_resources(self):
         state = {"buffers": {}, "sets": set(), "failure": None, "writes": []}

@@ -700,6 +700,18 @@ publication protocol, a complete migration command, a durability guarantee
 or approval to switch the compiler. Windows journal publication remains
 unsupported.
 
+`import_snapshot_to_new_native(runtime, snapshot, ...)` composes private
+create-only bootstrap, recovered open, journaled import, a second recovered
+open and verification against the same pinned `CatalogSnapshot`. It validates
+the five distinct simple path names, sizes and transaction IDs before file
+creation, and returns the verified record count. The caller supplies and
+continues to own the open snapshot, trusted directory, page and write-set
+capacities, and separate transaction IDs. The destination is visible before
+verification; it is not final no-replace publication. Any failure may leave a
+partial or complete database or journal; inspect and recover before use or
+cleanup. There is no automatic growth or retry, full semantic validation,
+durability guarantee, Windows journal support, or approval to replace SQLite.
+
 `verify_native_catalog(call, snapshot, cache, capacity)` allocates its own
 workspace and read-only write-set view, validates and scans a caller-locked,
 recovered native catalog, and compares it with the supplied pinned snapshot.

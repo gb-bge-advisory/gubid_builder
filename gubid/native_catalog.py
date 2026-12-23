@@ -395,6 +395,14 @@ def bootstrap_native_catalog(runtime, cache, journal, transaction, free_pages, *
         return result
 
 
+def _catalog_names(directory_path, names):
+    _texts((directory_path, *names))
+    if (not directory_path or len(set(names)) != len(names) or
+            any(not name or name in (".", "..") or any(c in name for c in "/\\:")
+                for name in names)):
+        raise ValueError("Native catalog paths require distinct simple names")
+
+
 def create_native_catalog(runtime, *, directory_path, database_name, temporary_name,
                           journal_name, identity, transaction, free_pages, cache_capacity=1):
     """Create and bootstrap a private catalog without replacing existing paths.
@@ -406,12 +414,8 @@ def create_native_catalog(runtime, *, directory_path, database_name, temporary_n
     """
     from .migration import BITMAP_CAPACITY
 
-    _texts((directory_path, database_name, temporary_name, journal_name))
     names = (database_name, temporary_name, journal_name)
-    if (not directory_path or len(set(names)) != 3 or
-            any(not name or name in (".", "..") or any(c in name for c in "/\\:")
-                for name in names)):
-        raise ValueError("Native catalog paths require distinct simple names")
+    _catalog_names(directory_path, names)
     _cache_arguments(1, cache_capacity, identity)
     if type(transaction) is not int or not 1 <= transaction < 2**63:
         raise ValueError("Transaction must be a positive int64")
@@ -523,6 +527,66 @@ def verify_native_catalog(call, snapshot, cache, capacity, *, max_record_bytes=N
         )
         with closing(records):
             return snapshot.verify(records)
+
+
+def import_snapshot_to_new_native(runtime, snapshot, *, directory_path, database_name,
+                                  bootstrap_temporary_name, bootstrap_journal_name,
+                                  import_temporary_name, import_journal_name, identity,
+                                  bootstrap_transaction, import_transaction, free_pages,
+                                  capacity, cache_capacity=1, max_record_bytes=None):
+    """Create, import and reopen-verify a private native catalog.
+
+    The caller owns the pinned snapshot and trusted directory. No final
+    publication or automatic retry is performed. Errors may leave an
+    incomplete database or journal requiring recovery or inspection.
+    """
+    from .migration import BITMAP_CAPACITY
+
+    _catalog_names(directory_path, (database_name, bootstrap_temporary_name,
+                                   bootstrap_journal_name, import_temporary_name,
+                                   import_journal_name))
+    _cache_arguments(1, cache_capacity, identity)
+    if (any(type(value) is not int or not 1 <= value < 2**63
+            for value in (bootstrap_transaction, import_transaction)) or
+            bootstrap_transaction == import_transaction):
+        raise ValueError("Transactions must be distinct positive int64 values")
+    if type(free_pages) is not int or not 0 <= free_pages <= BITMAP_CAPACITY - 19:
+        raise ValueError("Invalid native catalog free-page count")
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    _limit(max_record_bytes)
+    node_count = snapshot.report["tables"][2]["records"]
+    if type(node_count) is not int or not 0 <= node_count <= (2**63 - 1) // 17:
+        raise ValueError("Node count must fit the native cycle workspace")
+    with closing(snapshot.records()):
+        pass
+    path = os.path.join(directory_path, database_name)
+    create_native_catalog(
+        runtime, directory_path=directory_path, database_name=database_name,
+        temporary_name=bootstrap_temporary_name, journal_name=bootstrap_journal_name,
+        identity=identity, transaction=bootstrap_transaction, free_pages=free_pages,
+        cache_capacity=cache_capacity,
+    )
+    with RecoveredNativeCatalog(
+        runtime, path, cache_capacity, identity, directory_path=directory_path,
+        database_name=database_name, journal_name=bootstrap_journal_name,
+    ) as view, NativeCatalogJournal(runtime, os.path.join(directory_path, import_temporary_name)) as journal:
+        count = import_catalog_snapshot(
+            runtime, snapshot, view.cache, journal.handle, import_transaction, capacity,
+            directory_path=directory_path, database_name=database_name,
+            temporary_name=import_temporary_name, journal_name=import_journal_name,
+            max_record_bytes=max_record_bytes,
+        )
+    with RecoveredNativeCatalog(
+        runtime, path, cache_capacity, identity, directory_path=directory_path,
+        database_name=database_name, journal_name=import_journal_name,
+    ) as view:
+        verified = verify_native_catalog(
+            runtime, snapshot, view.cache, capacity, max_record_bytes=max_record_bytes,
+        )
+    if count != verified:
+        raise ValueError("Native catalog imported and verified record counts differ")
+    return count
 
 
 def export_native_catalog_sqlite(call, cache, capacity, path, *, max_record_bytes=None):

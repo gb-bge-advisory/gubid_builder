@@ -242,6 +242,8 @@
   `import_catalog_snapshot` stages and commits a pinned snapshot to a
   pre-bootstrapped empty locked view; after reopen,
   `verify_native_catalog` compares it with the same pinned snapshot.
+  `import_snapshot_to_new_native` composes private creation, import, reopen
+  and verification; final publication and automatic growth remain open.
   `export_native_catalog_sqlite` scans a stable native view into a new SQLite
   file without requiring the original snapshot or replacing an existing path.
   Complete native file creation, safe publication and transactional import
