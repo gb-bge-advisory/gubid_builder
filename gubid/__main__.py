@@ -57,6 +57,26 @@ def _native_edits(document, table_count, max_edits, max_record_bytes):
     return result
 
 
+def _native_lookup_keys(document, table_count, max_requests):
+    from .migration import encode_catalog_key
+
+    if (not isinstance(document, dict) or set(document) != {"format", "version", "keys"} or
+            document["format"] != "gubid-native-lookup" or type(document["version"]) is not int or
+            document["version"] != 1 or not isinstance(document["keys"], list)):
+        raise ValueError("Invalid native lookup document")
+    if max_requests is not None and (type(max_requests) is not int or max_requests < 0):
+        raise ValueError("Maximum requests must be a nonnegative integer")
+    if max_requests is not None and len(document["keys"]) > max_requests:
+        raise ValueError("Native catalog request count exceeds limit")
+    keys = []
+    for item in document["keys"]:
+        if not isinstance(item, dict) or set(item) != {"table", "key"}:
+            raise ValueError("Invalid native catalog lookup fields")
+        encode_catalog_key(item["table"], item["key"], table_count=table_count)
+        keys.append((item["table"], item["key"]))
+    return keys
+
+
 def _build_native_runtime(args):
     import ctypes
     from .native_build import build_native_catalog_libraries
@@ -76,12 +96,13 @@ def main(argv=None):
                  "library-info", "library-build", "example-library", "example-consumer",
                  "example-io", "example-binary", "example-control", "intention-set", "intention-graph",
                  "library-intentions", "stdlib-source", "graph-apply", "function-inspect",
-                 "migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply"):
+                 "migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply",
+                 "native-get"):
         command = commands.add_parser(name)
         command.add_argument("path", help=("Path to the compiled library" if name == "library-intentions"
-                                           else "Path to the native catalog" if name in ("native-export", "native-apply")
+                                           else "Path to the native catalog" if name in ("native-export", "native-apply", "native-get")
                                            else "Path to the SQLite code database"))
-        if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply"):
+        if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply", "native-get"):
             command.add_argument("--table-count", type=int, choices=(9, 10), default=9,
                                  help="Native catalog layout (default: 9; use 10 for byte constants)")
         if name == "validate":
@@ -136,8 +157,12 @@ def main(argv=None):
                 command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
                                      help="C compiler executable")
                 command.add_argument("--ar", default="ar", help="Archiver executable")
-        elif name == "native-export":
-            command.add_argument("--output", required=True, help="New SQLite destination file")
+        elif name in ("native-export", "native-get"):
+            if name == "native-export":
+                command.add_argument("--output", required=True, help="New SQLite destination file")
+            else:
+                command.add_argument("batch", help="Native lookup JSON path, or - for standard input")
+                command.add_argument("--max-requests", type=int, help="Maximum number of lookup keys")
             command.add_argument("--journal", required=True, help="Exact native catalog journal filename")
             command.add_argument("--identity", type=int, required=True, help="Native database identity")
             command.add_argument("--capacity", type=int, default=16, help="Write-set page capacity")
@@ -258,6 +283,40 @@ def main(argv=None):
                     )
             print(json.dumps({"format": "gubid-native-edit-result", "version": 1,
                               "source": path, **summary}, indent=2, ensure_ascii=False))
+            return 0
+        if args.command == "native-get":
+            from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
+                                         _limit, _require_posix_publication, count_native_catalog_nodes,
+                                         get_native_catalog_rows)
+
+            path = os.path.abspath(args.path)
+            directory, name = os.path.split(path)
+            _catalog_names(directory, (name, args.journal))
+            _cache_arguments(1, args.cache_capacity, args.identity)
+            _limit(args.max_record_bytes)
+            if not 1 <= args.capacity < 2**63:
+                raise ValueError("Write-set capacity must be a positive int64")
+            if args.batch == "-":
+                document = json.load(sys.stdin)
+            else:
+                with open(args.batch, encoding="utf-8") as source:
+                    document = json.load(source)
+            keys = _native_lookup_keys(document, args.table_count, args.max_requests)
+            _require_posix_publication()
+            runtime = _build_native_runtime(args)
+            with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
+                                        directory_path=directory, database_name=name,
+                                        journal_name=args.journal) as recovered:
+                count = count_native_catalog_nodes(runtime, recovered.cache, args.capacity,
+                                                   table_count=args.table_count)
+                rows = get_native_catalog_rows(runtime, recovered.cache, args.capacity, count, keys,
+                                               max_record_bytes=args.max_record_bytes,
+                                               max_requests=args.max_requests, table_count=args.table_count)
+            for (table, _), row in zip(keys, rows):
+                if table == "bytes_constants" and row is not None:
+                    row["value"] = row["value"].hex()
+            print(json.dumps({"format": "gubid-native-lookup-result", "version": 1,
+                              "source": path, "rows": rows}, indent=2, ensure_ascii=False))
             return 0
         if args.command == "native-export":
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,

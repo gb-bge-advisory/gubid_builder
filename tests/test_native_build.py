@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from gubid.__main__ import _native_edits, main
+from gubid.__main__ import _native_edits, _native_lookup_keys, main
 from gubid.native_build import NATIVE_CATALOG_LIBRARIES, _source_order, build_native_catalog_libraries
 from gubid.database import initialize
 from gubid.interchange import export_json
@@ -139,6 +139,22 @@ class NativeBuildTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             summary = json.loads(result.stdout)
             self.assertEqual((summary["puts"], summary["deleted"], summary["missing"]), (2, 2, 0))
+            lookup = {"format": "gubid-native-lookup", "version": 1,
+                      "keys": [{"table": "bytes_constants", "key": 3},
+                               {"table": "raw_nodes", "key": 1},
+                               {"table": "bytes_constants", "key": 2},
+                               {"table": "bytes_constants", "key": 3}]}
+            result = subprocess.run(
+                [sys.executable, "-m", "gubid", "native-get", str(native), "-",
+                 "--identity", "1234", "--journal", ".byte-catalog.edit.journal", "--table-count", "10",
+                 "--max-requests", "4", "--build-root", str(root / "build"), "--build-name", "native-byte-get",
+                 "--cc", CC, "--ar", AR],
+                input=json.dumps(lookup), text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            rows = json.loads(result.stdout)["rows"]
+            self.assertEqual(rows, [{"node_id": 3, "value": "00ff41"}, None,
+                                    {"node_id": 2, "value": ("00ff" * 2500)},
+                                    {"node_id": 3, "value": "00ff41"}])
             command = [sys.executable, "-m", "gubid", "native-export", str(native),
                        "--output", str(restored), "--identity", "1234",
                        "--journal", ".byte-catalog.edit.journal", "--table-count", "10",
@@ -199,6 +215,35 @@ class NativeBuildTests(unittest.TestCase):
             result = subprocess.run(command, input="", text=True, capture_output=True)
             self.assertEqual(result.returncode, 2)
             self.assertIn("simple names", result.stderr)
+            self.assertFalse((root / "build").exists())
+
+    def test_native_lookup_document_validation(self):
+        def document(keys):
+            return {"format": "gubid-native-lookup", "version": 1, "keys": keys}
+
+        edge = {"table": "edges", "key": -(2**63)}
+        self.assertEqual(_native_lookup_keys(document([edge, edge]), 9, 2),
+                         [("edges", -(2**63))] * 2)
+        for bad in ({"format": "gubid-native-lookup", "version": True, "keys": []},
+                    document([{"table": "raw_nodes", "key": True}]),
+                    document([{"table": "raw_nodes", "key": 1, "extra": 0}]),
+                    document([{"table": "bytes_constants", "key": 1}])):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                _native_lookup_keys(bad, 9, None)
+        with self.assertRaises(ValueError):
+            _native_lookup_keys(document([edge]), 9, 0)
+
+    def test_native_get_rejects_invalid_input_before_building(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            command = [sys.executable, "-m", "gubid", "native-get", str(root / "catalog"), "-",
+                       "--identity", "1", "--journal", "journal",
+                       "--build-root", str(root / "build"), "--build-name", "native-test"]
+            batch = {"format": "gubid-native-lookup", "version": 1,
+                     "keys": [{"table": "bytes_constants", "key": 1}]}
+            result = subprocess.run(command, input=json.dumps(batch), text=True, capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("byte literals", result.stderr)
             self.assertFalse((root / "build").exists())
 
     def test_cli_rejects_bad_plan_before_building(self):

@@ -293,7 +293,9 @@
   process isolation. The experimental `native-migrate` CLI builds that closure
   and runs the pinned, planned POSIX migration in a fresh process;
   `native-export` recovers the specified native journal, if present, and writes a new
-  SQLite file without replacement.
+  SQLite file without replacement. `native-apply` applies versioned structured
+  edit batches, and `native-get` reads versioned logical-key batches after
+  recovery and graph validation; both remain experimental POSIX interfaces.
   Production-ready creation, publication, transactional import and recovery
   remain open.
 - The helper can inspect node intention graphs and resolve explicitly supplied

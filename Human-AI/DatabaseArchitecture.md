@@ -959,6 +959,19 @@ commit; close, inspect, reopen and recover with the correct journal before
 reuse. Use trusted directories and a fresh build name. This experimental
 command does not establish crash durability or authorize a backend switch.
 
+`python -m gubid native-get NATIVE BATCH.json --identity ID --journal PRIOR
+--build-root BUILD_DIR --build-name FRESH_NAME` reads a batch of logical keys
+from a recovered, exclusively locked view. The input (or `-` for stdin) is
+`{"format":"gubid-native-lookup","version":1,"keys":[{"table":"raw_nodes","key":1}]}`
+and the JSON result contains ordered `rows`, including `null` for missing
+keys and duplicate rows for duplicate requests. Byte values are hex and
+require `--table-count 10`. `--max-requests` and `--max-record-bytes` limit
+request count and individual encoded records, not input or total output
+memory. It derives the node count and validates the whole graph before the
+lookup, so this is not an indexed or performance-qualified interface.
+Recovery can modify the catalog: PRIOR must be the exact pending journal name.
+Use trusted paths and a fresh process. POSIX publication support is required.
+
 `count_native_catalog_nodes(call, cache, capacity)` counts nodes in a stable
 locked view and validates the graph with a correctly sized workspace. It
 performs multiple expensive passes and does not establish language semantics

@@ -176,6 +176,9 @@ not approved decisions.
   and require `--table-count 10`. Use distinct names, the exact prior journal,
   reserved transaction IDs and a fresh build; failures and even unchanged
   batches can leave files. Limits do not bound total JSON memory.
+  `native-get` reads an ordered batch of logical keys under a recovered lock;
+  missing rows are null and byte values use hex. It requires the exact pending
+  journal name, validates the entire graph and is not performance-qualified.
   `verify_native_catalog` checks a recovered locked view against the pinned
   snapshot without asserting durability or complete language semantics.
   `export_native_catalog_sqlite` scans a stable recovered locked view to a
