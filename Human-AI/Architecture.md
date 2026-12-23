@@ -165,6 +165,12 @@ execute in order.
 The response contains the allocated node and edge IDs.
 `{"op":"remove_edge","id":ID}` accepts any existing signed-int64 edge ID,
 including zero and negative IDs imported from SQLite or native interchange.
+`{"op":"remove_node","node":ID}` deletes an existing non-reserved node and
+its owned integer, text or byte constant row. It does not delete edges,
+metadata, exports or imports: the completed batch must remove or redirect all
+such references, or it rolls back. The node may be a batch alias, including
+a forward alias. Result `nodes` and `aliases` report creations, even if a
+subsequent operation in the same batch removes one.
 
 `{"op":"activation","node":1000001,"value":0}` deactivates an existing
 node; value 1 reactivates it. The node may also be a batch-local alias,

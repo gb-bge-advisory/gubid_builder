@@ -454,6 +454,15 @@ def apply_batch(path, document):
                     edge_id = _integer(operation["id"], "Edge ID", -(2**63))
                     if not connection.execute("DELETE FROM edges WHERE id = ?", (edge_id,)).rowcount:
                         raise ValueError(f"Edge {edge_id} does not exist")
+                elif name == "remove_node":
+                    _fields(operation, ("op", "node"))
+                    node = reference(operation["node"])
+                    if node <= RESERVED_NODE_ID_MAX:
+                        raise ValueError(f"Node {node} uses a reserved ID")
+                    if not connection.execute("DELETE FROM raw_nodes WHERE id = ?", (node,)).rowcount:
+                        raise ValueError(f"Node {node} does not exist")
+                    for table in ("integer_constants", "text_constants", "bytes_constants"):
+                        connection.execute(f"DELETE FROM {table} WHERE node_id = ?", (node,))
                 elif name == "shift_edges":
                     _fields(operation, ("op", "source", "start", "delta"))
                     source = reference(operation["source"], allow_root=True)

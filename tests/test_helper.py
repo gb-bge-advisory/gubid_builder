@@ -72,6 +72,59 @@ class HelperTests(unittest.TestCase):
             self.assertEqual(connection.execute(
                 "SELECT COUNT(*) FROM edges WHERE id IN (?, ?, ?, ?)", ids).fetchone()[0], 0)
 
+    def test_graph_batch_removes_nodes_and_owned_constants_without_cascading_edges(self):
+        created = apply_batch(self.path, self.batch([
+            {"op": "node", "as": "integer", "kind": int(K.INTEGER_CONSTANT), "value": 7},
+            {"op": "node", "as": "text", "kind": int(K.TEXT_CONSTANT), "value": "example"},
+            {"op": "node", "as": "bytes", "kind": int(K.BYTES_CONSTANT), "value": "00ff"},
+            {"op": "edge", "source": 0, "target": "integer", "kind": 1, "position": -100},
+        ]))
+        integer, text, byte = (created["aliases"][name] for name in ("integer", "text", "bytes"))
+        edge = created["edges"][0]
+        before = export_json(self.path)
+        for node in (integer, self.base, BUILTINS["int64_type"], 2**62):
+            with self.subTest(node=node), self.assertRaises(ValueError):
+                apply_batch(self.path, self.batch([{"op": "remove_node", "node": node}]))
+            self.assertEqual(export_json(self.path), before)
+        apply_batch(self.path, self.batch([
+            {"op": "remove_node", "node": integer},
+            {"op": "remove_node", "node": text},
+            {"op": "remove_node", "node": byte},
+            {"op": "remove_edge", "id": edge},
+        ]))
+        with closing(sqlite3.connect(self.path)) as connection:
+            for table, node in (("raw_nodes", integer), ("integer_constants", integer),
+                                ("text_constants", text), ("bytes_constants", byte)):
+                column = "id" if table == "raw_nodes" else "node_id"
+                self.assertIsNone(connection.execute(
+                    f"SELECT 1 FROM {table} WHERE {column} = ?", (node,)).fetchone())
+            self.assertIsNone(connection.execute("SELECT 1 FROM edges WHERE id = ?", (edge,)).fetchone())
+        transient = apply_batch(self.path, self.batch([
+            {"op": "remove_node", "node": "transient"},
+            {"op": "node", "as": "transient", "kind": int(K.INTEGER_CONSTANT), "value": 1},
+        ]))["aliases"]["transient"]
+        with closing(sqlite3.connect(self.path)) as connection:
+            self.assertIsNone(connection.execute("SELECT 1 FROM raw_nodes WHERE id = ?", (transient,)).fetchone())
+            self.assertIsNone(connection.execute(
+                "SELECT 1 FROM integer_constants WHERE node_id = ?", (transient,)).fetchone())
+
+    def test_graph_batch_node_removal_preserves_public_and_import_bindings(self):
+        created = apply_batch(self.path, self.batch([
+            {"op": "node", "as": "export", "kind": int(K.FUNCTION_DEFINITION)},
+            {"op": "node", "as": "import", "kind": int(K.FUNCTION_DEFINITION)},
+        ]))
+        export, imported = (created["aliases"][name] for name in ("export", "import"))
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT INTO public_functions (node_id) VALUES (?)", (export,))
+            connection.execute(
+                "INSERT INTO library_imports (local_node_id, library_id, external_id) VALUES (?, 1, 1)",
+                (imported,))
+        before = export_json(self.path)
+        for node in (export, imported):
+            with self.subTest(node=node), self.assertRaises(ValueError):
+                apply_batch(self.path, self.batch([{"op": "remove_node", "node": node}]))
+            self.assertEqual(export_json(self.path), before)
+
     def test_function_inspection_separates_direct_and_transitive_calls(self):
         result = inspect_function(self.path, self.base)
         self.assertEqual(result["recursive_groups"], [])

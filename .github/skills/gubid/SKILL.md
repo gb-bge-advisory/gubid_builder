@@ -41,7 +41,9 @@ not approved decisions.
   The helper can atomically shift outgoing edge positions in either direction
   to make or close gaps; it rejects existing ties and new collisions rather
   than defining tie semantics. `remove_edge` accepts every signed-int64 edge
-  ID, including zero and negative imported IDs.
+  ID, including zero and negative imported IDs. `remove_node` deletes a
+  non-reserved node and its constant row but never cascades graph or binding
+  references; final structural validation rejects dangling references.
   `graph-apply` builds single-result typed functions with argument definitions,
   body and return ghost, statement-form `if`, `while` and `cleanup` calls,
   and typed exception hierarchies, `throw` and ordered `try`/catch/finally expressions;
