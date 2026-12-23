@@ -160,7 +160,7 @@
     {"id": "binding-records", "label": "Provisional public export and library import codecs", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-binding-record-codecs"},
     {"id": "binding-stores", "label": "Restricted public export and library import stores", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-binding-stores"},
     {"id": "binding-validation", "label": "Cross-store binding reference and export uniqueness checks", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-binding-validation"},
-    {"id": "multi-tree-validation", "label": "Shared multi-tree verifier, leaf counts, sorted membership and restricted inline edits", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-multi-tree-operations"},
+    {"id": "multi-tree-validation", "label": "Shared multi-tree verifier, leaf counts, sorted membership, next-value sizing and restricted inline edits", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-multi-tree-operations"},
     {"id": "root-directory", "label": "Provisional checksummed table-root directory page", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-root-directory-page"},
     {"id": "directory-tree", "label": "Directory-backed shared tree inline edits", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-directory-backed-shared-trees"},
     {"id": "graph-catalog", "label": "Checked provisional shared code-table records", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-code-table-catalog"},

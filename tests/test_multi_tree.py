@@ -90,12 +90,18 @@ class MultiTreeTests(unittest.TestCase):
             self.buffer(8), self.buffer(), self.buffer(), self.buffer(), self.buffer(8), self.buffer())
         count_arguments = (write_set, directory, roots, 1, root, leaf, overflow, ownership, work)
         self.assertEqual(self.call(45, 11, *count_arguments), (0, 0))
+        next_key = self.buffer(8)
+        self.assertEqual(self.call(45, 13, write_set, directory, roots, 1, 0,
+                                   root, leaf, overflow, ownership, work, next_key), (0, 0))
+        self.assertEqual(self.contents(next_key, 8), bytes(8))
         source = self.buffer(1)
         self.write(source, b"x")
         keys = [1, 10, 21, 30, 31, 2**63 - 1]
         for key in keys:
             self.assertEqual(self.call(45, 2, write_set, directory, roots, 1, key, source, 0, 1,
                                        root, leaf, overflow, ownership, work, scratch)[0], 0)
+        self.assertEqual(self.call(45, 2, write_set, directory, roots, 1, 10, source, 0, 0,
+                                   root, leaf, overflow, ownership, work, scratch)[0], 0)
         self.assertEqual(self.call(45, 11, *count_arguments), (0, len(keys)))
         self.assertEqual(self.call(43, 14, write_set, roots, 3, root, leaf, overflow, ownership, 2, work),
                          (0, len(keys)))
@@ -127,6 +133,18 @@ class MultiTreeTests(unittest.TestCase):
                 arguments = (write_set, directory, roots, 1, bound, root, leaf, overflow, ownership, work)
                 self.assertEqual(self.call(45, 9, *arguments), (0, expected_next))
                 self.assertEqual(self.call(45, 10, *arguments), (0, expected_floor))
+                expected_size = int(expected_next not in (0, 10))
+                self.assertEqual(self.call(45, 13, *arguments, next_key), (0, expected_size))
+                self.assertEqual(int.from_bytes(self.contents(next_key, 8), "little"), expected_next)
+                self.assertEqual(self.call(43, 16, write_set, roots, 3, bound, root, leaf, overflow,
+                                           ownership, 2, work, next_key), (0, expected_size))
+                self.assertEqual(int.from_bytes(self.contents(next_key, 8), "little"), expected_next)
+        self.assertNotEqual(self.call(45, 13, write_set, directory, roots, 1, -1,
+                                      root, leaf, overflow, ownership, work, next_key)[0], 0)
+        self.assertNotEqual(self.call(45, 13, write_set, directory, roots, 1, 0,
+                                      root, leaf, overflow, ownership, work, self.buffer(7))[0], 0)
+        self.assertNotEqual(self.call(45, 13, write_set, directory, roots, 1, 0,
+                                      root, leaf, overflow, ownership, work, roots)[0], 0)
         self.assertNotEqual(self.call(45, 11, write_set, directory, roots, 2,
                                       root, leaf, overflow, ownership, work)[0], 0)
         self.assertNotEqual(self.call(45, 11, write_set, directory, roots, 1,
@@ -134,6 +152,27 @@ class MultiTreeTests(unittest.TestCase):
         self.assertEqual(self.call(45, 3, write_set, directory, roots, 1, 21,
                                    root, leaf, overflow, ownership, work)[0], 0)
         self.assertEqual(self.call(45, 11, *count_arguments), (0, len(keys) - 1))
+        self.assertEqual(self.call(45, 13, write_set, directory, roots, 1, 20,
+                                   root, leaf, overflow, ownership, work, next_key), (0, 1))
+        self.assertEqual(int.from_bytes(self.contents(next_key, 8), "little"), 30)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_next_and_size_rejects_malformed_leaf(self):
+        directory, bitmap, root = (self.buffer() for _ in range(3))
+        self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+        self.assertEqual(self.call(44, 3, directory, 1, 3), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 3), (0, 0))
+        self.assertEqual(self.call(14, 1, root, 4), (0, 0))
+        database, cache = self.open_chain(
+            "malformed-next", [self.contents(directory), self.contents(bitmap),
+                               self.contents(root), bytes(PAGE_SIZE)])
+        _, write_set = self.call(18, 1, cache, 1)
+        roots, root, leaf, overflow, ownership, work, key = (
+            self.buffer(8), self.buffer(), self.buffer(), self.buffer(),
+            self.buffer(8), self.buffer(), self.buffer(8))
+        self.assertNotEqual(self.call(45, 13, write_set, directory, roots, 1, 0,
+                                      root, leaf, overflow, ownership, work, key)[0], 0)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 

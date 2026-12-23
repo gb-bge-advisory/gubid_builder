@@ -99,6 +99,9 @@ not approved decisions.
   complete shared view on every query. Shared-tree leaf counting and sorted
   target checks size native graph workspaces without a full validation per
   node; membership still validates each selected leaf map.
+  Directory-tree operation 13 combines finding the next key and measuring its
+  value after one shared-view validation; catalog scans still validate again
+  for each copy and are not native cursors or performance-qualified.
 - Specialized types or alternative representations may coexist when they
   provide a real long-term benefit, such as a demonstrated performance/memory
   tradeoff. Avoid unnecessary alternatives that evade design decisions.

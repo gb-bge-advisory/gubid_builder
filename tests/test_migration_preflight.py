@@ -1961,19 +1961,22 @@ class MigrationPreflightTests(unittest.TestCase):
         records = {(1, 1): b"meta", (2, 5): b"node", (9, 2): b"edge"}
         buffers, freed = {}, []
         state = {"count": 3, "read_error": False, "short_read": False, "repeat_key": False,
-                 "invalid": False}
+                 "invalid": False, "scan_error": False, "bad_end": False}
 
         def call(library, operation, *args):
             if (library, operation) == (49, 1):
                 return (17, 0) if state["invalid"] else (0, state["count"])
-            if (library, operation) == (45, 9):
+            if (library, operation) == (45, 13):
+                if state["scan_error"]:
+                    return 12, 0
                 table, previous = args[3:5]
                 if state["repeat_key"] and table == 1 and previous:
-                    return 0, previous
-                return 0, next((key for t, key in sorted(records)
+                    key = previous
+                else:
+                    key = next((key for t, key in sorted(records)
                                 if t == table and key > previous), 0)
-            if (library, operation) == (45, 7):
-                return 0, len(records[args[3:5]])
+                buffers[args[-1]] = key.to_bytes(8, "little")
+                return 0, len(records[table, key]) if key else int(state["bad_end"])
             if (library, operation) == (45, 8):
                 if state["read_error"]:
                     return 12, 0
@@ -2000,6 +2003,10 @@ class MigrationPreflightTests(unittest.TestCase):
         self.assertFalse(buffers)
         self.assertEqual(list(scan(read_buffer=lambda handle, size: buffers[handle])),
                          [(table, key, data) for (table, key), data in sorted(records.items())])
+        iterator = scan()
+        next(iterator)
+        iterator.close()
+        self.assertFalse(buffers)
         for result in (b"", "not bytes"):
             with self.assertRaisesRegex(ValueError, "buffer read"):
                 list(scan(read_buffer=lambda handle, size: result))
@@ -2014,7 +2021,8 @@ class MigrationPreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "nonnegative integer"):
             list(scan(max_record_bytes=True))
         for flag, error in (("read_error", NativeCatalogError), ("short_read", ValueError),
-                            ("repeat_key", ValueError)):
+                            ("repeat_key", ValueError), ("scan_error", NativeCatalogError),
+                            ("bad_end", ValueError)):
             with self.subTest(flag=flag):
                 state[flag] = True
                 with self.assertRaises(error):

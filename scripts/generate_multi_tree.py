@@ -447,6 +447,52 @@ def build():
 
     g.function(15, ("int64",) * 11, "int64",
                "Count a checked shared tree and find sorted requested keys.", count_and_find)
+
+    function = g.node(K.EXTERNAL_FUNCTION, "Write a positive integer into a byte buffer.")
+    prototype, definitions = g.prototype(("int64",) * 3, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 9,
+                      "external_id": 15, "source": 0, "bundle_version": None})
+    imports[(9, 15)] = function, definitions
+
+    def next_and_size(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Isolate the key output before validating the shared view.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        for other in (a(args, 0), v(cache), *(a(args, i) for i in (1, 4, 5, 6, 7, 9))):
+            s.require(eq(eq(a(args, 10), other), c(0)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, 10)), c(8)), state, "bounds_exception")
+        select_root(s, args, (0, 1, 4, 5, 6, 7, 8, 9), state, True)
+        s.require(le(c(0), a(args, 3)), state, "numeric_range_exception")
+        s.edge(call(9, 15, a(args, 10), c(0), c(0)))
+        routes = s.declare(call(14, 2, a(args, 4)), "Count the selected root's leaf routes.")
+        cursor = s.declare(c(0), "Visit eligible leaf ranges in ascending order.")
+        result = s.declare(c(0), "Return the decoded value length.")
+        scan = s.loop(op("less", v(cursor), v(routes)))
+        upper = scan.declare(call(9, 14, a(args, 4), entry(v(cursor))), "Read the inclusive upper bound.")
+        eligible, skip = scan.branch(op("less", a(args, 3), v(upper)))
+        child = eligible.declare(call(9, 14, a(args, 4), op("add", entry(v(cursor)), c(8))),
+                                 "Read the next eligible leaf ID.")
+        eligible.edge(call(18, 4, a(args, 0), v(child), a(args, 5)))
+        key = eligible.declare(call(13, 7, a(args, 5), a(args, 3)), "Find the next key in this leaf.")
+        present, absent = eligible.branch(op("less", c(0), v(key)))
+        length = present.declare(call(13, 3, a(args, 5), v(key)), "Measure its encoded envelope.")
+        envelope = present.declare(g.native_call(6, 10, v(length)), "Allocate the envelope.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(call(13, 4, a(args, 5), v(key), v(envelope), c(0)))
+        body.edge(g.assign(result, call(23, 4, v(envelope))))
+        cleanup.edge(g.native_call(6, 17, v(envelope)))
+        present.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (body.block, cleanup.block)))
+        present.edge(call(9, 15, a(args, 10), c(0), v(key)))
+        present.edge(g.assign(cursor, v(routes)))
+        absent.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        skip.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        return v(result), s.position
+
+    g.function(16, ("int64",) * 11, "int64",
+               "Find the next checked shared-tree key and measure its value.", next_and_size)
     document = g.document()
     document["metadata"][0]["library_id"] = 43
     return document
