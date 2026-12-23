@@ -841,6 +841,15 @@ single-bitmap and journal limits remain; no automatic growth or retry occurs.
 The checks are not complete language semantics, indexes, or a durability
 guarantee, and Windows journal publication remains unsupported.
 
+For either physical or structured edits, `semantic_profile="executable"` or
+`"library"` additionally scans the staged graph into an in-memory SQLite
+database and runs the current compiler subset before any journaled commit,
+including on an unchanged batch. Rejected programs are not committed. This is
+an optional bridge, not a native semantic engine: it requires memory for the
+entire catalog and compiler state, does not bound total memory, checks only
+the current compiler subset and does not resolve or link external libraries.
+The stable exclusive lock and recovery requirements still apply.
+
 `encode_catalog_row(table, row)` converts one structured row using the
 interchange table and column names to its provisional physical table, key
 and bytes. It handles all signed edge IDs and validates individual fields.

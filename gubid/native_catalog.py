@@ -997,9 +997,20 @@ def _stage_catalog_put(call, table, key, data, common, work, left, right, scratc
             raise ValueError("Invalid native catalog staging result")
 
 
+def _validate_catalog_semantics(records, profile):
+    import sqlite3
+    from .catalog_interchange import _load_records
+    from .compiler import _Compiler
+
+    with closing(records), closing(sqlite3.connect(":memory:")) as connection:
+        _load_records(connection, records)
+        compiler = _Compiler(connection, profile)
+        compiler.compile() if profile == "executable" else compiler.compile_library()
+
+
 def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capacity, node_count, *,
                                directory_path, database_name, temporary_name, journal_name,
-                               max_record_bytes=None):
+                               max_record_bytes=None, semantic_profile=None):
     """Validate and journal physical catalog edits in a bounded write set.
 
     Each edit is a dict with op, table, key and, for put, data bytes. The
@@ -1008,6 +1019,8 @@ def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capa
     partial results on failure; after any error close, reopen and recover.
     """
     _limit(max_record_bytes)
+    if semantic_profile not in (None, "executable", "library"):
+        raise ValueError("Semantic profile must be executable, library or None")
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
     if type(transaction) is not int or not 1 <= transaction < 2**63:
@@ -1051,8 +1064,16 @@ def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capa
         if not 0 <= staged <= (2**63 - 1) // 4096:
             raise ValueError("Invalid native catalog staged-page count")
         summary["staged_pages"] = staged
+        if semantic_profile is not None:
+            records = iter_native_catalog(
+                runtime, write_set, work.directory, work.roots, work.root, work.leaf,
+                work.overflow, work.ownership, work.bitmap, work.cycle_workspace,
+                max_record_bytes=max_record_bytes, read_buffer=getattr(runtime, "read_buffer", None),
+            )
+            _validate_catalog_semantics(records, semantic_profile)
         if not staged:
-            if _invoke(runtime, 49, 1, *common, *buffers, work.bitmap, work.cycle_workspace) < 0:
+            if (semantic_profile is None and
+                    _invoke(runtime, 49, 1, *common, *buffers, work.bitmap, work.cycle_workspace) < 0):
                 raise ValueError("Invalid native catalog record count")
             return summary
         indexes = _invoke(runtime, 6, 10, staged * 8)
@@ -1072,7 +1093,7 @@ def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capa
 def apply_structured_native_catalog_edits(runtime, edits, cache, journal, transaction, capacity,
                                           node_count=None, *, directory_path, database_name,
                                           temporary_name, journal_name, max_record_bytes=None,
-                                          max_edits=None):
+                                          max_edits=None, semantic_profile=None):
     """Encode structured row puts and logical-key deletes, then validate and journal them.
 
     Without node_count, materialize the edits, validate the original graph and
@@ -1081,6 +1102,8 @@ def apply_structured_native_catalog_edits(runtime, edits, cache, journal, transa
     """
     from .migration import encode_catalog_key, encode_catalog_row
 
+    if semantic_profile not in (None, "executable", "library"):
+        raise ValueError("Semantic profile must be executable, library or None")
     if max_edits is not None and (type(max_edits) is not int or max_edits < 0):
         raise ValueError("Maximum edits must be a nonnegative integer")
 
@@ -1118,6 +1141,7 @@ def apply_structured_native_catalog_edits(runtime, edits, cache, journal, transa
         runtime, records, cache, journal, transaction, capacity, node_count,
         directory_path=directory_path, database_name=database_name,
         temporary_name=temporary_name, journal_name=journal_name, max_record_bytes=max_record_bytes,
+        semantic_profile=semantic_profile,
     )
 
 

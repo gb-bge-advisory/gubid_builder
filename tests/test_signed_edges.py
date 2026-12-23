@@ -409,6 +409,20 @@ class SignedEdgesTests(unittest.TestCase):
             with closing(sqlite3.connect(restored)) as connection:
                 self.assertEqual(connection.execute(
                     "SELECT intention FROM raw_nodes WHERE id = 3").fetchone(), ("updated",))
+            with NativeCatalogJournal(runtime, str(self.root / "planned-semantic-temp")) as journal:
+                with self.assertRaises(ValueError):
+                    apply_structured_native_catalog_edits(
+                        runtime, [{"op": "put", "table": "integer_constants",
+                                   "row": {"node_id": 1, "value": 123}}],
+                        unchanged.cache, journal.handle, 5703, 16, directory_path=str(self.root),
+                        database_name="planned-published", temporary_name="planned-semantic-temp",
+                        journal_name="planned-semantic-journal", semantic_profile="executable")
+        with RecoveredNativeCatalog(
+            runtime, str(self.root / "planned-published"), 1, 126, directory_path=str(self.root),
+            database_name="planned-published", journal_name="planned-semantic-journal",
+        ) as unchanged:
+            row = get_native_catalog_row(runtime, unchanged.cache, 16, 4, "integer_constants", 1)
+            self.assertEqual(row["value"], MIN_ID)
 
     def test_signed_edges_and_ordered_scans(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/signed-edges.json").read_text(encoding="utf-8"))

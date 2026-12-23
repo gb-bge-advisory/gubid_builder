@@ -43,7 +43,7 @@ not approved decisions.
   than defining tie semantics.
   `graph-apply` builds single-result typed functions with argument definitions,
   body and return ghost, statement-form `if`, `while` and `cleanup` calls,
-  and typed `throw` and ordered `try`/catch/finally expressions;
+  and typed exception hierarchies, `throw` and ordered `try`/catch/finally expressions;
   loop builders expose fresh break/continue ghost aliases. Built-in nodes must
   already exist, and semantic checking is needed for types and control scope.
 - Constants are to be stored in type-specific tables keyed by raw node ID.
@@ -98,6 +98,9 @@ not approved decisions.
   `build_native_catalog_libraries` prepares the bundled shared-library
   dependency closure under a fresh build name, retaining partial failures;
   callers must isolate and load a consistent set in a trusted process.
+  Native edit APIs optionally check the staged graph with the current compiler
+  via in-memory SQLite before commit; this is not full or native semantics and
+  can consume memory proportional to the entire catalog.
   `NativeCatalogRuntime` adapts caller-loaded shared libraries and supports
   checked bulk buffer reads and writes, create-only locked file and header initialization,
   restricted bootstrap, recovered open and the restricted validated journal

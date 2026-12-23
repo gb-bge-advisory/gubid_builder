@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from gubid.catalog_interchange import catalog_records_json, decode_catalog_record, write_catalog_sqlite
 from gubid.database import initialize
+from gubid.example import create_example, create_library_example
 from gubid.interchange import export_json
 from gubid.migration import (
     BITMAP_CAPACITY, MAX_INLINE, OVERFLOW_CAPACITY, ROUTING_CAPACITY, CatalogSnapshot, catalog_snapshot,
@@ -26,7 +27,7 @@ from gubid.native_catalog import (
     count_native_catalog_nodes, create_native_catalog, export_native_catalog_sqlite, get_native_catalog_row, grow_native_catalog,
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
     migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
-    plan_native_migration, publish_verified_native_catalog, _grow_native_catalog,
+    plan_native_migration, publish_verified_native_catalog, _grow_native_catalog, _validate_catalog_semantics,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
@@ -45,6 +46,22 @@ class MigrationPreflightTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "source.sqlite"
         initialize(self.path)
+
+    def test_native_semantic_check_supports_executable_and_library_profiles(self):
+        executable = self.path.parent / "executable.sqlite"
+        library = self.path.parent / "library.sqlite"
+        create_example(executable)
+        create_library_example(library)
+        for path, profile in ((executable, "executable"), (library, "library")):
+            with self.subTest(profile=profile), CatalogSnapshot(path) as snapshot:
+                _validate_catalog_semantics(snapshot.records(), profile)
+        with CatalogSnapshot(executable) as snapshot, self.assertRaises(ValueError):
+            _validate_catalog_semantics(snapshot.records(), "library")
+        for edit_function in (apply_native_catalog_edits, apply_structured_native_catalog_edits):
+            with self.assertRaisesRegex(ValueError, "Semantic profile"):
+                edit_function(None, [], 1, 2, 3, 4, 0, directory_path="/tmp",
+                              database_name="db", temporary_name="temp", journal_name="journal",
+                              semantic_profile="draft")
 
     def test_structured_catalog_record_codec_round_trips_signed_rows(self):
         examples = [
@@ -1491,6 +1508,25 @@ class MigrationPreflightTests(unittest.TestCase):
             self.assertFalse(state["sets"])
             if failure in ("copy", "capacity"):
                 self.assertEqual(state["commit"], 0)
+        state.update(failure=None, staged=0, calls=[], commit=0)
+        with patch("gubid.native_catalog._validate_catalog_semantics",
+                   side_effect=ValueError("Invalid program")):
+            with self.assertRaisesRegex(ValueError, "Invalid program"):
+                apply_native_catalog_edits(runtime, edits, 1, 2, 3, 4, 5,
+                                           semantic_profile="executable", **paths)
+        self.assertEqual(state["commit"], 0)
+        self.assertFalse(state["buffers"])
+        self.assertFalse(state["sets"])
+        executable = self.path.parent / "semantic-valid.sqlite"
+        create_example(executable)
+        state.update(failure=None, staged=0, calls=[], commit=0)
+        with CatalogSnapshot(executable) as snapshot, \
+             patch("gubid.native_catalog.iter_native_catalog", side_effect=lambda *a, **k: snapshot.records()):
+            apply_native_catalog_edits(runtime, edits, 1, 2, 3, 4, 5,
+                                       semantic_profile="executable", **paths)
+        self.assertEqual(state["commit"], 1)
+        self.assertFalse(state["buffers"])
+        self.assertFalse(state["sets"])
         state.update(failure=None, staged=0, calls=[], commit=0)
         result = apply_native_catalog_edits(runtime, [], 1, 2, 3, 4, 5, **paths)
         self.assertEqual(result["staged_pages"], 0)

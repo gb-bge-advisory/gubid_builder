@@ -81,7 +81,7 @@
     {"id": "native-growth-retry", "label": "Bounded snapshot staging retries with empty-catalog growth", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-snapshot-migration", "label": "Verified POSIX snapshot migration with bundled-build CLI", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-migration-plan", "label": "Read-only bounded native migration budget and naming plan", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
-    {"id": "native-catalog-edits", "label": "Validated transactional native physical graph record edits", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
+    {"id": "native-catalog-edits", "label": "Transactional native graph edits with optional compiler-subset checking", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "catalog-row-codecs", "label": "Structured provisional row and physical record codecs", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-structured-edits", "label": "Validated logical row and signed edge native edits", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-row-lookup", "label": "Validated logical-key native row lookup", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},

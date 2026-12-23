@@ -260,6 +260,8 @@
   `apply_structured_native_catalog_edits` accepts logical rows and signed
   edge IDs, can derive the final node count from a validated original view,
   and uses the same validated private commit.
+  An optional compiler-subset check loads the staged view into in-memory
+  SQLite before commit; it is not native semantic validation.
   `get_native_catalog_row` validates the graph and reads a logical key from
   an exclusively locked stable view, returning a structured row or absence.
   `iter_native_catalog_rows` scans logical key ranges, including signed edges
@@ -279,7 +281,7 @@
   recursive groups and ordered argument bindings, and `graph-apply`
   applies structurally checked edits atomically, including call, initialized
   local, typed function, variable-reference, argument-reference, assignment,
-  if, while, cleanup, throw and try/catch/finally builders,
+  if, while, cleanup, exception-type, throw and try/catch/finally builders,
   optional call-statement attachment, bidirectional edge shifts and activation
   flag updates, optionally checking the executable compiler subset. See `Architecture.md`;
   additional higher-level builders and complete semantic validation remain future work.
