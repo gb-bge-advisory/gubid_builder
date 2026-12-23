@@ -40,7 +40,8 @@ not approved decisions.
   intentions as well as public ones: see `Human-AI/Intentions.md`.
   The helper can atomically shift outgoing edge positions in either direction
   to make or close gaps; it rejects existing ties and new collisions rather
-  than defining tie semantics.
+  than defining tie semantics. `remove_edge` accepts every signed-int64 edge
+  ID, including zero and negative imported IDs.
   `graph-apply` builds single-result typed functions with argument definitions,
   body and return ghost, statement-form `if`, `while` and `cleanup` calls,
   and typed exception hierarchies, `throw` and ordered `try`/catch/finally expressions;

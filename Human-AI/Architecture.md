@@ -163,6 +163,8 @@ Nodes from `node`, `function`, `call`, `if`, `while`, `cleanup`, `local`, `local
 `argument_ref`, `assign`, `exception_type`, `throw` and `try` are created before other operations, which then
 execute in order.
 The response contains the allocated node and edge IDs.
+`{"op":"remove_edge","id":ID}` accepts any existing signed-int64 edge ID,
+including zero and negative IDs imported from SQLite or native interchange.
 
 `{"op":"activation","node":1000001,"value":0}` deactivates an existing
 node; value 1 reactivates it. The node may also be a batch-local alias,

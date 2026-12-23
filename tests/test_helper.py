@@ -53,6 +53,25 @@ class HelperTests(unittest.TestCase):
             self.assertEqual(connection.execute("SELECT value FROM bytes_constants WHERE node_id = ?",
                                                 (result["aliases"]["literal"],)).fetchone(), (b"\x00\x80\xff",))
 
+    def test_graph_batch_removes_signed_edge_ids_atomically(self):
+        ids = (-(2**63), -1, 0, 2**63 - 1)
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.executemany(
+                "INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (?, 0, ?, 1, ?)",
+                [(edge, self.base, index - 100) for index, edge in enumerate(ids)])
+        before = export_json(self.path)
+        for invalid in (True, -(2**63) - 1, 2**63, -99):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                apply_batch(self.path, self.batch([
+                    {"op": "remove_edge", "id": ids[0]},
+                    {"op": "remove_edge", "id": invalid},
+                ]))
+            self.assertEqual(export_json(self.path), before)
+        apply_batch(self.path, self.batch([{"op": "remove_edge", "id": edge} for edge in ids]))
+        with closing(sqlite3.connect(self.path)) as connection:
+            self.assertEqual(connection.execute(
+                "SELECT COUNT(*) FROM edges WHERE id IN (?, ?, ?, ?)", ids).fetchone()[0], 0)
+
     def test_function_inspection_separates_direct_and_transitive_calls(self):
         result = inspect_function(self.path, self.base)
         self.assertEqual(result["recursive_groups"], [])

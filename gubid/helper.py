@@ -451,7 +451,7 @@ def apply_batch(path, document):
                     add_edge(source, target, kind, position)
                 elif name == "remove_edge":
                     _fields(operation, ("op", "id"))
-                    edge_id = _integer(operation["id"], "Edge ID", 1)
+                    edge_id = _integer(operation["id"], "Edge ID", -(2**63))
                     if not connection.execute("DELETE FROM edges WHERE id = ?", (edge_id,)).rowcount:
                         raise ValueError(f"Edge {edge_id} does not exist")
                 elif name == "shift_edges":
