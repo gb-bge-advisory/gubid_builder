@@ -1686,6 +1686,8 @@ class SignedEdgesTests(unittest.TestCase):
         check(True, 8)
         put_edge(-1, 3, 99, 2)
         check(False)
+        put_edge(-1, 99, 1, 2)
+        check(False)
         put_edge(-1, 3, 1, 2)
         self.assertEqual(self.call(27, 6, -2, 0, 1, 1, 0, edge), (0, 0))
         self.assertEqual(self.call(45, 2, *common, 8, 1, edge, 0, EDGE_SIZE,

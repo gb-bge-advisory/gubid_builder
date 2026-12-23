@@ -174,13 +174,11 @@ def build():
         nonpositive.edge(g.assign(checked, op("add", v(checked), c(1))))
         source = scan.declare(call(27, 9, v(edge)), "Read the edge source.")
         nonroot, _ = scan.branch(op("less", c(0), v(source)))
-        nonroot.require(eq(call(46, 3, *query(2, v(source))), c(1)), state, "binary_format_exception")
-        scan.require(eq(call(46, 3, *query(2, call(27, 10, v(edge)))), c(1)),
-                     state, "binary_format_exception")
+        find_node(nonroot, v(source))
+        target = find_node(scan, call(27, 10, v(edge)))
         containment, _ = scan.branch(eq(call(27, 11, v(edge)), c(1)))
         nonroot, _ = containment.branch(op("less", c(0), v(source)))
-        position = nonroot.declare(find_node(nonroot, call(27, 10, v(edge))), "Locate the target node.")
-        degree_offset = op("add", slot(v(position)), c(8))
+        degree_offset = op("add", slot(target), c(8))
         degree = nonroot.declare(call(9, 14, a(args, 8), degree_offset), "Read the incoming count.")
         nonroot.edge(call(9, 15, a(args, 8), degree_offset, op("add", v(degree), c(1))))
         nonroot.require(op("less", v(links), op("subtract", c((2**63 - 1) // 16), v(nodes))),

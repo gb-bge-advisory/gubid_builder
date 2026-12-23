@@ -411,7 +411,9 @@ count operation, then lists node IDs in sorted order and searches them by
 binary search. Listing uses a temporary 1024-byte buffer for batches of up to
 64 key/length pairs, checks their order and the final count, and releases the
 buffer on success or failure. Each batch still validates the shared tree and
-measures value lengths.
+measures value lengths. Edge endpoint membership is checked with binary
+searches over the listed node IDs, including virtual-root handling, rather
+than separate tree lookups for each endpoint.
 The cycle check makes two logical passes over signed edges,
 then uses an in-memory adjacency index and zero-degree queue. Besides the
 caller's 17-byte-per-node workspace, it allocates a temporary buffer of
