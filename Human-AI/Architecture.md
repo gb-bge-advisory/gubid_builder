@@ -353,8 +353,9 @@ operations; all generated node and edge IDs appear in the result.
 
 `{"op":"binary", "as":"sum", "operator":"add", "left":"a", "right":"b"}`
 builds the corresponding two-argument built-in call as an expression. Supported
-operators are `add`, `subtract`, `multiply`, `divide`, `remainder`, `less`
-and `equal`. Operands accept forward node aliases and `intention` is optional.
+operators are `add`, `subtract`, `multiply`, `divide`, `remainder`, `less`,
+`less_equal`, `equal`, `not_equal`, `greater` and `greater_equal`. Operands
+accept forward node aliases and `intention` is optional.
 The relevant built-in function and argument-definition nodes must already exist
 or be created in the batch; this builder neither creates them nor changes their
 semantics. Request compiler-subset checking to validate types and language version.

@@ -864,15 +864,17 @@ class HelperTests(unittest.TestCase):
                                         check=True).stdout, "62\n")
 
     def test_binary_builder_matches_each_explicit_builtin_call(self):
+        operators = ("add", "subtract", "multiply", "divide", "remainder", "less", "less_equal",
+                     "equal", "not_equal", "greater", "greater_equal")
         with closing(sqlite3.connect(self.path)) as connection, connection:
-            for operator in ("add", "subtract", "multiply", "divide", "remainder", "less", "equal"):
+            for operator in operators:
                 for name, kind in ((f"{operator}_int64", K.BUILTIN_FUNCTION),
                                    (f"{operator}_left_argument", K.ARGUMENT_DEFINITION),
                                    (f"{operator}_right_argument", K.ARGUMENT_DEFINITION)):
                     connection.execute("INSERT OR IGNORE INTO raw_nodes (id, kind) VALUES (?, ?)",
                                        (BUILTINS[name], int(kind)))
         before = export_json(self.path)
-        for operator in ("add", "subtract", "multiply", "divide", "remainder", "less", "equal"):
+        for operator in operators:
             binary = {"op": "binary", "as": "result", "operator": operator,
                       "left": "a", "right": "b"}
             call = {"op": "call", "as": "result", "function": BUILTINS[f"{operator}_int64"],
@@ -889,6 +891,40 @@ class HelperTests(unittest.TestCase):
                                  apply_batch(call_path, self.batch([call, *tail])))
                 self.assertEqual(export_json(binary_path), export_json(call_path))
         self.assertEqual(export_json(self.path), before)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_binary_builder_executes_remaining_comparisons(self):
+        outcomes = {
+            "less_equal": (0, 1, 1), "not_equal": (1, 1, 0),
+            "greater": (1, 0, 0), "greater_equal": (1, 0, 1),
+        }
+        for operator, expected in outcomes.items():
+            for index, (left, right) in enumerate(((8, 3), (3, 8), (3, 3))):
+                with self.subTest(operator=operator, left=left, right=right):
+                    path = self.root / f"{operator}-{index}.sqlite"
+                    shutil.copyfile(self.path, path)
+                    function = BUILTINS[f"{operator}_int64"]
+                    left_def, right_def = (BUILTINS[f"{operator}_{side}_argument"]
+                                           for side in ("left", "right"))
+                    operations = [
+                        {"op": "remove_edge", "id": self.right_edge()},
+                        {"op": "edge", "source": self.base + 17, "target": "comparison",
+                         "kind": 1, "position": 1},
+                        {"op": "binary", "as": "comparison", "operator": operator,
+                         "left": "left", "right": "right"},
+                        {"op": "node", "as": "left", "kind": int(K.INTEGER_CONSTANT), "value": left},
+                        {"op": "node", "as": "right", "kind": int(K.INTEGER_CONSTANT), "value": right},
+                        {"op": "node", "id": function, "kind": int(K.BUILTIN_FUNCTION)},
+                        *({"op": "node", "id": definition, "kind": int(K.ARGUMENT_DEFINITION)}
+                          for definition in (left_def, right_def)),
+                        *({"op": "edge", "source": definition, "target": BUILTINS["int64_type"],
+                           "kind": 2, "position": 0} for definition in (left_def, right_def)),
+                    ]
+                    apply_batch(path, self.batch(operations, profile="executable", semantic=True))
+                    _, executable = build(path, f"{operator}-{index}", cc=CC,
+                                          output_root=self.root / "build")
+                    result = subprocess.run([str(executable)], capture_output=True, text=True, check=True)
+                    self.assertEqual(result.stdout, f"{20 + expected[index]}\n")
 
     def test_unary_builder_matches_explicit_calls_and_rejects_bad_batches(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:
