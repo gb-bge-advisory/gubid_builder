@@ -40,7 +40,7 @@ from gubid.native_catalog import (
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
     migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
     preview_native_graph_batch, preview_structured_native_catalog_edits,
-    plan_native_migration, publish_verified_native_catalog, _grow_native_catalog, _native_node_edges,
+    plan_native_migration, publish_verified_native_catalog, _bounded_edge_scan, _grow_native_catalog, _native_node_edges,
     _native_nodes_edges, _scan_native_node_count, _track_native_graph_changes, _tracked_native_graph_edits,
     inspect_native_capacity, inspect_native_function, inspect_native_intention_graph, inspect_native_nodes,
     search_native_nodes,
@@ -254,6 +254,35 @@ class MigrationPreflightTests(unittest.TestCase):
                 else:
                     result = preview_native_graph_batch(None, document, None, 4, max_touched_rows=limit)
                     self.assertEqual(result["changes"], 2)
+
+    def test_native_graph_scanned_edge_limit_rejects_invalid_values_before_reading(self):
+        for limit in (-1, True, 2**63):
+            with self.subTest(limit=limit), patch("gubid.native_catalog._scan_native_node_count") as count, \
+                 patch("gubid.native_catalog._validated_native_read") as read:
+                for operation in (
+                    lambda: native_outgoing_edges(None, None, 4, 0, 0, max_scanned_edges=limit),
+                    lambda: native_incoming_edges(None, None, 4, 0, 1, max_scanned_edges=limit),
+                    lambda: inspect_native_nodes(None, None, 4, [], max_scanned_edges=limit),
+                ):
+                    with self.assertRaisesRegex(ValueError, "Maximum scanned edges"):
+                        operation()
+                count.assert_not_called()
+                read.assert_not_called()
+
+    def test_scanned_edge_limit_closes_input_on_failure(self):
+        closed = []
+
+        def records():
+            try:
+                yield from (1, 2, 3)
+            finally:
+                closed.append(True)
+
+        with self.assertRaisesRegex(ValueError, "scanned edge count"):
+            list(_bounded_edge_scan(records(), 2))
+        self.assertEqual(closed, [True])
+        self.assertEqual(list(_bounded_edge_scan((item for item in ()), 0)), [])
+        self.assertEqual(list(_bounded_edge_scan((item for item in (1, 2)), 2)), [1, 2])
 
     def test_graph_touch_budget_counts_old_and_new_keys(self):
         with closing(sqlite3.connect(self.path)) as connection:

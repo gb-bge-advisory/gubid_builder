@@ -1323,6 +1323,9 @@ the operation remains unindexed and not performance-qualified. The
 and layout options as `native-node-inspect`, plus `--max-nodes`, and returns a
 versioned object with a `nodes` array. The exact pending journal name and
 continuous lock are still essential; this is not a cross-command snapshot.
+Both inspection forms accept `max_scanned_edges` (`--max-scanned-edges` in the
+CLI), a nonnegative limit on edge records consumed by their shared edge scan,
+including nonmatches. The first excess decoded edge rejects the whole result.
 
 `search_native_nodes` and the `native-nodes-search` CLI return ordered raw-node
 summaries filtered by optional kind, activation and literal case-sensitive
@@ -1399,6 +1402,12 @@ only valid for outgoing root edges. Optional `--kind` filters edge kind and
 `--max-edges` rejects excess matches rather than truncating them. The result
 includes the direction and ordered edges; it has the same full-scan, locking,
 recovery and memory limits as the Python queries.
+The optional `max_scanned_edges` / `--max-scanned-edges` budget also counts
+nonmatching edge records and rejects on the first excess decoded edge. This
+budget and the node-inspection equivalent do not bound initial full-graph
+validation, point reads, packed-buffer prefetch, the extra record needed to
+detect excess, or total time or memory. Recovery may already have modified the
+catalog; discard partial results on failure.
 
 ## Experimental shared-tree file growth
 

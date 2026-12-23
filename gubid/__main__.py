@@ -253,6 +253,8 @@ def main(argv=None):
                 command.add_argument("--max-edges", type=int, help="Maximum outgoing edges of reachable local nodes")
             elif name in ("native-compile-c", "native-validate"):
                 command.add_argument("--profile", choices=("executable", "library"), default="executable")
+            if name in ("native-edges", "native-node-inspect", "native-nodes-inspect"):
+                command.add_argument("--max-scanned-edges", type=int, help="Maximum edge records scanned")
             command.add_argument("--journal", required=True, help="Exact native catalog journal filename")
             command.add_argument("--identity", type=int, required=True, help="Native database identity")
             command.add_argument("--capacity", type=int, default=16, help="Write-set page capacity")
@@ -630,13 +632,14 @@ def main(argv=None):
         if args.command == "native-edges":
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
                                          _limit, _require_posix_publication, _scan_native_node_count,
-                                         native_incoming_edges, native_outgoing_edges)
+                                         _validate_scanned_edge_limit, native_incoming_edges, native_outgoing_edges)
 
             path = os.path.abspath(args.path)
             directory, name = os.path.split(path)
             _catalog_names(directory, (name, args.journal))
             _cache_arguments(1, args.cache_capacity, args.identity)
             _limit(args.max_record_bytes)
+            _validate_scanned_edge_limit(args.max_scanned_edges)
             if not 1 <= args.capacity < 2**63:
                 raise ValueError("Capacity must be a positive int64")
             if not (1 if args.direction == "incoming" else 0) <= args.node_id < 2**63:
@@ -653,20 +656,23 @@ def main(argv=None):
                                                    table_count=args.table_count)
                 edges = query(runtime, recovered.cache, args.capacity, count, args.node_id,
                               kind=args.kind, max_edges=args.max_edges,
-                              max_record_bytes=args.max_record_bytes, table_count=args.table_count)
+                              max_scanned_edges=args.max_scanned_edges, max_record_bytes=args.max_record_bytes,
+                              table_count=args.table_count)
             print(json.dumps({"format": "gubid-native-edges", "version": 1, "source": path,
                               "node_id": args.node_id, "direction": args.direction, "edges": edges},
                              indent=2, ensure_ascii=False))
             return 0
         if args.command in ("native-node-inspect", "native-nodes-inspect"):
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
-                                         _limit, _require_posix_publication, inspect_native_nodes)
+                                         _limit, _require_posix_publication, _validate_scanned_edge_limit,
+                                         inspect_native_nodes)
 
             path = os.path.abspath(args.path)
             directory, name = os.path.split(path)
             _catalog_names(directory, (name, args.journal))
             _cache_arguments(1, args.cache_capacity, args.identity)
             _limit(args.max_record_bytes)
+            _validate_scanned_edge_limit(args.max_scanned_edges)
             nodes = [args.node_id] if args.command == "native-node-inspect" else args.node_ids
             max_nodes = None if args.command == "native-node-inspect" else args.max_nodes
             if not 1 <= args.capacity < 2**63 or any(not 1 <= node_id < 2**63 for node_id in nodes):
@@ -684,6 +690,7 @@ def main(argv=None):
                                         journal_name=args.journal) as recovered:
                 results = inspect_native_nodes(runtime, recovered.cache, args.capacity, nodes,
                                                max_nodes=max_nodes, max_edges=args.max_edges,
+                                               max_scanned_edges=args.max_scanned_edges,
                                                max_record_bytes=args.max_record_bytes, table_count=args.table_count)
             result = (results[0] if args.command == "native-node-inspect" else
                       {"format": "gubid-native-nodes-inspection", "version": 1, "nodes": results})

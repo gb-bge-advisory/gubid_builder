@@ -125,7 +125,7 @@
     {"id": "native-intention-graph", "label": "SQLite-staged native intention and dependency graph", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-row-lookup", "label": "Validated logical-key native row lookup", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-row-scan", "label": "Ordered logical-key native row scans including signed edges", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
-    {"id": "native-graph-queries", "label": "Ordered native outgoing and incoming graph-edge queries", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
+    {"id": "native-graph-queries", "label": "Ordered native graph-edge queries with optional consumed-edge limits", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-node-count", "label": "Validated native node counting for structured edits", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "typed-catch", "label": "Hierarchical typed catches and finally expressions", "status": "prototype", "source": "Human-AI/ErrorHandling.md#implemented-expression-grammar"},
     {"id": "local-control", "label": "Initialized locals and conditional and loop statements", "status": "prototype", "source": "Human-AI/IntegerSubset.md#variables-and-control-flow-version-5"},

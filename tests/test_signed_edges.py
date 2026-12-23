@@ -571,7 +571,8 @@ class SignedEdgesTests(unittest.TestCase):
                     {"op": "edge", "source": 0, "target": "first", "kind": 1, "position": 0},
                     {"op": "edge", "source": 0, "target": "second", "kind": 1, "position": 1},
                 ]}
-                edge = apply_batch(source, setup)["edges"][1]
+                created = apply_batch(source, setup)
+                edge = created["edges"][1]
                 graph = {"format": "gubid-graph-batch", "version": 1, "operations": [
                     {"op": "move_edge", "id": edge, "position": 0},
                 ]}
@@ -588,6 +589,18 @@ class SignedEdgesTests(unittest.TestCase):
                     database_name=prefix, journal_name=f"{prefix}-import-journal",
                 ) as view:
                     before = (self.root / prefix).read_bytes()
+                    with self.assertRaisesRegex(ValueError, "scanned edge count"):
+                        native_outgoing_edges(runtime, view.cache, 32, 2, 0,
+                                              kind=2, max_scanned_edges=1, table_count=table_count)
+                    self.assertEqual(native_outgoing_edges(
+                        runtime, view.cache, 32, 2, 0, kind=2, max_scanned_edges=2, table_count=table_count), [])
+                    node = created["aliases"]["first"]
+                    with self.assertRaisesRegex(ValueError, "scanned edge count"):
+                        inspect_native_nodes(runtime, view.cache, 32, [node, node],
+                                             max_scanned_edges=1, table_count=table_count)
+                    inspected = inspect_native_nodes(runtime, view.cache, 32, [node, node],
+                                                     max_scanned_edges=2, table_count=table_count)
+                    self.assertEqual(inspected[0], inspected[1])
                     preview = preview_native_graph_batch(
                         runtime, graph, view.cache, 32, table_count=table_count,
                         max_touched_rows=2, stage_native=True)

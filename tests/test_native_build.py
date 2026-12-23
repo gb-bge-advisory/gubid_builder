@@ -389,7 +389,8 @@ class NativeBuildTests(unittest.TestCase):
             path = str(Path(directory) / "catalog")
             options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
                        "--capacity", "4", "--max-record-bytes", "128", "--kind", "2",
-                       "--max-edges", "5", "--build-root", directory, "--build-name", "native-test"]
+                       "--max-edges", "5", "--max-scanned-edges", "9",
+                       "--build-root", directory, "--build-name", "native-test"]
             for direction, node, function in (("outgoing", 0, "native_outgoing_edges"),
                                                ("incoming", 42, "native_incoming_edges")):
                 for failure in (False, True):
@@ -405,7 +406,7 @@ class NativeBuildTests(unittest.TestCase):
                         self.assertEqual(main(["native-edges", path, str(node), "--direction", direction] + options),
                                          2 if failure else 0)
                     query.assert_called_once_with(1, 2, 4, 7, node, kind=2, max_edges=5,
-                                                  max_record_bytes=128, table_count=10)
+                                                  max_scanned_edges=9, max_record_bytes=128, table_count=10)
                     self.assertEqual(recovered.call_args.kwargs["journal_name"], "journal")
                     if failure:
                         self.assertEqual(output.getvalue(), "")
@@ -415,7 +416,8 @@ class NativeBuildTests(unittest.TestCase):
                             "format": "gubid-native-edges", "version": 1, "source": path,
                             "node_id": node, "direction": direction, "edges": [{"id": -1}]})
             for extra in (["--direction", "incoming"], ["--max-edges", "-1"],
-                          ["--max-edges", str(2**63)]):
+                          ["--max-edges", str(2**63)], ["--max-scanned-edges", "-1"],
+                          ["--max-scanned-edges", str(2**63)]):
                 output, errors = io.StringIO(), io.StringIO()
                 with redirect_stdout(output), redirect_stderr(errors), \
                      patch("gubid.__main__._build_native_runtime") as build:
@@ -423,6 +425,30 @@ class NativeBuildTests(unittest.TestCase):
                 build.assert_not_called()
                 self.assertEqual(output.getvalue(), "")
                 self.assertTrue(errors.getvalue())
+
+    def test_native_node_inspection_cli_forwards_scanned_edge_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "catalog")
+            options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
+                       "--capacity", "4", "--max-scanned-edges", "9",
+                       "--build-root", directory, "--build-name", "native-test"]
+            for command, nodes in (("native-node-inspect", ["3"]), ("native-nodes-inspect", ["3", "4"])):
+                output, errors = io.StringIO(), io.StringIO()
+                with redirect_stdout(output), redirect_stderr(errors), \
+                     patch("gubid.__main__._build_native_runtime", return_value=1), \
+                     patch("gubid.native_catalog._require_posix_publication"), \
+                     patch("gubid.native_catalog.RecoveredNativeCatalog",
+                           return_value=nullcontext(SimpleNamespace(cache=2))), \
+                     patch("gubid.native_catalog.inspect_native_nodes",
+                           return_value=[{} for _ in nodes]) as inspect:
+                    self.assertEqual(main([command, path, *nodes, *options]), 0, errors.getvalue())
+                self.assertEqual(inspect.call_args.kwargs["max_scanned_edges"], 9)
+                for bad_limit in ("-1", str(2**63)):
+                    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                         patch("gubid.__main__._build_native_runtime") as build:
+                        self.assertEqual(main([command, path, *nodes, *options,
+                                               "--max-scanned-edges", bad_limit]), 2)
+                    build.assert_not_called()
 
     def test_native_intention_graph_cli_forwards_options_and_rejects_errors(self):
         with tempfile.TemporaryDirectory() as directory:

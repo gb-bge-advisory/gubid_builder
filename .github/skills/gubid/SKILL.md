@@ -36,6 +36,9 @@ not approved decisions.
   in a read snapshot without validating the whole graph.
   `native-nodes-inspect` batches those views in order under one lock and one
   validation and edge scan, with optional per-node edge and total request limits.
+  Native edge queries and node inspections also offer `--max-scanned-edges`
+  for consumed edge records, including nonmatches; it does not bound earlier
+  graph validation, packed prefetch, recovery, time or total memory.
   Batched native point reads reuse duplicate key lookups within the locked view
   and return independent row dictionaries.
   `nodes-search` and `native-nodes-search` page node summaries by kind,
