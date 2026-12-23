@@ -285,6 +285,9 @@
   builders through an in-memory SQLite staging copy and one bounded native
   commit; this is an expensive compatibility bridge, not a native compiler
   backend or a replacement for SQLite.
+  `native-compile-c` generates executable or library C from the same
+  full-catalog in-memory staging path; dependency resolution and linking
+  remain separate.
   An optional compiler-subset check loads the staged view into in-memory
   SQLite before commit; a read-only variant checks an existing locked view.
   Neither is native semantic validation.

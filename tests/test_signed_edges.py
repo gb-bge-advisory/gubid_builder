@@ -3,18 +3,22 @@ import ctypes
 import json
 import os
 import sqlite3
+import subprocess
 import unittest
 from contextlib import closing
 
 from gubid.build import build_library
 from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
+from gubid.compiler import compile_executable, compile_library
 from gubid.database import DEFAULT_LANGUAGE_VERSION, initialize
+from gubid.example import create_example, create_library_example
 from gubid.helper import apply_batch, inspect_node, search_nodes
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
     NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
-    apply_native_catalog_edits, apply_native_graph_batch, apply_structured_native_catalog_edits, count_native_catalog_nodes, create_native_catalog,
+    apply_native_catalog_edits, apply_native_graph_batch, apply_structured_native_catalog_edits,
+    compile_native_executable, compile_native_library, count_native_catalog_nodes, create_native_catalog,
     export_native_catalog_sqlite, get_native_catalog_row, get_native_catalog_rows, grow_native_catalog, import_catalog_snapshot,
     import_snapshot_to_new_native, inspect_native_node, inspect_native_nodes, iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
     native_incoming_edges, native_outgoing_edges, plan_native_migration, search_native_nodes, stage_new_native_catalog,
@@ -126,6 +130,54 @@ class SignedEdgesTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         base.TwoLevelTests.tearDownClass.__func__(cls)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX journal publication required")
+    def test_native_executable_and_library_compile_match_sqlite(self):
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        for profile in ("executable", "library"):
+            source = self.root / f"native-compile-{profile}.sqlite"
+            if profile == "library":
+                create_library_example(source)
+            else:
+                create_example(source)
+            with CatalogSnapshot(source) as snapshot:
+                plan = plan_native_migration(
+                    snapshot, directory_path=str(self.root), destination_name=f"native-compile-{profile}",
+                    identity=160 if profile == "executable" else 161,
+                    first_transaction=8000 if profile == "executable" else 8100, capacity=32, growth_steps=3)
+                self.assertEqual(migrate_snapshot_to_native(runtime, snapshot, **plan["options"]),
+                                 len(tuple(snapshot.records())))
+            with RecoveredNativeCatalog(
+                runtime, str(self.root / f"native-compile-{profile}"), 1,
+                160 if profile == "executable" else 161, directory_path=str(self.root),
+                database_name=f"native-compile-{profile}",
+                journal_name=plan["options"]["attempts"][0]["journal_name"],
+            ) as view:
+                if profile == "executable":
+                    result = compile_native_executable(runtime, view.cache, 32, include_signatures=True)
+                    self.assertEqual(result, compile_executable(source, include_signatures=True))
+                else:
+                    result = compile_native_library(runtime, view.cache, 32, include_signatures=True,
+                                                    include_dependencies=True, bundle_version=7)
+                    self.assertEqual(result, compile_library(source, bundle_version=7,
+                                                             include_signatures=True, include_dependencies=True))
+                with self.assertRaisesRegex(ValueError, "size limit"):
+                    compile_native_executable(runtime, view.cache, 32, max_record_bytes=0)
+            output = self.root / f"compiled-{profile}"
+            options = ["-shared", "-fPIC"] if profile == "library" else []
+            built = subprocess.run([base.CC, "-std=c99", "-Wall", "-Wextra", "-Werror", *options,
+                                    "-x", "c", "-", "-o", str(output)], input=result[0],
+                                   text=True, capture_output=True)
+            self.assertEqual(built.returncode, 0, built.stderr)
+            if profile == "executable":
+                executed = subprocess.run([str(output)], capture_output=True, text=True)
+                self.assertEqual((executed.returncode, executed.stdout.strip()), (0, "42"), executed.stderr)
+            else:
+                library = ctypes.CDLL(str(output))
+                function = library.gubid_lib_100_fn_7
+                function.argtypes, function.restype = [ctypes.POINTER(ctypes.c_int64)], ctypes.c_int64
+                value = ctypes.c_int64()
+                self.assertEqual((function(ctypes.byref(value)), value.value), (0, 42))
 
     def test_sqlite_snapshot_matches_gubid_record_codecs(self):
         source = self.root / "catalog-snapshot.sqlite"

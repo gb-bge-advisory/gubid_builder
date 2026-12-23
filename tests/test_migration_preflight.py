@@ -14,6 +14,7 @@ from unittest.mock import patch
 from gubid.catalog_interchange import (
     catalog_records_json, decode_byte_constant_record, decode_catalog_record, write_catalog_sqlite,
 )
+from gubid.compiler import compile_executable, compile_library
 from gubid.database import initialize
 from gubid.example import create_example, create_library_example
 from gubid.interchange import export_json
@@ -26,7 +27,8 @@ from gubid.native_catalog import (
     NativeCatalogCache, NativeCatalogCapacityError, NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime,
     NativeCatalogWorkspace, RecoveredNativeCatalog,
     apply_native_catalog_edits, apply_structured_native_catalog_edits, bootstrap_native_catalog,
-    count_native_catalog_nodes, create_native_catalog, export_native_catalog_sqlite, get_native_catalog_row,
+    compile_native_executable, compile_native_library, count_native_catalog_nodes, create_native_catalog,
+    export_native_catalog_sqlite, get_native_catalog_row,
     get_native_catalog_rows, grow_native_catalog,
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
     migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
@@ -269,6 +271,51 @@ class MigrationPreflightTests(unittest.TestCase):
             self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
         with self.assertRaises(ValueError):
             validate_native_catalog_semantics(None, 1, 4, profile="draft")
+
+    def test_native_compilation_stages_and_releases_a_catalog_snapshot(self):
+        executable = self.path.parent / "compile-executable.sqlite"
+        library = self.path.parent / "compile-library.sqlite"
+        create_example(executable)
+        create_library_example(library)
+        calls = []
+
+        class Workspace:
+            directory = roots = root = leaf = overflow = ownership = bitmap = cycle_workspace = 1
+
+            def __init__(self, call, cache, count, **options):
+                calls.append(("workspace", count))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                calls.append(("workspace-close",))
+
+        def invoke(call, library_id, operation, *args):
+            calls.append((library_id, operation))
+            return 9 if (library_id, operation) == (18, 1) else 0
+
+        for path, profile in ((executable, "executable"), (library, "library")):
+            with self.subTest(profile=profile), CatalogSnapshot(path) as snapshot, \
+                 patch("gubid.native_catalog.count_native_catalog_nodes", return_value=3), \
+                 patch("gubid.native_catalog.NativeCatalogWorkspace", Workspace), \
+                 patch("gubid.native_catalog._invoke", side_effect=invoke), \
+                 patch("gubid.native_catalog.iter_native_catalog", side_effect=lambda *a, **k: snapshot.records()):
+                calls.clear()
+                if profile == "executable":
+                    result = compile_native_executable(None, 1, 4, include_signatures=True)
+                    self.assertEqual(result, compile_executable(path, include_signatures=True))
+                else:
+                    result = compile_native_library(None, 1, 4, bundle_version=7, include_signatures=True,
+                                                    include_dependencies=True)
+                    self.assertEqual(result, compile_library(path, bundle_version=7, include_signatures=True,
+                                                             include_dependencies=True))
+                self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
+                if profile == "executable":
+                    calls.clear()
+                    with self.assertRaises(ValueError):
+                        compile_native_library(None, 1, 4)
+                    self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
 
     def test_structured_catalog_record_codec_round_trips_signed_rows(self):
         examples = [

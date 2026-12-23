@@ -3,7 +3,7 @@
 import ctypes
 import os
 import stat
-from contextlib import ExitStack, closing
+from contextlib import ExitStack, closing, contextmanager
 
 
 class _Bytes(ctypes.Structure):
@@ -1086,6 +1086,51 @@ def validate_native_catalog_semantics(call, cache, capacity, *, profile, node_co
         _validate_catalog_semantics(records, profile, **options)
 
 
+@contextmanager
+def _native_staging_connection(call, cache, capacity, *, max_record_bytes=None, table_count=9):
+    import sqlite3
+    from .catalog_interchange import _load_records
+
+    options = _layout_options(table_count)
+    _limit(max_record_bytes)
+    count = count_native_catalog_nodes(call, cache, capacity, **options)
+    with closing(sqlite3.connect(":memory:")) as connection:
+        connection.execute("PRAGMA temp_store=MEMORY")
+        with NativeCatalogWorkspace(call, cache, count, **options) as work, ExitStack() as stack:
+            write_set = _invoke(call, 18, 1, cache, capacity)
+            stack.callback(_invoke, call, 18, 2, write_set)
+            records = iter_native_catalog(
+                call, write_set, work.directory, work.roots, work.root, work.leaf,
+                work.overflow, work.ownership, work.bitmap, work.cycle_workspace,
+                max_record_bytes=max_record_bytes, read_buffer=getattr(call, "read_buffer", None), **options,
+            )
+            with closing(records):
+                _load_records(connection, records, **options)
+        yield connection
+
+
+def compile_native_executable(call, cache, capacity, *, include_signatures=False,
+                              max_record_bytes=None, table_count=9):
+    """Compile a stable locked native view through an in-memory SQLite staging copy."""
+    from .compiler import _compile_executable_connection
+
+    with _native_staging_connection(call, cache, capacity, max_record_bytes=max_record_bytes,
+                                    table_count=table_count) as connection:
+        return _compile_executable_connection(connection, include_signatures=include_signatures)
+
+
+def compile_native_library(call, cache, capacity, *, bundle_version=None, include_signatures=False,
+                           include_dependencies=False, max_record_bytes=None, table_count=9):
+    """Compile a stable locked native library view through an in-memory staging copy."""
+    from .compiler import _compile_library_connection
+
+    with _native_staging_connection(call, cache, capacity, max_record_bytes=max_record_bytes,
+                                    table_count=table_count) as connection:
+        return _compile_library_connection(connection, bundle_version=bundle_version,
+                                           include_signatures=include_signatures,
+                                           include_dependencies=include_dependencies)
+
+
 def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capacity, node_count, *,
                                directory_path, database_name, temporary_name, journal_name,
                                max_record_bytes=None, semantic_profile=None, table_count=9):
@@ -1235,8 +1280,6 @@ def apply_native_graph_batch(runtime, document, cache, journal, transaction, cap
     lock and own the private journal. Any failure requires closing and
     recovering before further access; no staged graph edit is committed early.
     """
-    import sqlite3
-    from .catalog_interchange import _load_records
     from .helper import _apply_batch_connection
     from .migration import _encode_catalog_records, _preflight
 
@@ -1250,19 +1293,8 @@ def apply_native_graph_batch(runtime, document, cache, journal, transaction, cap
         raise ValueError("Transaction must be a positive int64")
     _texts((directory_path, database_name, temporary_name, journal_name))
 
-    count = count_native_catalog_nodes(runtime, cache, capacity, **options)
-    with closing(sqlite3.connect(":memory:")) as connection:
-        connection.execute("PRAGMA temp_store=MEMORY")
-        with NativeCatalogWorkspace(runtime, cache, count, **options) as work, ExitStack() as stack:
-            write_set = _invoke(runtime, 18, 1, cache, capacity)
-            stack.callback(_invoke, runtime, 18, 2, write_set)
-            records = iter_native_catalog(
-                runtime, write_set, work.directory, work.roots, work.root, work.leaf,
-                work.overflow, work.ownership, work.bitmap, work.cycle_workspace,
-                max_record_bytes=max_record_bytes, read_buffer=getattr(runtime, "read_buffer", None), **options,
-            )
-            with closing(records):
-                _load_records(connection, records, **options)
+    with _native_staging_connection(runtime, cache, capacity, max_record_bytes=max_record_bytes,
+                                    **options) as connection:
         before = {(table, key): data for table, key, data in _encode_catalog_records(connection, **options)}
         graph_result = _apply_batch_connection(connection, document)
         report = _preflight(connection, **options)

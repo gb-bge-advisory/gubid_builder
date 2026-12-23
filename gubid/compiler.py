@@ -906,31 +906,42 @@ def compile_executable(path, include_signatures=False):
     with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
         connection.execute("BEGIN")
         _check_version(connection)
-        compiler = _Compiler(connection)
-        source = compiler.compile()
-        result = source, sorted(compiler.imports_used)
-        return (*result, compiler.user_signatures) if include_signatures else result
+        return _compile_executable_connection(connection, include_signatures=include_signatures)
+
+
+def _compile_executable_connection(connection, *, include_signatures=False):
+    compiler = _Compiler(connection)
+    source = compiler.compile()
+    result = source, sorted(compiler.imports_used)
+    return (*result, compiler.user_signatures) if include_signatures else result
 
 
 def compile_library(path, bundle_version=None, include_signatures=False, include_dependencies=False):
     with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
         connection.execute("BEGIN")
         _check_version(connection)
-        compiler = _Compiler(connection, "library")
-        source = compiler.compile_library()
-        from .intention import library_document, metadata_source
-        source += metadata_source(library_document(
-            connection, compiler.library_id, compiler.language_version, compiler.exports,
-            bundle_version=bundle_version
-        ))
-        result = source, compiler.library_id, sorted(external_id for _, external_id in compiler.exports)
-        signatures = {
-            external_id: (tuple(compiler.definition_types[item] for item in compiler.signatures[node_id]),
-                          compiler.return_types[node_id])
-            for node_id, external_id in compiler.exports
-        }
-        if include_signatures:
-            result = (*result, signatures)
-        if include_dependencies:
-            result = (*result, sorted(compiler.imports_used), compiler.user_signatures)
-        return result
+        return _compile_library_connection(connection, bundle_version=bundle_version,
+                                           include_signatures=include_signatures,
+                                           include_dependencies=include_dependencies)
+
+
+def _compile_library_connection(connection, *, bundle_version=None, include_signatures=False,
+                                include_dependencies=False):
+    compiler = _Compiler(connection, "library")
+    source = compiler.compile_library()
+    from .intention import library_document, metadata_source
+    source += metadata_source(library_document(
+        connection, compiler.library_id, compiler.language_version, compiler.exports,
+        bundle_version=bundle_version
+    ))
+    result = source, compiler.library_id, sorted(external_id for _, external_id in compiler.exports)
+    signatures = {
+        external_id: (tuple(compiler.definition_types[item] for item in compiler.signatures[node_id]),
+                      compiler.return_types[node_id])
+        for node_id, external_id in compiler.exports
+    }
+    if include_signatures:
+        result = (*result, signatures)
+    if include_dependencies:
+        result = (*result, sorted(compiler.imports_used), compiler.user_signatures)
+    return result

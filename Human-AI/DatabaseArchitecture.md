@@ -990,6 +990,22 @@ exactly; the same trusted-directory, temporary-file, platform, recovery and
 uncertain-outcome limitations as `native-apply` apply. SQLite remains the
 authoritative compiler database.
 
+`compile_native_executable` and `compile_native_library` validate and copy a
+stable, exclusively locked native catalog into an in-memory SQLite staging
+database, then use the existing compiler and library intention metadata
+generation. They return the same source, imports, signatures and other
+requested metadata as the corresponding SQLite compiler APIs.
+`native-compile-c NATIVE --profile executable|library --identity ID --journal
+PRIOR --build-root DIR --build-name FRESH` outputs the generated C in a fresh
+POSIX process. It does not link, resolve dependencies, or produce a binary;
+generated programs and their dependencies must be trusted. The full catalog is
+materialized and validated multiple times, with no total-memory or performance
+guarantee. `--max-record-bytes` limits individual records, and byte literals
+require `--table-count 10`. The exact pending journal name, exclusive lock,
+platform and recovery limitations remain mandatory. This staging bridge does
+not make the compiler a native-database implementation or authorize replacing
+SQLite.
+
 `python -m gubid native-get NATIVE BATCH.json --identity ID --journal PRIOR
 --build-root BUILD_DIR --build-name FRESH_NAME` reads a batch of logical keys
 from a recovered, exclusively locked view. The input (or `-` for stdin) is

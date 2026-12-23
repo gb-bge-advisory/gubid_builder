@@ -154,6 +154,8 @@ format as `graph-apply`, staging it through an in-memory SQLite copy and
 committing the changed records in one bounded native journal transaction.
 Its full-catalog memory use, exact-journal recovery requirements and platform
 limits are described in `DatabaseArchitecture.md`; it is not a backend switch.
+`native-compile-c` similarly generates executable or library C through an
+in-memory SQLite staging copy; it does not link the generated source.
 
 `python -m gubid function-inspect DB FUNCTION_ID` returns JSON with the
 function's ID-based signature, contained calls, intentions, activation and

@@ -12,8 +12,10 @@ import unittest
 from unittest.mock import patch
 
 from gubid.__main__ import _bounded_native_scan, _native_edits, _native_lookup_keys, _native_scan_page, main
+from gubid.compiler import compile_c
 from gubid.native_build import NATIVE_CATALOG_LIBRARIES, _source_order, build_native_catalog_libraries
 from gubid.database import initialize
+from gubid.example import create_example
 from gubid.interchange import export_json
 from gubid.helper import apply_batch
 from gubid.spec import NodeKind
@@ -84,6 +86,34 @@ class NativeBuildTests(unittest.TestCase):
         order = _source_order()
         self.assertEqual(len(order), len(set(order)))
         self.assertTrue(set(NATIVE_CATALOG_LIBRARIES) <= set(order))
+
+    @unittest.skipUnless(CC and AR and os.name == "posix", "POSIX C toolchain required")
+    def test_cli_compiles_native_program_to_c(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "program.sqlite"
+            create_example(source)
+            migrated = subprocess.run(
+                [sys.executable, "-m", "gubid", "native-migrate", str(source),
+                 "--directory", str(root), "--name", "program", "--identity", "1234",
+                 "--first-transaction", "1", "--capacity", "32", "--build-root", str(root / "build"),
+                 "--build-name", "native-compile-migrate", "--cc", CC, "--ar", AR],
+                text=True, capture_output=True)
+            self.assertEqual(migrated.returncode, 0, migrated.stderr)
+            generated = subprocess.run(
+                [sys.executable, "-m", "gubid", "native-compile-c", str(root / "program"),
+                 "--identity", "1234", "--journal", ".program.import-1.journal", "--capacity", "32",
+                 "--build-root", str(root / "build"), "--build-name", "native-compile-c", "--cc", CC, "--ar", AR],
+                text=True, capture_output=True)
+            self.assertEqual(generated.returncode, 0, generated.stderr)
+            self.assertEqual(generated.stdout, compile_c(source))
+            executable = root / "compiled"
+            built = subprocess.run([CC, "-std=c99", "-Wall", "-Wextra", "-Werror",
+                                    "-x", "c", "-", "-o", str(executable)],
+                                   input=generated.stdout, text=True, capture_output=True)
+            self.assertEqual(built.returncode, 0, built.stderr)
+            executed = subprocess.run([str(executable)], text=True, capture_output=True)
+            self.assertEqual((executed.returncode, executed.stdout.strip()), (0, "42"), executed.stderr)
 
     @unittest.skipUnless(CC and AR and os.name == "posix", "POSIX C toolchain required")
     def test_cli_ten_table_byte_migration_and_export(self):
@@ -408,6 +438,18 @@ class NativeBuildTests(unittest.TestCase):
                  "--build-root", str(root / "build"), "--build-name", "native-test"],
                 text=True, capture_output=True)
             self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertFalse((root / "build").exists())
+
+    def test_native_compile_rejects_invalid_capacity_before_building(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = subprocess.run(
+                [sys.executable, "-m", "gubid", "native-compile-c", str(root / "catalog"),
+                 "--capacity", "0", "--identity", "1", "--journal", "journal",
+                 "--build-root", str(root / "build"), "--build-name", "native-test"],
+                text=True, capture_output=True)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(result.stdout, "")
             self.assertFalse((root / "build").exists())
 
     def test_native_graph_apply_rejects_bad_batch_before_building(self):
