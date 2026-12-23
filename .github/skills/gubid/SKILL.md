@@ -30,6 +30,8 @@ not approved decisions.
   `native-node-inspect`
   provides the same view from a recovered locked native catalog through
   an expensive full-graph validation and scan; it is not performance-qualified.
+  `native-edges` exposes ordered incoming or outgoing native edges, including
+  virtual-root outgoing edges; it validates and scans the full catalog.
   `native-nodes-inspect` batches those views in order under one lock and one
   validation and edge scan, with optional per-node edge and total request limits.
   `nodes-search` and `native-nodes-search` page node summaries by kind,

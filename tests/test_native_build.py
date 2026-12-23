@@ -208,6 +208,46 @@ class NativeBuildTests(unittest.TestCase):
                 self.assertEqual(output.getvalue(), "")
                 self.assertTrue(errors.getvalue())
 
+    def test_native_edges_cli_forwards_options_and_rejects_errors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "catalog")
+            options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
+                       "--capacity", "4", "--max-record-bytes", "128", "--kind", "2",
+                       "--max-edges", "5", "--build-root", directory, "--build-name", "native-test"]
+            for direction, node, function in (("outgoing", 0, "native_outgoing_edges"),
+                                               ("incoming", 42, "native_incoming_edges")):
+                for failure in (False, True):
+                    output, errors = io.StringIO(), io.StringIO()
+                    with redirect_stdout(output), redirect_stderr(errors), \
+                         patch("gubid.__main__._build_native_runtime", return_value=1), \
+                         patch("gubid.native_catalog._require_posix_publication"), \
+                         patch("gubid.native_catalog.RecoveredNativeCatalog",
+                               return_value=nullcontext(SimpleNamespace(cache=2))) as recovered, \
+                         patch("gubid.native_catalog._scan_native_node_count", return_value=(7, {})), \
+                         patch(f"gubid.native_catalog.{function}", return_value=[{"id": -1}],
+                               side_effect=ValueError("Invalid catalog") if failure else None) as query:
+                        self.assertEqual(main(["native-edges", path, str(node), "--direction", direction] + options),
+                                         2 if failure else 0)
+                    query.assert_called_once_with(1, 2, 4, 7, node, kind=2, max_edges=5,
+                                                  max_record_bytes=128, table_count=10)
+                    self.assertEqual(recovered.call_args.kwargs["journal_name"], "journal")
+                    if failure:
+                        self.assertEqual(output.getvalue(), "")
+                        self.assertIn("Invalid catalog", errors.getvalue())
+                    else:
+                        self.assertEqual(json.loads(output.getvalue()), {
+                            "format": "gubid-native-edges", "version": 1, "source": path,
+                            "node_id": node, "direction": direction, "edges": [{"id": -1}]})
+            for extra in (["--direction", "incoming"], ["--max-edges", "-1"],
+                          ["--max-edges", str(2**63)]):
+                output, errors = io.StringIO(), io.StringIO()
+                with redirect_stdout(output), redirect_stderr(errors), \
+                     patch("gubid.__main__._build_native_runtime") as build:
+                    self.assertEqual(main(["native-edges", path, "0", *options, *extra]), 2)
+                build.assert_not_called()
+                self.assertEqual(output.getvalue(), "")
+                self.assertTrue(errors.getvalue())
+
     def test_native_intention_graph_cli_forwards_options_and_rejects_errors(self):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "catalog")

@@ -325,6 +325,8 @@
   across their physical trees, while holding the caller's locked view.
   `native_outgoing_edges` and `native_incoming_edges` provide ordered,
   optionally bounded graph queries by scanning the native edges.
+  `native-edges` exposes both directions, including virtual-root outgoing
+  edges, in a fresh recovered process; it still performs a full scan.
   `inspect_native_nodes` and `native-nodes-inspect` batch node views under one
   lock, full-graph validation and edge scan, with no index.
   `build_native_catalog_libraries` builds the matching bundled shared-library

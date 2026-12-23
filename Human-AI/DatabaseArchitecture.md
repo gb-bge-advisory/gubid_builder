@@ -1216,6 +1216,13 @@ matching results in memory after one full-graph validation shared by node
 lookup and edge scanning; no adjacency index exists yet, so set a result
 limit for untrusted or large graphs. They validate graph storage, not full
 language semantics or durability.
+`native-edges NATIVE NODE --direction outgoing|incoming` exposes these queries
+in a fresh POSIX process with the same identity, exact journal, build, capacity
+and layout options as `native-get`. Direction defaults to outgoing; node 0 is
+only valid for outgoing root edges. Optional `--kind` filters edge kind and
+`--max-edges` rejects excess matches rather than truncating them. The result
+includes the direction and ordered edges; it has the same full-scan, locking,
+recovery and memory limits as the Python queries.
 
 ## Experimental shared-tree file growth
 

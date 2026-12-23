@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import unittest
-from contextlib import closing, redirect_stderr, redirect_stdout
+from contextlib import closing, nullcontext, redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
 from gubid.__main__ import main
@@ -703,6 +703,16 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertEqual([row["id"] for row in native_incoming_edges(
                 runtime, edited.cache, 16, 4, 3)], [MIN_ID, -1, 0, 1, 2**63 - 1])
             self.assertEqual(native_outgoing_edges(runtime, edited.cache, 16, 4, 0, kind=2), [])
+            options = ["--identity", "126", "--journal", "planned-edit-journal",
+                       "--capacity", "16", "--build-root", str(self.root), "--build-name", "unused"]
+            for direction, node in (("outgoing", 0), ("incoming", 3)):
+                output = io.StringIO()
+                with redirect_stdout(output), patch("gubid.__main__._build_native_runtime", return_value=runtime), \
+                     patch("gubid.native_catalog.RecoveredNativeCatalog", return_value=nullcontext(edited)):
+                    self.assertEqual(main(["native-edges", str(self.root / "planned-published"), str(node),
+                                           "--direction", direction, *options]), 0)
+                self.assertEqual([row["id"] for row in json.loads(output.getvalue())["edges"]],
+                                 [MIN_ID, -1, 0, 1, 2**63 - 1])
             with self.assertRaisesRegex(ValueError, "exceeds limit"):
                 native_incoming_edges(runtime, edited.cache, 16, 4, 3, max_edges=4)
             with self.assertRaisesRegex(ValueError, "size limit"):
