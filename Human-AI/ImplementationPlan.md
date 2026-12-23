@@ -183,6 +183,9 @@
 - Experimental source library 52 journals bounded shared-tree file growth
   with zero-filled free pages, preserving staged edits. It does not enforce
   graph semantics, retry insertion automatically or support multiple bitmaps.
+- Experimental source library 53 validates a nine-table signed-edge graph
+  before that restricted growth commit; automatic growth and full language
+  semantic checks remain open.
 - Experimental source library 31 validates node and edge records and their
   staged endpoint references and containment cycles across two caller-locked
   stores; it does not provide a shared graph transaction.

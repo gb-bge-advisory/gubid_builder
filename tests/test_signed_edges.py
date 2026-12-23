@@ -13,6 +13,7 @@ from scripts.generate_page_io import PAGE_SIZE
 from scripts.generate_signed_graph_validation import build as generate_validation
 from scripts.generate_signed_edges import MIN_ID, build as generate
 from scripts.generate_value_envelope import HEADER as VALUE_HEADER
+from scripts.generate_validated_growth import build as generate_validated_growth
 import tests.test_graph_catalog as catalog
 import tests.test_two_level as base
 from tests.test_page_io import Value, value
@@ -34,7 +35,8 @@ class SignedEdgesTests(unittest.TestCase):
         catalog.GraphCatalogTests.setUpClass.__func__(cls)
         import_source(48, cls.root / "signed-edges.sqlite")
         import_source(49, cls.root / "signed-graph-validation.sqlite")
-        for library, name in ((26, "bitmap-staging"), (50, "shared-splits"), (51, "growing-catalog")):
+        for library, name in ((26, "bitmap-staging"), (50, "shared-splits"), (51, "growing-catalog"),
+                              (52, "shared-growth"), (53, "validated-growth")):
             import_source(library, cls.root / f"{name}.sqlite")
         for linkage in ("static", "shared"):
             manifests = cls.all_manifests[linkage]
@@ -44,7 +46,7 @@ class SignedEdgesTests(unittest.TestCase):
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[cls.write_manifests[linkage], graph,
                            cls.directory_tree_manifests[linkage]])
-            _, _, validation_artifact, _ = build_library(
+            _, _, validation_artifact, signed_validation = build_library(
                 cls.root / "signed-graph-validation.sqlite", f"signed-graph-validation-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[manifests["page"], cls.write_manifests[linkage], graph,
@@ -66,10 +68,21 @@ class SignedEdgesTests(unittest.TestCase):
                 cls.root / "growing-catalog.sqlite", f"growing-catalog-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[*cls.graph_manifests[linkage].values(), splits])
+            _, _, _, growth = build_library(
+                cls.root / "shared-growth.sqlite", f"signed-shared-growth-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[manifests["page"], manifests["cache"], cls.write_manifests[linkage],
+                           cls.bitmap_manifests[linkage], cls.root_directory_manifests[linkage],
+                           cls.directory_tree_manifests[linkage]])
+            _, _, validated_growth_artifact, _ = build_library(
+                cls.root / "validated-growth.sqlite", f"validated-growth-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[signed_validation, growth])
             if linkage == "shared":
                 cls.loaded[48] = ctypes.CDLL(str(artifact))
                 cls.loaded[49] = ctypes.CDLL(str(validation_artifact))
                 cls.loaded[51] = ctypes.CDLL(str(growing_artifact))
+                cls.loaded[53] = ctypes.CDLL(str(validated_growth_artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -250,6 +263,8 @@ class SignedEdgesTests(unittest.TestCase):
     def test_checked_catalog_put_automatically_splits(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/growing-catalog.json").read_text(encoding="utf-8"))
         self.assertEqual(source, generate_growing())
+        self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/validated-growth.json").read_text(
+            encoding="utf-8")), generate_validated_growth())
         directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
         self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
         self.assertEqual(self.call(25, 1, bitmap, 2, 20), (0, 0))
@@ -299,6 +314,50 @@ class SignedEdgesTests(unittest.TestCase):
         self.assertNotEqual(self.call(51, 2, *common, -1, edge, *work_buffers, left, right, scratch,
                                       edge_envelope, work, page, indexes, images)[0], 0)
         self.assertNotEqual(put(1, 2, metadata, metadata_envelope)[0], 0)
-        self.assertEqual(self.call(49, 1, *common, *work_buffers, work, self.buffer(5 * 17)), (0, 9))
+        workspace = self.buffer(5 * 17)
+        self.assertEqual(self.call(49, 1, *common, *work_buffers, work, workspace), (0, 9))
+        for edge_id, source_id, target in ((-1, 1, 2), (4, 2, 1)):
+            self.assertEqual(self.call(27, 6, edge_id, source_id, target, 1, 0, edge), (0, 0))
+            self.assertEqual(self.call(51, 2, *common, edge_id, edge, *work_buffers, left, right, scratch,
+                                       edge_envelope, work, page, indexes, images), (0, 0))
+        journal = self.open_journal("growing-catalog-temp")
+        grow = self.loaded[53].gubid_lib_53_fn_1
+        grow.argtypes = [ctypes.c_int64] * 15 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        grow.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        parameters = (write_set, journal, 5301, 24, scratch, self.buffer(72), self.buffer(11 * PAGE_SIZE),
+                      directory, roots, root, leaf, overflow, ownership, work, workspace,
+                      value(str(self.root).encode()), value(b"growing-catalog"),
+                      value(b"growing-catalog-temp"), value(b"growing-catalog-journal"))
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        self.assertNotEqual(grow(*parameters, ctypes.byref(result)), 0)
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        self.assertEqual((self.root / "growing-catalog-temp").stat().st_size, 0)
+        self.assertFalse((self.root / "growing-catalog-journal").exists())
+        self.assertEqual(self.call(27, 6, 4, 2, 1, 2, 0, edge), (0, 0))
+        self.assertEqual(self.call(51, 2, *common, 4, edge, *work_buffers, left, right, scratch,
+                                   edge_envelope, work, page, indexes, images), (0, 0))
+        self.assertEqual(self.call(49, 1, *common, *work_buffers, work, workspace), (0, 11))
+        alias = parameters[:14] + (parameters[5],) + parameters[15:]
+        self.assertNotEqual(grow(*alias, ctypes.byref(result)), 0)
+        error = grow(*parameters, ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        if not error:
+            self.assertEqual(result.value, 2)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
         self.close_chain(database, cache)
+        if not error:
+            handle = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(self.root / "growing-catalog").encode()), 1, ctypes.byref(handle)), 0)
+            database = handle.value
+            self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+            error, cache = self.call(11, 1, database, 1, 123, scratch)
+            self.assertEqual(error, 0)
+            _, write_set = self.call(18, 1, cache, 9)
+            self.assertEqual(self.call(49, 1, write_set, directory, roots, root, leaf, overflow,
+                                       self.buffer(24), work, workspace), (0, 11))
+            self.assertEqual(self.call(25, 2, work), (0, 2))
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+            self.close_chain(database, cache)

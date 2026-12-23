@@ -96,6 +96,7 @@ validated commit over nine shared trees.
 Library 50 stages shared-tree inline puts and leaf splits using free pages.
 Library 51 applies those puts to checked code-table records and signed edges.
 Library 52 journals restricted growth with new shared free pages.
+Library 53 validates a signed-edge catalog before that growth commit.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -435,6 +436,19 @@ capacity and repeated growth with reopen. Windows has only
 cross-compilation; native journal publication remains unsupported. Automatic
 growth on insert, multiple bitmaps, shrinkage, overflow mutation, complete
 semantic validation and migration remain unfinished.
+
+Source library 53 operation 1 adds library 49's nine-table record, reference,
+export-uniqueness and containment-cycle checks immediately before library 52
+operation 1. Its arguments are library 52's 14 integer arguments, followed
+by the distinct cycle workspace, then its four text path/name arguments.
+The workspace is exactly 17 bytes per node and must also differ from the
+commit scratch, indexes and images. A validation failure does not alter the
+write set or publish the journal. The caller must exclusively lock the
+database and keep the view and buffers unchanged throughout validation and
+commit; subsequent journal failures have the same uncertain-outcome rules
+as library 52. Linux tests reject a cross-tree cycle before publication and
+reopen a successfully grown signed-edge catalog. It inherits all library 52
+and 49 limitations and does not check complete language semantics.
 
 ## Experimental binding record codecs
 
