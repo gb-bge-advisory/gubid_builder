@@ -629,6 +629,16 @@ open and locked throughout. Release all dependent write sets and workspaces
 before closing the cache. Construction and cleanup failures may replace an
 earlier error; the class does not recover the file or manage its lock.
 
+`RecoveredNativeCatalog(runtime, path, capacity, identity, ...)` opens and
+recovers an existing database under an exclusive lock, then creates its page
+cache. Its context manager exposes `database` and `cache` handles and closes
+the cache before the database. Release dependent sets and workspaces first;
+neither handle is valid after close. The directory and names must identify the
+same database and its journal and be trusted. Recovery may change persistent
+state even when opening fails, and cleanup errors may replace earlier errors.
+It does not publish files or establish crash durability; Windows recovery of
+an existing journal remains unsupported.
+
 `NativeCatalogWorkspace(call, cache, node_count)` owns distinct positioned
 buffers for a nine-table staged or scanned view. It obtains the page count from
 the caller's active cache and sizes the root list, ownership bytes, cycle

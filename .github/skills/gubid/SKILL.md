@@ -104,6 +104,8 @@ not approved decisions.
   recovery rules; Windows journal publication remains unsupported.
   `NativeCatalogCache` owns a page cache but borrows the locked file; release
   dependent resources before closing it. It does not lock or recover files.
+  `RecoveredNativeCatalog` owns a recovered locked file and cache; release
+  dependent resources first and use matching trusted database/journal paths.
   `NativeCatalogWorkspace` allocates and frees the view's distinct buffers;
   rebuild it when the page or node count changes and close it before runtime cleanup.
   `bootstrap_native_catalog` manages temporary resources to journal nine empty

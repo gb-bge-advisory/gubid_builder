@@ -18,7 +18,7 @@ from gubid.migration import (
 )
 from gubid.native_catalog import (
     NativeCatalogCache, NativeCatalogCapacityError, NativeCatalogError, NativeCatalogRuntime,
-    NativeCatalogWorkspace,
+    NativeCatalogWorkspace, RecoveredNativeCatalog,
     bootstrap_native_catalog, export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, verify_native_catalog,
 )
@@ -192,6 +192,67 @@ class MigrationPreflightTests(unittest.TestCase):
             cache.__enter__()
         self.assertFalse(state["caches"])
         self.assertNotIn((6, 2, 1), state["calls"])
+
+    def test_recovered_catalog_cleans_up_cache_before_file(self):
+        state = {"calls": [], "failure": None, "buffers": set(), "files": set(), "caches": set()}
+        handles = iter(range(10, 100))
+
+        class Runtime:
+            def __call__(self, library, operation, *args):
+                state["calls"].append((library, operation, *args))
+                if (library, operation) == (6, 10):
+                    handle = next(handles)
+                    state["buffers"].add(handle)
+                    return 0, handle
+                if (library, operation) == (6, 17):
+                    state["buffers"].remove(args[0])
+                    return 0, 0
+                if (library, operation) == (6, 2):
+                    state["files"].remove(args[0])
+                    return 0, 0
+                if (library, operation) == (11, 1):
+                    if state["failure"] == "cache":
+                        return 12, 0
+                    state["caches"].add(3)
+                    return 0, 3
+                if (library, operation) == (11, 2):
+                    state["caches"].remove(args[0])
+                    return 0, 0
+                raise AssertionError((library, operation))
+
+            def open_recovered(self, path, scratch, identity, **kwargs):
+                state["calls"].append(("open", path, scratch, identity))
+                if state["failure"] == "open":
+                    raise NativeCatalogError(10, 13, 12)
+                state["files"].add(2)
+                return 2
+
+        runtime = Runtime()
+        paths = {"directory_path": "/tmp", "database_name": "database",
+                 "journal_name": "journal"}
+        for capacity, identity in ((0, 123), (1, 0), (True, 123)):
+            with self.assertRaises(ValueError):
+                RecoveredNativeCatalog(runtime, "/tmp/database", capacity, identity, **paths)
+        with self.assertRaises(ValueError):
+            RecoveredNativeCatalog(runtime, "/tmp/bad\0name", 1, 123, **paths)
+        self.assertFalse(state["calls"])
+        for failure in ("open", "cache", None):
+            state["failure"], state["calls"] = failure, []
+            if failure:
+                with self.assertRaises(NativeCatalogError):
+                    RecoveredNativeCatalog(runtime, "/tmp/database", 1, 123, **paths)
+            else:
+                with RecoveredNativeCatalog(runtime, "/tmp/database", 1, 123, **paths) as view:
+                    self.assertEqual((view.database, view.cache), (2, 3))
+                    self.assertFalse(state["buffers"])
+                view.close()
+                with self.assertRaises(RuntimeError):
+                    view.__enter__()
+                self.assertLess(state["calls"].index((11, 2, 3)),
+                                state["calls"].index((6, 2, 2)))
+            self.assertFalse(state["buffers"])
+            self.assertFalse(state["files"])
+            self.assertFalse(state["caches"])
 
     def test_native_workspace_sizes_and_releases_partial_allocations(self):
         allocated, sizes = {}, []

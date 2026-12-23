@@ -211,15 +211,19 @@ def _limit(max_record_bytes):
         raise ValueError("Maximum record size must be a nonnegative integer")
 
 
+def _cache_arguments(database, capacity, identity):
+    max_slots = (2**63 - 1 - 64) // 4104
+    if (type(database) is not int or not 1 <= database < 2**63 or
+            type(capacity) is not int or not 1 <= capacity <= max_slots or
+            type(identity) is not int or not 1 <= identity < 2**63):
+        raise ValueError("Invalid native catalog cache arguments")
+
+
 class NativeCatalogCache:
     """Own a page cache borrowing an exclusively locked, recovered file."""
 
     def __init__(self, call, database, capacity, identity):
-        max_slots = (2**63 - 1 - 64) // 4104
-        if (type(database) is not int or not 1 <= database < 2**63 or
-                type(capacity) is not int or not 1 <= capacity <= max_slots or
-                type(identity) is not int or not 1 <= identity < 2**63):
-            raise ValueError("Invalid native catalog cache arguments")
+        _cache_arguments(database, capacity, identity)
         self._call, self._closed = call, False
         with ExitStack() as cache_cleanup:
             with ExitStack() as scratch_cleanup:
@@ -241,6 +245,45 @@ class NativeCatalogCache:
         if not self._closed:
             self._closed = True
             _invoke(self._call, 11, 2, self.handle)
+
+
+class RecoveredNativeCatalog:
+    """Own a recovered, exclusively locked database and its page cache."""
+
+    def __init__(self, runtime, path, capacity, identity, *,
+                 directory_path, database_name, journal_name):
+        _cache_arguments(1, capacity, identity)
+        _texts((path, directory_path, database_name, journal_name))
+        self._closed = False
+        self._resources = ExitStack()
+        try:
+            with ExitStack() as scratch_cleanup:
+                scratch = _invoke(runtime, 6, 10, 4096)
+                scratch_cleanup.callback(_invoke, runtime, 6, 17, scratch)
+                self.database = runtime.open_recovered(
+                    path, scratch, identity, directory_path=directory_path,
+                    database_name=database_name, journal_name=journal_name,
+                )
+                self._resources.callback(_invoke, runtime, 6, 2, self.database)
+                self._cache = NativeCatalogCache(runtime, self.database, capacity, identity)
+                self._resources.callback(self._cache.close)
+                self.cache = self._cache.handle
+        except BaseException:
+            self._resources.close()
+            raise
+
+    def __enter__(self):
+        if self._closed:
+            raise RuntimeError("Recovered native catalog is closed")
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+
+    def close(self):
+        if not self._closed:
+            self._closed = True
+            self._resources.close()
 
 
 class NativeCatalogWorkspace:

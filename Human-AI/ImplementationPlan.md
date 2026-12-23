@@ -229,6 +229,7 @@
   create-only locked file and header initialization, and restricted bootstrap,
   recovered open and validated journal commit bindings;
   `NativeCatalogCache` manages a cache borrowing a locked file, and
+  `RecoveredNativeCatalog` manages a recovered locked file and cache together;
   `NativeCatalogWorkspace` sizes and releases catalog work buffers. Callers
   still own file handles, locking, write sets and recovery.
   `bootstrap_native_catalog` manages temporary resources and journals the
