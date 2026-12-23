@@ -209,8 +209,9 @@
 - The read-only `migration-preflight` command checks a SQLite snapshot for
   selected catalog incompatibilities and reports storage lower bounds; it is
   not a migration or readiness test.
-- `catalog_snapshot` encodes a checked SQLite snapshot into sorted provisional
-  catalog records in memory. `catalog_records_json` validates supplied records
+- `iter_catalog_snapshot` encodes sorted provisional records from one SQLite
+  snapshot without accumulating the encoded collection; `catalog_snapshot`
+  materializes it. `catalog_records_json` validates supplied records
   and converts them back to canonical SQLite interchange; actual native file
   import and export remain open.
 - The helper can inspect node intention graphs and resolve explicitly supplied

@@ -458,13 +458,18 @@ validated. The report always sets `migration_supported` to false. It does
 not write a native-format database or modify SQLite. SQLite remains
 authoritative until real migration, validation and explicit approval.
 
-`gubid.migration.catalog_snapshot(path)` additionally encodes the nine
-provisional catalog record types from the same read-only SQLite transaction
-used for preflight. It rejects reported incompatibilities and returns records
-sorted by physical table and key, entirely in memory. Tests compare the bytes
+`gubid.migration.iter_catalog_snapshot(path)` encodes the nine provisional
+catalog record types from the same read-only SQLite transaction used for
+preflight, yielding records ordered by physical table and key without
+materializing the encoded record collection. Preflight itself can use memory
+proportional to the graph, and individual records are materialized. An error
+can occur after earlier records have been yielded; consumers must discard or
+roll back partial results. Exhaust or explicitly close the iterator to release
+its read transaction. `catalog_snapshot(path)` provides the same records as
+an in-memory tuple. Tests compare the bytes
 to the GUBID codecs and exercise staging, graph validation, journal commit
 and reopen on Linux. It does not create or import a native database, stream
-large inputs, prove catalog capacity, or guarantee a stable interchange format.
+all validation, prove catalog capacity, or guarantee a stable interchange format.
 Windows journal publication remains unsupported.
 
 `gubid.catalog_interchange.catalog_records_json(records)` performs the reverse

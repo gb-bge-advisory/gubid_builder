@@ -12,7 +12,8 @@ from gubid.catalog_interchange import catalog_records_json
 from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.migration import (
-    BITMAP_CAPACITY, MAX_INLINE, OVERFLOW_CAPACITY, ROUTING_CAPACITY, catalog_snapshot, migration_preflight,
+    BITMAP_CAPACITY, MAX_INLINE, OVERFLOW_CAPACITY, ROUTING_CAPACITY, catalog_snapshot,
+    iter_catalog_snapshot, migration_preflight,
 )
 from gubid.spec import NodeKind
 from scripts.generate_allocation_bitmap import CAPACITY as GENERATED_BITMAP_CAPACITY
@@ -124,6 +125,36 @@ class MigrationPreflightTests(unittest.TestCase):
         self.assertEqual([key for table, key, _ in records if table == 2], [1])
         self.assertEqual([key for table, key, _ in catalog_snapshot(self.path) if table == 2], [1, 2])
 
+    def test_stream_keeps_snapshot_across_yields_and_is_sorted(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("PRAGMA journal_mode = WAL")
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (1, 100)")
+            connection.executemany("INSERT INTO edges VALUES (?, 0, 1, 1, 0)",
+                                   [(value,) for value in (-(2**63), -10, -1, 0, 1, 10)])
+        expected = catalog_snapshot(self.path)
+        iterator = iter_catalog_snapshot(self.path)
+        first = next(iterator)
+        with closing(sqlite3.connect(self.path)) as writer, writer:
+            writer.execute("INSERT INTO raw_nodes (id, kind) VALUES (2, 100)")
+        records = (first, *iterator)
+        self.assertEqual(records, expected)
+        self.assertEqual(list(records), sorted(records, key=lambda record: record[:2]))
+        self.assertEqual([key for table, key, _ in records if table == 8], [1, 10])
+        self.assertEqual([key for table, key, _ in records if table == 9], [1, 2])
+        self.assertNotEqual(catalog_snapshot(self.path), records)
+
+    def test_closing_stream_releases_read_transaction(self):
+        iterator = iter_catalog_snapshot(self.path)
+        next(iterator)
+        with closing(sqlite3.connect(self.path, timeout=0)) as writer:
+            with self.assertRaisesRegex(sqlite3.OperationalError, "locked"):
+                writer.execute("UPDATE metadata SET language_version = 1")
+                writer.commit()
+            writer.rollback()
+            iterator.close()
+            writer.execute("UPDATE metadata SET language_version = 1")
+            writer.commit()
+
     def test_nullable_fields_and_signed_boundaries(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute("UPDATE metadata SET language_version = ?", (-(2**63),))
@@ -144,6 +175,12 @@ class MigrationPreflightTests(unittest.TestCase):
             connection.execute("INSERT INTO public_functions VALUES (1, -1)")
         with self.assertRaisesRegex(ValueError, "Invalid nonnegative catalog field"):
             catalog_snapshot(self.path)
+        iterator = iter_catalog_snapshot(self.path)
+        self.assertEqual(next(iterator)[:2], (1, 1))
+        with self.assertRaisesRegex(ValueError, "Invalid nonnegative catalog field"):
+            list(iterator)
+        with closing(sqlite3.connect(self.path, timeout=0)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 1")
 
     def test_catalog_records_round_trip_to_canonical_interchange(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:

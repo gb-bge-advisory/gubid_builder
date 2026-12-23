@@ -68,8 +68,10 @@ not approved decisions.
   migration is validated and explicitly approved.
   `migration-preflight` reports selected SQLite snapshot incompatibilities and
   storage lower bounds; it neither migrates data nor establishes readiness.
-  `gubid.migration.catalog_snapshot` encodes provisional records in memory,
-  but does not write a native database or establish migration readiness.
+  `gubid.migration.iter_catalog_snapshot` yields sorted provisional records
+  from a single SQLite read transaction; close it if not exhausted and discard
+  partial results on failure. `catalog_snapshot` materializes those records.
+  Neither writes a native database or establishes migration readiness.
   `gubid.catalog_interchange.catalog_records_json` validates supplied
   provisional records and produces canonical interchange, not native-file export.
 

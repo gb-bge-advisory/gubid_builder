@@ -55,7 +55,7 @@
     {"id": "sql-api", "label": "Optional future SQL interface", "status": "open-question", "source": "Human-AI/DatabaseArchitecture.md"},
     {"id": "sqlite-interchange", "label": "Future SQLite import and export", "status": "requirement", "source": "Human-AI/DatabaseArchitecture.md"},
     {"id": "migration-preflight", "label": "Read-only SQLite migration preflight", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
-    {"id": "catalog-snapshot", "label": "In-memory provisional catalog record snapshot", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
+    {"id": "catalog-snapshot", "label": "Ordered provisional catalog record snapshot iterator", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "catalog-interchange", "label": "Validated provisional catalog records to canonical interchange", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "typed-catch", "label": "Hierarchical typed catches and finally expressions", "status": "prototype", "source": "Human-AI/ErrorHandling.md#implemented-expression-grammar"},
     {"id": "local-control", "label": "Initialized locals and conditional and loop statements", "status": "prototype", "source": "Human-AI/IntegerSubset.md#variables-and-control-flow-version-5"},
