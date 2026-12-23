@@ -820,6 +820,7 @@ class SignedEdgesTests(unittest.TestCase):
                                                        max_catalog_records=record_count, max_catalog_bytes=total_bytes)
                     self.assertEqual(result, compile_executable(source, include_signatures=True))
                     graph = {"format": "gubid-graph-batch", "version": 1, "operations": [
+                        {"op": "ensure_builtins", "ids": [BUILTINS["bit_or_int64"]]},
                         {"op": "binary", "as": "sum", "operator": "add", "left": "a", "right": "b"},
                         {"op": "node", "as": "a", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 2},
                         {"op": "node", "as": "b", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 3}]}
