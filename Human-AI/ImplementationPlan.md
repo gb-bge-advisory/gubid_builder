@@ -285,7 +285,8 @@
   names from a preflight lower bound without reserving them. Crash durability,
   Windows support and guaranteed sufficient automatic sizing remain open.
   `export_native_catalog_sqlite` scans a stable native view into a new SQLite
-  file without requiring the original snapshot or replacing an existing path.
+  file without the original snapshot or replacing an existing path, sizing its
+  workspace with a shared-tree node count.
   `apply_native_catalog_edits` stages ordered physical record puts and
   deletes, then validates and journals the final graph in a private write set.
   `encode_catalog_row` and `decode_catalog_record` convert individual

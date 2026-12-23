@@ -1984,7 +1984,7 @@ class MigrationPreflightTests(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as conn, conn:
             conn.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, 100)", [(1,), (2,)])
         records = catalog_snapshot(self.path)
-        state = {"buffers": {}, "sets": set(), "sizes": [], "closed": False, "fail": False}
+        state = {"buffers": {}, "sets": set(), "sizes": [], "closed": False, "fail": False, "counts": 0}
         handles = iter(range(100, 1000))
 
         def call(library, operation, *args):
@@ -2005,9 +2005,10 @@ class MigrationPreflightTests(unittest.TestCase):
             if (library, operation) == (6, 17):
                 del state["buffers"][args[0]]
                 return 0, 0
-            if (library, operation) == (45, 9):
+            if (library, operation) == (45, 11):
                 self.assertEqual(args[3], 2)
-                return 0, next((key for key in (1, 2) if key > args[4]), 0)
+                state["counts"] += 1
+                return 0, 2
             self.fail(f"unexpected operation {library}:{operation}")
 
         def scan(*args, **kwargs):
@@ -2023,6 +2024,7 @@ class MigrationPreflightTests(unittest.TestCase):
         with patch("gubid.native_catalog.iter_native_catalog", side_effect=scan):
             export_native_catalog_sqlite(call, 1, 16, destination)
             self.assertEqual(export_json(destination), export_json(self.path))
+            self.assertEqual(state["counts"], 1)
             self.assertIn(34, state["sizes"])
             with self.assertRaises(FileExistsError):
                 export_native_catalog_sqlite(call, 1, 16, destination)

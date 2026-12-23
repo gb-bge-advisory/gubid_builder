@@ -108,7 +108,8 @@ not approved decisions.
   skips irrelevant leaf ranges for next/floor queries, but still validates the
   complete shared view on every query. Shared-tree leaf counting and sorted
   target checks size native graph workspaces without a full validation per
-  node; membership still validates each selected leaf map.
+  node; membership still validates each selected leaf map. SQLite export uses
+  the shared-tree node count before validating and scanning the catalog.
   Directory-tree operation 13 combines finding the next key and measuring its
   value after one shared-view validation; operation 14 batches ordered keys and
   sizes after one validation, and operation 15 batches packed records.

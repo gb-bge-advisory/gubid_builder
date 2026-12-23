@@ -943,7 +943,7 @@ and selected graph/storage invariants, not complete semantics, durability or
 safety of subsequent mutations.
 
 `export_native_catalog_sqlite(call, cache, capacity, path)` counts native
-nodes, then allocates a correctly sized cycle workspace, validates and scans
+nodes with one shared-view validation, then allocates a correctly sized cycle workspace, validates and scans
 the nine-table view, and passes the records to `write_catalog_sqlite`. It
 publishes a new SQLite file without replacing an existing path and does not
 need a source SQLite snapshot. The caller must exclusively lock the recovered

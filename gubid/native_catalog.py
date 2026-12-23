@@ -1039,22 +1039,7 @@ def export_native_catalog_sqlite(call, cache, capacity, path, *, max_record_byte
     _limit(max_record_bytes)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
-    with NativeCatalogWorkspace(call, cache, 0, **options) as work, ExitStack() as stack:
-        write_set = _invoke(call, 18, 1, cache, capacity)
-        stack.callback(_invoke, call, 18, 2, write_set)
-        common = (write_set, work.directory, work.roots)
-        buffers = (work.root, work.leaf, work.overflow, work.ownership, work.bitmap)
-        node_count, key = 0, 0
-        while True:
-            next_key = _invoke(call, 45, 9, *common, 2, key, *buffers)
-            if next_key == 0:
-                break
-            if not key < next_key < 2**63:
-                raise ValueError("Invalid native catalog key order")
-            key = next_key
-            node_count += 1
-            if node_count > (2**63 - 1) // 17:
-                raise ValueError("Node count must fit the native cycle workspace")
+    node_count, _ = _scan_native_node_count(call, cache, capacity, set(), **options)
     with NativeCatalogWorkspace(call, cache, node_count, **options) as work, ExitStack() as stack:
         write_set = _invoke(call, 18, 1, cache, capacity)
         stack.callback(_invoke, call, 18, 2, write_set)
