@@ -995,6 +995,20 @@ materialized in memory. The row limit does not bound total bytes, and
 `--max-record-bytes` limits only individual encoded records. Recovery,
 platform, build and performance limitations are the same as `native-get`.
 
+`inspect_native_node(call, cache, capacity, node_id)` returns the same
+node-inspection JSON structure as the SQLite helper, including constant
+values, entry/export/import bindings and ordered immediate edges. The caller
+holds the recovered catalog's exclusive lock across all passes. Optional
+`max_edges` limits incoming and outgoing results combined, while
+`max_record_bytes` limits individual records; neither bounds total memory.
+It validates and scans the complete graph multiple times, has no reverse-edge
+index and is not performance-qualified. `python -m gubid native-node-inspect
+NATIVE NODE_ID --identity ID --journal PRIOR --build-root BUILD_DIR
+--build-name FRESH_NAME` wraps this view in a fresh POSIX process. PRIOR must
+be the exact pending journal name; recovery can modify the catalog. Use
+`--table-count 10` for byte constants. These checks do not prove language
+semantics, durability or readiness to replace SQLite.
+
 `count_native_catalog_nodes(call, cache, capacity)` counts nodes in a stable
 locked view and validates the graph with a correctly sized workspace. It
 performs multiple expensive passes and does not establish language semantics

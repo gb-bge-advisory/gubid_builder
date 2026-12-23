@@ -1470,6 +1470,58 @@ def native_incoming_edges(call, cache, capacity, node_count, target_id, *, kind=
                                kind, max_edges, max_record_bytes, table_count)
 
 
+def inspect_native_node(call, cache, capacity, node_id, *, max_edges=None,
+                        max_record_bytes=None, table_count=9):
+    """Inspect one node in a stable, exclusively locked recovered native catalog."""
+    options = _layout_options(table_count)
+    if type(node_id) is not int or not 1 <= node_id < 2**63:
+        raise ValueError("Node ID must be a positive signed 64-bit integer")
+    if max_edges is not None and (type(max_edges) is not int or not 0 <= max_edges < 2**63):
+        raise ValueError("Maximum edges must be a nonnegative signed 64-bit integer")
+    _limit(max_record_bytes)
+    count = count_native_catalog_nodes(call, cache, capacity, **options)
+    tables = ["metadata", "raw_nodes", "integer_constants", "text_constants",
+              "public_functions", "library_imports"]
+    if table_count == 10:
+        tables.append("bytes_constants")
+    rows = get_native_catalog_rows(
+        call, cache, capacity, count, [(table, 1 if table == "metadata" else node_id) for table in tables],
+        max_record_bytes=max_record_bytes, **options,
+    )
+    records = dict(zip(tables, rows))
+    node, metadata = records["raw_nodes"], records["metadata"]
+    if node is None:
+        raise ValueError(f"Node {node_id} does not exist")
+    if metadata is None:
+        raise ValueError("Missing metadata row")
+    outgoing = native_outgoing_edges(call, cache, capacity, count, node_id, max_edges=max_edges,
+                                     max_record_bytes=max_record_bytes, **options)
+    incoming = native_incoming_edges(
+        call, cache, capacity, count, node_id,
+        max_edges=None if max_edges is None else max_edges - len(outgoing),
+        max_record_bytes=max_record_bytes, **options,
+    )
+    constants = {}
+    for table, name in (("integer_constants", "integer"), ("text_constants", "text"),
+                        ("bytes_constants", "bytes")):
+        record = records.get(table)
+        if record is not None:
+            constants[name] = record["value"].hex() if name == "bytes" else record["value"]
+    export, binding = records["public_functions"], records["library_imports"]
+    return {
+        "format": "gubid-node-inspection", "version": 1, "node": node,
+        "entry": metadata["entry_function_id"] == node_id, "constants": constants,
+        "export": None if export is None else {"external_id": export["external_id"]},
+        "import": None if binding is None else {
+            "library_id": binding["library_id"], "external_id": binding["external_id"],
+            "source": "standard" if binding["source"] else "external", "bundle_version": binding["bundle_version"]},
+        "outgoing": [{"id": edge["id"], "source_id": node_id, "target_id": edge["target_id"],
+                      "kind": edge["kind"], "position": edge["position"]} for edge in outgoing],
+        "incoming": [{"id": edge["id"], "source_id": edge["source_id"], "target_id": node_id,
+                      "kind": edge["kind"], "position": edge["position"]} for edge in incoming],
+    }
+
+
 def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,
                          overflow, ownership, left, right, scratch, bitmap,
                          page, indexes, images, cycle_workspace, *, max_record_bytes=None,

@@ -118,12 +118,12 @@ def main(argv=None):
                  "example-io", "example-binary", "example-control", "intention-set", "intention-graph",
                  "library-intentions", "stdlib-source", "graph-apply", "function-inspect", "node-inspect",
                  "migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply",
-                 "native-get", "native-scan"):
+                 "native-get", "native-scan", "native-node-inspect"):
         command = commands.add_parser(name)
         command.add_argument("path", help=("Path to the compiled library" if name == "library-intentions"
-                                           else "Path to the native catalog" if name in ("native-export", "native-apply", "native-get", "native-scan")
+                                           else "Path to the native catalog" if name in ("native-export", "native-apply", "native-get", "native-scan", "native-node-inspect")
                                            else "Path to the SQLite code database"))
-        if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply", "native-get", "native-scan"):
+        if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply", "native-get", "native-scan", "native-node-inspect"):
             command.add_argument("--table-count", type=int, choices=(9, 10), default=9,
                                  help="Native catalog layout (default: 9; use 10 for byte constants)")
         if name == "validate":
@@ -181,18 +181,21 @@ def main(argv=None):
                 command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
                                      help="C compiler executable")
                 command.add_argument("--ar", default="ar", help="Archiver executable")
-        elif name in ("native-export", "native-get", "native-scan"):
+        elif name in ("native-export", "native-get", "native-scan", "native-node-inspect"):
             if name == "native-export":
                 command.add_argument("--output", required=True, help="New SQLite destination file")
             elif name == "native-get":
                 command.add_argument("batch", help="Native lookup JSON path, or - for standard input")
                 command.add_argument("--max-requests", type=int, help="Maximum number of lookup keys")
-            else:
+            elif name == "native-scan":
                 command.add_argument("table", help="Logical catalog table name")
                 command.add_argument("--lower", type=int, help="Inclusive logical-key lower bound")
                 command.add_argument("--upper", type=int, help="Exclusive logical-key upper bound")
                 command.add_argument("--max-results", type=int, required=True, help="Maximum number of result rows")
                 command.add_argument("--page", action="store_true", help="Return a continuation key instead of rejecting excess rows")
+            else:
+                command.add_argument("node_id", type=int, help="Node ID")
+                command.add_argument("--max-edges", type=int, help="Maximum total incoming and outgoing edges")
             command.add_argument("--journal", required=True, help="Exact native catalog journal filename")
             command.add_argument("--identity", type=int, required=True, help="Native database identity")
             command.add_argument("--capacity", type=int, default=16, help="Write-set page capacity")
@@ -320,6 +323,29 @@ def main(argv=None):
                     )
             print(json.dumps({"format": "gubid-native-edit-result", "version": 1,
                               "source": path, **summary}, indent=2, ensure_ascii=False))
+            return 0
+        if args.command == "native-node-inspect":
+            from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
+                                         _limit, _require_posix_publication, inspect_native_node)
+
+            path = os.path.abspath(args.path)
+            directory, name = os.path.split(path)
+            _catalog_names(directory, (name, args.journal))
+            _cache_arguments(1, args.cache_capacity, args.identity)
+            _limit(args.max_record_bytes)
+            if not 1 <= args.capacity < 2**63 or not 1 <= args.node_id < 2**63:
+                raise ValueError("Capacity and node ID must be positive int64 values")
+            if args.max_edges is not None and not 0 <= args.max_edges < 2**63:
+                raise ValueError("Maximum edges must be a nonnegative signed 64-bit integer")
+            _require_posix_publication()
+            runtime = _build_native_runtime(args)
+            with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
+                                        directory_path=directory, database_name=name,
+                                        journal_name=args.journal) as recovered:
+                result = inspect_native_node(runtime, recovered.cache, args.capacity, args.node_id,
+                                             max_edges=args.max_edges, max_record_bytes=args.max_record_bytes,
+                                             table_count=args.table_count)
+            print(json.dumps(result, indent=2, ensure_ascii=False))
             return 0
         if args.command in ("native-get", "native-scan"):
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,

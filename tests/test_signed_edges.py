@@ -9,13 +9,14 @@ from contextlib import closing
 from gubid.build import build_library
 from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
 from gubid.database import DEFAULT_LANGUAGE_VERSION, initialize
+from gubid.helper import inspect_node
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
     NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
     apply_native_catalog_edits, apply_structured_native_catalog_edits, count_native_catalog_nodes, create_native_catalog,
     export_native_catalog_sqlite, get_native_catalog_row, get_native_catalog_rows, grow_native_catalog, import_catalog_snapshot,
-    import_snapshot_to_new_native, iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
+    import_snapshot_to_new_native, inspect_native_node, iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
     native_incoming_edges, native_outgoing_edges, plan_native_migration, stage_new_native_catalog,
     publish_verified_native_catalog, validate_native_catalog_semantics, verify_native_catalog,
 )
@@ -401,6 +402,13 @@ class SignedEdgesTests(unittest.TestCase):
                                        max_record_bytes=0)
             restored = self.root / "edited-restored.sqlite"
             export_native_catalog_sqlite(runtime, edited.cache, 16, restored)
+            expected_inspection = inspect_node(restored, 3)
+            self.assertEqual(inspect_native_node(runtime, edited.cache, 16, 3), expected_inspection)
+            total_edges = len(expected_inspection["incoming"]) + len(expected_inspection["outgoing"])
+            with self.assertRaisesRegex(ValueError, "exceeds limit"):
+                inspect_native_node(runtime, edited.cache, 16, 3, max_edges=total_edges - 1)
+            with self.assertRaisesRegex(ValueError, "does not exist"):
+                inspect_native_node(runtime, edited.cache, 16, 99999)
             with closing(sqlite3.connect(restored)) as connection:
                 self.assertEqual(connection.execute(
                     "SELECT intention FROM raw_nodes WHERE id = 3").fetchone(), ("updated",))
@@ -616,6 +624,9 @@ class SignedEdgesTests(unittest.TestCase):
             managed_export = self.root / "byte-managed-export.sqlite"
             export_native_catalog_sqlite(runtime, cache, 1, managed_export, table_count=10)
             self.assertEqual(export_json(managed_export), export_json(sqlite_path))
+            for node_id in (1, 2):
+                self.assertEqual(inspect_native_node(runtime, cache, 1, node_id, max_edges=0, table_count=10),
+                                 inspect_node(managed_export, node_id, max_edges=0))
             with NativeCatalogJournal(runtime, str(self.root / "byte-invalid-temp")) as journal:
                 with self.assertRaises((ValueError, NativeCatalogError)):
                     apply_structured_native_catalog_edits(

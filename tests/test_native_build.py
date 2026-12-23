@@ -180,6 +180,16 @@ class NativeBuildTests(unittest.TestCase):
             page = json.loads(result.stdout)
             self.assertEqual(page["rows"], [{"node_id": 3, "value": "00ff41"}])
             self.assertIsNone(page["next_lower"])
+            result = subprocess.run(
+                [sys.executable, "-m", "gubid", "native-node-inspect", str(native), "3",
+                 "--identity", "1234", "--journal", ".byte-catalog.import-1.journal", "--table-count", "10",
+                 "--max-edges", "0", "--build-root", str(root / "build"), "--build-name", "native-byte-node",
+                 "--cc", CC, "--ar", AR], text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            inspection = json.loads(result.stdout)
+            self.assertEqual(inspection["node"]["id"], 3)
+            self.assertEqual(inspection["constants"], {"bytes": "00ff41"})
+            self.assertEqual((inspection["incoming"], inspection["outgoing"]), ([], []))
             command = [sys.executable, "-m", "gubid", "native-export", str(native),
                        "--output", str(restored), "--identity", "1234",
                        "--journal", ".byte-catalog.import-1.journal", "--table-count", "10",
@@ -321,6 +331,17 @@ class NativeBuildTests(unittest.TestCase):
             result = subprocess.run(command + ["--page"], text=True, capture_output=True)
             self.assertEqual(result.returncode, 2)
             self.assertIn("positive", result.stderr)
+            self.assertFalse((root / "build").exists())
+
+    def test_native_node_inspection_rejects_invalid_id_before_building(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = subprocess.run(
+                [sys.executable, "-m", "gubid", "native-node-inspect", str(root / "catalog"), "0",
+                 "--identity", "1", "--journal", "journal",
+                 "--build-root", str(root / "build"), "--build-name", "native-test"],
+                text=True, capture_output=True)
+            self.assertEqual(result.returncode, 2)
             self.assertFalse((root / "build").exists())
 
     def test_cli_rejects_bad_plan_before_building(self):

@@ -125,7 +125,9 @@ are ordered by position and ID; incoming edges by source, position and ID.
 Self-edges appear in both lists. `--max-edges N` limits the combined list
 length, rejecting excess results rather than truncating; it does not bound
 constant size or total memory. This inspection neither traverses the graph
-nor validates semantics and is not yet a native-catalog helper.
+nor validates semantics. The experimental `native-node-inspect` command
+provides the same result from a recovered locked native catalog; see
+`DatabaseArchitecture.md` for its platform and performance limitations.
 
 `python -m gubid function-inspect DB FUNCTION_ID` returns JSON with the
 function's ID-based signature, contained calls, intentions, activation and

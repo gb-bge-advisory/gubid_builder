@@ -25,7 +25,9 @@ not approved decisions.
   representation obstructs AI authoring or comprehension.
   `node-inspect` reports a SQLite node, constants, bindings and immediate
   incoming/outgoing edges from one read snapshot, optionally bounded by edge
-  count; it does not traverse or validate semantics.
+  count; it does not traverse or validate semantics. `native-node-inspect`
+  provides the same view from a recovered locked native catalog through
+  expensive full-graph validations and scans; it is not performance-qualified.
 - Specialized types or alternative representations may coexist when they
   provide a real long-term benefit, such as a demonstrated performance/memory
   tradeoff. Avoid unnecessary alternatives that evade design decisions.
