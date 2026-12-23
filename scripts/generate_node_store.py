@@ -10,8 +10,9 @@ MAX_INLINE = PAGE_SIZE - RECORD_HEADER - SLOT - 8 - VALUE_HEADER
 
 
 def build(edge=False, constant=None):
-    if edge and constant is not None or constant not in (None, "integer", "text", "metadata", "export", "import"):
+    if edge and constant is not None or constant not in (None, "integer", "text", "bytes", "metadata", "export", "import"):
         raise ValueError("Invalid store type")
+    constant_codec = {"integer": 2, "text": 4, "bytes": 8}
     g = Graph()
     g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["scoped_cleanup"])
     for name in ("scoped_body_argument", "scoped_finally_argument"):
@@ -30,7 +31,7 @@ def build(edge=False, constant=None):
         (24, ((37, 8), (38, 8), (39, 8), (40, 10), (42, 9), (48, 18), (50, 10), (52, 18))),
         (36, ((2, 1),)) if constant == "metadata" else
         (39, ((2 if constant == "export" else 6, 1),)) if constant in ("export", "import") else
-        (32, ((2, 1),) if constant == "integer" else ((4, 1),)) if constant else
+        (32, ((constant_codec[constant], 1),)) if constant else
         (27, ((7, 1), (8, 1)) if edge else ((13, 1),)),
     ):
         for operation, count in operations:
@@ -116,7 +117,7 @@ def build(edge=False, constant=None):
         elif constant in ("export", "import"):
             s.edge(call(39, 2 if constant == "export" else 6, a(args, record_index)))
         elif constant:
-            s.edge(call(32, 2 if constant == "integer" else 4, a(args, record_index)))
+            s.edge(call(32, constant_codec[constant], a(args, record_index)))
         elif edge:
             s.edge(call(27, 7, a(args, record_index)))
             s.require(eq(call(27, 8, a(args, record_index)), a(args, 1)), state, "binary_format_exception")
@@ -281,7 +282,7 @@ def build(edge=False, constant=None):
         elif constant in ("export", "import"):
             body.edge(call(39, 2 if constant == "export" else 6, v(record)))
         elif constant:
-            body.edge(call(32, 2 if constant == "integer" else 4, v(record)))
+            body.edge(call(32, constant_codec[constant], v(record)))
         elif edge:
             body.edge(call(27, 7, v(record)))
             body.require(eq(call(27, 8, v(record)), v(key)), state, "binary_format_exception")
@@ -300,7 +301,7 @@ def build(edge=False, constant=None):
     g.function(9, ("int64",) * 7, "int64", "Validate every node record and return its count.", validate_store)
     document = g.document()
     document["metadata"][0]["library_id"] = (
-        33 if constant == "integer" else 34 if constant == "text" else
+        33 if constant == "integer" else 34 if constant == "text" else 55 if constant == "bytes" else
         37 if constant == "metadata" else 40 if constant == "export" else
         41 if constant == "import" else 30 if edge else 29)
     if edge or constant:

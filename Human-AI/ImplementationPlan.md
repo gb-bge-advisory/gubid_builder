@@ -11,7 +11,8 @@
 - Native catalog migration currently rejects byte-literal nodes and values:
   the nine-table format has no bytes-constant tree.
 - Source library 32 and matching Python codecs encode, validate and copy
-  provisional byte-constant records; storage and graph integration remain open.
+  provisional byte-constant records. Library 55 stores them in an independent
+  experimental tree; shared-catalog and graph integration remain open.
 - A provisional int64/Add subset supports user functions with int64 arguments and
   generates C99; the example reports overflow as an unhandled runtime error.
   Build data and uniquely named test executables go in separate directories.

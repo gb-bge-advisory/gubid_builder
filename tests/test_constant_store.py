@@ -39,6 +39,7 @@ class ConstantStoreTests(unittest.TestCase):
         tree.ValueTreeTests.setUpClass.__func__(cls)
         for library, name in ((27, "graph-records"), (28, "utf8"), (29, "node-store"), (32, "constant-records"),
                               (33, "integer-constant-store"), (34, "text-constant-store"),
+                              (55, "bytes-constant-store"),
                               (35, "constant-validation"), (36, "metadata-records"), (37, "metadata-store"),
                               (38, "metadata-validation"), (39, "binding-records"),
                               (40, "export-store"), (41, "import-store"), (42, "binding-validation")):
@@ -66,7 +67,8 @@ class ConstantStoreTests(unittest.TestCase):
                 libraries=[manifests["page"]])
             stores = {}
             for library, name, codec in ((29, "node-store", graph_records), (33, "integer-constant-store", records),
-                                         (34, "text-constant-store", records), (37, "metadata-store", metadata_records),
+                                         (34, "text-constant-store", records), (55, "bytes-constant-store", records),
+                                         (37, "metadata-store", metadata_records),
                                          (40, "export-store", binding_records), (41, "import-store", binding_records)):
                 _, _, artifact, store = build_library(
                     cls.root / f"{name}.sqlite", f"{name}-{linkage}", cc=base.CC, ar=base.AR,
@@ -117,7 +119,7 @@ class ConstantStoreTests(unittest.TestCase):
         return handle.value, cache
 
     def test_typed_stores_validate_and_stage_records(self):
-        for library, kind in ((33, "integer"), (34, "text")):
+        for library, kind in ((33, "integer"), (34, "text"), (55, "bytes")):
             with self.subTest(kind=kind):
                 source = json.loads((base.ROOT / f"gubid/data/stdlib/{kind}-constant-store.json")
                                     .read_text(encoding="utf-8"))
@@ -143,12 +145,13 @@ class ConstantStoreTests(unittest.TestCase):
                     self.assertEqual(self.call(32, 1, -(2**63), record), (0, 0))
                     self.assertEqual(self.call(32, 1, 2**63 - 1, replacement), (0, 0))
                 else:
-                    text = b"x" * (MAX_INLINE + 1)
+                    text = (b"\xff" if kind == "bytes" else b"x") * (MAX_INLINE + 1)
                     input_buffer = self.buffer(len(text))
                     self.write(input_buffer, text)
                     record, replacement = self.buffer(TEXT_HEADER), self.buffer(TEXT_HEADER + len(text))
-                    self.assertEqual(self.call(32, 3, input_buffer, 0, 0, record), (0, 0))
-                    self.assertEqual(self.call(32, 3, input_buffer, 0, len(text), replacement), (0, 0))
+                    codec = 7 if kind == "bytes" else 3
+                    self.assertEqual(self.call(32, codec, input_buffer, 0, 0, record), (0, 0))
+                    self.assertEqual(self.call(32, codec, input_buffer, 0, len(text), replacement), (0, 0))
                 self.assertEqual(self.call(library, 1, write_set, 1, record, *insert), (0, 1))
                 self.assertEqual(self.call(library, 9, write_set, *common), (0, 1))
                 self.assertEqual(self.call(library, 5, write_set, 1, replacement, *insert), (0, 1))

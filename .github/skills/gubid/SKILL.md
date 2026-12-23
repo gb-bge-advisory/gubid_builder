@@ -51,7 +51,8 @@ not approved decisions.
   and graph batches use even-length hex. Native migration and staging reject
   byte literals until the native catalog gains a bytes-constant tree.
   Library 32 operations 7-9 and Python codecs support the provisional native
-  byte-record format but do not store or validate graph references to it.
+  byte-record format; library 55 stores it in an independent tree, without
+  validating node references or integrating with the shared catalog.
 - Built-in types and functions have toolchain-known IDs and protected ranges.
   `gubid/data/node-kinds.json` assigns provisional node-kind and built-in IDs;
   long-term identity and registry evolution remain open.
@@ -347,9 +348,9 @@ Library 30 provides analogous positive-ID edge operations in a separate
 tree, without referential integrity, adjacency indexes or graph transactions.
 Both stores offer a full-record validation scan, which repeatedly scans the
 tree and allocates each complete record.
-Library 32 provides provisional signed-int64 and UTF-8 text constant record
-codecs. Libraries 33 and 34 store them in separate restricted trees, without
-graph-wide transactions. Library 35 checks their node references and kinds
+Library 32 provides provisional signed-int64, UTF-8 text and byte constant
+record codecs. Libraries 33, 34 and 55 store them in separate restricted trees,
+without graph-wide transactions. Library 35 checks integer and text node references and kinds
 across stable locked views; see
 `Human-AI/DatabaseArchitecture.md`.
 Library 36 encodes provisional singleton metadata records and library 37

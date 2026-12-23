@@ -1169,18 +1169,18 @@ provide uniqueness, referential integrity, transactions or migration.
 
 ## Experimental constant stores
 
-Source libraries 33 and 34 use the same tree dependencies, operation
+Source libraries 33, 34 and 55 use the same tree dependencies, operation
 signatures, result conventions and caller responsibilities as library 29,
-but validate library 32 integer and text records respectively. Import and
+but validate library 32 integer, text and byte records respectively. Import and
 build library 32 and its dependencies as well as the tree dependencies.
 Each library manages a separate dedicated bitmap-backed tree keyed by
 positive node ID. Operations 1–9 insert, read, check existence, delete,
 replace, measure, find next, find floor and validate all stored records.
-Replacement uses a private write-set copy, and large text can use overflow
+Replacement uses a private write-set copy, and large text or bytes can use overflow
 pages subject to the same bounded capacity and tree restrictions as nodes.
 
-Neither store checks that a corresponding node exists, its kind, or whether
-the other constant store has the same ID. Their writes and graph edits cannot
+These stores do not check that a corresponding node exists, its kind, or whether
+another constant store has the same ID. Their writes and graph edits cannot
 be committed atomically together. Whole-store validation repeatedly scans the
 tree and allocates an entire record, so it is not performance-qualified.
 These stores are not a complete code database or a SQLite migration path.
