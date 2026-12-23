@@ -329,6 +329,61 @@ class SignedEdgesTests(unittest.TestCase):
                 self.assertEqual(self.call(18, 2, write_set), (0, 0))
                 self.close_chain(database, cache)
 
+    def test_overflow_to_inline_replacement_splits_using_reclaimed_pages(self):
+        directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
+        self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 21), (0, 0))
+        pages = [None] * 22
+        for page_id in (21, 22):
+            self.assertEqual(self.call(25, 4, bitmap, page_id), (0, 0))
+            pages[page_id - 1] = bytes(PAGE_SIZE)
+        pages[1] = self.contents(bitmap)
+        for table in range(1, 10):
+            root_id, leaf_id = 2 * table + 1, 2 * table + 2
+            self.assertEqual(self.call(44, 3, directory, table, root_id), (0, 0))
+            self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
+            self.assertEqual(self.call(13, 10, leaf), (0, 0))
+            pages[root_id - 1], pages[leaf_id - 1] = self.contents(root), self.contents(leaf)
+        pages[0] = self.contents(directory)
+        database, cache = self.open_chain("replace-overflow-split", pages)
+        _, write_set = self.call(18, 1, cache, 9)
+        roots, root, leaf, overflow, ownership, work = (
+            self.buffer(72), self.buffer(), self.buffer(), self.buffer(), self.buffer(23), self.buffer())
+        left, right, scratch, page, indexes, images = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
+        common, work_buffers = (write_set, directory, roots), (root, leaf, overflow, ownership)
+
+        def node(length, byte):
+            text, record = self.buffer(length), self.buffer(NODE_HEADER + length)
+            self.write(text, byte * length)
+            self.assertEqual(self.call(27, 14, 1, 1, text, 0, length, record), (0, 0))
+            return record
+
+        def put(key, record, envelope):
+            return self.call(51, 1, *common, 2, key, record, *work_buffers, left, right, scratch,
+                             envelope, work, page, indexes, images)
+
+        large = node(5000, b"z")
+        self.assertEqual(put(1, large, self.buffer(VALUE_HEADER)), (0, 22))
+        small = node(1230, b"x")
+        small_envelope = self.buffer(VALUE_HEADER + NODE_HEADER + 1230)
+        for key in (2, 3, 4):
+            self.assertEqual(put(key, small, small_envelope), (0, 0))
+        replacement = node(1200, b"y")
+        replacement_envelope = self.buffer(VALUE_HEADER + NODE_HEADER + 1200)
+        error, split_page = put(1, replacement, replacement_envelope)
+        self.assertEqual(error, 0)
+        self.assertGreater(split_page, 0)
+        output = self.buffer(NODE_HEADER + 1200)
+        self.assertEqual(self.call(46, 2, *common, 2, 1, output, *work_buffers, work),
+                         (0, NODE_HEADER + 1200))
+        self.assertEqual(self.contents(output, NODE_HEADER + 1200),
+                         self.contents(replacement, NODE_HEADER + 1200))
+        self.assertEqual(self.call(45, 1, *common, *work_buffers, work), (0, 4))
+        self.assertEqual(self.call(25, 2, work), (0, 1))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
     def test_checked_catalog_put_automatically_splits(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/growing-catalog.json").read_text(encoding="utf-8"))
         self.assertEqual(source, generate_growing())

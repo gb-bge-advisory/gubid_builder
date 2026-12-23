@@ -407,9 +407,9 @@ Put operations 1 and 2 return 0 for an in-place put, the new leaf page ID for a
 split, the first overflow page ID for a larger record, or -1 without changing
 the write set when free pages run out. A larger new or inline-replacement
 record can split its leaf to make room for an overflow reference; the split
-and chain allocation are staged atomically. Existing overflow values are atomically replaced using reclaimed
-pages, or reclaimed and replaced inline. Replacing an overflow value inline
-also requires the new inline record to fit its existing leaf. Locking and
+and chain allocation are staged atomically. Existing overflow values are
+atomically replaced using reclaimed pages, or reclaimed and replaced inline,
+splitting the leaf if necessary. Locking and
 buffer isolation follow libraries 50 and 54. Individual puts do not
 check graph-wide references or cycles; validate and commit a nine-table graph
 with library 49. Linux tests exercise typed node splitting, multi-page node

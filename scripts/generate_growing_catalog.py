@@ -23,7 +23,7 @@ def build():
     for library, operations in (
         (18, ((9, 1),)), (27, ((7, 1), (8, 1), (13, 1))), (32, ((2, 1), (4, 1))),
         (36, ((2, 1),)), (39, ((2, 1), (6, 1))), (46, ((3, 10), (4, 10))), (48, ((3, 9), (4, 9))),
-        (50, ((2, 20),)), (54, ((1, 18), (2, 10), (3, 18), (4, 14), (5, 10))),
+        (50, ((2, 20),)), (54, ((1, 18), (2, 10), (3, 18), (5, 10))),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -88,6 +88,20 @@ def build():
         s.require(eq(g.native_call(6, 11, a(args, first_work + 10)), c(16)), state, "bounds_exception")
         s.require(eq(g.native_call(6, 11, a(args, first_work + 11)), c(2 * PAGE_SIZE)), state, "bounds_exception")
 
+    def replace_inline(s, result, values):
+        size = s.declare(g.native_call(6, 11, values[0]), "Measure the write set.")
+        backup = s.declare(g.native_call(6, 10, v(size)), "Allocate a private working copy.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, values[0], c(0), v(backup), c(0), v(size)))
+        body.edge(call(54, 2, v(backup), *values[1:5], *values[8:12], values[16]))
+        body.edge(g.assign(result, call(50, 2, v(backup), *values[1:])))
+        success, _ = body.branch(eq(eq(v(result), c(-1)), c(0)))
+        success.edge(g.native_call(6, 15, v(backup), c(0), values[0], c(0), v(size)))
+        cleanup.edge(g.native_call(6, 17, v(backup)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+
     def put(block, args):
         s = Steps(block)
         state = s.declare(c(0), "Check the table, key and record before staging.")
@@ -133,9 +147,10 @@ def build():
                                  (body.block, cleanup.block)))
         full, _ = large.branch(eq(v(result), c(0)))
         full.edge(g.assign(result, c(-1)))
-        replace_inline, insert_inline = inline.branch(eq(v(existing), c(1)))
-        replace_inline.edge(call(54, 4, *(a(args, i) for i in range(6)), c(0), v(length),
-                                 *(a(args, i) for i in (6, 7, 8, 9, 12, 14))))
+        replace_branch, insert_inline = inline.branch(eq(v(existing), c(1)))
+        inline_values = (*(a(args, i) for i in range(6)), c(0), v(length),
+                         *(a(args, i) for i in range(6, 18)))
+        replace_inline(replace_branch, result, inline_values)
         insert_inline.edge(g.assign(result, call(50, 2, *(a(args, i) for i in range(6)), c(0), v(length),
                                                  *(a(args, i) for i in range(6, 18)))))
         return v(result), s.position
@@ -170,9 +185,10 @@ def build():
                                   *(a(args, i) for i in (5, 6, 7, 8, 13))),
                              "Check whether the existing value uses overflow pages.")
         result = s.declare(c(0), "Return the inline insertion result.")
-        replace_inline, insert_inline = s.branch(eq(v(existing), c(1)))
-        replace_inline.edge(call(54, 4, *(a(args, i) for i in range(3)), table, key, a(args, 4),
-                                 c(0), v(length), *(a(args, i) for i in (5, 6, 7, 8, 11, 13))))
+        replace_branch, insert_inline = s.branch(eq(v(existing), c(1)))
+        inline_values = (*(a(args, i) for i in range(3)), table, key, a(args, 4), c(0), v(length),
+                         *(a(args, i) for i in range(5, 17)))
+        replace_inline(replace_branch, result, inline_values)
         insert_inline.edge(g.assign(result, call(50, 2, *(a(args, i) for i in range(3)), table, key,
                                                  a(args, 4), c(0), v(length),
                                                  *(a(args, i) for i in range(5, 17)))))

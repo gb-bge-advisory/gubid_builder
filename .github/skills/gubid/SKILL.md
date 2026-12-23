@@ -269,8 +269,8 @@ that layout except for its explicitly partial operation 4. Allocation,
 splitting, migration and native Windows journal publication remain open.
 Library 50 stages inline puts and automatic leaf splits using free shared
 bitmap pages. Library 51 checks typed catalog records and signed edges on
-put, can split a leaf for a new overflow record, and reclaims overflow pages
-on deletion. Library 52
+put, can split a leaf for a new overflow record or inline replacement, and
+reclaims overflow pages on deletion. Library 52
 journals bounded shared-tree growth with free
 appended pages; library 53 validates the signed-edge graph before growth.
 Neither retries inserts. Routing-page splits and overflow mutations remain

@@ -179,7 +179,8 @@
   trees, overflow mutations and growth remain unfinished.
 - Experimental source library 51 applies shared inline puts and overflow
   insertion, replacement and deletion to code-table records and full signed-ID
-  edges. New overflow records can split a full leaf atomically. It validates
+  edges. Overflow insertion and overflow-to-inline replacement can split a
+  full leaf atomically. It validates
   records on put, not on deletion, and does not enforce
   graph-wide integrity per edit; library 49 validates before its restricted
   commit.
