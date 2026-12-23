@@ -318,6 +318,13 @@ class SignedEdgesTests(unittest.TestCase):
                                recovery_journal_name=f"{prefix}-import-journal", identity=123,
                                capacity=32, table_count=table_count)
                 original_size = (self.root / prefix).stat().st_size
+                with self.assertRaises(NativeCatalogGraphRetryError) as limited:
+                    apply_native_graph_batch_with_growth(
+                        runtime, graph, attempts=attempts("limited", 1), max_catalog_records=0, **options)
+                self.assertEqual((limited.exception.phase, limited.exception.growth_steps), ("prepare", 0))
+                self.assertIn("record count exceeds", str(limited.exception))
+                self.assertFalse((self.root / f"{prefix}-limited-e1").exists())
+                self.assertEqual((self.root / prefix).stat().st_size, original_size)
                 with self.assertRaises(NativeCatalogGraphRetryError) as failure:
                     apply_native_graph_batch_with_growth(runtime, graph, attempts=attempts("failed", 1), **options)
                 self.assertEqual((failure.exception.phase, failure.exception.growth_steps), ("edit", 1))
@@ -330,7 +337,8 @@ class SignedEdgesTests(unittest.TestCase):
                     export_native_catalog_sqlite(runtime, view.cache, 32, unchanged, table_count=table_count)
                     before_preview = (self.root / prefix).read_bytes()
                     preview = preview_native_graph_batch(runtime, graph, view.cache, 32,
-                                                         max_touched_rows=2, table_count=table_count)
+                                                         max_touched_rows=2, max_catalog_records=1,
+                                                         table_count=table_count)
                     self.assertEqual((preview["original_nodes"], preview["final_nodes"]), (0, 1))
                     self.assertEqual((preview["changes"], preview["puts"], preview["deletes"]), (2, 2, 0))
                     self.assertEqual((self.root / prefix).read_bytes(), before_preview)
@@ -345,6 +353,9 @@ class SignedEdgesTests(unittest.TestCase):
                                                    table_count=table_count)
                     with self.assertRaisesRegex(ValueError, "touched-row count"):
                         preview_native_graph_batch(runtime, graph, view.cache, 32, max_touched_rows=1,
+                                                   table_count=table_count)
+                    with self.assertRaisesRegex(ValueError, "record count exceeds"):
+                        preview_native_graph_batch(runtime, graph, view.cache, 32, max_catalog_records=0,
                                                    table_count=table_count)
                     with self.assertRaisesRegex(ValueError, "size limit"):
                         preview_native_graph_batch(runtime, graph, view.cache, 32, max_record_bytes=100,

@@ -602,7 +602,8 @@ key order via library 45 operation 13, then copies each record using operation
 `(table, key, bytes)`. A separate key buffer remains allocated until the
 iterator is exhausted or closed. It checks
 strict key order, record-copy lengths and the final record count. Optionally
-set `max_record_bytes` to reject oversized records before allocation.
+set `max_record_bytes` to reject oversized records before allocation, or
+`max_records` to reject a validated catalog count before copying any records.
 `NativeCatalogError` reports the library, operation and GUBID error code;
 cleanup errors can replace an earlier failure.
 
@@ -1105,7 +1106,14 @@ both keys. The batch rolls back in SQLite if the limit is exceeded. The
 corresponding Python graph APIs accept `max_touched_rows`. The limit does not
 bound row size, parsed input, the SQLite copy or total memory; journal recovery
 can still modify the catalog before the batch runs. `--max-changes` separately
-bounds net physical edits, not touched rows. This is a compatibility bridge, not a
+bounds net physical edits, not touched rows. `--max-catalog-records` bounds the
+original physical record count before copying catalog records into SQLite;
+the Python graph APIs expose `max_catalog_records`. An initial node count can
+reject early, but the complete graph must otherwise be validated to obtain the
+record count. This limit does not bound record sizes, graph validation work,
+SQLite overhead, new rows produced by the batch, parsed input or total memory.
+Recovery can occur before this limit is checked, and non-growth apply can
+already have created a private journal. This is a compatibility bridge, not a
 native graph editor or a performance-qualified compiler backend. Large edits
 may exceed the bounded write set or available free pages. `--table-count 10`
 is required for byte literals.

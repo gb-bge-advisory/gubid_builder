@@ -44,6 +44,9 @@ not approved decisions.
   track touched original rows for the diff, but it still materializes the
   complete catalog and is not a native compiler backend. An optional limit
   counts distinct touched logical rows, not their bytes or staging memory.
+  An optional original-catalog record limit rejects before copying records into
+  SQLite, but does not bound validation work, record bytes, new rows or memory;
+  recovery and private-journal creation may already have occurred.
   `native-graph-preview` reports that staged result; `--stage-native` also
   validates a private native write set. Recovery can still write the catalog,
   and IDs and commit feasibility are not guaranteed.

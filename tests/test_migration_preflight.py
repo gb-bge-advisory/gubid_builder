@@ -115,6 +115,35 @@ class MigrationPreflightTests(unittest.TestCase):
             prepare.assert_not_called()
             recover.assert_not_called()
 
+    def test_native_graph_catalog_limit_rejects_invalid_values_before_recovery(self):
+        document = {"format": "gubid-graph-batch", "version": 1, "operations": []}
+        options = dict(directory_path=str(self.path.parent), database_name="db",
+                       temporary_name="temp", journal_name="journal")
+        growth_options = dict(directory_path=str(self.path.parent), database_name="db",
+                              recovery_journal_name="prior", identity=1, attempts=[], capacity=4)
+        with patch("gubid.native_catalog._prepare_native_graph_batch") as prepare, \
+             patch("gubid.native_catalog.RecoveredNativeCatalog") as recover:
+            for limit in (-1, True, 2**63):
+                with self.subTest(limit=limit):
+                    with self.assertRaises(ValueError):
+                        preview_native_graph_batch(None, document, None, 4, max_catalog_records=limit)
+                    with self.assertRaises(ValueError):
+                        apply_native_graph_batch(None, document, None, None, 1, 4,
+                                                 max_catalog_records=limit, **options)
+                    with self.assertRaises(ValueError):
+                        apply_native_graph_batch_with_growth(None, document, max_catalog_records=limit,
+                                                             **growth_options)
+            prepare.assert_not_called()
+            recover.assert_not_called()
+
+    def test_native_graph_catalog_limit_checks_node_count_before_staging(self):
+        document = {"format": "gubid-graph-batch", "version": 1, "operations": []}
+        with patch("gubid.native_catalog._scan_native_node_count", return_value=(2, set())), \
+             patch("gubid.native_catalog.NativeCatalogWorkspace") as workspace:
+            with self.assertRaisesRegex(ValueError, "record count exceeds"):
+                preview_native_graph_batch(None, document, None, 4, max_catalog_records=1)
+            workspace.assert_not_called()
+
     def test_graph_touch_budget_counts_distinct_rows_and_rolls_back(self):
         with closing(sqlite3.connect(self.path)) as connection:
             _track_native_graph_changes(connection, max_touched_rows=2)
@@ -2000,6 +2029,14 @@ class MigrationPreflightTests(unittest.TestCase):
 
         self.assertEqual(list(scan()), [(table, key, data)
                                         for (table, key), data in sorted(records.items())])
+        self.assertEqual(len(list(scan(max_records=3))), 3)
+        allocated = len(freed)
+        with self.assertRaisesRegex(ValueError, "record count exceeds"):
+            list(scan(max_records=2))
+        self.assertEqual(len(freed), allocated)
+        for invalid in (-1, True, 2**63):
+            with self.assertRaisesRegex(ValueError, "Maximum catalog records"):
+                list(scan(max_records=invalid))
         self.assertFalse(buffers)
         self.assertEqual(list(scan(read_buffer=lambda handle, size: buffers[handle])),
                          [(table, key, data) for (table, key), data in sorted(records.items())])
