@@ -572,6 +572,21 @@ returns `(write_set, record_count)` and transfers responsibility for committing
 or releasing the set to the caller. It still requires a stable, locked cache
 and empty tables, and does not bootstrap, resize, commit or recover a file.
 
+`build_native_catalog_libraries(output_root, name)` in `gubid.native_build`
+builds the bundled native catalog source dependency closure as shared
+libraries, deploys their standard-library dependencies alongside them, and
+returns a library-ID-to-path mapping in dependency order. A C compiler and
+archiver are required. The name must be fresh: source databases, generated C,
+objects, manifests and libraries are retained, and failures can leave partial
+outputs. The build directory and toolchain must be trusted. No concurrent
+builds may use the same name.
+
+The caller must load one mutually consistent set, including the returned
+positioned-file runtime, and ensure the dynamic loader does not reuse
+incompatible libraries already loaded in the process. Use a fresh process for
+isolation. Building is not a guarantee of ABI compatibility with arbitrary
+libraries, crash safety, cross-platform support or backend readiness.
+
 `NativeCatalogRuntime(libraries)` adapts caller-loaded `ctypes.CDLL` objects
 keyed by numeric library ID to the integer-call interface used by both
 functions. Its `write_buffer` method uses the positioned runtime's checked

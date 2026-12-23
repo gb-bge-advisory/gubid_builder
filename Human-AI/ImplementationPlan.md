@@ -266,6 +266,9 @@
   across their physical trees, while holding the caller's locked view.
   `native_outgoing_edges` and `native_incoming_edges` provide ordered,
   optionally bounded graph queries by scanning the native edges.
+  `build_native_catalog_libraries` builds the matching bundled shared-library
+  dependency closure under a fresh name; callers still own safe loading and
+  process isolation.
   Production-ready creation, publication, transactional import and recovery
   remain open.
 - The helper can inspect node intention graphs and resolve explicitly supplied

@@ -95,6 +95,9 @@ not approved decisions.
   it does not bootstrap, commit, grow files, or establish migration readiness.
   `stage_new_native_catalog` creates a private write set and releases it on
   failure; on success the caller owns the returned set.
+  `build_native_catalog_libraries` prepares the bundled shared-library
+  dependency closure under a fresh build name, retaining partial failures;
+  callers must isolate and load a consistent set in a trusted process.
   `NativeCatalogRuntime` adapts caller-loaded shared libraries and supports
   checked bulk buffer reads and writes, create-only locked file and header initialization,
   restricted bootstrap, recovered open and the restricted validated journal
