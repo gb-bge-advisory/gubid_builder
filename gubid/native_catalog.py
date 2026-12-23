@@ -663,7 +663,8 @@ def import_catalog_snapshot(runtime, snapshot, cache, journal, transaction, capa
         return count
 
 
-def verify_native_catalog(call, snapshot, cache, capacity, *, max_record_bytes=None):
+def verify_native_catalog(call, snapshot, cache, capacity, *, max_record_bytes=None,
+                          max_catalog_records=None, max_catalog_bytes=None):
     """Compare a stable recovered native catalog with the same pinned snapshot.
 
     The caller must exclusively lock the recovered database and keep the cache
@@ -673,6 +674,8 @@ def verify_native_catalog(call, snapshot, cache, capacity, *, max_record_bytes=N
     table_count = _snapshot_table_count(snapshot)
     options = {"table_count": table_count} if table_count != 9 else {}
     _limit(max_record_bytes)
+    _catalog_record_limit(max_catalog_records)
+    _catalog_byte_limit(max_catalog_bytes)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
     node_count = snapshot.report["tables"][2]["records"]
@@ -682,7 +685,8 @@ def verify_native_catalog(call, snapshot, cache, capacity, *, max_record_bytes=N
         records = iter_native_catalog(
             call, write_set, work.directory, work.roots, work.root, work.leaf,
             work.overflow, work.ownership, work.bitmap, work.cycle_workspace,
-            max_record_bytes=max_record_bytes, read_buffer=getattr(call, "read_buffer", None), **options,
+            max_record_bytes=max_record_bytes, max_records=max_catalog_records,
+            max_total_record_bytes=max_catalog_bytes, read_buffer=getattr(call, "read_buffer", None), **options,
         )
         with closing(records):
             return snapshot.verify(records)
@@ -1024,7 +1028,8 @@ def migrate_snapshot_to_native(runtime, snapshot, *, directory_path, private_nam
     return count
 
 
-def export_native_catalog_sqlite(call, cache, capacity, path, *, max_record_bytes=None, table_count=9):
+def export_native_catalog_sqlite(call, cache, capacity, path, *, max_record_bytes=None,
+                                 max_catalog_records=None, max_catalog_bytes=None, table_count=9):
     """Export a stable recovered native catalog to a new SQLite file.
 
     The caller must exclusively lock the recovered database and keep its cache
@@ -1037,16 +1042,21 @@ def export_native_catalog_sqlite(call, cache, capacity, path, *, max_record_byte
         raise ValueError("Native catalog requires nine or ten tables")
     options = {"table_count": table_count} if table_count != 9 else {}
     _limit(max_record_bytes)
+    _catalog_record_limit(max_catalog_records)
+    _catalog_byte_limit(max_catalog_bytes)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
     node_count, _ = _scan_native_node_count(call, cache, capacity, set(), **options)
+    if max_catalog_records is not None and node_count > max_catalog_records:
+        raise ValueError("Native catalog record count exceeds limit")
     with NativeCatalogWorkspace(call, cache, node_count, **options) as work, ExitStack() as stack:
         write_set = _invoke(call, 18, 1, cache, capacity)
         stack.callback(_invoke, call, 18, 2, write_set)
         records = iter_native_catalog(
             call, write_set, work.directory, work.roots, work.root, work.leaf,
             work.overflow, work.ownership, work.bitmap, work.cycle_workspace,
-            max_record_bytes=max_record_bytes, read_buffer=getattr(call, "read_buffer", None), **options,
+            max_record_bytes=max_record_bytes, max_records=max_catalog_records,
+            max_total_record_bytes=max_catalog_bytes, read_buffer=getattr(call, "read_buffer", None), **options,
         )
         with closing(records):
             write_catalog_sqlite(records, path, **options)

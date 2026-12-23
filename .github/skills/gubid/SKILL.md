@@ -49,9 +49,10 @@ not approved decisions.
   An optional original-catalog record limit rejects before copying records into
   SQLite, but does not bound validation work, record bytes, new rows or memory;
   recovery and private-journal creation may already have occurred.
-  Graph apply and preview, native compilation, validation and inspection also
-  accept a cumulative original-record payload budget; it does not bound
-  validation, SQLite overhead, new rows or total memory.
+  Graph apply and preview, native compilation, validation, inspection, export
+  and comparison also accept a cumulative native-record payload budget; it
+  does not bound validation, SQLite overhead, new rows or total memory.
+  Comparison's independent SQLite snapshot is not bounded by it.
   The same original-catalog record limit is available for native compilation,
   compiler-subset validation and function/intention inspection.
   `native-graph-preview` reports that staged result; `--stage-native` also

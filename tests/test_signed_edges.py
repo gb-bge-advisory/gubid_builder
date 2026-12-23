@@ -157,6 +157,7 @@ class SignedEdgesTests(unittest.TestCase):
                     else:
                         connection.execute("INSERT INTO bytes_constants VALUES (?, ?)", (1000001, b"\x00\xff"))
                 with CatalogSnapshot(source, table_count=table_count) as snapshot:
+                    total_bytes = sum(len(data) for _, _, data in snapshot.records())
                     import_snapshot_to_new_native(
                         runtime, snapshot, directory_path=str(self.root), database_name=prefix,
                         bootstrap_temporary_name=f"{prefix}-bootstrap-temp",
@@ -167,6 +168,7 @@ class SignedEdgesTests(unittest.TestCase):
                 before = path.read_bytes()
                 command = ["native-compare", str(path), "--sqlite", str(source), "--identity", "123",
                            "--journal", f"{prefix}-import-journal", "--table-count", str(table_count),
+                           "--max-catalog-records", "3", "--max-catalog-bytes", str(total_bytes),
                            "--build-root", str(self.root / "build"), "--build-name", f"{prefix}-runtime"]
                 output, errors = io.StringIO(), io.StringIO()
                 with redirect_stdout(output), redirect_stderr(errors), \
@@ -174,6 +176,12 @@ class SignedEdgesTests(unittest.TestCase):
                     self.assertEqual(main(command), 0, errors.getvalue())
                 self.assertEqual(json.loads(output.getvalue())["records"], 3)
                 self.assertEqual(path.read_bytes(), before)
+                for flag, limit in (("--max-catalog-records", "2"),
+                                    ("--max-catalog-bytes", str(total_bytes - 1))):
+                    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                         patch("gubid.__main__._build_native_runtime", return_value=runtime):
+                        self.assertEqual(main([*command, flag, limit]), 2)
+                    self.assertEqual(path.read_bytes(), before)
                 with sqlite3.connect(source) as connection:
                     connection.execute("UPDATE metadata SET library_id = 123")
                 output, errors = io.StringIO(), io.StringIO()
@@ -1202,7 +1210,14 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertEqual(native_outgoing_edges(runtime, cache, 1, 2, 1, table_count=10), [])
             self.assertEqual(native_incoming_edges(runtime, cache, 1, 2, 2, table_count=10), [])
             managed_export = self.root / "byte-managed-export.sqlite"
-            export_native_catalog_sqlite(runtime, cache, 1, managed_export, table_count=10)
+            total_bytes = sum(len(data) for _, _, data in expected)
+            rejected_export = self.root / "byte-rejected-export.sqlite"
+            with self.assertRaisesRegex(ValueError, "total record size exceeds"):
+                export_native_catalog_sqlite(runtime, cache, 1, rejected_export, table_count=10,
+                                             max_catalog_bytes=total_bytes - 1)
+            self.assertFalse(rejected_export.exists())
+            export_native_catalog_sqlite(runtime, cache, 1, managed_export, table_count=10,
+                                         max_catalog_records=len(expected), max_catalog_bytes=total_bytes)
             self.assertEqual(export_json(managed_export), export_json(sqlite_path))
             for node_id in (1, 2):
                 self.assertEqual(inspect_native_node(runtime, cache, 1, node_id, max_edges=0, table_count=10),

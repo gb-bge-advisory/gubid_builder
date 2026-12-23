@@ -1973,9 +1973,11 @@ class MigrationPreflightTests(unittest.TestCase):
                 state["closed"] = True
 
         with CatalogSnapshot(self.path) as snapshot:
-            with patch("gubid.native_catalog.iter_native_catalog", side_effect=scan):
+            with patch("gubid.native_catalog.iter_native_catalog", side_effect=scan) as iterator:
                 with self.assertRaisesRegex(ValueError, "differs"):
-                    verify_native_catalog(call, snapshot, 1, 16)
+                    verify_native_catalog(call, snapshot, 1, 16, max_catalog_records=4, max_catalog_bytes=100)
+                self.assertEqual(iterator.call_args.kwargs["max_records"], 4)
+                self.assertEqual(iterator.call_args.kwargs["max_total_record_bytes"], 100)
         self.assertTrue(state["released"])
         self.assertTrue(state["closed"])
         self.assertFalse(state["buffers"])
@@ -2021,10 +2023,15 @@ class MigrationPreflightTests(unittest.TestCase):
                 state["closed"] = True
 
         destination = self.path.parent / "export.sqlite"
-        with patch("gubid.native_catalog.iter_native_catalog", side_effect=scan):
-            export_native_catalog_sqlite(call, 1, 16, destination)
+        with patch("gubid.native_catalog.iter_native_catalog", side_effect=scan) as iterator:
+            export_native_catalog_sqlite(call, 1, 16, destination, max_catalog_records=3, max_catalog_bytes=100)
             self.assertEqual(export_json(destination), export_json(self.path))
             self.assertEqual(state["counts"], 1)
+            self.assertEqual(iterator.call_args.kwargs["max_records"], 3)
+            self.assertEqual(iterator.call_args.kwargs["max_total_record_bytes"], 100)
+            with self.assertRaisesRegex(ValueError, "record count exceeds"):
+                export_native_catalog_sqlite(call, 1, 16, self.path.parent / "too-few.sqlite",
+                                             max_catalog_records=1)
             self.assertIn(34, state["sizes"])
             with self.assertRaises(FileExistsError):
                 export_native_catalog_sqlite(call, 1, 16, destination)

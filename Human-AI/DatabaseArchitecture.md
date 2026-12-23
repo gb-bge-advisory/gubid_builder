@@ -943,8 +943,9 @@ and selected graph/storage invariants, not complete semantics, durability or
 safety of subsequent mutations.
 
 `export_native_catalog_sqlite(call, cache, capacity, path)` counts native
-nodes with one shared-view validation, then allocates a correctly sized cycle workspace, validates and scans
-the nine-table view, and passes the records to `write_catalog_sqlite`. It
+nodes with one shared-view validation, then allocates a correctly sized cycle
+workspace, validates and scans the nine-table view, and passes the records to
+`write_catalog_sqlite`. It
 publishes a new SQLite file without replacing an existing path and does not
 need a source SQLite snapshot. The caller must exclusively lock the recovered
 native database and keep it unchanged throughout both passes. The destination
@@ -954,6 +955,13 @@ publication do not create a destination; a cleanup error or interruption after
 publication can leave the destination present, so inspect it before retrying.
 This does not prove complete language semantics or crash durability, and does
 not authorize replacing the compiler's SQLite backend.
+
+Both export and comparison support `--max-catalog-records` and
+`--max-catalog-bytes` (Python `max_catalog_records` and `max_catalog_bytes`)
+for the scanned native view. The byte limit counts physical record payloads,
+not total memory, validation work or SQLite overhead. Comparison also
+preflights the independent SQLite snapshot, which these limits do not bound.
+Recovery can modify the native catalog before either limit is enforced.
 
 `apply_native_catalog_edits(runtime, edits, cache, journal, transaction,
 capacity, node_count, ...)` applies ordered physical-table `put` and `delete`

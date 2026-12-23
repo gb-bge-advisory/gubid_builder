@@ -34,7 +34,8 @@ class NativeBuildTests(unittest.TestCase):
             sqlite_path = str(Path(directory) / "source.sqlite")
             options = ["--sqlite", sqlite_path, "--identity", "1", "--journal", "journal",
                        "--table-count", "10", "--capacity", "4", "--cache-capacity", "2",
-                       "--max-record-bytes", "128", "--build-root", directory, "--build-name", "native-test"]
+                       "--max-record-bytes", "128", "--max-catalog-records", "5", "--max-catalog-bytes", "1000",
+                       "--build-root", directory, "--build-name", "native-test"]
             snapshot = object()
             output, errors = io.StringIO(), io.StringIO()
             with redirect_stdout(output), redirect_stderr(errors), \
@@ -51,12 +52,40 @@ class NativeBuildTests(unittest.TestCase):
             })
             pin.assert_called_once_with(sqlite_path, table_count=10)
             self.assertEqual(recover.call_args.kwargs["journal_name"], "journal")
-            compare.assert_called_once_with(1, snapshot, 2, 4, max_record_bytes=128)
+            compare.assert_called_once_with(1, snapshot, 2, 4, max_record_bytes=128,
+                                            max_catalog_records=5, max_catalog_bytes=1000)
             self.assertEqual(errors.getvalue(), "")
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
                  patch("gubid.__main__._build_native_runtime") as build:
                 self.assertEqual(main(["native-compare", path, *options, "--capacity", "0"]), 2)
             build.assert_not_called()
+            for flag in ("--max-catalog-records", "--max-catalog-bytes"):
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                     patch("gubid.__main__._build_native_runtime") as build:
+                    self.assertEqual(main(["native-compare", path, *options, flag, "-1"]), 2)
+                build.assert_not_called()
+
+    def test_native_export_cli_forwards_catalog_limits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "catalog")
+            output_path = str(Path(directory) / "output.sqlite")
+            options = ["--output", output_path, "--identity", "1", "--journal", "journal",
+                       "--max-catalog-records", "5", "--max-catalog-bytes", "1000",
+                       "--build-root", directory, "--build-name", "native-test"]
+            with redirect_stdout(io.StringIO()), \
+                 patch("gubid.__main__._build_native_runtime", return_value=1), \
+                 patch("gubid.native_catalog._require_posix_publication"), \
+                 patch("gubid.native_catalog.RecoveredNativeCatalog",
+                       return_value=nullcontext(SimpleNamespace(cache=2))), \
+                 patch("gubid.native_catalog.export_native_catalog_sqlite") as export:
+                self.assertEqual(main(["native-export", path, *options]), 0)
+            export.assert_called_once_with(1, 2, 16, output_path, max_record_bytes=None,
+                                           max_catalog_records=5, max_catalog_bytes=1000, table_count=9)
+            for flag in ("--max-catalog-records", "--max-catalog-bytes"):
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                     patch("gubid.__main__._build_native_runtime") as build:
+                    self.assertEqual(main(["native-export", path, *options, flag, "-1"]), 2)
+                build.assert_not_called()
 
     def test_native_trim_uses_locked_capacity_and_skips_empty_tail(self):
         with tempfile.TemporaryDirectory() as directory:

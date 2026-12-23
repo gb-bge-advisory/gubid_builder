@@ -16,7 +16,8 @@
   scans fall back to individual lookups for record-size limits below 56 bytes.
   The low-level full-catalog iterator can limit cumulative physical payload
   bytes, but does not bound validation or total memory. Graph apply and preview,
-  native compilation, validation and inspection expose this original-payload budget.
+  native compilation, validation, inspection, export and comparison expose this
+  original-payload budget; comparison's SQLite snapshot is not bounded by it.
 - Source library 32 and matching Python codecs encode, validate and copy
   provisional byte-constant records. Library 55 stores them in an independent
   experimental tree, and library 35 checks its node references and kinds.

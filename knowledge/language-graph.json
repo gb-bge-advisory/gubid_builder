@@ -82,7 +82,7 @@
     {"id": "native-catalog-staging", "label": "Native graph staging with record count and original payload budgets", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-catalog-import", "label": "Pinned snapshot import into a caller-locked empty native catalog", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-catalog-verification", "label": "Recovered native catalog compared with its pinned SQLite snapshot", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
-    {"id": "native-catalog-export", "label": "Validated native SQLite export using shared-tree node counting", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
+    {"id": "native-catalog-export", "label": "Validated native SQLite export with shared-tree counting and payload limits", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-header-create", "label": "Create-only locked native header initialization", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-locked-file-create", "label": "Create-only exclusively locked file", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-buffer-read", "label": "Checked bulk native-buffer copy for catalog scanning", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},

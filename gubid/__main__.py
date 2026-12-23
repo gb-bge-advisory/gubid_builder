@@ -261,6 +261,9 @@ def main(argv=None):
             if name in ("native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph"):
                 command.add_argument("--max-catalog-records", type=int, help="Maximum original catalog records")
                 command.add_argument("--max-catalog-bytes", type=int, help="Maximum original record payload bytes")
+            if name in ("native-export", "native-compare"):
+                command.add_argument("--max-catalog-records", type=int, help="Maximum native catalog records")
+                command.add_argument("--max-catalog-bytes", type=int, help="Maximum native record payload bytes")
             command.add_argument("--build-root", required=True, help="Trusted build output directory")
             command.add_argument("--build-name", required=True, help="Fresh native library build name")
             command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
@@ -840,13 +843,16 @@ def main(argv=None):
             return 0
         if args.command == "native-compare":
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
-                                         _limit, _require_posix_publication, verify_native_catalog)
+                                         _catalog_byte_limit, _catalog_record_limit, _limit,
+                                         _require_posix_publication, verify_native_catalog)
 
             path = os.path.abspath(args.path)
             directory, name = os.path.split(path)
             _catalog_names(directory, (name, args.journal))
             _cache_arguments(1, args.cache_capacity, args.identity)
             _limit(args.max_record_bytes)
+            _catalog_record_limit(args.max_catalog_records)
+            _catalog_byte_limit(args.max_catalog_bytes)
             if not 1 <= args.capacity < 2**63:
                 raise ValueError("Write-set capacity must be a positive int64")
             _require_posix_publication()
@@ -856,14 +862,16 @@ def main(argv=None):
                                             directory_path=directory, database_name=name,
                                             journal_name=args.journal) as recovered:
                     count = verify_native_catalog(runtime, snapshot, recovered.cache, args.capacity,
-                                                  max_record_bytes=args.max_record_bytes)
+                                                  max_record_bytes=args.max_record_bytes,
+                                                  max_catalog_records=args.max_catalog_records,
+                                                  max_catalog_bytes=args.max_catalog_bytes)
             print(json.dumps({"format": "gubid-native-comparison-result", "version": 1,
                               "source": path, "sqlite": args.sqlite, "records": count},
                              indent=2, ensure_ascii=False))
             return 0
         if args.command == "native-export":
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
-                                         _limit, _require_posix_publication,
+                                         _catalog_byte_limit, _catalog_record_limit, _limit, _require_posix_publication,
                                          export_native_catalog_sqlite)
 
             path = os.path.abspath(args.path)
@@ -871,6 +879,8 @@ def main(argv=None):
             _catalog_names(directory, (name, args.journal))
             _cache_arguments(1, args.cache_capacity, args.identity)
             _limit(args.max_record_bytes)
+            _catalog_record_limit(args.max_catalog_records)
+            _catalog_byte_limit(args.max_catalog_bytes)
             if not 1 <= args.capacity < 2**63:
                 raise ValueError("Write-set capacity must be a positive int64")
             _require_posix_publication()
@@ -881,7 +891,9 @@ def main(argv=None):
                                         directory_path=directory, database_name=name,
                                         journal_name=args.journal) as recovered:
                 export_native_catalog_sqlite(runtime, recovered.cache, args.capacity, args.output,
-                                             max_record_bytes=args.max_record_bytes, table_count=args.table_count)
+                                             max_record_bytes=args.max_record_bytes,
+                                             max_catalog_records=args.max_catalog_records,
+                                             max_catalog_bytes=args.max_catalog_bytes, table_count=args.table_count)
             print(json.dumps({"format": "gubid-native-export-result", "version": 1,
                               "source": path, "destination": args.output}, indent=2, ensure_ascii=False))
             return 0
