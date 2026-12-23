@@ -2,8 +2,9 @@
 
 from gubid.spec import NodeKind as K
 from scripts.generate_node_store import MAX_INLINE
-from scripts.generate_page_io import Graph, print_document
+from scripts.generate_page_io import Graph, PAGE_SIZE, print_document
 from scripts.generate_signed_edges import MIN_ID
+from scripts.generate_value_envelope import HEADER as VALUE_HEADER
 
 
 def build():
@@ -11,7 +12,8 @@ def build():
     imports = {}
     for library, operations in (
         (18, ((9, 1),)), (27, ((7, 1), (8, 1), (13, 1))), (32, ((2, 1), (4, 1))),
-        (36, ((2, 1),)), (39, ((2, 1), (6, 1))), (50, ((2, 20),)), (54, ((1, 18),)),
+        (36, ((2, 1),)), (39, ((2, 1), (6, 1))), (50, ((2, 20),)),
+        (54, ((1, 18), (3, 18), (4, 14), (5, 10))),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -63,9 +65,23 @@ def build():
             self.edge(g.branch(condition, yes.block, no.block))
             return yes, no
 
+    def isolate(s, args, state, first_work):
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in (1, 2, first_work - 1)),
+                   *(a(args, i) for i in range(first_work, first_work + 12)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state, "bounds_exception")
+        for index in (1, first_work, first_work + 1, first_work + 2, first_work + 4, first_work + 5,
+                      first_work + 6, first_work + 8, first_work + 9):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, first_work + 10)), c(16)), state, "bounds_exception")
+        s.require(eq(g.native_call(6, 11, a(args, first_work + 11)), c(2 * PAGE_SIZE)), state, "bounds_exception")
+
     def put(block, args):
         s = Steps(block)
         state = s.declare(c(0), "Check the table, key and record before staging.")
+        isolate(s, args, state, 6)
         s.require(op("less", c(0), a(args, 3)), state, "numeric_range_exception")
         s.require(op("less", a(args, 3), c(8)), state, "numeric_range_exception")
         s.require(op("less", c(0), a(args, 4)), state, "numeric_range_exception")
@@ -78,19 +94,25 @@ def build():
             if table == 3:
                 matched.require(eq(call(27, 8, a(args, 5)), a(args, 4)), state, "binary_format_exception")
         length = s.declare(g.native_call(6, 11, a(args, 5)), "Measure the checked record.")
+        is_large, is_inline = s.branch(op("less", c(MAX_INLINE), v(length)))
+        is_large.require(eq(g.native_call(6, 11, a(args, 13)), c(VALUE_HEADER)), state, "bounds_exception")
+        is_inline.require(eq(g.native_call(6, 11, a(args, 13)), op("add", c(VALUE_HEADER), v(length))),
+                          state, "bounds_exception")
+        existing = s.declare(call(54, 5, *(a(args, i) for i in (0, 1, 2, 3, 4, 6, 7, 8, 9, 14))),
+                             "Check whether the existing value uses overflow pages.")
         result = s.declare(c(0), "Return the inline or overflow allocation result.")
         large, inline = s.branch(op("less", c(MAX_INLINE), v(length)))
-        cache = large.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
-        for index in (10, 11):
-            for other in (a(args, 0), v(cache), *(a(args, i) for i in (1, 2, 5, 6, 7, 8, 9, *range(12, 18)))):
-                large.require(eq(eq(a(args, index), other), c(0)), state, "bounds_exception")
-        large.require(eq(eq(a(args, 10), a(args, 11)), c(0)), state, "bounds_exception")
-        large.edge(g.assign(result, call(54, 1, *(a(args, i) for i in range(6)), c(0), v(length),
-                                         *(a(args, i) for i in (6, 7, 8, 9, 12, 13, 14, 15, 16, 17)))))
+        replace_large, insert_large = large.branch(eq(v(existing), c(1)))
+        for branch, operation in ((replace_large, 3), (insert_large, 1)):
+            branch.edge(g.assign(result, call(54, operation, *(a(args, i) for i in range(6)), c(0), v(length),
+                                               *(a(args, i) for i in (6, 7, 8, 9, 12, 13, 14, 15, 16, 17)))))
         full, _ = large.branch(eq(v(result), c(0)))
         full.edge(g.assign(result, c(-1)))
-        inline.edge(g.assign(result, call(50, 2, *(a(args, i) for i in range(6)), c(0), v(length),
-                                          *(a(args, i) for i in range(6, 18)))))
+        replace_inline, insert_inline = inline.branch(eq(v(existing), c(1)))
+        replace_inline.edge(call(54, 4, *(a(args, i) for i in range(6)), c(0), v(length),
+                                 *(a(args, i) for i in (6, 7, 8, 9, 12, 14))))
+        insert_inline.edge(g.assign(result, call(50, 2, *(a(args, i) for i in range(6)), c(0), v(length),
+                                                 *(a(args, i) for i in range(6, 18)))))
         return v(result), s.position
 
     g.function(1, ("int64",) * 18, "int64", "Stage a checked code-table put with automatic splitting.", put)
@@ -98,6 +120,7 @@ def build():
     def put_edge(block, args):
         s = Steps(block)
         state = s.declare(c(0), "Check the edge and map its signed ID.")
+        isolate(s, args, state, 5)
         s.edge(call(27, 7, a(args, 4)))
         s.require(eq(call(27, 8, a(args, 4)), a(args, 3)), state, "binary_format_exception")
         table = s.declare(c(3), "Use table 3 for positive edges.")
@@ -112,8 +135,19 @@ def build():
         negative.edge(g.assign(table, c(8)))
         negative.edge(g.assign(key, op("subtract", c(0), a(args, 3))))
         length = s.declare(g.native_call(6, 11, a(args, 4)), "Measure the checked record.")
-        return call(50, 2, *(a(args, i) for i in range(3)), v(table), v(key), a(args, 4), c(0), v(length),
-                    *(a(args, i) for i in range(5, 17))), s.position
+        s.require(eq(g.native_call(6, 11, a(args, 12)), op("add", c(VALUE_HEADER), v(length))),
+                  state, "bounds_exception")
+        existing = s.declare(call(54, 5, *(a(args, i) for i in range(3)), v(table), v(key),
+                                  *(a(args, i) for i in (5, 6, 7, 8, 13))),
+                             "Check whether the existing value uses overflow pages.")
+        result = s.declare(c(0), "Return the inline insertion result.")
+        replace_inline, insert_inline = s.branch(eq(v(existing), c(1)))
+        replace_inline.edge(call(54, 4, *(a(args, i) for i in range(3)), v(table), v(key), a(args, 4),
+                                 c(0), v(length), *(a(args, i) for i in (5, 6, 7, 8, 11, 13))))
+        insert_inline.edge(g.assign(result, call(50, 2, *(a(args, i) for i in range(3)), v(table), v(key),
+                                                 a(args, 4), c(0), v(length),
+                                                 *(a(args, i) for i in range(5, 17)))))
+        return v(result), s.position
 
     g.function(2, ("int64",) * 17, "int64", "Stage any signed-ID edge with automatic splitting.", put_edge)
     document = g.document()

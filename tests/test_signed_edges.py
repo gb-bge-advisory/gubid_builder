@@ -385,6 +385,30 @@ class SignedEdgesTests(unittest.TestCase):
                                        root, leaf, overflow, ownership, left, right, scratch,
                                        overflow_envelope, work, page, indexes, images), (0, -1))
             self.assertEqual(self.contents(write_set, len(before)), before)
+            replacement_text, replacement_node = self.buffer(5000), self.buffer(NODE_HEADER + 5000)
+            self.write(replacement_text, b"y" * 5000)
+            self.assertEqual(self.call(27, 14, 1, 1, replacement_text, 0, 5000, replacement_node), (0, 0))
+            self.assertEqual(self.call(51, 1, write_set, directory, roots, 2, 6, replacement_node,
+                                       root, leaf, overflow, ownership, left, right, scratch,
+                                       overflow_envelope, work, page, indexes, images), (0, 23))
+            too_large_text, too_large_node = self.buffer(15000), self.buffer(NODE_HEADER + 15000)
+            self.write(too_large_text, b"x" * 15000)
+            self.assertEqual(self.call(27, 14, 1, 1, too_large_text, 0, 15000, too_large_node), (0, 0))
+            before = self.contents(write_set, self.call(6, 11, write_set)[1])
+            self.assertEqual(self.call(51, 1, write_set, directory, roots, 2, 6, too_large_node,
+                                       root, leaf, overflow, ownership, left, right, scratch,
+                                       overflow_envelope, work, page, indexes, images), (0, -1))
+            self.assertEqual(self.contents(write_set, len(before)), before)
+            short_text, short_node, short_envelope = (
+                self.buffer(1), self.buffer(NODE_HEADER + 1), self.buffer(VALUE_HEADER + NODE_HEADER + 1))
+            self.write(short_text, b"s")
+            self.assertEqual(self.call(27, 14, 1, 1, short_text, 0, 1, short_node), (0, 0))
+            self.assertEqual(self.call(51, 1, write_set, directory, roots, 2, 6, short_node,
+                                       root, leaf, overflow, ownership, left, right, scratch,
+                                       short_envelope, work, page, indexes, images), (0, 0))
+            self.assertEqual(self.call(51, 1, write_set, directory, roots, 2, 6, large_node,
+                                       root, leaf, overflow, ownership, left, right, scratch,
+                                       overflow_envelope, work, page, indexes, images), (0, 23))
             graph_workspace = self.buffer(6 * 17)
             self.assertEqual(self.call(49, 1, write_set, directory, roots, root, leaf, overflow,
                                        ownership, work, graph_workspace), (0, 12))

@@ -402,8 +402,10 @@ Both operations return 0 for an in-place put, the new leaf page ID for a
 split, the first overflow page ID for a larger record, or -1 without changing
 the write set when free pages run out. Larger records need enough space for
 an overflow reference in the existing leaf; overflow insertion does not
-split it. Both paths reject replacing existing overflow values. Locking
-and buffer isolation follow libraries 50 and 54. Individual puts do not
+split it. Existing overflow values are atomically replaced using reclaimed
+pages, or reclaimed and replaced inline. Replacing an overflow value inline
+also requires the new inline record to fit its existing leaf. Locking and
+buffer isolation follow libraries 50 and 54. Individual puts do not
 check graph-wide references or cycles; validate and commit a nine-table graph
 with library 49. Linux tests exercise typed node splitting, multi-page node
 records, exhaustion, signed edge placement, validation and reopen. Windows
@@ -478,6 +480,8 @@ when there are too few pages. Operation 4 replaces an existing overflow value
 inline and returns the reclaimed page count; it takes `(write set,
 directory, roots, table ID, key, source, source offset, length, root, leaf,
 overflow, ownership, scratch, bitmap work)`.
+Operation 5 takes operation 2's arguments and returns 1 for an overflow
+value, or 0 for an inline or absent value.
 
 All four leave the original write set unchanged on errors and on allocation
 failure, though work buffers may change. Replacement uses a private write
@@ -488,8 +492,7 @@ Linux tests cover multi-page values, failed allocation and replacement,
 cross-tree ownership, delete and reuse, and journaled reopen. Windows has
 only cross-compilation. These operations do not split a full leaf, grow the
 file, validate typed records or enforce graph semantics. Library 51 uses
-operation 1 for large checked records but does not yet invoke the replacement
-operations. Typed replacement and migration remain open.
+them for checked insertion and replacement. Migration remains open.
 
 ## Experimental binding record codecs
 

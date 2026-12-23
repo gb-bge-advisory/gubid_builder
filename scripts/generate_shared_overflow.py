@@ -257,6 +257,31 @@ def build():
                lambda block, args: replace(block, args, False))
     g.function(4, ("int64",) * 14, "int64", "Replace a shared overflow value inline and reclaim pages.",
                lambda block, args: replace(block, args, True))
+
+    def is_overflow(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Locate the checked value envelope.")
+        s.edge(call(45, 1, a(args, 0), a(args, 1), a(args, 2), *(a(args, i) for i in range(5, 10))))
+        root_id = s.declare(call(44, 4, a(args, 1), a(args, 3)), "Find the selected table root.")
+        s.require(op("less", c(0), v(root_id)), state, "bounds_exception")
+        s.edge(call(18, 4, a(args, 0), v(root_id), a(args, 5)))
+        child = s.declare(call(14, 3, a(args, 5), a(args, 4)), "Find the target leaf.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 6)))
+        found = s.declare(call(13, 2, a(args, 6), a(args, 4)), "Find the key.")
+        result = s.declare(c(0), "Return zero when absent or inline.")
+        present, _ = s.branch(le(c(0), v(found)))
+        length = present.declare(call(13, 3, a(args, 6), a(args, 4)), "Measure the envelope.")
+        envelope = present.declare(g.native_call(6, 10, v(length)), "Allocate the envelope.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(call(13, 4, a(args, 6), a(args, 4), v(envelope), c(0)))
+        body.edge(g.assign(result, call(23, 3, v(envelope))))
+        cleanup.edge(g.native_call(6, 17, v(envelope)))
+        present.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (body.block, cleanup.block)))
+        return v(result), s.position
+
+    g.function(5, ("int64",) * 10, "int64", "Check whether a shared value uses overflow pages.", is_overflow)
     document = g.document()
     document["metadata"][0]["library_id"] = 54
     return document

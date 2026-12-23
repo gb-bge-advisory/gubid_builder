@@ -274,7 +274,7 @@ journals bounded shared-tree growth with free
 appended pages; library 53 validates the signed-edge graph before growth.
 Neither retries inserts. Routing-page splits and overflow mutations remain
 open except for library 54's shared overflow insertion, reclamation and
-replacement; typed replacement remains open.
+replacement, which library 51 uses for checked records.
 Library 31 validates edge endpoints against a separately locked node store;
 its second operation also rejects containment cycles using a caller workspace.
 It does not provide a shared transaction or semantic validation.
