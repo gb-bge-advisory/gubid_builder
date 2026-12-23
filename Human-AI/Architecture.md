@@ -157,7 +157,7 @@ fields are `intention`, `activated` and `value` for a typed constant.
 2 reference), and signed int64 `position`; source 0 denotes the virtual root.
 Node references may use numeric IDs or aliases, even before their creating
 operation. Aliases are temporary batch references, not program identifiers.
-Nodes from `node`, `call`, `if`, `while`, `cleanup`, `local`, `local_ref`,
+Nodes from `node`, `function`, `call`, `if`, `while`, `cleanup`, `local`, `local_ref`,
 `argument_ref` and `assign` are created before other operations, which then
 execute in order.
 The response contains the allocated node and edge IDs.
@@ -177,6 +177,23 @@ unknown sources, int64 overflow and collisions with unshifted edges are
 rejected; the entire batch rolls back. The response's `shifts` array reports
 each source and number shifted.
 This helper does not establish a general execution rule for tied positions.
+
+The `function` operation builds a function definition with a typed prototype,
+body, return ghost and typed return-ghost argument:
+
+```json
+{"op":"function", "as":"identity", "body_as":"identity_body",
+ "return_as":"identity_return", "return_argument_as":"identity_result",
+ "result_type":1, "arguments":[{"as":"input", "type":1}]}
+```
+
+These aliases expose the function, body, return ghost, return-ghost argument
+and each ordered argument definition. Types must reference existing or
+batch-created built-in type nodes. The builder creates exactly one return
+definition; it does not add a return call, entry point or export. Use
+`argument_ref` and `call` to populate the body and invoke the return ghost.
+Semantic validation checks supported types, signatures, control flow and
+scope; the whole batch rolls back if any check fails.
 
 The higher-level `call` operation constructs a call, its argument list and
 argument nodes, in the supplied order. For example:

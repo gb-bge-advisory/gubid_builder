@@ -41,7 +41,8 @@ not approved decisions.
   The helper can atomically shift outgoing edge positions in either direction
   to make or close gaps; it rejects existing ties and new collisions rather
   than defining tie semantics.
-  `graph-apply` also builds statement-form `if`, `while` and `cleanup` calls;
+  `graph-apply` builds single-result typed functions with argument definitions,
+  body and return ghost, as well as statement-form `if`, `while` and `cleanup` calls;
   loop builders expose fresh break/continue ghost aliases. Built-in nodes must
   already exist, and semantic checking is needed for types and control scope.
 - Constants are to be stored in type-specific tables keyed by raw node ID.

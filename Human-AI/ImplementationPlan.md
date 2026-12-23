@@ -252,15 +252,16 @@
   remain open.
   `export_native_catalog_sqlite` scans a stable native view into a new SQLite
   file without requiring the original snapshot or replacing an existing path.
-  Complete native file creation, safe publication and transactional import
-  orchestration remain open.
+  Production-ready creation, publication, transactional import and recovery
+  remain open.
 - The helper can inspect node intention graphs and resolve explicitly supplied
   library metadata; GUBID-built libraries embed reachable public-function
   graphs. See `Intentions.md` for disclosure, native-library and dependency limits.
 - `function-inspect` summarizes reachable local call graphs, potential
   recursive groups and ordered argument bindings, and `graph-apply`
   applies structurally checked edits atomically, including call, initialized
-  local, variable-reference, argument-reference, assignment, if, while and cleanup builders,
+  local, typed function, variable-reference, argument-reference, assignment,
+  if, while and cleanup builders,
   optional call-statement attachment, bidirectional edge shifts and activation
   flag updates, optionally checking the executable compiler subset. See `Architecture.md`;
   additional higher-level builders and complete semantic validation remain future work.

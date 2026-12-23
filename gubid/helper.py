@@ -59,7 +59,7 @@ def apply_batch(path, document):
             maximum = connection.execute("SELECT COALESCE(MAX(id), 0) FROM raw_nodes").fetchone()[0]
             next_id = max(maximum, RESERVED_NODE_ID_MAX) + 1
             aliases, created = {}, []
-            calls, locals_, controls = {}, {}, {}
+            calls, locals_, controls, functions = {}, {}, {}, {}
 
             def allocate():
                 nonlocal next_id
@@ -70,6 +70,45 @@ def apply_batch(path, document):
                 return node_id
 
             for operation in operations:
+                if operation["op"] == "function":
+                    _fields(operation, ("op", "as", "body_as", "return_as", "return_argument_as",
+                                        "result_type", "arguments"), ("intention",))
+                    arguments = operation["arguments"]
+                    if not isinstance(arguments, list):
+                        raise ValueError("Function arguments must be a list")
+                    for argument in arguments:
+                        _fields(argument, ("as", "type"))
+                    names = [operation["as"], operation["body_as"], operation["return_as"],
+                             operation["return_argument_as"], *(item["as"] for item in arguments)]
+                    if (any(not isinstance(alias, str) or not alias or alias in aliases for alias in names)
+                            or len(set(names)) != len(names)):
+                        raise ValueError("Node aliases must be unique nonempty strings")
+                    intention = operation.get("intention", "")
+                    if not isinstance(intention, str):
+                        raise ValueError("Invalid node intention")
+                    function, prototype, returns, argument_list, body, ghost, ghost_prototype, \
+                        ghost_returns, ghost_arguments, return_definition, ghost_argument = (
+                            allocate() for _ in range(11))
+                    definitions = [allocate() for _ in arguments]
+                    nodes = [
+                        (function, K.FUNCTION_DEFINITION, intention),
+                        (prototype, K.FUNCTION_PROTOTYPE, ""), (returns, K.RETURN_DEFINITIONS_LIST, ""),
+                        (argument_list, K.ARGUMENT_DEFINITIONS_LIST, ""), (body, K.BLOCK, ""),
+                        (ghost, K.GHOST_FUNCTION, ""), (ghost_prototype, K.FUNCTION_PROTOTYPE, ""),
+                        (ghost_returns, K.RETURN_DEFINITIONS_LIST, ""),
+                        (ghost_arguments, K.ARGUMENT_DEFINITIONS_LIST, ""),
+                        (return_definition, K.RETURN_DEFINITION, ""),
+                        (ghost_argument, K.ARGUMENT_DEFINITION, ""),
+                        *((node, K.ARGUMENT_DEFINITION, "") for node in definitions),
+                    ]
+                    connection.executemany("INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)", nodes)
+                    for alias, node in zip(names, (function, body, ghost, ghost_argument, *definitions)):
+                        aliases[alias] = node
+                    created.extend(node[0] for node in nodes)
+                    functions[function] = (prototype, returns, argument_list, body, ghost, ghost_prototype,
+                                           ghost_returns, ghost_arguments, return_definition,
+                                           ghost_argument, definitions)
+                    continue
                 if operation["op"] in ("if", "while", "cleanup"):
                     name = operation["op"]
                     required = {
@@ -234,7 +273,29 @@ def apply_batch(path, document):
                 name = operation["op"]
                 if name == "node":
                     continue
-                if name in ("if", "while", "cleanup"):
+                if name == "function":
+                    function = aliases[operation["as"]]
+                    (prototype, returns, argument_list, body, ghost, ghost_prototype,
+                     ghost_returns, ghost_arguments, return_definition, ghost_argument,
+                     definitions) = functions[function]
+                    result_type = typed_reference(operation["result_type"], K.BUILTIN_TYPE, "a built-in type")
+                    add_edge(function, prototype, CONTAINMENT, 0)
+                    add_edge(function, body, CONTAINMENT, 1)
+                    add_edge(function, ghost, CONTAINMENT, 2)
+                    add_edge(prototype, returns, CONTAINMENT, 0)
+                    add_edge(prototype, argument_list, CONTAINMENT, 1)
+                    add_edge(returns, return_definition, CONTAINMENT, 0)
+                    add_edge(return_definition, result_type, REFERENCE, 0)
+                    for index, (node, argument) in enumerate(zip(definitions, operation["arguments"])):
+                        type_node = typed_reference(argument["type"], K.BUILTIN_TYPE, "a built-in type")
+                        add_edge(argument_list, node, CONTAINMENT, index)
+                        add_edge(node, type_node, REFERENCE, 0)
+                    add_edge(ghost, ghost_prototype, CONTAINMENT, 0)
+                    add_edge(ghost_prototype, ghost_returns, CONTAINMENT, 0)
+                    add_edge(ghost_prototype, ghost_arguments, CONTAINMENT, 1)
+                    add_edge(ghost_arguments, ghost_argument, CONTAINMENT, 0)
+                    add_edge(ghost_argument, result_type, REFERENCE, 0)
+                elif name in ("if", "while", "cleanup"):
                     call = aliases[operation["as"]]
                     argument_list, argument_nodes, ghosts = controls[call]
                     position = operation["position"]

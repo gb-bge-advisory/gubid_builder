@@ -181,6 +181,44 @@ class HelperTests(unittest.TestCase):
                                         check=True).stdout, "100\n")
 
     @unittest.skipUnless(CC, "C compiler required")
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_function_builder_creates_callable_typed_functions(self):
+        operations = [
+            {"op": "function", "as": "main", "body_as": "main_body", "return_as": "main_return",
+             "return_argument_as": "main_result", "result_type": BUILTINS["int64_type"],
+             "arguments": [], "intention": "Return the input through a local function."},
+            {"op": "function", "as": "identity", "body_as": "identity_body",
+             "return_as": "identity_return", "return_argument_as": "identity_result",
+             "result_type": BUILTINS["int64_type"],
+             "arguments": [{"as": "identity_input", "type": BUILTINS["int64_type"]}]},
+            {"op": "argument_ref", "as": "input_value", "definition": "identity_input"},
+            {"op": "call", "as": "identity_done", "function": "identity_return",
+             "arguments": [{"definition": "identity_result", "value": "input_value"}],
+             "block": "identity_body", "position": 0},
+            {"op": "call", "as": "identity_call", "function": "identity",
+             "arguments": [{"definition": "identity_input", "value": "number"}]},
+            {"op": "call", "as": "main_done", "function": "main_return",
+             "arguments": [{"definition": "main_result", "value": "identity_call"}],
+             "block": "main_body", "position": 0},
+            {"op": "node", "as": "number", "kind": int(K.INTEGER_CONSTANT), "value": 42},
+            {"op": "entry", "node": "main"},
+        ]
+        original = export_json(self.path)
+        invalid = [dict(operation) for operation in operations]
+        invalid[1] = {**invalid[1], "arguments": [{"as": "identity_input", "type": "number"}]}
+        with self.assertRaisesRegex(ValueError, "built-in type"):
+            apply_batch(self.path, self.batch(invalid))
+        self.assertEqual(export_json(self.path), original)
+        invalid[1] = {**operations[1], "return_as": "identity_input"}
+        with self.assertRaisesRegex(ValueError, "aliases"):
+            apply_batch(self.path, self.batch(invalid))
+        self.assertEqual(export_json(self.path), original)
+        result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        self.assertIn(result["aliases"]["identity_input"], result["nodes"])
+        _, executable = build(self.path, "function-builder", cc=CC, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "42\n")
+
     def test_call_builder_supports_forward_aliases_and_semantic_rollback(self):
         operations = [
             {"op": "remove_edge", "id": self.right_edge()},
