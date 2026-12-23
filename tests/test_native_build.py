@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from gubid.__main__ import _bounded_native_scan, _native_edits, _native_lookup_keys, main
+from gubid.__main__ import _bounded_native_scan, _native_edits, _native_lookup_keys, _native_scan_page, main
 from gubid.native_build import NATIVE_CATALOG_LIBRARIES, _source_order, build_native_catalog_libraries
 from gubid.database import initialize
 from gubid.interchange import export_json
@@ -163,15 +163,23 @@ class NativeBuildTests(unittest.TestCase):
             self.assertEqual(rows, [{"node_id": 3, "value": "00ff41"}, None,
                                     {"node_id": 2, "value": ("00ff" * 2500)},
                                     {"node_id": 3, "value": "00ff41"}])
-            result = subprocess.run(
-                [sys.executable, "-m", "gubid", "native-scan", str(native), "bytes_constants",
-                 "--identity", "1234", "--journal", ".byte-catalog.import-1.journal", "--table-count", "10",
-                 "--lower", "2", "--upper", "4", "--max-results", "2", "--build-root", str(root / "build"),
-                 "--build-name", "native-byte-scan", "--cc", CC, "--ar", AR],
-                text=True, capture_output=True)
+            scan = [sys.executable, "-m", "gubid", "native-scan", str(native), "bytes_constants",
+                    "--identity", "1234", "--journal", ".byte-catalog.import-1.journal", "--table-count", "10",
+                    "--lower", "2", "--upper", "4", "--max-results", "1", "--page",
+                    "--build-root", str(root / "build"), "--build-name", "native-byte-scan",
+                    "--cc", CC, "--ar", AR]
+            result = subprocess.run(scan, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(json.loads(result.stdout)["rows"],
-                             [{"node_id": 2, "value": "00ff" * 2500}, {"node_id": 3, "value": "00ff41"}])
+            page = json.loads(result.stdout)
+            self.assertEqual(page["rows"], [{"node_id": 2, "value": "00ff" * 2500}])
+            self.assertEqual(page["next_lower"], 3)
+            scan[scan.index("--lower") + 1] = str(page["next_lower"])
+            scan[scan.index("--build-name") + 1] = "native-byte-scan-next"
+            result = subprocess.run(scan, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            page = json.loads(result.stdout)
+            self.assertEqual(page["rows"], [{"node_id": 3, "value": "00ff41"}])
+            self.assertIsNone(page["next_lower"])
             command = [sys.executable, "-m", "gubid", "native-export", str(native),
                        "--output", str(restored), "--identity", "1234",
                        "--journal", ".byte-catalog.import-1.journal", "--table-count", "10",
@@ -282,6 +290,23 @@ class NativeBuildTests(unittest.TestCase):
             _bounded_native_scan(rows(), 1)
         self.assertEqual(closed, [True, True])
 
+    def test_native_scan_page_returns_first_unread_signed_key_and_closes(self):
+        closed = []
+
+        def rows():
+            try:
+                yield from ({"id": -(2**63)}, {"id": -1}, {"id": 0}, {"id": 2**63 - 1})
+            finally:
+                closed.append(True)
+
+        page, cursor = _native_scan_page(rows(), 3, "id")
+        self.assertEqual([row["id"] for row in page], [-(2**63), -1, 0])
+        self.assertEqual(cursor, 2**63 - 1)
+        page, cursor = _native_scan_page(rows(), 4, "id")
+        self.assertEqual(len(page), 4)
+        self.assertIsNone(cursor)
+        self.assertEqual(closed, [True, True])
+
     def test_native_scan_rejects_invalid_range_before_building(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -290,6 +315,12 @@ class NativeBuildTests(unittest.TestCase):
                        "--build-root", str(root / "build"), "--build-name", "native-test"]
             result = subprocess.run(command, text=True, capture_output=True)
             self.assertEqual(result.returncode, 2)
+            self.assertFalse((root / "build").exists())
+            command[command.index("--lower") + 1] = "1"
+            command[command.index("--max-results") + 1] = "0"
+            result = subprocess.run(command + ["--page"], text=True, capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("positive", result.stderr)
             self.assertFalse((root / "build").exists())
 
     def test_cli_rejects_bad_plan_before_building(self):

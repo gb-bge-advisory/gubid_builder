@@ -183,7 +183,9 @@ not approved decisions.
   journal name, validates the entire graph and is not performance-qualified.
   `native-scan` reads a logical key range, including signed edges, under the
   same rules. Its required result limit rejects excess rows rather than
-  truncating; it materializes the complete result and does not bound total bytes.
+  truncating unless `--page` is specified; paged scans return the first unread
+  key as `next_lower` or null. Separate pages are not a pinned snapshot.
+  Results are materialized and do not have a total-byte bound.
   `verify_native_catalog` checks a recovered locked view against the pinned
   snapshot without asserting durability or complete language semantics.
   `export_native_catalog_sqlite` scans a stable recovered locked view to a

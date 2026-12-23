@@ -88,6 +88,16 @@ def _bounded_native_scan(records, max_results):
     return rows
 
 
+def _native_scan_page(records, max_results, key_field):
+    rows = []
+    with closing(records):
+        for row in records:
+            if len(rows) == max_results:
+                return rows, row[key_field]
+            rows.append(row)
+    return rows, None
+
+
 def _build_native_runtime(args):
     import ctypes
     from .native_build import build_native_catalog_libraries
@@ -179,6 +189,7 @@ def main(argv=None):
                 command.add_argument("--lower", type=int, help="Inclusive logical-key lower bound")
                 command.add_argument("--upper", type=int, help="Exclusive logical-key upper bound")
                 command.add_argument("--max-results", type=int, required=True, help="Maximum number of result rows")
+                command.add_argument("--page", action="store_true", help="Return a continuation key instead of rejecting excess rows")
             command.add_argument("--journal", required=True, help="Exact native catalog journal filename")
             command.add_argument("--identity", type=int, required=True, help="Native database identity")
             command.add_argument("--capacity", type=int, default=16, help="Write-set page capacity")
@@ -326,6 +337,8 @@ def main(argv=None):
             else:
                 if args.max_results < 0:
                     raise ValueError("Maximum results must be a nonnegative integer")
+                if args.page and args.max_results == 0:
+                    raise ValueError("Paged scans require a positive maximum result count")
                 encode_catalog_key(args.table, 0 if args.table == "edges" else 1, table_count=args.table_count)
                 for bound in (args.lower, args.upper):
                     if bound is not None:
@@ -345,14 +358,21 @@ def main(argv=None):
                     scan = iter_native_catalog_rows(
                         runtime, recovered.cache, args.capacity, count, args.table, lower=args.lower,
                         upper=args.upper, max_record_bytes=args.max_record_bytes, table_count=args.table_count)
-                    rows = _bounded_native_scan(scan, args.max_results)
+                    if args.page:
+                        from .interchange import TABLES
+
+                        rows, next_lower = _native_scan_page(scan, args.max_results, TABLES[args.table][0])
+                    else:
+                        rows = _bounded_native_scan(scan, args.max_results)
             tables = (table for table, _ in keys) if args.command == "native-get" else (args.table for _ in rows)
             for table, row in zip(tables, rows):
                 if table == "bytes_constants" and row is not None:
                     row["value"] = row["value"].hex()
             result_format = "gubid-native-lookup-result" if args.command == "native-get" else "gubid-native-scan-result"
-            print(json.dumps({"format": result_format, "version": 1,
-                              "source": path, "rows": rows}, indent=2, ensure_ascii=False))
+            result = {"format": result_format, "version": 1, "source": path, "rows": rows}
+            if args.command == "native-scan" and args.page:
+                result["next_lower"] = next_lower
+            print(json.dumps(result, indent=2, ensure_ascii=False))
             return 0
         if args.command == "native-export":
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,

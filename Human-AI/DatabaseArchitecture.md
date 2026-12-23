@@ -982,7 +982,13 @@ Use trusted paths and a fresh process. POSIX publication support is required.
 --max-results N --build-root BUILD_DIR --build-name FRESH_NAME` scans logical
 keys in ascending order, optionally restricted to `[--lower, --upper)`.
 Signed edge IDs retain logical order across physical trees. The command
-fails without output if more than N rows match; it never silently truncates.
+fails without output if more than N rows match by default; it never silently
+truncates. With `--page`, N must be positive and the JSON result additionally
+contains `next_lower`, the first unread key or `null` at the end. Pass that
+key as the next `--lower` and preserve the other query options. Each command
+reopens and locks independently: pages do not form a pinned snapshot, and
+concurrent edits can change or omit results between pages. The command reads
+one extra row to establish a continuation key.
 Byte rows require `--table-count 10` and use hexadecimal values. It validates
 the graph and holds the exclusive lock for the whole scan; the result is
 materialized in memory. The row limit does not bound total bytes, and
