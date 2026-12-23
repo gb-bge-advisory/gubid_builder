@@ -11,7 +11,8 @@ from unittest.mock import patch
 
 from gubid.build import build
 from gubid.example import create_consumer_example, create_example
-from gubid.helper import _recursive_groups, apply_batch, inspect_function, inspect_node, inspect_nodes, search_nodes
+from gubid.helper import (_apply_batch_connection, _recursive_groups, apply_batch, inspect_function,
+                          inspect_node, inspect_nodes, search_nodes)
 from gubid.interchange import export_json
 from gubid.spec import BUILTINS, NodeKind as K, RESERVED_NODE_ID_MAX
 from gubid.stdlib import catalog
@@ -54,6 +55,26 @@ class HelperTests(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as connection:
             self.assertEqual(connection.execute("SELECT value FROM bytes_constants WHERE node_id = ?",
                                                 (result["aliases"]["literal"],)).fetchone(), (b"\x00\x80\xff",))
+
+    def test_graph_batch_on_caller_owned_memory_connection_commits_and_rolls_back(self):
+        with closing(sqlite3.connect(self.path)) as source, closing(sqlite3.connect(":memory:")) as memory:
+            source.backup(memory)
+            created = _apply_batch_connection(memory, self.batch([
+                {"op": "node", "as": "literal", "kind": int(K.INTEGER_CONSTANT), "value": 42},
+            ]))["aliases"]["literal"]
+            self.assertEqual(memory.execute("SELECT value FROM integer_constants WHERE node_id = ?",
+                                            (created,)).fetchone(), (42,))
+            with self.assertRaises(ValueError):
+                _apply_batch_connection(memory, self.batch([
+                    {"op": "constant", "node": created, "value": 43},
+                    {"op": "remove_node", "id": 2**62},
+                ]))
+            self.assertEqual(memory.execute("SELECT value FROM integer_constants WHERE node_id = ?",
+                                            (created,)).fetchone(), (42,))
+            memory.execute("BEGIN")
+            with self.assertRaisesRegex(ValueError, "idle connection"):
+                _apply_batch_connection(memory, self.batch([]))
+            memory.rollback()
 
     def test_graph_batch_removes_signed_edge_ids_atomically(self):
         ids = (-(2**63), -1, 0, 2**63 - 1)

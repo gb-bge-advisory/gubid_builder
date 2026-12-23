@@ -1,6 +1,6 @@
 """Atomic, ID-oriented code-database editing and function inspection."""
 
-from contextlib import closing
+from contextlib import closing, nullcontext
 import re
 import sqlite3
 
@@ -34,6 +34,17 @@ def _builtin_kind(node_id):
 
 def apply_batch(path, document):
     """Apply a versioned graph edit atomically; optionally validate executable semantics."""
+    return _apply_batch(document, lambda: sqlite3.connect(_uri(path, "rw"), uri=True), True)
+
+
+def _apply_batch_connection(connection, document):
+    """Apply a batch to an idle caller-owned SQLite connection."""
+    if connection.in_transaction:
+        raise ValueError("Graph batch requires an idle connection")
+    return _apply_batch(document, lambda: connection, False)
+
+
+def _apply_batch(document, connect, owned):
     _fields(document, ("format", "version", "operations"), ("profile", "semantic"))
     if document["format"] != "gubid-graph-batch" or type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("Unsupported graph batch format")
@@ -44,7 +55,7 @@ def apply_batch(path, document):
     if semantic and profile not in ("executable", "library"):
         raise ValueError("Semantic validation requires an executable or library profile")
 
-    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as connection:
+    with (closing(connect()) if owned else nullcontext(connect())) as connection:
         connection.execute("BEGIN IMMEDIATE")
         try:
             _check_version(connection)
