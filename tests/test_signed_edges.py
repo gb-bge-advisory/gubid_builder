@@ -222,6 +222,24 @@ class SignedEdgesTests(unittest.TestCase):
                     restored = self.root / f"{prefix}-unchanged.sqlite"
                     export_native_catalog_sqlite(runtime, view.cache, 16, restored, table_count=table_count)
                     self.assertEqual(export_json(restored), export_json(source))
+                if table_count == 10:
+                    options = ["native-resize", str(path), "--identity", "123", "--trim-free-tail",
+                               "--max-pages", "2", "--table-count", "10",
+                               "--build-root", str(self.root), "--build-name", "unused"]
+                    for prior, suffix, expected in (("invalid", "trim", 1), ("trim", "empty-trim", 0)):
+                        output, errors = io.StringIO(), io.StringIO()
+                        with redirect_stdout(output), redirect_stderr(errors), \
+                             patch("gubid.__main__._build_native_runtime", return_value=runtime):
+                            status = main([*options, "--recovery-journal", f"{prefix}-{prior}-journal",
+                                           "--temporary", f"{prefix}-{suffix}-temp",
+                                           "--journal", f"{prefix}-{suffix}-journal", "--transaction", "8005"])
+                        self.assertEqual(status, 0, errors.getvalue())
+                        result = json.loads(output.getvalue())
+                        self.assertEqual(result["pages"], expected)
+                        self.assertEqual(result["journal_name"],
+                                         f"{prefix}-{suffix if expected else prior}-journal")
+                    self.assertFalse((self.root / f"{prefix}-empty-trim-temp").exists())
+                    self.assertEqual(path.stat().st_size, initial_size - 3 * PAGE_SIZE)
 
     @unittest.skipUnless(os.name == "posix", "POSIX journal publication required")
     def test_graph_batch_growth_keeps_failed_edits_atomic(self):

@@ -289,6 +289,8 @@
   allocated pages or establish crash durability. `native-capacity` reports
   free pages, free tail and bitmap headroom in a validated locked snapshot;
   its result can become stale as soon as the lock is released.
+  `native-resize --trim-free-tail` computes and trims under one lock, with
+  optional `--max-pages` and a no-journal no-op when the tail is empty.
   `apply_native_graph_batch` and `native-graph-apply` reuse graph-helper
   builders through an in-memory SQLite staging copy and one bounded native
   commit; this is an expensive compatibility bridge, not a native compiler

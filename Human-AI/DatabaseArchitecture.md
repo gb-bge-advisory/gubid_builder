@@ -1304,13 +1304,21 @@ compare their graphs, and reject removal of allocated tail pages. Windows
 publication and durability remain unqualified.
 
 `inspect_native_capacity` and `native-capacity` validate a locked catalog and
-report total pages, free pages, the contiguous removable free tail, bitmap
-headroom and node count. Bitmap headroom is not a guarantee that a growth
-transaction fits the journal or write-set limits. CLI results describe only
+report total pages, free pages, the contiguous free tail permitted by the
+bitmap layout, bitmap headroom and node count. Neither tail size nor bitmap
+headroom guarantees that a resize fits the journal or write-set limits. CLI results describe only
 the locked snapshot; another writer can change the tail after the lock is
 released, so `native-resize` always revalidates it. The inspection scans and
 validates the graph and is not performance-qualified. Linux tests cover holes
 versus free tails and real nine- and ten-table catalogs.
+
+`native-resize --trim-free-tail` derives the current free tail and shrinks it
+without releasing the database lock. Optional `--max-pages N` bounds removal
+in that transaction; the bitmap tail alone does not guarantee that the
+transaction fits resource or journal limits. If no tail is free, the command
+performs no commit or journal creation and returns zero pages and the prior
+recovery journal name. As with other resize operations, actual failures may
+have uncertain outcomes and require exact-journal recovery.
 
 ## Experimental shared-tree overflow values
 

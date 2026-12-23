@@ -255,6 +255,8 @@ def main(argv=None):
             resize = command.add_mutually_exclusive_group(required=True)
             resize.add_argument("--add-pages", type=int, help="Number of free pages to append")
             resize.add_argument("--remove-pages", type=int, help="Number of free tail pages to remove")
+            resize.add_argument("--trim-free-tail", action="store_true", help="Remove currently free tail pages")
+            command.add_argument("--max-pages", type=int, help="Maximum pages to remove with --trim-free-tail")
             command.add_argument("--capacity", type=int, default=16, help="Validation write-set page capacity")
             command.add_argument("--cache-capacity", type=int, default=1, help="Page-cache slots")
             command.add_argument("--build-root", required=True, help="Trusted build output directory")
@@ -410,7 +412,7 @@ def main(argv=None):
             from .migration import BITMAP_CAPACITY
             from .native_catalog import (NativeCatalogJournal, RecoveredNativeCatalog, _cache_arguments,
                                          _catalog_names, _require_posix_publication, count_native_catalog_nodes,
-                                         grow_native_catalog, shrink_native_catalog)
+                                         grow_native_catalog, inspect_native_capacity, shrink_native_catalog)
 
             path = os.path.abspath(args.path)
             directory, name = os.path.split(path)
@@ -419,8 +421,10 @@ def main(argv=None):
             _catalog_names(directory, (name, args.temporary, args.journal))
             _cache_arguments(1, args.cache_capacity, args.identity)
             pages = args.add_pages if args.add_pages is not None else args.remove_pages
-            if not 1 <= pages <= BITMAP_CAPACITY:
+            if not args.trim_free_tail and not 1 <= pages <= BITMAP_CAPACITY:
                 raise ValueError("Resize pages must fit the native bitmap capacity")
+            if args.max_pages is not None and (not args.trim_free_tail or not 1 <= args.max_pages <= BITMAP_CAPACITY):
+                raise ValueError("Maximum pages requires --trim-free-tail and must fit the native bitmap capacity")
             if not 1 <= args.capacity < 2**63 or not 1 <= args.transaction < 2**63:
                 raise ValueError("Capacity and transaction must be positive int64 values")
             _require_posix_publication()
@@ -428,15 +432,25 @@ def main(argv=None):
             with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
                                         directory_path=directory, database_name=name,
                                         journal_name=recovery_journal) as recovered:
-                nodes = count_native_catalog_nodes(runtime, recovered.cache, args.capacity, table_count=args.table_count)
-                with NativeCatalogJournal(runtime, os.path.join(directory, args.temporary)) as journal:
-                    operation = grow_native_catalog if args.add_pages is not None else shrink_native_catalog
-                    result = operation(runtime, recovered.cache, journal.handle, args.transaction, pages, nodes,
-                                       directory_path=directory, database_name=name, temporary_name=args.temporary,
-                                       journal_name=args.journal, table_count=args.table_count)
+                if args.trim_free_tail:
+                    stats = inspect_native_capacity(runtime, recovered.cache, args.capacity, table_count=args.table_count)
+                    nodes, pages = stats["node_count"], stats["free_tail_pages"]
+                    if args.max_pages is not None:
+                        pages = min(pages, args.max_pages)
+                else:
+                    nodes = count_native_catalog_nodes(runtime, recovered.cache, args.capacity, table_count=args.table_count)
+                if pages:
+                    with NativeCatalogJournal(runtime, os.path.join(directory, args.temporary)) as journal:
+                        operation = grow_native_catalog if args.add_pages is not None else shrink_native_catalog
+                        result = operation(runtime, recovered.cache, journal.handle, args.transaction, pages, nodes,
+                                           directory_path=directory, database_name=name, temporary_name=args.temporary,
+                                           journal_name=args.journal, table_count=args.table_count)
+                    final_journal = args.journal
+                else:
+                    result, final_journal = 0, recovery_journal
             print(json.dumps({"format": "gubid-native-resize-result", "version": 1, "source": path,
                               "operation": "grow" if args.add_pages is not None else "shrink",
-                              "pages": result, "journal_name": args.journal}, indent=2, ensure_ascii=False))
+                              "pages": result, "journal_name": final_journal}, indent=2, ensure_ascii=False))
             return 0
         if args.command in ("native-apply", "native-graph-apply"):
             from .native_catalog import (NativeCatalogJournal, RecoveredNativeCatalog, _cache_arguments,

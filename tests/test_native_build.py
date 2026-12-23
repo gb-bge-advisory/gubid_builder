@@ -28,6 +28,48 @@ CC, AR = shutil.which("cc"), shutil.which("ar")
 
 
 class NativeBuildTests(unittest.TestCase):
+    def test_native_trim_uses_locked_capacity_and_skips_empty_tail(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "catalog")
+            options = ["--identity", "1", "--temporary", "temporary", "--journal", "journal",
+                       "--recovery-journal", "prior", "--transaction", "7", "--capacity", "4",
+                       "--build-root", directory, "--build-name", "native-test", "--trim-free-tail"]
+            for free, maximum, expected in ((7, 3, 3), (2, 3, 2), (0, 3, 0), (2, None, 2)):
+                output, errors = io.StringIO(), io.StringIO()
+                with redirect_stdout(output), redirect_stderr(errors), \
+                     patch("gubid.__main__._build_native_runtime", return_value=1), \
+                     patch("gubid.native_catalog._require_posix_publication"), \
+                     patch("gubid.native_catalog.RecoveredNativeCatalog",
+                           return_value=nullcontext(SimpleNamespace(cache=2))), \
+                     patch("gubid.native_catalog.NativeCatalogJournal",
+                           return_value=nullcontext(SimpleNamespace(handle=3))) as journal, \
+                     patch("gubid.native_catalog.inspect_native_capacity",
+                           return_value={"node_count": 5, "free_tail_pages": free}), \
+                     patch("gubid.native_catalog.shrink_native_catalog", return_value=expected) as shrink:
+                    flags = [] if maximum is None else ["--max-pages", str(maximum)]
+                    self.assertEqual(main(["native-resize", path, *options, *flags]), 0)
+                result = json.loads(output.getvalue())
+                self.assertEqual((result["operation"], result["pages"]), ("shrink", expected))
+                self.assertEqual(result["journal_name"], "journal" if expected else "prior")
+                if expected:
+                    self.assertEqual(shrink.call_args.args[4:6], (expected, 5))
+                    journal.assert_called_once()
+                else:
+                    shrink.assert_not_called()
+                    journal.assert_not_called()
+                self.assertEqual(errors.getvalue(), "")
+            for flags in (["--max-pages", "0"], ["--max-pages", str(2**63)]):
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                     patch("gubid.__main__._build_native_runtime") as build:
+                    self.assertEqual(main(["native-resize", path, *options, *flags]), 2)
+                build.assert_not_called()
+            without_trim = [item for item in options if item != "--trim-free-tail"]
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                 patch("gubid.__main__._build_native_runtime") as build:
+                self.assertEqual(main(["native-resize", path, *without_trim,
+                                       "--add-pages", "2", "--max-pages", "1"]), 2)
+            build.assert_not_called()
+
     def test_native_capacity_cli_forwards_options_and_rejects_bad_input(self):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "catalog")

@@ -49,6 +49,8 @@ not approved decisions.
   it does not relocate allocated pages or establish durability.
   `native-capacity` reports a validated free-tail and bitmap snapshot, which
   can become stale as soon as its lock is released.
+  `native-resize --trim-free-tail` computes and trims under the same lock,
+  optionally bounded by `--max-pages`; an empty tail creates no journal.
   `native-compile-c` generates executable or library C through the same
   staging approach; it does not resolve or link dependencies.
   `native-validate` checks the executable or library compiler subset and
