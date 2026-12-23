@@ -24,7 +24,7 @@ from gubid.native_catalog import (
     NativeCatalogWorkspace, RecoveredNativeCatalog,
     apply_native_catalog_edits, apply_structured_native_catalog_edits, bootstrap_native_catalog,
     create_native_catalog, export_native_catalog_sqlite, get_native_catalog_row, grow_native_catalog,
-    import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth,
+    import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
     migrate_snapshot_to_native, plan_native_migration, publish_verified_native_catalog, _grow_native_catalog,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, verify_native_catalog,
 )
@@ -1224,6 +1224,84 @@ class MigrationPreflightTests(unittest.TestCase):
             get_native_catalog_row(runtime, 1, 4, 3, "raw_nodes", 3, max_record_bytes=0)
         self.assertFalse(state["buffers"])
         self.assertFalse(state["sets"])
+
+    def test_native_logical_scans_order_bounds_and_cleanup(self):
+        edge_ids = (-(2**63), -7, 0, 5, 2**63 - 1)
+        edge_rows = {edge: {"id": edge, "source_id": 0, "target_id": 1, "kind": 1, "position": 0}
+                     for edge in edge_ids}
+        node_rows = {key: {"id": key, "kind": 7, "intention": str(key), "activated": 1}
+                     for key in (2, 5, 10)}
+        state = {"buffers": {}, "sets": set(), "repeat": False, "bad_read": False}
+        handles = iter(range(10, 1000))
+
+        class Runtime:
+            def __call__(self, library, operation, *args):
+                if (library, operation) == (11, 6):
+                    return 0, 24
+                if (library, operation) == (18, 1):
+                    state["sets"].add(9)
+                    return 0, 9
+                if (library, operation) == (18, 2):
+                    state["sets"].remove(args[0])
+                    return 0, 0
+                if (library, operation) == (6, 10):
+                    handle = next(handles)
+                    state["buffers"][handle] = None
+                    return 0, handle
+                if (library, operation) == (6, 17):
+                    del state["buffers"][args[0]]
+                    return 0, 0
+                if (library, operation) == (49, 1):
+                    return 0, len(edge_rows) + len(node_rows)
+                if (library, operation) == (48, 7):
+                    state["buffers"][args[4]] = encode_catalog_row("edges", edge_rows[edge_ids[0]])[2]
+                    return 0, 1
+                if (library, operation) == (48, 5):
+                    previous = args[3]
+                    edge = previous if state["repeat"] and previous in edge_rows else next(
+                        (key for key in edge_ids if key > previous), None)
+                    if edge is None:
+                        return 0, 0
+                    state["buffers"][args[4]] = encode_catalog_row("edges", edge_rows[edge])[2]
+                    return 0, 1
+                if (library, operation) == (45, 9):
+                    return 0, next((key for key in node_rows if key > args[4]), 0)
+                if (library, operation) == (45, 7):
+                    return 0, len(encode_catalog_row("raw_nodes", node_rows[args[4]])[2])
+                if (library, operation) == (45, 8):
+                    data = encode_catalog_row("raw_nodes", node_rows[args[4]])[2]
+                    state["buffers"][args[-2]] = data
+                    return 0, len(data)
+                raise AssertionError((library, operation))
+
+            def read_buffer(self, buffer, size):
+                return b"" if state["bad_read"] else state["buffers"][buffer]
+
+        runtime = Runtime()
+        def scan(table, **bounds):
+            return iter_native_catalog_rows(runtime, 1, 4, 3, table, **bounds)
+
+        self.assertEqual([row["id"] for row in scan("edges")], list(edge_ids))
+        self.assertEqual([row["id"] for row in scan("edges", lower=-7, upper=5)], [-7, 0])
+        self.assertEqual([row["id"] for row in scan("edges", lower=2**63 - 1)], [2**63 - 1])
+        self.assertEqual([row["id"] for row in scan("raw_nodes", lower=3, upper=10)], [5])
+        self.assertEqual(list(scan("raw_nodes", lower=5, upper=5)), [])
+        with closing(scan("edges")) as records:
+            self.assertEqual(next(records)["id"], -(2**63))
+        self.assertFalse(state["buffers"])
+        self.assertFalse(state["sets"])
+        for flag in ("repeat", "bad_read"):
+            state[flag] = True
+            with self.subTest(flag=flag), self.assertRaises(ValueError):
+                list(scan("edges"))
+            state[flag] = False
+            self.assertFalse(state["buffers"])
+            self.assertFalse(state["sets"])
+        for bounds in ({"lower": True}, {"upper": 2**63}, {"max_record_bytes": 55}):
+            with self.assertRaises(ValueError):
+                list(scan("edges", **bounds))
+            self.assertFalse(state["buffers"])
+            self.assertFalse(state["sets"])
 
     def test_native_edits_are_atomic_and_handle_signed_edge_keys(self):
         state = {"buffers": {}, "sets": set(), "staged": 0, "calls": [], "failure": None,

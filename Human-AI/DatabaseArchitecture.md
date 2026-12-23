@@ -839,6 +839,17 @@ and keep the view unchanged. An optional maximum record size bounds the
 allocation. Each lookup currently validates the entire graph and is not
 performance-qualified; it does not prove complete semantics or durability.
 
+`iter_native_catalog_rows(call, cache, capacity, node_count, table, ...)`
+validates a stable locked view and yields structured rows in logical key
+order, with optional inclusive `lower` and exclusive `upper` bounds.
+For edges it merges the three physical trees into signed-int64 order,
+including `INT64_MIN` and zero; other tables use positive keys. Reversed or
+equal bounds produce no rows. The caller must keep the database exclusively
+locked and unchanged, supply the exact node count, exhaust or close the
+iterator, and discard partial output on errors. Optional record-size limits
+bound allocations. The scan is not performance-qualified and does not
+establish full language semantics or durability.
+
 ## Experimental shared-tree file growth
 
 Source library 52 operation 1 validates the current directory-backed shared

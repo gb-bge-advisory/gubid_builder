@@ -1144,6 +1144,88 @@ def get_native_catalog_row(call, cache, capacity, node_count, table, key, *, max
         return row
 
 
+def iter_native_catalog_rows(call, cache, capacity, node_count, table, *, lower=None,
+                             upper=None, max_record_bytes=None):
+    """Yield structured rows in logical key order over [lower, upper).
+
+    The caller must keep the recovered file exclusively locked and the view
+    stable until the iterator is exhausted or closed. The exact node count
+    is required, and partial results must be discarded on failure.
+    """
+    from .catalog_interchange import _signed, decode_catalog_record
+    from .migration import encode_catalog_key
+
+    _limit(max_record_bytes)
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    edge_table = table == "edges"
+    physical, _ = encode_catalog_key(table, 0 if edge_table else 1)
+    for bound in (lower, upper):
+        if bound is not None:
+            encode_catalog_key(table, bound)
+    with NativeCatalogWorkspace(call, cache, node_count) as work, ExitStack() as stack:
+        write_set = _invoke(call, 18, 1, cache, capacity)
+        stack.callback(_invoke, call, 18, 2, write_set)
+        common = (write_set, work.directory, work.roots)
+        buffers = (work.root, work.leaf, work.overflow, work.ownership, work.bitmap)
+        if _invoke(call, 49, 1, *common, *buffers, work.cycle_workspace) < 0:
+            raise ValueError("Invalid native catalog record count")
+        if lower is not None and upper is not None and lower >= upper:
+            return
+        read_buffer = getattr(call, "read_buffer", None)
+        if edge_table:
+            output = _invoke(call, 6, 10, 56)
+            stack.callback(_invoke, call, 6, 17, output)
+            previous = None if lower is None or lower == -(2**63) else lower - 1
+            while True:
+                present = _invoke(call, 48, 7 if previous is None else 5, *common,
+                                  0 if previous is None else previous, output, *buffers)
+                if present == 0:
+                    break
+                if present != 1:
+                    raise ValueError("Invalid native catalog presence result")
+                if max_record_bytes is not None and 56 > max_record_bytes:
+                    raise ValueError("Native catalog record exceeds size limit")
+                data = _read_catalog_buffer(call, output, 56, read_buffer)
+                edge_id = _signed(data[8], data[16:24])
+                if ((previous is not None and edge_id <= previous) or
+                        (lower is not None and edge_id < lower)):
+                    raise ValueError("Invalid native catalog key order")
+                if upper is not None and edge_id >= upper:
+                    break
+                physical, physical_key = encode_catalog_key("edges", edge_id)
+                name, row = decode_catalog_record(physical, physical_key, data)
+                if name != table:
+                    raise ValueError("Native catalog record table changed during scan")
+                previous = edge_id
+                yield row
+        else:
+            previous = (lower if lower is not None else 1) - 1
+            while True:
+                next_key = _invoke(call, 45, 9, *common, physical, previous, *buffers)
+                if next_key == 0:
+                    break
+                if not previous < next_key < 2**63:
+                    raise ValueError("Invalid native catalog key order")
+                if upper is not None and next_key >= upper:
+                    break
+                query = (*common, physical, next_key, *buffers)
+                size = _invoke(call, 45, 7, *query)
+                if size < 0 or (max_record_bytes is not None and size > max_record_bytes):
+                    raise ValueError("Native catalog record exceeds size limit")
+                with ExitStack() as record_cleanup:
+                    output = _invoke(call, 6, 10, size)
+                    record_cleanup.callback(_invoke, call, 6, 17, output)
+                    if _invoke(call, 45, 8, *query, output, 0) != size:
+                        raise ValueError("Native catalog record size changed during scan")
+                    data = _read_catalog_buffer(call, output, size, read_buffer)
+                name, row = decode_catalog_record(physical, next_key, data)
+                if name != table:
+                    raise ValueError("Native catalog record table changed during scan")
+                previous = next_key
+                yield row
+
+
 def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,
                          overflow, ownership, left, right, scratch, bitmap,
                          page, indexes, images, cycle_workspace, *, max_record_bytes=None,

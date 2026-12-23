@@ -15,7 +15,7 @@ from gubid.native_catalog import (
     NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
     apply_native_catalog_edits, apply_structured_native_catalog_edits, create_native_catalog,
     export_native_catalog_sqlite, get_native_catalog_row, grow_native_catalog, import_catalog_snapshot,
-    import_snapshot_to_new_native, iter_native_catalog, migrate_snapshot_to_native,
+    import_snapshot_to_new_native, iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
     plan_native_migration, publish_verified_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
@@ -351,6 +351,19 @@ class SignedEdgesTests(unittest.TestCase):
                                  {"id": edge, "source_id": 0, "target_id": 3,
                                   "kind": 1, "position": MIN_ID})
             self.assertIsNone(get_native_catalog_row(runtime, edited.cache, 16, 3, "edges", -100))
+            scan = lambda **bounds: iter_native_catalog_rows(
+                runtime, edited.cache, 16, 3, "edges", **bounds)
+            self.assertEqual([row["id"] for row in scan()], [MIN_ID, -1, 0, 1, 2**63 - 1])
+            self.assertEqual([row["id"] for row in scan(lower=-1, upper=2**63 - 1)], [-1, 0, 1])
+            self.assertEqual([row["id"] for row in scan(lower=MIN_ID, upper=-1)], [MIN_ID])
+            self.assertEqual([row["id"] for row in scan(lower=2**63 - 1)], [2**63 - 1])
+            self.assertEqual(list(scan(lower=0, upper=0)), [])
+            with closing(scan()) as rows:
+                self.assertEqual(next(rows)["id"], MIN_ID)
+            self.assertEqual([row["id"] for row in iter_native_catalog_rows(
+                runtime, edited.cache, 16, 3, "raw_nodes", lower=2, upper=3)], [2])
+            with self.assertRaisesRegex(ValueError, "size limit"):
+                list(scan(max_record_bytes=55))
             with self.assertRaisesRegex(ValueError, "size limit"):
                 get_native_catalog_row(runtime, edited.cache, 16, 3, "raw_nodes", 3,
                                        max_record_bytes=0)

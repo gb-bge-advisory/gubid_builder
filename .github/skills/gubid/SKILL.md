@@ -148,6 +148,8 @@ not approved decisions.
   logical-key deletes, including signed edge IDs, with the same commit rules.
   `get_native_catalog_row` validates the graph then returns a structured row
   or `None`; hold the lock and supply the exact node count.
+  `iter_native_catalog_rows` scans a half-open logical-key range in order;
+  close or exhaust it while holding the lock and discard partial results on error.
 
 ## Described node shapes
 
