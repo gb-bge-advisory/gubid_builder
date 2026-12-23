@@ -100,6 +100,9 @@ not approved decisions.
   The graph `return` builder attaches a single-argument return-ghost call to
   a block and checks node kinds; compiler-subset checking validates their
   semantic relationship.
+  `function-inspect` and its native staging equivalent report contained
+  exception constructs with ordered reference and containment IDs; these
+  preserve draft ambiguity and do not analyze exception reachability.
   Int64 vector library 7 offers binary-search bounds, counts and first matches
   for nondecreasing vectors; callers must check sortedness when needed. It
   also provides an in-place, non-stable heapsort and checked range removal and

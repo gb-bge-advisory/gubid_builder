@@ -818,7 +818,14 @@ class HelperTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exception type"):
             apply_batch(self.path, self.batch(invalid))
         self.assertEqual(export_json(self.path), original)
-        apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        applied = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        function = next(item for item in inspect_function(self.path, applied["aliases"]["main"])["functions"]
+                        if item["node_id"] == applied["aliases"]["main"])
+        constructs = {item["node_id"]: item for item in function["exception_constructs"]}
+        self.assertEqual(constructs[applied["aliases"]["failure"]]["reference_ids"],
+                         [applied["aliases"]["custom_exception"], BUILTINS["int64_type"]])
+        self.assertEqual(constructs[applied["aliases"]["guarded"]]["kind"], K.TRY_CATCH_FINALLY)
+        self.assertEqual(sum(item["kind"] == K.CATCH for item in constructs.values()), 2)
         _, executable = build(self.path, "exception-builders", cc=CC, output_root=self.root / "build")
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True).stdout, "42\n")
@@ -864,10 +871,29 @@ class HelperTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 apply_batch(self.path, self.batch([operations[0], invalid, *operations[2:]]))
             self.assertEqual(export_json(self.path), original)
-        apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        applied = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        function = next(item for item in inspect_function(self.path, applied["aliases"]["main"])["functions"]
+                        if item["node_id"] == applied["aliases"]["main"])
+        constructs = {item["node_id"]: item for item in function["exception_constructs"]}
+        guarded = constructs[applied["aliases"]["try"]]
+        self.assertEqual(guarded["kind"], K.FUNCTION_CALL)
+        self.assertEqual(guarded["reference_ids"], [BUILTINS["try_statement"]])
+        self.assertEqual(constructs[applied["aliases"]["failure"]]["reference_ids"],
+                         [BUILTINS["other_io_exception"], BUILTINS["int64_type"]])
+        clause = next(item for item in constructs.values() if item["kind"] == K.CATCH)
+        self.assertEqual((clause["reference_ids"], clause["contained_ids"]),
+                         ([BUILTINS["io_exception"]], [applied["aliases"]["handler"]]))
         _, executable = build(self.path, "statement-try-builder", cc=CC, output_root=self.root / "build")
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True).stdout, "42\n")
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("DELETE FROM edges WHERE source_id = ? AND kind = 2", (clause["node_id"],))
+            conn.execute("UPDATE raw_nodes SET activated = 0 WHERE id = ?", (clause["node_id"],))
+        function = next(item for item in inspect_function(self.path, applied["aliases"]["main"])["functions"]
+                        if item["node_id"] == applied["aliases"]["main"])
+        incomplete = next(item for item in function["exception_constructs"] if item["node_id"] == clause["node_id"])
+        self.assertEqual((incomplete["reference_ids"], incomplete["contained_ids"], incomplete["activated"]),
+                         ([], [applied["aliases"]["handler"]], 0))
 
     def test_call_builder_supports_forward_aliases_and_semantic_rollback(self):
         operations = [

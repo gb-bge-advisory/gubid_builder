@@ -18,7 +18,7 @@ from gubid.catalog_interchange import (
 from gubid.compiler import compile_executable, compile_library
 from gubid.database import GraphReadSnapshot, initialize
 from gubid.example import create_example, create_library_example
-from gubid.helper import _apply_batch_connection, inspect_function
+from gubid.helper import _apply_batch_connection, apply_batch, inspect_function
 from gubid.intention import describe_node
 from gubid.interchange import export_json
 from gubid.migration import (
@@ -49,7 +49,7 @@ from gubid.native_catalog import (
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, validate_native_catalog_semantics,
     verify_native_catalog,
 )
-from gubid.spec import NodeKind
+from gubid.spec import BUILTINS, NodeKind, RESERVED_NODE_ID_MAX
 from gubid.node_search import node_search_page
 from scripts.generate_allocation_bitmap import CAPACITY as GENERATED_BITMAP_CAPACITY
 from scripts.generate_node_store import MAX_INLINE as GENERATED_MAX_INLINE
@@ -896,6 +896,18 @@ class MigrationPreflightTests(unittest.TestCase):
         library = self.path.parent / "compile-library.sqlite"
         create_example(executable)
         create_library_example(library)
+        apply_batch(executable, {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "shift_edges", "source": RESERVED_NODE_ID_MAX + 6, "start": 0, "delta": 1},
+            {"op": "try_statement", "as": "guarded", "body": "body",
+             "catches": [{"type": BUILTINS["exception"], "block": "handler"}], "finally": "finally",
+             "block": RESERVED_NODE_ID_MAX + 6, "position": 0},
+            *({"op": "node", "as": name, "kind": int(NodeKind.BLOCK)}
+              for name in ("body", "handler", "finally")),
+            {"op": "node", "id": BUILTINS["exception"], "kind": int(NodeKind.EXCEPTION_TYPE)},
+            {"op": "node", "id": BUILTINS["try_statement"], "kind": int(NodeKind.BUILTIN_FUNCTION)},
+            *({"op": "node", "id": BUILTINS[name], "kind": int(NodeKind.ARGUMENT_DEFINITION)}
+              for name in ("try_body_argument", "try_catches_argument", "try_finally_argument")),
+        ], "profile": "executable", "semantic": True})
         calls = []
 
         class Workspace:
@@ -934,7 +946,9 @@ class MigrationPreflightTests(unittest.TestCase):
                     with closing(sqlite3.connect(path)) as connection:
                         entry = connection.execute("SELECT entry_function_id FROM metadata").fetchone()[0]
                     calls.clear()
-                    self.assertEqual(inspect_native_function(None, 1, 4, entry), inspect_function(path, entry))
+                    inspection = inspect_native_function(None, 1, 4, entry)
+                    self.assertEqual(inspection, inspect_function(path, entry))
+                    self.assertTrue(inspection["functions"][0]["exception_constructs"])
                     self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
                     calls.clear()
                     self.assertEqual(inspect_native_intention_graph(None, 1, 4, entry),

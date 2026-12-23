@@ -269,6 +269,11 @@ edge-position/edge-ID order, including edge IDs, positions, definition
 references and value children. Multiple or missing bindings are preserved as
 arrays rather than interpreted as valid; this does not perform type checking
 or define execution order for ties. Calls still require exactly one target.
+Each function's `exception_constructs` also lists contained throws, catch
+lists, catches, expression tries and statement-try calls, with activation,
+intention, ordered reference IDs and ordered containment IDs. These raw
+arrays preserve missing or ambiguous draft edges; they do not prove exception
+reachability, handler selection or valid exception semantics.
 The `recursive_groups` array lists sorted strongly connected groups of local
 function IDs, including a one-function group for a self-call. It describes
 potential cycles in the inspected static graph, including inactive or

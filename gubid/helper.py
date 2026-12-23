@@ -1078,19 +1078,21 @@ def _inspect_function_snapshot(node_id, max_nodes, max_edges, connect, owned):
                                 "type_ids": [target for target, role in children(definition)
                                              if role == REFERENCE],
                             })
-            visited, pending, calls = set(), [blocks[0]], []
+            visited, pending, calls, exceptions = set(), [blocks[0]], [], []
             while pending:
                 current = pending.pop()
                 if current in visited:
                     continue
                 visited.add(current)
                 item = node(current)
+                is_statement_try = False
                 if item["kind"] == K.FUNCTION_CALL:
                     targets = [target for target, kind in children(current) if kind == REFERENCE]
                     if len(targets) != 1:
                         raise ValueError(f"Function call {current} must reference exactly one target")
                     target = targets[0]
                     target_kind = node(target)["kind"]
+                    is_statement_try = target == BUILTINS["try_statement"] and target_kind == K.BUILTIN_FUNCTION
                     if target_kind == K.FUNCTION_DEFINITION:
                         pending_functions.append(target)
                     binding = None
@@ -1125,6 +1127,14 @@ def _inspect_function_snapshot(node_id, max_nodes, max_edges, connect, owned):
                                   "target_kind": target_kind, "intention": item["intention"],
                                   "activated": item["activated"], "import": binding,
                                   "argument_lists": argument_lists})
+                if item["kind"] in (K.THROW, K.CATCH, K.CATCH_LIST, K.TRY_CATCH_FINALLY) or is_statement_try:
+                    edges = children(current)
+                    exceptions.append({
+                        "node_id": current, "kind": item["kind"], "activated": item["activated"],
+                        "intention": item["intention"],
+                        "reference_ids": [target for target, role in edges if role == REFERENCE],
+                        "contained_ids": [target for target, role in edges if role == CONTAINMENT],
+                    })
                 if current != blocks[0] and item["kind"] == K.FUNCTION_DEFINITION:
                     continue
                 pending.extend(target for target, kind in children(current) if kind == CONTAINMENT)
@@ -1135,6 +1145,7 @@ def _inspect_function_snapshot(node_id, max_nodes, max_edges, connect, owned):
                               "activated": node(function)["activated"], "block_id": blocks[0],
                               "signature": signature,
                               "calls": sorted(calls, key=lambda item: item["node_id"]),
+                              "exception_constructs": sorted(exceptions, key=lambda item: item["node_id"]),
                               "intentions": [{"node_id": item, "intention": node(item)["intention"],
                                               "activated": node(item)["activated"]}
                                              for item in sorted(visited) if node(item)["intention"]]})
