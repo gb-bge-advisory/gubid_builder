@@ -206,7 +206,7 @@
     {"id": "value-envelope", "label": "Tagged inline and overflow value envelopes", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-overflow-pages"},
     {"id": "value-tree", "label": "Fixed-root tagged-value tree with single-bitmap bootstrap, edits, free-page resize planning, overflow reuse and splits and merges", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-overflow-pages"},
     {"id": "journal-replay", "label": "Experimental fixed-page and resize commits with open-lock recovery", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-journal-preparation-validation-and-limited-replay"},
-    {"id": "graph-edit", "label": "Atomic graph edits with typed builders and local declaration and catch aliases", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"}
+    {"id": "graph-edit", "label": "Atomic graph edits with typed builders and local, catch and argument aliases", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"}
   ],
   "edges": [
     {"from": "language", "relation": "represented_by", "to": "code-tables"},

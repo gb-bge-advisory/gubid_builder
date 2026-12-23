@@ -124,7 +124,7 @@ def _validate_batch_document(document, *, max_operations=None):
     for operation in operations:
         if isinstance(operation, dict) and operation.get("op") == "return":
             _fields(operation, ("op", "as", "ghost", "definition", "value", "block", "position"),
-                    ("intention",))
+                    ("intention", "arguments_as", "argument_as"))
             call = {
                 "op": "return", "as": operation["as"], "function": operation["ghost"],
                 "arguments": [{"definition": operation["definition"], "value": operation["value"]}],
@@ -132,6 +132,10 @@ def _validate_batch_document(document, *, max_operations=None):
             }
             if "intention" in operation:
                 call["intention"] = operation["intention"]
+            if "arguments_as" in operation:
+                call["arguments_as"] = operation["arguments_as"]
+            if "argument_as" in operation:
+                call["arguments"][0]["as"] = operation["argument_as"]
             expanded.append(call)
             continue
         if isinstance(operation, dict) and operation.get("op") == "unary":
@@ -422,7 +426,7 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     continue
                 if operation["op"] in ("call", "return"):
                     _fields(operation, ("op", "as", "function", "arguments"),
-                            ("intention", "block", "position"))
+                            ("intention", "block", "position", "arguments_as"))
                     if ("block" in operation) != ("position" in operation):
                         raise ValueError("Call attachment requires both block and position")
                     alias, arguments = operation["as"], operation["arguments"]
@@ -431,7 +435,14 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     if not isinstance(arguments, list):
                         raise ValueError("Call arguments must be a list")
                     for argument in arguments:
-                        _fields(argument, ("definition", "value"))
+                        _fields(argument, ("definition", "value"), ("as",))
+                    names = [alias]
+                    if "arguments_as" in operation:
+                        names.append(operation["arguments_as"])
+                    names.extend(argument["as"] for argument in arguments if "as" in argument)
+                    if (any(not isinstance(item, str) or not item or item in aliases for item in names)
+                            or len(set(names)) != len(names)):
+                        raise ValueError("Node aliases must be unique nonempty strings")
                     intention = operation.get("intention", "")
                     if not isinstance(intention, str):
                         raise ValueError("Invalid node intention")
@@ -442,6 +453,11 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                         [(call, K.FUNCTION_CALL, intention), (argument_list, K.ARGUMENT_LIST, ""),
                          *((node, K.ARGUMENT, "") for node in argument_nodes)])
                     aliases[alias] = call
+                    if "arguments_as" in operation:
+                        aliases[operation["arguments_as"]] = argument_list
+                    for argument, node in zip(arguments, argument_nodes):
+                        if "as" in argument:
+                            aliases[argument["as"]] = node
                     created.extend([call, argument_list, *argument_nodes])
                     calls[call] = (argument_list, argument_nodes)
                     continue

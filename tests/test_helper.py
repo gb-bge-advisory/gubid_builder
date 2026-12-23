@@ -758,21 +758,32 @@ class HelperTests(unittest.TestCase):
             {"op": "node", "as": "value", "kind": int(K.INTEGER_CONSTANT), "value": 42},
         ]
         shorthand = {"op": "return", "as": "done", "ghost": "ghost", "definition": "result",
+                     "arguments_as": "argument_list", "argument_as": "argument",
                      "value": "value", "block": "body", "position": 0, "intention": "Return the result."}
-        call = {"op": "call", "as": "done", "function": "ghost",
-                "arguments": [{"definition": "result", "value": "value"}],
+        call = {"op": "call", "as": "done", "function": "ghost", "arguments_as": "argument_list",
+                "arguments": [{"as": "argument", "definition": "result", "value": "value"}],
                 "block": "body", "position": 0, "intention": "Return the result."}
         return_path, call_path = self.root / "return.sqlite", self.root / "call.sqlite"
         shutil.copyfile(self.path, return_path)
         shutil.copyfile(self.path, call_path)
-        self.assertEqual(apply_batch(return_path, self.batch([shorthand, *setup])),
-                         apply_batch(call_path, self.batch([call, *setup])))
+        annotate = {"op": "intention", "node": "argument", "value": "Return value."}
+        result = apply_batch(return_path, self.batch([annotate, shorthand, *setup]))
+        self.assertEqual(result, apply_batch(call_path, self.batch([annotate, call, *setup])))
+        with closing(sqlite3.connect(return_path)) as connection:
+            self.assertEqual(connection.execute("SELECT kind, intention FROM raw_nodes WHERE id = ?",
+                                                (result["aliases"]["argument"],)).fetchone(),
+                             (K.ARGUMENT, "Return value."))
+            self.assertEqual(connection.execute("SELECT kind FROM raw_nodes WHERE id = ?",
+                                                (result["aliases"]["argument_list"],)).fetchone()[0],
+                             K.ARGUMENT_LIST)
         self.assertEqual(export_json(return_path), export_json(call_path))
         before = export_json(self.path)
         with self.assertRaisesRegex(ValueError, "Unknown node alias"):
             apply_batch(self.path, self.batch([{**shorthand, "value": "missing"}, *setup]))
         with self.assertRaisesRegex(ValueError, "fields"):
             apply_batch(self.path, self.batch([{**shorthand, "unexpected": 1}, *setup]))
+        with self.assertRaisesRegex(ValueError, "aliases"):
+            apply_batch(self.path, self.batch([{**shorthand, "argument_as": "argument_list"}, *setup]))
         with self.assertRaisesRegex(ValueError, "ghost function"):
             apply_batch(self.path, self.batch([{**shorthand, "ghost": "main"}, *setup]))
         with self.assertRaisesRegex(ValueError, "argument definition"):
@@ -978,10 +989,10 @@ class HelperTests(unittest.TestCase):
         operations = [
             {"op": "remove_edge", "id": self.right_edge()},
             {"op": "edge", "source": self.base + 17, "target": "sum", "kind": 1, "position": 1},
-            {"op": "call", "as": "sum", "function": BUILTINS["add_int64"],
+            {"op": "call", "as": "sum", "function": BUILTINS["add_int64"], "arguments_as": "args",
              "arguments": [
-                 {"definition": BUILTINS["add_left_argument"], "value": self.base + 18},
-                 {"definition": BUILTINS["add_right_argument"], "value": "operand"}],
+                 {"as": "left", "definition": BUILTINS["add_left_argument"], "value": self.base + 18},
+                 {"as": "right", "definition": BUILTINS["add_right_argument"], "value": "operand"}],
              "intention": "Compute the new second operand."},
             {"op": "node", "as": "operand", "kind": int(K.INTEGER_CONSTANT), "value": 22},
         ]
@@ -991,8 +1002,16 @@ class HelperTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Argument"):
             apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
         self.assertEqual(export_json(self.path), original)
-        result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        invalid[2]["arguments"] = [operations[2]["arguments"][0],
+                                   {**operations[2]["arguments"][1], "as": "left"}]
+        with self.assertRaisesRegex(ValueError, "aliases"):
+            apply_batch(self.path, self.batch(invalid))
+        self.assertEqual(export_json(self.path), original)
+        result = apply_batch(self.path, self.batch([
+            {"op": "intention", "node": "right", "value": "Right operand."}, *operations
+        ], profile="executable", semantic=True))
         self.assertIn(result["aliases"]["sum"], result["nodes"])
+        self.assertTrue({"args", "left", "right"} <= set(result["aliases"]))
         self.assertEqual(len(result["edges"]), 9)
         _, executable = build(self.path, "call-builder", cc=CC, output_root=self.root / "build")
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,

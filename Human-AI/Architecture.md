@@ -457,9 +457,9 @@ The higher-level `call` operation constructs a call, its argument list and
 argument nodes, in the supplied order. For example:
 
 ```json
-{"op": "call", "as": "sum", "function": 2,
- "arguments": [{"definition": 3, "value": "left"},
-               {"definition": 4, "value": "right"}],
+{"op": "call", "as": "sum", "function": 2, "arguments_as": "sum_args",
+ "arguments": [{"as": "left_arg", "definition": 3, "value": "left"},
+               {"as": "right_arg", "definition": 4, "value": "right"}],
  "intention": "Compute the combined value."}
 ```
 
@@ -468,7 +468,10 @@ in the batch. Optional `block` and `position` fields, supplied together,
 attach the call to a block at a free signed-int64 position. They accept a
 forward alias for the block. The operation does not infer a signature or
 create built-ins. It supports aliases and semantic checking like other batch
-operations; all generated node and edge IDs appear in the result.
+operations; all generated node and edge IDs appear in the result. Optional
+`arguments_as` and each argument's optional `as` expose the generated list
+and argument nodes as unique forward-referenceable aliases. The `return`
+shorthand supports `arguments_as` and `argument_as` for the same nodes.
 
 `{"op":"binary", "as":"sum", "operator":"add", "left":"a", "right":"b"}`
 builds the corresponding two-argument built-in call as an expression. Supported
