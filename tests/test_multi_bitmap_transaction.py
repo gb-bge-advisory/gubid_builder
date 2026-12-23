@@ -6,9 +6,9 @@ import sys
 import unittest
 
 from gubid.build import build_library
-from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, commit_bitmap_directory,
-                                           read_bitmap_directory, stage_bitmap_directory,
-                                           validate_bitmap_directory)
+from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, claim_and_stage_bitmap_directory,
+                                           commit_bitmap_directory, read_bitmap_directory,
+                                           stage_bitmap_directory, validate_bitmap_directory)
 from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
 from gubid.stdlib import import_source
 from scripts.generate_multi_bitmap_transaction import build as generate
@@ -245,8 +245,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
     def test_directory_chain_ownership_and_commit(self):
         records = [(2, 5, 7), (7, 5, 3)]
-        path, before, file_id, cache = self.database(12, records)
-        _, ws = self.call(18, 1, cache, 8)
+        path, before, file_id, cache = self.database(12, records, releases={7: (6,), 3: (11,)})
+        _, ws = self.call(18, 1, cache, 10)
         root, leaf, overflow, scratch = (self.buffer() for _ in range(4))
         envelope = self.buffer(32)
         for root_id, leaf_id, overflow_id in ((2, 5, 9), (4, 8, 10)):
@@ -288,7 +288,16 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(read_bitmap_directory(runtime, small_ws, 6, max_pages=1, max_ranges=2),
                          (descriptors, (6,)))
         self.assertEqual(self.call(18, 2, small_ws), (0, 0))
-        self.assertEqual(stage_bitmap_directory(runtime, ws, descriptors, (6, 11), **stage_limits), 2)
+        with self.assertRaises(NativeCatalogError):
+            claim_and_stage_bitmap_directory(runtime, ws, descriptors, (6, 9),
+                                             max_write_set_bytes=len(before_stage), **stage_limits)
+        self.assertEqual(self.contents(ws, len(before_stage)), before_stage)
+        with self.assertRaises(ValueError):
+            claim_and_stage_bitmap_directory(runtime, ws, descriptors, (6, 11),
+                                             max_write_set_bytes=len(before_stage) - 1, **stage_limits)
+        self.assertEqual(self.contents(ws, len(before_stage)), before_stage)
+        self.assertEqual(claim_and_stage_bitmap_directory(
+            runtime, ws, descriptors, (6, 11), max_write_set_bytes=len(before_stage), **stage_limits), 2)
         self.assertEqual(stage_bitmap_directory(runtime, ws, descriptors, (6, 11), **stage_limits), 0)
         limits = dict(max_directory_pages=2, max_ranges=2, max_file_pages=12, max_owned_pages=8)
         expected = {"ordinary_pages": 8, "bitmap_ranges": 2, "directory_pages": (6, 11)}
@@ -315,11 +324,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         journal = self.open_journal("transaction-temp")
         commit_args = dict(directory_path=str(self.root), database_name=path.name,
                            temporary_name="transaction-temp", journal_name="transaction-journal",
-                           max_staged_pages=8, **limits)
+                           max_staged_pages=10, **limits)
         saved = self.contents(ws, self.call(6, 11, ws)[1])
         with self.assertRaises(ValueError):
             commit_bitmap_directory(runtime, ws, roots, 6, journal, 6801,
-                                    **(commit_args | {"max_staged_pages": 7}))
+                                    **(commit_args | {"max_staged_pages": 9}))
         with self.assertRaises(BitmapDirectoryCommitError) as error:
             commit_bitmap_directory(runtime, ws, one_root, 6, journal, 6801, **commit_args)
         self.assertEqual(error.exception.journal_name, "transaction-journal")
@@ -332,7 +341,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(error.exception.code, 12)
         else:
             self.assertEqual(commit_bitmap_directory(runtime, ws, roots, 6, journal, 6801,
-                                                     **commit_args), 8)
+                                                     **commit_args), 10)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(6, 2, journal)[0], 0)
         if os.name == "nt":

@@ -615,6 +615,10 @@ recovery; callers must handle uncertain outcomes and retain the same locks.
 `stage_bitmap_directory` atomically stages a validated descriptor sequence in
 caller-selected directory pages. Callers must coordinate allocation, head
 references, obsolete pages and final ownership before committing.
+`claim_and_stage_bitmap_directory` claims free directory pages and stages
+their images on a private write-set copy, leaving the original unchanged on
+pre-replacement failure. Head references, old-page reclamation and final
+ownership and graph validation remain caller responsibilities.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full

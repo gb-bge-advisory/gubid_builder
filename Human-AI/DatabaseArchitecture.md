@@ -2303,6 +2303,19 @@ and references before commit. This does not claim pages, resize the file or
 modify the catalog. Input or batch validation failure leaves the write set
 unchanged; scratch and cache may change.
 
+`claim_and_stage_bitmap_directory` composes library 64 page claims and
+directory staging on a private copy of the active write set, then replaces
+the original set only after all steps succeed. Its descriptor sequence must
+describe the existing staged bitmap layout. Page IDs must be free, ordered,
+and not already staged. Explicit page, range and write-set byte limits apply.
+The helper does not establish a directory head, release old pages, resize,
+validate roots or references, or commit; the caller must coordinate those
+steps. Validation and staging failures before replacement leave the original
+write set unchanged, although cache state may change. Discard the write set
+after an unexpected failure during the final replacement. Each claim repeats
+bitmap-range validation and uses a private staging copy; it is not
+performance-qualified.
+
 `gubid.native_bitmap_directory.read_bitmap_directory` reads a bounded
 staged-or-original chain using libraries 18, 61 and 69. It checks page bounds
 and cycles, enforces caller-supplied positive page and range limits, validates

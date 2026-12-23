@@ -16,14 +16,7 @@ class BitmapDirectoryCommitError(NativeCatalogError):
                      "if required before further access",)
 
 
-def stage_bitmap_directory(runtime, write_set, descriptors, page_ids, *,
-                           max_pages, max_ranges, ranges_per_page=126):
-    """Atomically stage a caller-planned chain and return newly staged pages.
-
-    Page IDs must be strictly increasing and allocated to this directory by
-    the caller. The caller coordinates bitmap claims, references and removal
-    of obsolete directory pages, and validates ownership before committing.
-    """
+def _stage_inputs(descriptors, page_ids, max_pages, max_ranges, ranges_per_page):
     for value, name in ((max_pages, "maximum pages"), (max_ranges, "maximum ranges")):
         if type(value) is not int or not 1 <= value < 2**63:
             raise ValueError(f"Invalid bitmap directory {name}")
@@ -38,7 +31,19 @@ def stage_bitmap_directory(runtime, write_set, descriptors, page_ids, *,
     if (not isinstance(page_ids, (tuple, list)) or len(page_ids) != expected_pages or
             expected_pages > max_pages or expected_pages > (2**63 - 1) // 4096):
         raise ValueError("Invalid bitmap directory page count")
-    page_ids = tuple(page_ids)
+    return count, tuple(page_ids)
+
+
+def stage_bitmap_directory(runtime, write_set, descriptors, page_ids, *,
+                           max_pages, max_ranges, ranges_per_page=126):
+    """Atomically stage a caller-planned chain and return newly staged pages.
+
+    Page IDs must be strictly increasing and allocated to this directory by
+    the caller. The caller coordinates bitmap claims, references and removal
+    of obsolete directory pages, and validates ownership before committing.
+    """
+    count, page_ids = _stage_inputs(descriptors, page_ids, max_pages, max_ranges, ranges_per_page)
+    expected_pages = len(page_ids)
     cache = _invoke(runtime, 18, 9, write_set)
     physical_pages = _invoke(runtime, 11, 6, cache)
     previous = 1
@@ -75,6 +80,43 @@ def stage_bitmap_directory(runtime, write_set, descriptors, page_ids, *,
                 _invoke(runtime, 69, 1, page, segment, scratch, segment_ids, next_page)
             _invoke(runtime, 6, 15, page, 0, images, index * 4096, 4096)
         return _invoke(runtime, 18, 12, write_set, indexes, images)
+
+
+def claim_and_stage_bitmap_directory(runtime, write_set, descriptors, page_ids, *,
+                                     max_pages, max_ranges, max_write_set_bytes, ranges_per_page=126):
+    """Claim free pages and stage a new directory using a private write-set copy.
+
+    Descriptors must also describe the existing staged bitmap layout. The
+    caller owns the directory head, old pages, complete roots and graph
+    semantics and must validate ownership before committing.
+    """
+    count, page_ids = _stage_inputs(descriptors, page_ids, max_pages, max_ranges, ranges_per_page)
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    _invoke(runtime, 18, 3, write_set)
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, sequence, descriptor = buffer(size), buffer(len(descriptors)), buffer(32)
+        verify, image, bitmap, target = (buffer(4096) for _ in range(4))
+        indexes, images = buffer(16), buffer(8192)
+        ids = _invoke(runtime, 7, 1, count)
+        resources.callback(_invoke, runtime, 7, 10, ids)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        runtime.write_buffer(sequence, descriptors)
+        for page_id in page_ids:
+            _invoke(runtime, 64, 1, private, sequence, descriptor, ids, verify, page_id,
+                    image, bitmap, target, indexes, images)
+        stage_bitmap_directory(runtime, private, descriptors, page_ids, max_pages=max_pages,
+                               max_ranges=max_ranges, ranges_per_page=ranges_per_page)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return len(page_ids)
 
 
 def read_bitmap_directory(runtime, write_set, first_page, *, max_pages, max_ranges):
