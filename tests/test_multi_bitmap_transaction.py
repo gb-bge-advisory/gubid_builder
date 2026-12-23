@@ -123,7 +123,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
     def test_staged_multi_range_tree_and_bitmap_changes(self):
         records = [(2, 5, 7), (7, 5, 3)]
-        _, before, file_id, cache = self.database(12, records, releases={7: (6,), 3: (11,)})
+        path, before, file_id, cache = self.database(12, records, releases={7: (6,), 3: (11,)})
         _, ws = self.call(18, 1, cache, 10)
         root, leaf, overflow, scratch = (self.buffer() for _ in range(4))
         envelope = self.buffer(32)
@@ -163,6 +163,55 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         args = self.arguments(records, trees)
         self.assertEqual(self.call(68, 1, *args), (0, 8))
         self.assertEqual(self.read_locked(file_id), before)
+        journal = self.open_journal("transaction-temp")
+        error, result = self.commit(args, journal, path, 10)
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if error:
+            return
+        self.assertEqual(result, 10)
+
+        def reopen(cache, file_id):
+            self.assertEqual(self.call(11, 2, cache), (0, 0))
+            self.assertEqual(self.call(6, 2, file_id)[0], 0)
+            reopened = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+            self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
+            error, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
+            self.assertEqual(error, 0)
+            return reopened.value, cache
+
+        file_id, cache = reopen(cache, file_id)
+        _, ws = self.call(18, 1, cache, 4)
+        trees[0] = ws
+        args = self.arguments(records, trees)
+        self.assertEqual(self.call(68, 1, *args), (0, 8))
+        self.assertEqual(self.values(args[10]), [2, 4, 5, 6, 8, 9, 10, 11])
+        common = [ws, args[6], args[7], args[8], verify]
+        for root_id, page_id in ((2, 6), (4, 11)):
+            self.assertEqual(self.call(18, 4, ws, root_id, root), (0, 0))
+            self.assertEqual(self.call(14, 7, root, 0), (0, page_id))
+            self.assertEqual(self.call(18, 5, ws, root_id, root), (0, 1))
+            self.assertEqual(self.call(64, 3, *common, page_id, bitmap, target,
+                                       self.buffer(8), self.buffer()), (0, 1))
+        args = self.arguments(records, trees)
+        self.assertEqual(self.call(68, 1, *args), (0, 6))
+        journal = self.open_journal("transaction-temp-2")
+        self.assertEqual(self.commit(args, journal, path, 4, temporary="transaction-temp-2",
+                                     published="transaction-journal-2"), (0, 4))
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        file_id, cache = reopen(cache, file_id)
+        _, ws = self.call(18, 1, cache, 1)
+        trees[0] = ws
+        args = self.arguments(records, trees)
+        self.assertEqual(self.call(68, 1, *args), (0, 6))
+        self.assertEqual(self.values(args[10]), [2, 4, 5, 8, 9, 10])
+        for bitmap_id, page_id in ((7, 6), (3, 11)):
+            self.assertEqual(self.call(18, 4, ws, bitmap_id, bitmap), (0, 0))
+            self.assertEqual(self.call(25, 5, bitmap, page_id), (0, 1))
 
     def test_numeric_and_byte_registries_may_overlap(self):
         records, before, file_id, _, trees = self.fixture()
@@ -182,7 +231,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(68, 1, *args), (0, 6))
         self.assertEqual(self.read_locked(file_id), before)
 
-    def commit(self, args, journal, path, count, commit_buffers=None):
+    def commit(self, args, journal, path, count, commit_buffers=None,
+               temporary="transaction-temp", published="transaction-journal"):
         function = self.loaded[68].gubid_lib_68_fn_2
         function.argtypes = [ctypes.c_int64] * 19 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
         function.restype = ctypes.c_int64
@@ -191,7 +241,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         result = ctypes.c_int64(-1)
         error = function(*args, journal, 6801, scratch, indexes, images,
                          value(str(self.root).encode()), value(path.name.encode()),
-                         value(b"transaction-temp"), value(b"transaction-journal"), ctypes.byref(result))
+                         value(temporary.encode()), value(published.encode()), ctypes.byref(result))
         return error, result.value
 
     def test_commit_validates_first_and_reopens(self):
