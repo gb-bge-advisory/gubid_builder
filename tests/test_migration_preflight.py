@@ -2098,6 +2098,22 @@ class MigrationPreflightTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Maximum catalog records"):
                 list(scan(max_records=invalid))
         self.assertFalse(buffers)
+        self.assertEqual(len(list(scan(max_total_record_bytes=12))), 3)
+        with self.assertRaisesRegex(ValueError, "total record size exceeds"):
+            list(scan(max_total_record_bytes=11))
+        for invalid in (-1, True, "12"):
+            with self.assertRaisesRegex(ValueError, "Maximum total record size"):
+                list(scan(max_total_record_bytes=invalid))
+        self.assertFalse(buffers)
+        records.clear()
+        state["count"] = 0
+        self.assertEqual(list(scan(max_total_record_bytes=0)), [])
+        records[2, 1] = b""
+        state["count"] = 1
+        self.assertEqual(list(scan(max_total_record_bytes=0)), [(2, 1, b"")])
+        records.clear()
+        records.update(original)
+        state["count"] = 3
         self.assertEqual(list(scan(read_buffer=lambda handle, size: buffers[handle][:size])),
                          [(table, key, data) for (table, key), data in sorted(records.items())])
         iterator = scan()
@@ -2132,6 +2148,8 @@ class MigrationPreflightTests(unittest.TestCase):
         state["read_error"] = True
         with self.assertRaisesRegex(ValueError, "size limit"):
             list(scan(max_record_bytes=8999))
+        with self.assertRaisesRegex(ValueError, "total record size exceeds"):
+            list(scan(max_total_record_bytes=8999))
         state["read_error"] = False
         for flag, error in (("read_error", NativeCatalogError), ("short_read", ValueError)):
             with self.subTest(flag=flag):

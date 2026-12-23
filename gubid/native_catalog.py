@@ -2308,7 +2308,8 @@ _NATIVE_SCAN_BUFFER_SIZE = 8192
 
 
 def _iter_packed_native_records(call, common, work, table, key, batch_buffer,
-                                max_record_bytes, read_buffer, *, upper=None, reverse=False):
+                                max_record_bytes, read_buffer, *, upper=None, reverse=False,
+                                check_size=None):
     record_limit = min(max_record_bytes if max_record_bytes is not None else 2**63 - 1, 2**63 - 1)
     while True:
         used = _invoke(call, 45, 16 if reverse else 15, *common, table, key, *work, batch_buffer, record_limit)
@@ -2339,6 +2340,8 @@ def _iter_packed_native_records(call, common, work, table, key, batch_buffer,
             key = next_key
             if size >= 2**63 or (max_record_bytes is not None and size > max_record_bytes):
                 raise ValueError("Native catalog record exceeds size limit")
+            if check_size is not None:
+                check_size(size)
             if copied == size and copied <= used - offset:
                 data = batch[offset:offset + copied]
                 offset += copied
@@ -2359,7 +2362,7 @@ def _iter_packed_native_records(call, common, work, table, key, batch_buffer,
 
 def iter_native_catalog(call, write_set, directory, roots, root, leaf, overflow,
                         ownership, bitmap, cycle_workspace, *, max_record_bytes=None, max_records=None,
-                        read_buffer=None, table_count=9):
+                        max_total_record_bytes=None, read_buffer=None, table_count=9):
     """Validate and scan a stable nine- or ten-table view as ordered records.
 
     ``call(library_id, operation_id, *int64_args)`` returns (error, result).
@@ -2371,11 +2374,17 @@ def iter_native_catalog(call, write_set, directory, roots, root, leaf, overflow,
     An optional read_buffer(handle, size) returns exactly size bytes; without
     it, the iterator reads each byte through the integer-call interface.
     max_records rejects an oversized validated catalog before copying records.
+    max_total_record_bytes limits the sum of physical record lengths yielded
+    by a complete scan, checking each length before any oversized fallback read.
     Record discovery uses a private bounded buffer; oversized values use a
     separate checked read.
     """
     _limit(max_record_bytes)
     _catalog_record_limit(max_records)
+    if max_total_record_bytes is not None and (
+        type(max_total_record_bytes) is not int or max_total_record_bytes < 0
+    ):
+        raise ValueError("Maximum total record size must be a nonnegative integer")
     if type(table_count) is not int or table_count not in (9, 10):
         raise ValueError("Native catalog requires nine or ten tables")
 
@@ -2390,11 +2399,20 @@ def iter_native_catalog(call, write_set, directory, roots, root, leaf, overflow,
     if max_records is not None and expected > max_records:
         raise ValueError("Native catalog record count exceeds limit")
     count = 0
+    total_record_bytes = 0
+
+    def check_size(size):
+        nonlocal total_record_bytes
+        total_record_bytes += size
+        if max_total_record_bytes is not None and total_record_bytes > max_total_record_bytes:
+            raise ValueError("Native catalog total record size exceeds limit")
+
     batch_buffer = invoke(6, 10, _NATIVE_SCAN_BUFFER_SIZE)
     try:
         for table in range(1, table_count + 1):
             records = _iter_packed_native_records(call, common, work, table, 0, batch_buffer,
-                                                  max_record_bytes, read_buffer)
+                                                  max_record_bytes, read_buffer,
+                                                  check_size=check_size if max_total_record_bytes is not None else None)
             with closing(records):
                 for record_key, data in records:
                     count += 1

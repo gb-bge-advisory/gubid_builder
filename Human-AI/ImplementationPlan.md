@@ -14,6 +14,9 @@
   shared-view validation; oversized values use separately checked reads.
   Table scans, signed-edge scans and node searches use packed batches; edge
   scans fall back to individual lookups for record-size limits below 56 bytes.
+  The low-level full-catalog iterator can limit cumulative physical payload
+  bytes, but does not bound validation or total memory; higher-level staging
+  commands do not yet expose this budget.
 - Source library 32 and matching Python codecs encode, validate and copy
   provisional byte-constant records. Library 55 stores them in an independent
   experimental tree, and library 35 checks its node references and kinds.

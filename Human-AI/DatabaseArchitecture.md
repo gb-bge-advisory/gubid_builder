@@ -629,6 +629,11 @@ yielding `(table, key, bytes)`. It checks
 strict key order, record-copy lengths and the final record count. Optionally
 set `max_record_bytes` to reject oversized records before allocation, or
 `max_records` to reject a validated catalog count before copying any records.
+`max_total_record_bytes` bounds the cumulative physical payload lengths
+yielded by a complete scan, checking each length before a separate oversized
+record read. The fixed packed buffer can already contain record data; this
+limit does not bound graph-validation work, metadata, caller-retained results,
+or total process memory. Partial results must be discarded on failure.
 `NativeCatalogError` reports the library, operation and GUBID error code;
 cleanup errors can replace an earlier failure.
 

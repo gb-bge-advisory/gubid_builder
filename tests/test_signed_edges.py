@@ -731,14 +731,18 @@ class SignedEdgesTests(unittest.TestCase):
         _, write_set = self.call(18, 1, cache, 16)
         common = (write_set, directory, roots)
         self.assertEqual(self.call(49, 1, *common, *work_buffers, work, cycle_workspace), (0, len(snapshot)))
-        def scan():
-            return iter_native_catalog(runtime, *common, *work_buffers, work, cycle_workspace)
+        def scan(**options):
+            return iter_native_catalog(runtime, *common, *work_buffers, work, cycle_workspace, **options)
 
         with self.assertRaisesRegex(ValueError, "size limit"):
             list(iter_native_catalog(runtime, *common, *work_buffers, work, cycle_workspace,
                                      max_record_bytes=0))
         recovered = list(scan())
         self.assertEqual(recovered, list(snapshot))
+        total_bytes = sum(len(data) for _, _, data in recovered)
+        self.assertEqual(list(scan(max_total_record_bytes=total_bytes)), recovered)
+        with self.assertRaisesRegex(ValueError, "total record size exceeds"):
+            list(scan(max_total_record_bytes=total_bytes - 1))
         self.assertEqual(verify_native_catalog(runtime, pinned, cache, 16), len(recovered))
         with self.assertRaises(ValueError):
             verify_catalog_snapshot(source, scan())
@@ -1103,6 +1107,12 @@ class SignedEdgesTests(unittest.TestCase):
                     workspace.overflow, workspace.ownership, workspace.bitmap, workspace.cycle_workspace,
                     read_buffer=runtime.read_buffer, table_count=10))
                 self.assertEqual(scanned, expected)
+                total_bytes = sum(len(data) for _, _, data in expected)
+                with self.assertRaisesRegex(ValueError, "total record size exceeds"):
+                    tuple(iter_native_catalog(
+                        runtime, write_set, workspace.directory, workspace.roots, workspace.root, workspace.leaf,
+                        workspace.overflow, workspace.ownership, workspace.bitmap, workspace.cycle_workspace,
+                        read_buffer=runtime.read_buffer, table_count=10, max_total_record_bytes=total_bytes - 1))
                 packed = self.buffer(8192)
                 error, used = self.call(45, 16, write_set, workspace.directory, workspace.roots, 10, 0,
                                         workspace.root, workspace.leaf, workspace.overflow, workspace.ownership,

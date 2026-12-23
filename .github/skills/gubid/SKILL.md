@@ -111,6 +111,8 @@ not approved decisions.
   sizes after one validation, and operation 15 batches packed records.
   Catalog scans use an 8192-byte buffer and perform separately checked reads
   for oversized values; they are not persistent cursors or performance-qualified.
+  The low-level full-catalog iterator can cap cumulative physical payload
+  bytes, but not validation work or total memory; staging does not expose it yet.
   Native table scans and node searches also use packed batches, including
   signed edges via reverse negative-key scans; edge scans fall back to
   individual lookups when the record-size limit is below 56 bytes.
