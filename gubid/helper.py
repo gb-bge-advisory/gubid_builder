@@ -32,9 +32,12 @@ def _builtin_kind(node_id):
     return K.BUILTIN_FUNCTION
 
 
-def apply_batch(path, document):
-    """Apply a versioned graph edit atomically; optionally validate executable semantics."""
-    return _apply_batch(document, lambda: sqlite3.connect(_uri(path, "rw"), uri=True), True)
+def apply_batch(path, document, *, preview=False):
+    """Apply or preview a versioned graph edit atomically."""
+    if type(preview) is not bool:
+        raise ValueError("Preview must be a boolean")
+    return _apply_batch(document, lambda: sqlite3.connect(_uri(path, "rw"), uri=True), True,
+                        preview=preview)
 
 
 def _apply_batch_connection(connection, document):
@@ -57,7 +60,7 @@ def _validate_batch_document(document):
     return operations, profile, semantic
 
 
-def _apply_batch(document, connect, owned):
+def _apply_batch(document, connect, owned, *, preview=False):
     operations, profile, semantic = _validate_batch_document(document)
 
     with (closing(connect()) if owned else nullcontext(connect())) as connection:
@@ -645,9 +648,14 @@ def _apply_batch(document, connect, owned):
                 from .compiler import _Compiler
                 compiler = _Compiler(connection, profile)
                 compiler.compile() if profile == "executable" else compiler.compile_library()
-            connection.commit()
-            return {"format": "gubid-graph-batch-result", "version": 1,
-                    "aliases": aliases, "nodes": created, "edges": edges, "shifts": shifts}
+            result = {"format": "gubid-graph-batch-result", "version": 1,
+                      "aliases": aliases, "nodes": created, "edges": edges, "shifts": shifts}
+            if preview:
+                connection.rollback()
+                result["preview"] = True
+            else:
+                connection.commit()
+            return result
         except Exception:
             connection.rollback()
             raise

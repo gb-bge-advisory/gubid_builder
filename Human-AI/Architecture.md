@@ -191,7 +191,13 @@ prove a cycle can execute, or validate the program. Function groups and IDs
 are deterministically ordered, and large call graphs are traversed iteratively.
 
 `python -m gubid graph-apply DB BATCH.json` applies a JSON batch atomically;
-use `-` instead of the filename to read standard input. Example:
+use `-` instead of the filename to read standard input. Add `--preview` to
+execute the same structural and optional semantic checks, then roll back and
+return a result marked `"preview": true`. The SQLite database must still be
+writable and the preview holds a write reservation while it runs. Returned
+IDs are provisional, not reserved; later edits or concurrent writers can
+change them or make a later application fail. This option applies to SQLite,
+not `native-graph-apply`. Example:
 
 ```json
 {

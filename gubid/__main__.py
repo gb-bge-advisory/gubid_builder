@@ -164,6 +164,8 @@ def main(argv=None):
             command.add_argument("library_id", type=int, help="Experimental source-library ID")
         elif name == "graph-apply":
             command.add_argument("batch", help="Graph-batch JSON path, or - for standard input")
+            command.add_argument("--preview", action="store_true",
+                                 help="Validate and roll back the batch; returned IDs are provisional")
         elif name == "function-inspect":
             command.add_argument("node_id", type=int, help="Function definition node ID")
             command.add_argument("--max-nodes", type=int, help="Maximum distinct nodes visited")
@@ -348,7 +350,7 @@ def main(argv=None):
             else:
                 with open(args.batch, encoding="utf-8") as source:
                     document = json.load(source)
-            print(json.dumps(apply_batch(args.path, document), indent=2))
+            print(json.dumps(apply_batch(args.path, document, preview=args.preview), indent=2))
             return 0
         if args.command == "function-inspect":
             print(json.dumps(inspect_function(args.path, args.node_id, max_nodes=args.max_nodes,

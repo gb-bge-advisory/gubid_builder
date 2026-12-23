@@ -41,6 +41,44 @@ class HelperTests(unittest.TestCase):
                 "SELECT id FROM edges WHERE source_id = ? AND kind = 1", (self.base + 17,)
             ).fetchone()[0]
 
+    def test_graph_batch_preview_validates_and_rolls_back(self):
+        before = export_json(self.path)
+        document = self.batch([
+            {"op": "node", "as": "literal", "kind": int(K.INTEGER_CONSTANT), "value": 42},
+            {"op": "edge", "source": 0, "target": "literal", "kind": 1, "position": -100},
+        ])
+        preview = apply_batch(self.path, document, preview=True)
+        self.assertTrue(preview.pop("preview"))
+        self.assertEqual(export_json(self.path), before)
+        self.assertEqual(apply_batch(self.path, document), preview)
+        self.assertNotEqual(export_json(self.path), before)
+
+        before = export_json(self.path)
+        semantic = self.batch([{"op": "intention", "node": self.base, "value": "previewed"}],
+                              profile="executable", semantic=True)
+        self.assertTrue(apply_batch(self.path, semantic, preview=True)["preview"])
+        self.assertEqual(export_json(self.path), before)
+        invalid = self.batch([{"op": "activation", "node": self.base, "value": 0}],
+                             profile="executable", semantic=True)
+        with self.assertRaises(ValueError):
+            apply_batch(self.path, invalid, preview=True)
+        self.assertEqual(export_json(self.path), before)
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            apply_batch(self.path, document, preview=1)
+
+    def test_graph_batch_preview_cli_stdin(self):
+        before = export_json(self.path)
+        document = self.batch([
+            {"op": "node", "as": "literal", "kind": int(K.TEXT_CONSTANT), "value": "preview"},
+        ])
+        run = subprocess.run(
+            [sys.executable, "-m", "gubid", "graph-apply", str(self.path), "-", "--preview"],
+            input=json.dumps(document), capture_output=True, text=True, cwd=ROOT, check=True)
+        result = json.loads(run.stdout)
+        self.assertTrue(result["preview"])
+        self.assertIn("literal", result["aliases"])
+        self.assertEqual(export_json(self.path), before)
+
     def test_graph_batch_writes_byte_literals_from_hex_atomically(self):
         before = export_json(self.path)
         for value in ("0", "00 ff", "zz", 123):

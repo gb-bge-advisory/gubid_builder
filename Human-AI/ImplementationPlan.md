@@ -354,6 +354,8 @@
   optional call-statement attachment, bidirectional edge shifts and activation
   flag updates, optionally checking the executable compiler subset. See `Architecture.md`;
   additional higher-level builders and complete semantic validation remain future work.
+  SQLite `graph-apply --preview` runs the same checks and rolls back; its
+  returned IDs are provisional and it does not reserve a later edit.
 
 ## Proposed next steps
 

@@ -101,6 +101,8 @@ not approved decisions.
   prototype or validate user-library manifests.
   `update_edge` changes edge fields without replacing its signed ID, checks
   for position collisions and participates in the same atomic validation.
+  `graph-apply --preview` validates a SQLite batch then rolls it back; returned
+  IDs are provisional, and the preview does not reserve a later edit.
   `graph-apply` builds single-result typed functions with argument definitions,
   body and return ghost, statement-form `if`, `while` and `cleanup` calls,
   and typed exception hierarchies, `throw` and ordered `try`/catch/finally expressions;
