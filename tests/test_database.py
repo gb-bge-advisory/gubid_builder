@@ -7,7 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gubid.database import SCHEMA_VERSION, incoming_edges, initialize, migrate, outgoing_edges, validate
+from gubid.database import (SCHEMA_VERSION, graph_edges_page, incoming_edges, initialize, migrate,
+                            outgoing_edges, validate)
 from gubid.interchange import export_json, import_json
 from gubid.spec import NodeKind
 
@@ -104,6 +105,36 @@ class DatabaseTests(unittest.TestCase):
         result = subprocess.run(command[:-1] + ["2"], capture_output=True, text=True)
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stdout, "")
+
+        for node, incoming, kind, expected in (
+            (1, False, None, [0, -1, 2]), (3, True, None, [-(2**63), -1, 2, 2**63 - 1]),
+            (3, True, 1, [-(2**63), -1, 2**63 - 1]), (0, False, 2, []),
+        ):
+            cursor, found = None, []
+            while True:
+                page, cursor = graph_edges_page(self.path, node, incoming=incoming, kind=kind,
+                                                 max_results=1, cursor=cursor)
+                found.extend(edge["id"] for edge in page)
+                if cursor is None:
+                    break
+            self.assertEqual(found, expected)
+        for options in ({"max_results": 0}, {"max_results": True}, {"max_results": 2**63 - 1},
+                        {"max_results": 1, "cursor": [0]},
+                        {"max_results": 1, "cursor": [0, True]},
+                        {"max_results": 1, "incoming": True, "cursor": [-1, 0, 0]}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                graph_edges_page(self.path, 1, **options)
+        with self.assertRaisesRegex(ValueError, "does not exist"):
+            graph_edges_page(self.path, 99, max_results=1)
+        command = [sys.executable, "-m", "gubid", "edges", str(self.path), "1",
+                   "--page", "--max-edges", "1"]
+        first = json.loads(subprocess.run(command, capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(([item["id"] for item in first["edges"]], first["next_cursor"]), ([0], [1, -1]))
+        second = json.loads(subprocess.run(command + ["--cursor", "1", "-1"],
+                                           capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(([item["id"] for item in second["edges"]], second["next_cursor"]), ([-1], [1, 2]))
+        bad = subprocess.run(command[:-3] + ["--cursor", "1", "2"], capture_output=True, text=True)
+        self.assertEqual((bad.returncode, bad.stdout), (2, ""))
 
     def test_profiles_only_require_entry_for_executables(self):
         self.assertEqual(validate(self.path, "draft"), [])

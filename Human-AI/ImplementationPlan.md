@@ -383,6 +383,8 @@
   graphs. See `Intentions.md` for disclosure, native-library and dependency limits.
 - SQLite `edges` offers ordered incoming and outgoing queries with optional
   kind and result-count limits; native `native-edges` exposes the same shapes.
+  Both also support cursor pages, including signed edge IDs and tied positions;
+  native paging still validates and scans the complete catalog per page.
 - `nodes-search` and `native-nodes-search` page node summaries by ID with
   optional kind, activation and intention substring filters. Native search
   scans and validates the graph rather than using a search index.

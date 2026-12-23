@@ -34,6 +34,10 @@ not approved decisions.
   virtual-root outgoing edges; it validates and scans the full catalog.
   SQLite `edges` supports the same directions, kind filter and result limit
   in a read snapshot without validating the whole graph.
+  Both commands offer `--page --max-edges N` and an inclusive `--cursor`:
+  outgoing cursors contain position and edge ID; incoming add source ID first.
+  Separate pages do not retain one snapshot; native pages still scan and
+  validate the graph.
   `native-nodes-inspect` batches those views in order under one lock and one
   validation and edge scan, with optional per-node edge and total request limits.
   Native edge queries and node inspections also offer `--max-scanned-edges`

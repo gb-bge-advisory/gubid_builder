@@ -239,6 +239,36 @@ def incoming_edges(path, target_id, *, kind=None, max_edges=None):
     return _graph_edges(path, target_id, True, kind, max_edges)
 
 
+def graph_edges_page(path, node_id, *, incoming=False, kind=None, max_results, cursor=None):
+    """Return one ordered edge page and the inclusive first-unread cursor."""
+    from .edge_page import edge_page_key, validate_edge_page
+
+    cursor = validate_edge_page(node_id, incoming, kind, max_results, cursor)
+    with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
+        connection.execute("BEGIN")
+        _check_version(connection)
+        if node_id and not connection.execute(
+                "SELECT 1 FROM raw_nodes WHERE id = ?", (node_id,)).fetchone():
+            raise ValueError(f"Node {node_id} does not exist")
+        endpoint = "source_id" if incoming else "target_id"
+        column = "target_id" if incoming else "source_id"
+        ordering = ("source_id", "position", "id") if incoming else ("position", "id")
+        query = f"SELECT id, {endpoint}, kind, position FROM edges WHERE {column} = ?"
+        parameters = [node_id]
+        if kind is not None:
+            query += " AND kind = ?"
+            parameters.append(kind)
+        if cursor is not None:
+            query += f" AND ({', '.join(ordering)}) >= ({', '.join('?' for _ in cursor)})"
+            parameters.extend(cursor)
+        query += f" ORDER BY {', '.join(ordering)} LIMIT ?"
+        parameters.append(max_results + 1)
+        rows = [dict(zip(("id", endpoint, "kind", "position"), row))
+                for row in connection.execute(query, parameters)]
+        next_cursor = edge_page_key(rows.pop(), incoming) if len(rows) > max_results else None
+        return rows, next_cursor
+
+
 def _validate_connection(connection, profile):
     nodes = {row[0] for row in connection.execute("SELECT id FROM raw_nodes")}
     metadata = connection.execute(

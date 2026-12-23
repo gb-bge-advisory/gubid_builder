@@ -14,7 +14,7 @@ from gubid.__main__ import main
 from gubid.build import build_library
 from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
 from gubid.compiler import compile_executable, compile_library
-from gubid.database import DEFAULT_LANGUAGE_VERSION, incoming_edges, initialize, outgoing_edges
+from gubid.database import DEFAULT_LANGUAGE_VERSION, graph_edges_page, incoming_edges, initialize, outgoing_edges
 from gubid.example import create_example, create_library_example
 from gubid.helper import apply_batch, inspect_node, search_nodes
 from gubid.interchange import export_json
@@ -29,7 +29,8 @@ from gubid.native_catalog import (
     export_native_catalog_sqlite, get_native_catalog_row, get_native_catalog_rows, grow_native_catalog, import_catalog_snapshot,
     import_snapshot_to_new_native, inspect_native_capacity, inspect_native_node, inspect_native_nodes,
     iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
-    native_incoming_edges, native_outgoing_edges, plan_native_migration, search_native_nodes, stage_new_native_catalog,
+    native_graph_edges_page, native_incoming_edges, native_outgoing_edges, plan_native_migration, search_native_nodes,
+    stage_new_native_catalog,
     _scan_native_node_count,
     preview_native_graph_batch, preview_structured_native_catalog_edits, publish_verified_native_catalog, shrink_native_catalog,
     validate_native_catalog_semantics, verify_native_catalog,
@@ -635,6 +636,15 @@ class SignedEdgesTests(unittest.TestCase):
                     restored = self.root / f"{prefix}-restored.sqlite"
                     export_native_catalog_sqlite(runtime, view.cache, 32, restored, table_count=table_count)
                     self.assertEqual(export_json(restored), export_json(source))
+                    cursor = None
+                    while True:
+                        native_page, next_cursor = native_graph_edges_page(
+                            runtime, view.cache, 32, 2, 0, max_results=1, cursor=cursor, table_count=table_count)
+                        self.assertEqual((native_page, next_cursor),
+                                         graph_edges_page(restored, 0, max_results=1, cursor=cursor))
+                        if next_cursor is None:
+                            break
+                        cursor = next_cursor
 
     @unittest.skipUnless(os.name == "posix", "POSIX journal publication required")
     def test_native_executable_and_library_compile_match_sqlite(self):

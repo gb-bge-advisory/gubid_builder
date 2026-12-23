@@ -38,7 +38,7 @@ from gubid.native_catalog import (
     export_native_catalog_sqlite, get_native_catalog_row,
     get_native_catalog_rows, grow_native_catalog,
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
-    migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
+    migrate_snapshot_to_native, native_graph_edges_page, native_incoming_edges, native_outgoing_edges,
     preview_native_graph_batch, preview_structured_native_catalog_edits,
     plan_native_migration, publish_verified_native_catalog, _bounded_scan, _grow_native_catalog, _native_node_edges,
     _native_nodes_edges, _scan_native_node_count, _track_native_graph_changes, _tracked_native_graph_edits,
@@ -2730,6 +2730,28 @@ class MigrationPreflightTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exceeds limit"):
                 native_incoming_edges(None, 1, 4, 3, 3, max_edges=1)
             self.assertEqual(state["closed"], 5)
+            for node, is_incoming, kind, expected in (
+                (2, False, None, [1, 2, 3]), (3, True, None, [-1, 0, 2, 3]),
+                (3, True, 2, [3]), (0, False, 2, []),
+            ):
+                cursor, found = None, []
+                while True:
+                    page, cursor = native_graph_edges_page(
+                        None, 1, 4, 3, node, incoming=is_incoming, kind=kind, max_results=1, cursor=cursor)
+                    found.extend(edge["id"] for edge in page)
+                    if cursor is None:
+                        break
+                self.assertEqual(found, expected)
+            with self.assertRaisesRegex(ValueError, "scanned edge count"):
+                native_graph_edges_page(None, 1, 4, 3, 2, max_results=1, max_scanned_edges=4)
+            for options in ({"max_results": 0}, {"max_results": True},
+                            {"max_results": 1, "cursor": [0]},
+                            {"max_results": 1, "cursor": [0, False]},
+                            {"max_results": 1, "incoming": True, "cursor": [-1, 0, 0]}):
+                with self.subTest(options=options), self.assertRaises(ValueError):
+                    native_graph_edges_page(None, 1, 4, 3, 2, **options)
+            with self.assertRaisesRegex(ValueError, "does not exist"):
+                native_graph_edges_page(None, 1, 4, 3, 99, max_results=1)
             with self.assertRaisesRegex(ValueError, "does not exist"):
                 native_outgoing_edges(None, 1, 4, 3, 99)
             for value in (True, -1, 2**63):
@@ -2741,6 +2763,17 @@ class MigrationPreflightTests(unittest.TestCase):
                 native_outgoing_edges(None, 1, 4, 3, 0, kind=True)
             with self.assertRaises(ValueError):
                 native_outgoing_edges(None, 1, 4, 3, 0, max_edges=True)
+            rows[:] = [
+                {"id": edge, "source_id": 0, "target_id": 3, "kind": 1, "position": -(2**63)}
+                for edge in (2**63 - 1, 0, -(2**63), -1)
+            ]
+            cursor, found = None, []
+            while True:
+                page, cursor = native_graph_edges_page(None, 1, 4, 3, 0, max_results=1, cursor=cursor)
+                found.extend(item["id"] for item in page)
+                if cursor is None:
+                    break
+            self.assertEqual(found, [-(2**63), -1, 0, 2**63 - 1])
             self.assertEqual(state["views"], 0)
 
     def test_native_edits_are_atomic_and_handle_signed_edge_keys(self):

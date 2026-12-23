@@ -434,6 +434,34 @@ class NativeBuildTests(unittest.TestCase):
                 self.assertEqual(output.getvalue(), "")
                 self.assertTrue(errors.getvalue())
 
+    def test_native_edges_page_cli_forwards_cursor_and_limits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "catalog")
+            options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
+                       "--capacity", "4", "--max-record-bytes", "128", "--kind", "2",
+                       "--max-edges", "5", "--max-scanned-edges", "9", "--page",
+                       "--cursor", "0", "-4", "--build-root", directory, "--build-name", "native-test"]
+            output, errors = io.StringIO(), io.StringIO()
+            with redirect_stdout(output), redirect_stderr(errors), \
+                 patch("gubid.__main__._build_native_runtime", return_value=1), \
+                 patch("gubid.native_catalog._require_posix_publication"), \
+                 patch("gubid.native_catalog.RecoveredNativeCatalog",
+                       return_value=nullcontext(SimpleNamespace(cache=2))), \
+                 patch("gubid.native_catalog._scan_native_node_count", return_value=(7, {})), \
+                 patch("gubid.native_catalog.native_graph_edges_page",
+                       return_value=([{"id": -4}], (2, 8))) as query:
+                self.assertEqual(main(["native-edges", path, "0", *options]), 0)
+            query.assert_called_once_with(1, 2, 4, 7, 0, incoming=False, kind=2, max_results=5,
+                                          cursor=[0, -4], max_scanned_edges=9, max_record_bytes=128,
+                                          table_count=10)
+            self.assertEqual(json.loads(output.getvalue())["next_cursor"], [2, 8])
+            self.assertFalse(errors.getvalue())
+            for extra in (["--cursor", "1"], ["--max-edges", "0"], ["--direction", "incoming"]):
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                     patch("gubid.__main__._build_native_runtime") as build:
+                    self.assertEqual(main(["native-edges", path, "0", *options, *extra]), 2)
+                build.assert_not_called()
+
     def test_native_node_inspection_cli_forwards_scanned_edge_limit(self):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "catalog")

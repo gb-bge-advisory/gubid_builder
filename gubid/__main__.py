@@ -7,7 +7,8 @@ import os
 import sqlite3
 import sys
 
-from .database import PROFILES, SCHEMA_VERSION, incoming_edges, initialize, migrate, outgoing_edges, validate
+from .database import (PROFILES, SCHEMA_VERSION, graph_edges_page, incoming_edges, initialize, migrate,
+                       outgoing_edges, validate)
 from .build import build, build_library
 from .compiler import compile_c
 from .example import (create_binary_example, create_consumer_example, create_control_example,
@@ -142,6 +143,8 @@ def main(argv=None):
             command.add_argument("--direction", choices=("outgoing", "incoming"), default="outgoing")
             command.add_argument("--kind", type=int, choices=(1, 2), help="Filter by containment (1) or reference (2)")
             command.add_argument("--max-edges", type=int, help="Maximum matching edges; reject excess")
+            command.add_argument("--page", action="store_true", help="Return a page with a continuation cursor")
+            command.add_argument("--cursor", nargs="+", type=int, help="Inclusive continuation cursor")
         elif name == "import":
             command.add_argument("json_path", help="Path to interchange JSON")
         elif name == "build":
@@ -221,6 +224,8 @@ def main(argv=None):
                 command.add_argument("--direction", choices=("outgoing", "incoming"), default="outgoing")
                 command.add_argument("--kind", type=int, choices=(1, 2), help="Filter by containment (1) or reference (2)")
                 command.add_argument("--max-edges", type=int, help="Maximum matching edges; reject excess")
+                command.add_argument("--page", action="store_true", help="Return a page with a continuation cursor")
+                command.add_argument("--cursor", nargs="+", type=int, help="Inclusive continuation cursor")
             elif name == "native-graph-preview":
                 command.add_argument("batch", help="Graph-batch JSON path, or - for standard input")
                 command.add_argument("--max-changes", type=int, help="Maximum changed physical records")
@@ -636,7 +641,9 @@ def main(argv=None):
         if args.command == "native-edges":
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
                                          _limit, _require_posix_publication, _scan_native_node_count,
-                                         _validate_scanned_limit, native_incoming_edges, native_outgoing_edges)
+                                         _validate_scanned_limit, native_graph_edges_page,
+                                         native_incoming_edges, native_outgoing_edges)
+            from .edge_page import validate_edge_page
 
             path = os.path.abspath(args.path)
             directory, name = os.path.split(path)
@@ -650,6 +657,11 @@ def main(argv=None):
                 raise ValueError("Invalid node ID for native edge direction")
             if args.max_edges is not None and not 0 <= args.max_edges < 2**63:
                 raise ValueError("Maximum edges must be a nonnegative signed 64-bit integer")
+            if args.cursor is not None and not args.page:
+                raise ValueError("A cursor requires --page")
+            if args.page:
+                validate_edge_page(args.node_id, args.direction == "incoming", args.kind,
+                                   args.max_edges, args.cursor)
             _require_posix_publication()
             runtime = _build_native_runtime(args)
             query = native_incoming_edges if args.direction == "incoming" else native_outgoing_edges
@@ -658,13 +670,23 @@ def main(argv=None):
                                         journal_name=args.journal) as recovered:
                 count, _ = _scan_native_node_count(runtime, recovered.cache, args.capacity, set(),
                                                    table_count=args.table_count)
-                edges = query(runtime, recovered.cache, args.capacity, count, args.node_id,
-                              kind=args.kind, max_edges=args.max_edges,
-                              max_scanned_edges=args.max_scanned_edges, max_record_bytes=args.max_record_bytes,
-                              table_count=args.table_count)
-            print(json.dumps({"format": "gubid-native-edges", "version": 1, "source": path,
-                              "node_id": args.node_id, "direction": args.direction, "edges": edges},
-                             indent=2, ensure_ascii=False))
+                if args.page:
+                    edges, cursor = native_graph_edges_page(
+                        runtime, recovered.cache, args.capacity, count, args.node_id,
+                        incoming=args.direction == "incoming", kind=args.kind, max_results=args.max_edges,
+                        cursor=args.cursor, max_scanned_edges=args.max_scanned_edges,
+                        max_record_bytes=args.max_record_bytes, table_count=args.table_count)
+                else:
+                    edges = query(runtime, recovered.cache, args.capacity, count, args.node_id,
+                                  kind=args.kind, max_edges=args.max_edges,
+                                  max_scanned_edges=args.max_scanned_edges, max_record_bytes=args.max_record_bytes,
+                                  table_count=args.table_count)
+            output = {"format": "gubid-native-edges-page" if args.page else "gubid-native-edges",
+                      "version": 1, "source": path, "node_id": args.node_id,
+                      "direction": args.direction, "edges": edges}
+            if args.page:
+                output["next_cursor"] = cursor
+            print(json.dumps(output, indent=2, ensure_ascii=False))
             return 0
         if args.command in ("native-node-inspect", "native-nodes-inspect"):
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
@@ -1013,6 +1035,16 @@ def main(argv=None):
             print(f"Database {'migrated to' if changed else 'already at'} version {SCHEMA_VERSION}.")
             return 0
         if args.command == "edges":
+            if args.cursor is not None and not args.page:
+                raise ValueError("A cursor requires --page")
+            if args.page:
+                edges, cursor = graph_edges_page(args.path, args.source_id,
+                                                 incoming=args.direction == "incoming", kind=args.kind,
+                                                 max_results=args.max_edges, cursor=args.cursor)
+                print(json.dumps({"format": "gubid-edges-page", "version": 1,
+                                  "node_id": args.source_id, "direction": args.direction,
+                                  "edges": edges, "next_cursor": cursor}, indent=2))
+                return 0
             query = incoming_edges if args.direction == "incoming" else outgoing_edges
             print(json.dumps(query(args.path, args.source_id, kind=args.kind, max_edges=args.max_edges), indent=2))
             return 0

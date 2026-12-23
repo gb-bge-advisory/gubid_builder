@@ -1409,6 +1409,15 @@ only valid for outgoing root edges. Optional `--kind` filters edge kind and
 `--max-edges` rejects excess matches rather than truncating them. The result
 includes the direction and ordered edges; it has the same full-scan, locking,
 recovery and memory limits as the Python queries.
+`native_graph_edges_page` and `native-edges --page --max-edges N` instead
+return at most N rows and an inclusive `next_cursor` for the first unread
+match, with N between 1 and 2^63-2. Outgoing cursors contain position and signed edge ID; incoming cursors
+also include the source ID first. Page selection retains up to N+1 matches
+plus the current decoded record, but still validates and scans every edge. Every CLI page
+reopens and relocks the catalog, so concurrent edits can change the sequence;
+Python callers may retain the stable lock across pages. Cursors require the
+same node, direction and filter on continuation. These bounds do not limit
+validation work, record size, prefetch, execution time or total memory.
 The optional `max_scanned_edges` / `--max-scanned-edges` budget also counts
 nonmatching edge records and rejects on the first excess decoded edge. This
 budget and the node-inspection equivalent do not bound initial full-graph

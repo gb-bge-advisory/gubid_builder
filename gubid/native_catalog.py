@@ -2189,6 +2189,41 @@ def native_incoming_edges(call, cache, capacity, node_count, target_id, *, kind=
                                kind, max_edges, max_scanned_edges, max_record_bytes, table_count)
 
 
+def native_graph_edges_page(call, cache, capacity, node_count, node_id, *, incoming=False, kind=None,
+                            max_results, cursor=None, max_scanned_edges=None,
+                            max_record_bytes=None, table_count=9):
+    """Return a bounded ordered page from a stable locked catalog."""
+    from heapq import nsmallest
+    from .edge_page import edge_page_key, validate_edge_page
+    from .migration import encode_catalog_key
+
+    cursor = validate_edge_page(node_id, incoming, kind, max_results, cursor)
+    options = _layout_options(table_count)
+    _limit(max_record_bytes)
+    _validate_scanned_limit(max_scanned_edges, "edges")
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    with _validated_native_read(call, cache, capacity, node_count, **options) as (common, buffers):
+        if node_id:
+            request = ("raw_nodes", *encode_catalog_key("raw_nodes", node_id, **options))
+            if _read_validated_native_rows(call, common, buffers, [request], max_record_bytes, **options)[0] is None:
+                raise ValueError(f"Node {node_id} does not exist")
+        physical, _ = encode_catalog_key("edges", 0, **options)
+        records = _bounded_scan(
+            _iter_validated_native_rows(call, common, buffers, "edges", physical, None, None,
+                                        max_record_bytes, **options), max_scanned_edges,
+            "Native graph scanned edge count exceeds limit")
+        with closing(records):
+            matches = (row for row in records
+                       if row["target_id" if incoming else "source_id"] == node_id
+                       and (kind is None or row["kind"] == kind)
+                       and (cursor is None or edge_page_key(row, incoming) >= cursor))
+            rows = nsmallest(max_results + 1, matches, key=lambda row: edge_page_key(row, incoming))
+    next_cursor = edge_page_key(rows.pop(), incoming) if len(rows) > max_results else None
+    endpoint = "source_id" if incoming else "target_id"
+    return [{name: row[name] for name in ("id", endpoint, "kind", "position")} for row in rows], next_cursor
+
+
 def _native_nodes_edges(records, node_ids, max_edges):
     results = {node_id: ([], []) for node_id in node_ids}
     with closing(records):

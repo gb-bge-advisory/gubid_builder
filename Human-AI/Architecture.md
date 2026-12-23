@@ -139,6 +139,19 @@ provides the same result from a recovered locked native catalog; see
 `native-nodes-inspect` batches these views under one lock and one edge scan,
 preserving order and duplicates with optional per-node edge and request limits.
 
+`edges DB NODE_ID --page --max-edges N` and `native-edges` with the same
+options return ordered pages instead of rejecting excess matches. N must be
+between 1 and 2^63-2. The
+`next_cursor` is the first unread key, or null; pass its components as
+`--cursor` to continue. Outgoing cursors are position and signed edge ID;
+incoming cursors are source ID, position and signed edge ID. Positions may
+tie, including at the signed-int64 boundaries. Keep direction, node and kind
+filter unchanged across pages. Each CLI page is a separate snapshot or lock;
+concurrent edits can change results or cause skips or repeats. Native pages
+validate and scan the whole graph on each request; page selection retains up
+to N+1 matches plus the current decoded record. `--max-scanned-edges` limits consumed
+edge records, not validation, prefetch, time or total memory.
+
 `nodes-search DB --max-results N` searches SQLite node summaries by optional
 signed `--kind`, `--activated 0|1`, case-sensitive Unicode `--intention`
 substring and half-open node ID range `--lower`/`--upper`. The result includes
