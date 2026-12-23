@@ -261,7 +261,8 @@
   edge IDs, can derive the final node count from a validated original view,
   and uses the same validated private commit.
   An optional compiler-subset check loads the staged view into in-memory
-  SQLite before commit; it is not native semantic validation.
+  SQLite before commit; a read-only variant checks an existing locked view.
+  Neither is native semantic validation.
   `get_native_catalog_row` validates the graph and reads a logical key from
   an exclusively locked stable view, returning a structured row or absence.
   `get_native_catalog_rows` reads a bounded batch of logical keys after one

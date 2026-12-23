@@ -864,6 +864,13 @@ entire catalog and compiler state, does not bound total memory, checks only
 the current compiler subset and does not resolve or link external libraries.
 The stable exclusive lock and recovery requirements still apply.
 
+`validate_native_catalog_semantics(call, cache, capacity, profile=...)` runs
+the same compiler-subset check on an existing, exclusively locked stable view
+without editing or committing it. It derives the node count when omitted;
+otherwise callers must provide the exact count. It materializes the catalog
+in memory, may perform multiple full scans, and does not link external
+dependencies or establish complete semantics or durability.
+
 `encode_catalog_row(table, row)` converts one structured row using the
 interchange table and column names to its provisional physical table, key
 and bytes. It handles all signed edge IDs and validates individual fields.

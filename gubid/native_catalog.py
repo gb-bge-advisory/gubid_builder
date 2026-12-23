@@ -1008,6 +1008,32 @@ def _validate_catalog_semantics(records, profile):
         compiler.compile() if profile == "executable" else compiler.compile_library()
 
 
+def validate_native_catalog_semantics(call, cache, capacity, *, profile, node_count=None,
+                                      max_record_bytes=None):
+    """Check a locked native catalog with the current compiler through in-memory SQLite.
+
+    The caller must keep the exclusive lock and view stable throughout. An
+    omitted node count is derived from the validated original catalog. This
+    materializes the catalog and compiler state and does not check linking.
+    """
+    if profile not in ("executable", "library"):
+        raise ValueError("Semantic profile must be executable or library")
+    _limit(max_record_bytes)
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    if node_count is None:
+        node_count = count_native_catalog_nodes(call, cache, capacity)
+    with NativeCatalogWorkspace(call, cache, node_count) as work, ExitStack() as stack:
+        write_set = _invoke(call, 18, 1, cache, capacity)
+        stack.callback(_invoke, call, 18, 2, write_set)
+        records = iter_native_catalog(
+            call, write_set, work.directory, work.roots, work.root, work.leaf,
+            work.overflow, work.ownership, work.bitmap, work.cycle_workspace,
+            max_record_bytes=max_record_bytes, read_buffer=getattr(call, "read_buffer", None),
+        )
+        _validate_catalog_semantics(records, profile)
+
+
 def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capacity, node_count, *,
                                directory_path, database_name, temporary_name, journal_name,
                                max_record_bytes=None, semantic_profile=None):

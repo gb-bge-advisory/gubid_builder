@@ -17,7 +17,7 @@ from gubid.native_catalog import (
     export_native_catalog_sqlite, get_native_catalog_row, get_native_catalog_rows, grow_native_catalog, import_catalog_snapshot,
     import_snapshot_to_new_native, iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
     native_incoming_edges, native_outgoing_edges, plan_native_migration,
-    publish_verified_native_catalog, verify_native_catalog,
+    publish_verified_native_catalog, validate_native_catalog_semantics, verify_native_catalog,
 )
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
@@ -429,6 +429,8 @@ class SignedEdgesTests(unittest.TestCase):
         ) as unchanged:
             row = get_native_catalog_row(runtime, unchanged.cache, 16, 4, "integer_constants", 1)
             self.assertEqual(row["value"], MIN_ID)
+            with self.assertRaises(ValueError):
+                validate_native_catalog_semantics(runtime, unchanged.cache, 16, profile="executable")
 
     def test_signed_edges_and_ordered_scans(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/signed-edges.json").read_text(encoding="utf-8"))

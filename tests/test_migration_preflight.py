@@ -29,7 +29,8 @@ from gubid.native_catalog import (
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
     migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
     plan_native_migration, publish_verified_native_catalog, _grow_native_catalog, _validate_catalog_semantics,
-    iter_native_catalog, stage_native_catalog, stage_new_native_catalog, verify_native_catalog,
+    iter_native_catalog, stage_native_catalog, stage_new_native_catalog, validate_native_catalog_semantics,
+    verify_native_catalog,
 )
 from gubid.spec import NodeKind
 from scripts.generate_allocation_bitmap import CAPACITY as GENERATED_BITMAP_CAPACITY
@@ -63,6 +64,42 @@ class MigrationPreflightTests(unittest.TestCase):
                 edit_function(None, [], 1, 2, 3, 4, 0, directory_path="/tmp",
                               database_name="db", temporary_name="temp", journal_name="journal",
                               semantic_profile="draft")
+
+    def test_native_semantic_validation_owns_read_only_workspace(self):
+        executable = self.path.parent / "semantic-executable.sqlite"
+        create_example(executable)
+        calls = []
+
+        class Workspace:
+            directory = roots = root = leaf = overflow = ownership = bitmap = cycle_workspace = 1
+
+            def __init__(self, call, cache, count):
+                calls.append(("workspace", count))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                calls.append(("workspace-close",))
+
+        def invoke(call, library, operation, *args):
+            calls.append((library, operation))
+            return 9 if (library, operation) == (18, 1) else 0
+
+        with CatalogSnapshot(executable) as snapshot, \
+             patch("gubid.native_catalog.count_native_catalog_nodes", return_value=3) as count, \
+             patch("gubid.native_catalog.NativeCatalogWorkspace", Workspace), \
+             patch("gubid.native_catalog._invoke", side_effect=invoke), \
+             patch("gubid.native_catalog.iter_native_catalog", side_effect=lambda *a, **k: snapshot.records()):
+            validate_native_catalog_semantics(None, 1, 4, profile="executable")
+            count.assert_called_once_with(None, 1, 4)
+            self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
+            calls.clear()
+            with self.assertRaises(ValueError):
+                validate_native_catalog_semantics(None, 1, 4, profile="library", node_count=3)
+            self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
+        with self.assertRaises(ValueError):
+            validate_native_catalog_semantics(None, 1, 4, profile="draft")
 
     def test_structured_catalog_record_codec_round_trips_signed_rows(self):
         examples = [
