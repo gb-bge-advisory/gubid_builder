@@ -60,6 +60,89 @@ class SharedSplitsTests(unittest.TestCase):
     def tearDownClass(cls):
         base.TwoLevelTests.tearDownClass.__func__(cls)
 
+    def test_merge_shared_leaves_reclaims_right_page(self):
+        directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
+        self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 8), (0, 0))
+        for page_id in (7, 8, 9):
+            self.assertEqual(self.call(25, 4, bitmap, page_id), (0, 0))
+        pages = [self.contents(directory), self.contents(bitmap)]
+        for table in (1, 2):
+            root_id, leaf_id = 2 * table + 1, 2 * table + 2
+            self.assertEqual(self.call(44, 3, directory, table, root_id), (0, 0))
+            self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
+            self.assertEqual(self.call(13, 10, leaf), (0, 0))
+            pages.extend((self.contents(root), self.contents(leaf)))
+        pages[0] = self.contents(directory)
+        pages.extend((bytes(PAGE_SIZE), bytes(PAGE_SIZE), bytes(PAGE_SIZE)))
+        database, cache = self.open_chain("shared-merge", pages)
+        _, write_set = self.call(18, 1, cache, 8)
+        roots, root, leaf, overflow, ownership, work = (
+            self.buffer(16), self.buffer(), self.buffer(), self.buffer(), self.buffer(10), self.buffer())
+        left, right, merged, page, indexes, images = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
+        common, work_buffers = (write_set, directory, roots), (root, leaf, overflow, ownership)
+        source, envelope = self.buffer(2100), self.buffer(VALUE_HEADER + 2100)
+        self.write(source, b"x" * 2100)
+        for key, expected in ((1, 0), (2, 7)):
+            self.assertEqual(self.call(50, 2, *common, 1, key, source, 0, 2100,
+                                       *work_buffers, left, right, merged, envelope,
+                                       work, page, indexes, images), (0, expected))
+        large, large_envelope = self.buffer(5000), self.buffer(VALUE_HEADER)
+        self.write(large, b"z" * 5000)
+        self.assertGreater(self.call(54, 1, *common, 2, 1, large, 0, 5000, *work_buffers,
+                                     merged, large_envelope, work, page, indexes, images)[1], 0)
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        merge_args = (*common, 1, 1, root, leaf, right, overflow, ownership, merged, work)
+        self.assertNotEqual(self.call(50, 3, *merge_args)[0], 0)
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        self.assertNotEqual(self.call(45, 3, *common, 1, 1, *work_buffers, work)[1], 0)
+        self.assertEqual(self.call(50, 3, *merge_args), (0, 7))
+        self.assertEqual(self.call(45, 1, *common, *work_buffers, work), (0, 2))
+        self.assertEqual(self.call(25, 2, work), (0, 1))
+        inline_output = self.buffer(2100)
+        self.assertEqual(self.call(45, 8, *common, 1, 2, *work_buffers, work, inline_output, 0), (0, 2100))
+        self.assertEqual(self.contents(inline_output, 2100), b"x" * 2100)
+        output = self.buffer(5000)
+        self.assertEqual(self.call(45, 8, *common, 2, 1, *work_buffers, work, output, 0), (0, 5000))
+        self.assertEqual(self.contents(output, 5000), b"z" * 5000)
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        self.assertNotEqual(self.call(50, 3, *merge_args)[0], 0)
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        journal = self.open_journal("shared-merge-temp")
+        commit = self.loaded[45].gubid_lib_45_fn_4
+        commit.argtypes = [ctypes.c_int64] * 13 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        staged = self.call(18, 3, write_set)[1]
+        result = ctypes.c_int64(-1)
+        error = commit(write_set, journal, 5002, scratch, self.buffer(8 * staged),
+                       self.buffer(PAGE_SIZE * staged), directory, roots, root, leaf, overflow, ownership, work,
+                       value(str(self.root).encode()), value(b"shared-merge"),
+                       value(b"shared-merge-temp"), value(b"shared-merge-journal"), ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        if not error:
+            self.assertEqual(result.value, staged)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.close_chain(database, cache)
+        if error:
+            return
+        handle = ctypes.c_int64()
+        self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+            value(str(self.root / "shared-merge").encode()), 1, ctypes.byref(handle)), 0)
+        database = handle.value
+        self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+        error, cache = self.call(11, 1, database, 1, 123, scratch)
+        self.assertEqual(error, 0)
+        _, write_set = self.call(18, 1, cache, 8)
+        common = (write_set, directory, roots)
+        self.assertEqual(self.call(45, 1, *common, *work_buffers, work), (0, 2))
+        self.assertEqual(self.call(25, 2, work), (0, 1))
+        self.assertEqual(self.call(45, 8, *common, 2, 1, *work_buffers, work, output, 0), (0, 5000))
+        self.assertEqual(self.contents(output, 5000), b"z" * 5000)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
     def test_splits_allocate_across_shared_trees_atomically(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/shared-splits.json").read_text(encoding="utf-8"))
         self.assertEqual(source, generate())

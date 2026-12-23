@@ -22,9 +22,9 @@ def build():
         g.native[(6, operation)] = function, definitions
     imports = {}
     for library, operations in (
-        (9, ((14, 2),)), (13, ((2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2), (11, 4))),
-        (14, ((2, 1), (3, 2), (6, 4))), (18, ((4, 3), (5, 3), (9, 1))),
-        (23, ((1, 4), (3, 1))), (26, ((1, 7),)), (43, ((5, 8),)),
+        (9, ((14, 2),)), (13, ((2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (7, 2), (8, 2), (11, 4), (12, 3))),
+        (14, ((2, 1), (3, 2), (6, 4), (7, 2))), (18, ((4, 3), (5, 3), (6, 2), (9, 1))),
+        (23, ((1, 4), (3, 1))), (26, ((1, 7), (2, 4))), (43, ((5, 8),)),
         (44, ((4, 2), (8, 1))), (45, ((1, 8), (2, 14))),
     ):
         for operation, count in operations:
@@ -269,6 +269,58 @@ def build():
         return v(result), s.position
 
     g.function(2, ("int64",) * 20, "int64", "Stage an inline put and split a full shared leaf.", automatic_put)
+
+    def merge(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Isolate shared-tree merge buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in (1, 2, *range(5, 12))))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state, "bounds_exception")
+        for index in (1, 5, 6, 7, 8, 10, 11):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.edge(call(45, 1, a(args, 0), a(args, 1), a(args, 2),
+                    a(args, 5), a(args, 6), a(args, 8), a(args, 9), a(args, 11)))
+        root_id = s.declare(call(44, 4, a(args, 1), a(args, 3)), "Find the selected table root.")
+        s.require(op("less", c(0), v(root_id)), state, "bounds_exception")
+        bitmap = s.declare(call(44, 8, a(args, 1)), "Read the shared bitmap ID.")
+        s.edge(call(18, 4, a(args, 0), v(root_id), a(args, 5)))
+        child = s.declare(call(14, 3, a(args, 5), a(args, 4)), "Find the left leaf.")
+        count = s.declare(call(14, 2, a(args, 5)), "Count routes.")
+        cursor = s.declare(c(0), "Find the left route.")
+        selected = s.declare(c(-1), "Record the left route.")
+        scan = s.loop(op("less", v(cursor), v(count)))
+        match, _ = scan.branch(eq(call(9, 14, a(args, 5), op("add", entry(v(cursor)), c(8))), v(child)))
+        match.edge(g.assign(selected, v(cursor)))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        s.require(le(c(0), v(selected)), state, "binary_format_exception")
+        s.require(op("less", op("add", v(selected), c(1)), v(count)), state, "bounds_exception")
+        right_id = s.declare(call(9, 14, a(args, 5),
+                                  op("add", entry(op("add", v(selected), c(1))), c(8))),
+                             "Read the right leaf ID.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 6)))
+        s.edge(call(18, 4, a(args, 0), v(right_id), a(args, 7)))
+        s.edge(call(13, 12, a(args, 6), a(args, 7), a(args, 10)))
+        s.require(eq(call(14, 7, a(args, 5), v(selected)), v(right_id)), state, "binary_format_exception")
+        size = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the write set.")
+        backup = s.declare(g.native_call(6, 10, v(size)), "Allocate a private working copy.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(size)))
+        body.edge(call(18, 6, v(backup), v(right_id)))
+        body.edge(call(26, 2, v(backup), v(bitmap), v(right_id), a(args, 11)))
+        body.edge(call(18, 5, v(backup), v(root_id), a(args, 5)))
+        body.edge(call(18, 5, v(backup), v(child), a(args, 10)))
+        body.edge(call(43, 5, v(backup), a(args, 2), a(args, 5), a(args, 6), a(args, 8),
+                       a(args, 9), v(bitmap), a(args, 11)))
+        body.edge(g.native_call(6, 15, v(backup), c(0), a(args, 0), c(0), v(size)))
+        cleanup.edge(g.native_call(6, 17, v(backup)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(right_id), s.position
+
+    g.function(3, ("int64",) * 12, "int64", "Merge shared adjacent leaves and release the right page.", merge)
     document = g.document()
     document["metadata"][0]["library_id"] = 50
     return document

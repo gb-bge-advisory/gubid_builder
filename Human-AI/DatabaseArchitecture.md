@@ -381,9 +381,22 @@ none exists; -1 leaves the write set unchanged. It has the same buffer,
 lock and overflow-replacement restrictions. Linux tests cover in-place puts,
 replacement, automatic splitting and free-page exhaustion.
 
-Windows cross-compilation is not native runtime validation. Splitting full
-routing pages, overflow mutation, growth, merge and general transactional
-allocation remain open.
+Windows cross-compilation is not native runtime validation. Library 50
+does not split full routing pages, mutate overflow values or grow the file.
+Automatic merge selection and general transactional allocation remain open.
+
+Library 50 operation 3 merges the leaf selected by a positive key with its
+immediate right neighbor and frees the right page in the shared bitmap.
+Arguments are `(write set, directory, roots, table ID, key, root, left,
+right, overflow, ownership, merged, bitmap work)`. Page buffers are 4096
+bytes; roots and ownership follow library 45, and all buffers, the write set
+and cache must be distinct. It returns the released page ID. The merged
+records must fit in one leaf and the selected leaf must have a right
+neighbor. The operation validates shared ownership before and after the
+change and uses a private write set, so errors leave staged changes intact
+although work buffers may change. The caller must hold the exclusive lock.
+It preserves overflow references, but does not choose a neighbor or merge
+automatically after deletion.
 
 ## Experimental growing code-table puts
 
