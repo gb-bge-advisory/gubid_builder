@@ -1,5 +1,6 @@
 import ctypes
 import json
+import random
 import subprocess
 import sys
 import unittest
@@ -224,6 +225,37 @@ class MultiBitmapStagingTests(unittest.TestCase):
         self.assertEqual(self.call(64, 3, *common, 5, bitmap, target, ri, rp), (0, 0))
         verify([2, 4, 5, 8, 9], 17)
         verify([2, 4, 8, 9], 0)
+        self.assertEqual(self.cached_file_contents(cache), original)
+
+    def test_staged_allocation_sequence_matches_inventory_model(self):
+        _, original, cache, common, image, bitmap, target, indexes, images, ri, rp = self.setup_case(
+            {6: (2, 4, 5), 3: (7, 8, 9)})
+        rng = random.Random(64)
+        free = {2, 4, 5, 7, 8, 9}
+        owned = set()
+        for _ in range(24):
+            if free and (not owned or rng.randrange(2)):
+                expected = min(free)
+                self.assertEqual(self.call(64, 2, *common, image, bitmap, target, indexes, images),
+                                 (0, expected))
+                free.remove(expected)
+                owned.add(expected)
+            else:
+                page = rng.choice(sorted(owned))
+                error, staged = self.call(18, 4, common[0], page, target)
+                self.assertEqual(error, 0)
+                if staged:
+                    self.assertEqual(self.call(18, 6, common[0], page), (0, 1))
+                self.assertEqual(self.call(64, 3, *common, page, bitmap, target, ri, rp)[0], 0)
+                owned.remove(page)
+                free.add(page)
+            error, inventory = self.call(7, 1, len(owned))
+            self.assertEqual(error, 0)
+            for index, page in enumerate(sorted(owned)):
+                self.assertEqual(self.call(7, 4, inventory, index, page), (0, 0))
+            error, workspace = self.call(7, 1, len(owned) + 2)
+            self.assertEqual(error, 0)
+            self.assertEqual(self.call(66, 2, *common, inventory, workspace), (0, len(owned)))
         self.assertEqual(self.cached_file_contents(cache), original)
 
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
