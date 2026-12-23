@@ -189,6 +189,24 @@ Limits apply to request count and the sum of requested page sizes. Errors
 produce no partial JSON. These limits do not bound input/output bytes, SQLite
 query work or native graph validation and workspace memory.
 
+`graph-query-batch` and `native-graph-query-batch` similarly combine node
+search and edge pages in one snapshot. They use the same required limits and
+native options as the edge-only commands. For example:
+
+```json
+{"format":"gubid-graph-query-requests","version":1,"requests":[
+  {"type":"nodes","intention":"resource","max_results":10},
+  {"type":"edges","node_id":42,"max_results":5}
+]}
+```
+
+Node requests accept `lower`, `upper`, `kind`, `activated`, `intention` and
+`max_results` as in `nodes-search`; edge requests use the edge-page fields
+above. Results preserve request order and include the normalized request and
+its page, with `next_lower` or `next_cursor`. Native mixed batches retain node
+summaries in memory as well as adjacency indexes. Counts do not bound input,
+output, per-record bytes, validation, total memory or execution time.
+
 `nodes-search DB --max-results N` searches SQLite node summaries by optional
 signed `--kind`, `--activated 0|1`, case-sensitive Unicode `--intention`
 substring and half-open node ID range `--lower`/`--upper`. The result includes

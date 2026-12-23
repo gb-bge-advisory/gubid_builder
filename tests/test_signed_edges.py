@@ -685,6 +685,29 @@ class SignedEdgesTests(unittest.TestCase):
                         ]), 0)
                     self.assertEqual(json.loads(native_output.getvalue())["pages"],
                                      json.loads(sqlite_output.getvalue())["pages"])
+                    batch.write_text(json.dumps({"format": "gubid-graph-query-requests", "version": 1,
+                                                 "requests": [
+                        {"type": "nodes", "max_results": 1},
+                        {"type": "edges", "node_id": 0, "max_results": 1},
+                        {"type": "nodes", "intention": "missing", "max_results": 1},
+                    ]}), encoding="utf-8")
+                    sqlite_output, native_output = io.StringIO(), io.StringIO()
+                    with redirect_stdout(sqlite_output):
+                        self.assertEqual(main(["graph-query-batch", str(restored), str(batch),
+                                               "--max-requests", "3", "--max-total-results", "3"]), 0)
+                    with redirect_stdout(native_output), \
+                         patch("gubid.__main__._build_native_runtime", return_value=runtime), \
+                         patch("gubid.native_catalog.RecoveredNativeCatalog", return_value=nullcontext(view)):
+                        self.assertEqual(main([
+                            "native-graph-query-batch", str(self.root / prefix), str(batch),
+                            "--identity", "123", "--journal", f"{prefix}-move-journal",
+                            "--capacity", "32", "--table-count", str(table_count),
+                            "--max-nodes", "2", "--max-edges", "2",
+                            "--max-requests", "3", "--max-total-results", "3",
+                            "--build-root", str(self.root), "--build-name", "unused",
+                        ]), 0)
+                    self.assertEqual(json.loads(native_output.getvalue())["pages"],
+                                     json.loads(sqlite_output.getvalue())["pages"])
 
     @unittest.skipUnless(os.name == "posix", "POSIX journal publication required")
     def test_native_executable_and_library_compile_match_sqlite(self):

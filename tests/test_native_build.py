@@ -505,6 +505,46 @@ class NativeBuildTests(unittest.TestCase):
                 build.assert_not_called()
                 self.assertEqual(output.getvalue(), "")
 
+    def test_native_mixed_graph_query_uses_node_and_edge_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path, batch = str(Path(directory) / "catalog"), Path(directory) / "requests.json"
+            document = {"format": "gubid-graph-query-requests", "version": 1, "requests": [
+                {"type": "nodes", "max_results": 1, "activated": 1},
+                {"type": "edges", "node_id": 0, "max_results": 1},
+            ]}
+            batch.write_text(json.dumps(document), encoding="utf-8")
+            options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
+                       "--capacity", "4", "--max-nodes", "7", "--max-edges", "9",
+                       "--max-requests", "2", "--max-total-results", "2",
+                       "--build-root", directory, "--build-name", "native-test"]
+            snapshot = Mock()
+            snapshot.nodes_page.return_value = ([{"id": 3}], 4)
+            snapshot.edges_page.return_value = ([{"id": -1}], None)
+            output, errors = io.StringIO(), io.StringIO()
+            with redirect_stdout(output), redirect_stderr(errors), \
+                 patch("gubid.__main__._build_native_runtime", return_value=1), \
+                 patch("gubid.native_catalog._require_posix_publication"), \
+                 patch("gubid.native_catalog.RecoveredNativeCatalog",
+                       return_value=nullcontext(SimpleNamespace(cache=2))), \
+                 patch("gubid.native_catalog._scan_native_node_count", return_value=(7, {})), \
+                 patch("gubid.native_catalog.NativeGraphReadSnapshot",
+                       return_value=nullcontext(snapshot)) as graph:
+                self.assertEqual(main(["native-graph-query-batch", path, str(batch), *options]), 0)
+            graph.assert_called_once_with(1, 2, 4, 7, max_nodes=7, max_edges=9,
+                                          max_record_bytes=None, table_count=10, include_nodes=True)
+            self.assertEqual(snapshot.nodes_page.call_args.kwargs["activated"], 1)
+            self.assertEqual(snapshot.edges_page.call_count, 1)
+            pages = json.loads(output.getvalue())["pages"]
+            self.assertEqual((pages[0]["next_lower"], pages[1]["edges"]), (4, [{"id": -1}]))
+            self.assertFalse(errors.getvalue())
+            batch.write_text(json.dumps({**document, "requests": [
+                {"type": "nodes", "max_results": 3}]}), encoding="utf-8")
+            with redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()), \
+                 patch("gubid.__main__._build_native_runtime") as build:
+                self.assertEqual(main(["native-graph-query-batch", path, str(batch), *options]), 2)
+            build.assert_not_called()
+            self.assertEqual(output.getvalue(), "")
+
     def test_native_node_inspection_cli_forwards_scanned_edge_limit(self):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "catalog")

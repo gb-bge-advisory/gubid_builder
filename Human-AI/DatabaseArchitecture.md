@@ -1442,6 +1442,12 @@ bound request count and the sum of requested page sizes. The entire JSON input,
 record bytes, validation, prefetch and total output bytes are not bounded.
 Failures emit no partial JSON. See `Architecture.md` for the request format and
 the corresponding SQLite `edges-batch` command.
+`native-graph-query-batch` optionally mixes node searches and edge pages in
+one native snapshot with retained node summaries, under the same required
+count and request limits. The SQLite `graph-query-batch` uses one pinned
+SQLite read transaction. The batch does not expose a per-search scan budget;
+repeated searches can each examine all retained nodes. See `Architecture.md`
+for its format and limitations.
 The optional `max_scanned_edges` / `--max-scanned-edges` budget also counts
 nonmatching edge records and rejects on the first excess decoded edge. This
 budget and the node-inspection equivalent do not bound initial full-graph

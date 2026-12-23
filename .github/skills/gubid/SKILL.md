@@ -50,6 +50,9 @@ not approved decisions.
   snapshot with required request and total-page-size limits. Native also
   requires node and edge count limits; these limits do not bound input/output
   bytes, native validation or total memory.
+  `graph-query-batch` and `native-graph-query-batch` also mix node searches and
+  edge pages in one snapshot; native retains node summaries and has no
+  per-search scan budget in this command.
   `native-nodes-inspect` batches those views in order under one lock and one
   validation and edge scan, with optional per-node edge and total request limits.
   Native edge queries and node inspections also offer `--max-scanned-edges`

@@ -392,6 +392,8 @@
   Optional retained node summaries allow node search in the same native view.
   `edges-batch` and `native-edges-batch` serve multiple bounded page requests
   under one snapshot, with explicit request and aggregate page-size limits.
+  Mixed graph-query batches combine node searches and edge pages in the same
+  SQLite or native view.
 - `nodes-search` and `native-nodes-search` page node summaries by ID with
   optional kind, activation and intention substring filters. Native search
   scans and validates the graph rather than using a search index.
