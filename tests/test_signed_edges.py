@@ -1776,77 +1776,84 @@ class SignedEdgesTests(unittest.TestCase):
     def test_signed_graph_validation_lists_multiple_node_batches(self):
         for table_count in (9, 10):
             with self.subTest(table_count=table_count):
-                directory, bitmap, root, leaf = (self.buffer() for _ in range(4))
-                pages_count = 2 * table_count + 8
+                directory, bitmap, root, leaf, right, scratch = (self.buffer() for _ in range(6))
+                pages_count = 2 * table_count + 4
+                node_right, edge_right = pages_count - 1, pages_count
                 self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
                 self.assertEqual(self.call(25, 1, bitmap, 2, pages_count - 1), (0, 0))
-                for page_id in range(pages_count - 5, pages_count + 1):
-                    self.assertEqual(self.call(25, 4, bitmap, page_id), (0, 0))
                 pages = [None] * pages_count
                 pages[1] = self.contents(bitmap)
-                pages[-6:] = [bytes(PAGE_SIZE) for _ in range(6)]
+                metadata, text, node, edge = (
+                    self.buffer(size) for size in (METADATA_SIZE, 1, NODE_HEADER + 1, EDGE_SIZE))
+                self.write(text, b"x")
+                self.assertEqual(self.call(36, 1, 0, 0, 0, 0, 0, 0, metadata), (0, 0))
+                self.assertEqual(self.call(27, 14, 1, 1, text, 0, 1, node), (0, 0))
+                envelopes = {size: self.buffer(VALUE_HEADER + size)
+                             for size in (METADATA_SIZE, NODE_HEADER + 1, EDGE_SIZE)}
+
+                def insert(target, key, record, size):
+                    envelope = envelopes[size]
+                    self.assertEqual(self.call(23, 1, record, 0, size, envelope), (0, 0))
+                    self.assertEqual(self.call(13, 5, target, key, envelope, 0, VALUE_HEADER + size, scratch),
+                                     (0, 1))
+
                 for table in range(1, table_count + 1):
                     root_id, leaf_id = 2 * table + 1, 2 * table + 2
                     self.assertEqual(self.call(44, 3, directory, table, root_id), (0, 0))
                     self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
                     self.assertEqual(self.call(13, 10, leaf), (0, 0))
+                    if table in (2, 3):
+                        extra, split = (node_right, 32) if table == 2 else (edge_right, 26)
+                        self.assertEqual(self.call(14, 6, root, 0, split, extra), (0, 0))
+                        self.assertEqual(self.call(13, 10, right), (0, 0))
+                    if table == 1:
+                        insert(leaf, 1, metadata, METADATA_SIZE)
+                    elif table == 2:
+                        for node_id in (*range(1, 65), 2**63 - 1):
+                            insert(leaf if node_id <= 32 else right, node_id, node, NODE_HEADER + 1)
+                    elif table == 3:
+                        for edge_id in range(1, 53):
+                            self.assertEqual(self.call(27, 6, edge_id, 1, 2, 2, 0, edge), (0, 0))
+                            insert(leaf if edge_id <= 26 else right, edge_id, edge, EDGE_SIZE)
+                    elif table == 8:
+                        self.assertEqual(self.call(27, 6, -1, 1, 2, 2, 0, edge), (0, 0))
+                        insert(leaf, 1, edge, EDGE_SIZE)
+                    elif table == 9:
+                        for key, edge_id, source, kind in ((1, MIN_ID, 1, 2), (2, 0, 0, 1)):
+                            self.assertEqual(self.call(27, 6, edge_id, source, 2, kind, 0, edge), (0, 0))
+                            insert(leaf, key, edge, EDGE_SIZE)
                     pages[root_id - 1], pages[leaf_id - 1] = self.contents(root), self.contents(leaf)
+                    if table in (2, 3):
+                        pages[extra - 1] = self.contents(right)
                 pages[0] = self.contents(directory)
                 database, cache = self.open_chain(f"node-batches-{table_count}", pages)
-                _, write_set = self.call(18, 1, cache, 16)
+                _, write_set = self.call(18, 1, cache, 4)
                 roots, root, leaf, overflow, ownership, work = (
                     self.buffer(table_count * 8), self.buffer(), self.buffer(), self.buffer(),
                     self.buffer(pages_count + 1), self.buffer())
-                left, right, scratch, page, indexes, images = (
-                    self.buffer(), self.buffer(), self.buffer(), self.buffer(),
-                    self.buffer(16), self.buffer(2 * PAGE_SIZE))
                 common = (write_set, directory, roots)
-                buffers = (root, leaf, overflow, ownership)
-                metadata, text, node = (self.buffer(size) for size in (METADATA_SIZE, 1, NODE_HEADER + 1))
-                self.write(text, b"x")
-                self.assertEqual(self.call(36, 1, 0, 0, 0, 0, 0, 0, metadata), (0, 0))
-                self.assertEqual(self.call(27, 14, 1, 1, text, 0, 1, node), (0, 0))
-                metadata_envelope = self.buffer(VALUE_HEADER + METADATA_SIZE)
-                node_envelope = self.buffer(VALUE_HEADER + NODE_HEADER + 1)
-
-                def put(table, key, record, envelope):
-                    return self.call(51, 1, *common, table, key, record, *buffers, left, right, scratch,
-                                     envelope, work, page, indexes, images)
-
-                self.assertEqual(put(1, 1, metadata, metadata_envelope), (0, 0))
-                for node_id in (*range(1, 65), 2**63 - 1):
-                    error, result = put(2, node_id, node, node_envelope)
+                buffers = (root, leaf, overflow, ownership, work)
+                for table, key in ((2, 2**63 - 1), (3, 52)):
+                    error, changed_page = self.call(45, 3, *common, table, key, *buffers)
                     self.assertEqual(error, 0)
-                    self.assertGreaterEqual(result, 0)
-                    if node_id in (64, 2**63 - 1):
-                        node_count = 64 if node_id == 64 else 65
-                        workspace = self.buffer(node_count * 17)
-                        first = self.buffer(0)
-                        before = self.contents(write_set, self.call(6, 11, write_set)[1])
-                        validator = 49 if table_count == 9 else 57
-                        self.assertEqual(self.call(validator, 1, *common, *buffers, work, workspace),
-                                         (0, node_count + 1))
-                        last = self.buffer(0)
-                        for handle in range(first + 1, last):
-                            self.assertNotEqual(self.call(6, 11, handle)[0], 0)
-                        self.assertEqual(self.contents(write_set, len(before)), before)
-                edge, edge_envelope = self.buffer(EDGE_SIZE), self.buffer(VALUE_HEADER + EDGE_SIZE)
+                    self.assertGreater(changed_page, 0)
+                validator = 49 if table_count == 9 else 57
 
-                def put_edge(edge_id, source, target, kind):
-                    self.assertEqual(self.call(27, 6, edge_id, source, target, kind, 0, edge), (0, 0))
-                    error, result = self.call(51, 2, *common, edge_id, edge, *buffers, left, right, scratch,
-                                              edge_envelope, work, page, indexes, images)
-                    self.assertEqual(error, 0)
-                    self.assertGreaterEqual(result, 0)
+                def check(node_count, total):
+                    workspace = self.buffer(node_count * 17)
+                    first = self.buffer(0)
+                    before = self.contents(write_set, self.call(6, 11, write_set)[1])
+                    self.assertEqual(self.call(validator, 1, *common, *buffers, workspace), (0, total))
+                    last = self.buffer(0)
+                    for handle in range(first + 1, last):
+                        self.assertNotEqual(self.call(6, 11, handle)[0], 0)
+                    self.assertEqual(self.contents(write_set, len(before)), before)
 
-                for edge_id in range(1, 53):
-                    put_edge(edge_id, 1, 2, 2)
-                    if edge_id in (51, 52):
-                        self.assertEqual(self.call(validator, 1, *common, *buffers, work, workspace),
-                                         (0, 66 + edge_id))
-                for edge_id, source, kind in ((MIN_ID, 1, 2), (-1, 1, 2), (0, 0, 1)):
-                    put_edge(edge_id, source, 2, kind)
-                self.assertEqual(self.call(validator, 1, *common, *buffers, work, workspace), (0, 121))
+                check(64, 119)
+                self.assertEqual(self.call(46, 1, *common, 2, 2**63 - 1, node, *buffers, scratch)[0], 0)
+                self.assertEqual(self.call(27, 6, 52, 1, 2, 2, 0, edge), (0, 0))
+                self.assertEqual(self.call(48, 1, *common, 52, edge, *buffers, scratch)[0], 0)
+                check(65, 121)
                 self.assertEqual(self.call(18, 2, write_set), (0, 0))
                 self.close_chain(database, cache)
 
