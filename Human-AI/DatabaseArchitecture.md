@@ -486,8 +486,12 @@ JSON represents byte values as hexadecimal. Low-level `stage_native_catalog`,
 `table_count=10`, using library 57 to validate the full view. Their default
 remains nine. A Linux integration test stages a pinned byte snapshot, commits,
 reopens, scans and exports it to SQLite. High-level migration and structured
-edits remain gated to nine tables, and the CLI remains nine-table. Native
-integration and platform qualification are mandatory before switching backends.
+edits remain gated to nine tables, and the CLI remains nine-table.
+`import_catalog_snapshot` and `verify_native_catalog` use the pinned snapshot's
+table count; `export_native_catalog_sqlite(..., table_count=10)` explicitly
+exports a caller-locked ten-table view. These managed steps do not create or
+publish a complete migration. Platform qualification is mandatory before
+switching backends.
 
 These are necessary checks and lower bounds, not a proof that a catalog fits
 or can be migrated: page fragmentation, write-set limits, runtime failures,

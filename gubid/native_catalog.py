@@ -521,8 +521,15 @@ def _grow_native_catalog(runtime, cache, journal, transaction, additional_pages,
         return result
 
 
+def _snapshot_table_count(snapshot):
+    table_count = getattr(snapshot, "table_count", 9)
+    if type(table_count) is not int or table_count not in (9, 10):
+        raise ValueError("Native catalog requires nine or ten tables")
+    return table_count
+
+
 def _require_nine_table_snapshot(snapshot):
-    if getattr(snapshot, "table_count", 9) != 9:
+    if _snapshot_table_count(snapshot) != 9:
         raise ValueError("Native snapshot migration currently requires nine tables")
 
 
@@ -535,15 +542,16 @@ def import_catalog_snapshot(runtime, snapshot, cache, journal, transaction, capa
     This does not open or publish a destination, or verify its reopened bytes.
     On commit failure close and reopen for recovery before further access.
     """
-    _require_nine_table_snapshot(snapshot)
+    table_count = _snapshot_table_count(snapshot)
+    options = {"table_count": table_count} if table_count != 9 else {}
     node_count = snapshot.report["tables"][2]["records"]
-    with NativeCatalogWorkspace(runtime, cache, node_count) as work, ExitStack() as stack:
+    with NativeCatalogWorkspace(runtime, cache, node_count, **options) as work, ExitStack() as stack:
         with closing(snapshot.records()) as records:
             write_set, count = stage_new_native_catalog(
                 runtime, records, cache, capacity, work.directory, work.roots, work.root,
                 work.leaf, work.overflow, work.ownership, work.left, work.right, work.scratch,
                 work.bitmap, work.page, work.indexes, work.images, work.cycle_workspace,
-                max_record_bytes=max_record_bytes, write_buffer=runtime.write_buffer,
+                max_record_bytes=max_record_bytes, write_buffer=runtime.write_buffer, **options,
             )
             stack.callback(_invoke, runtime, 18, 2, write_set)
         staged = _invoke(runtime, 18, 3, write_set)
@@ -557,7 +565,7 @@ def import_catalog_snapshot(runtime, snapshot, cache, journal, transaction, capa
             write_set, journal, transaction, work.scratch, indexes, images, work.directory,
             work.roots, work.root, work.leaf, work.overflow, work.ownership, work.bitmap,
             work.cycle_workspace, directory_path=directory_path, database_name=database_name,
-            temporary_name=temporary_name, journal_name=journal_name,
+            temporary_name=temporary_name, journal_name=journal_name, **options,
         )
         if committed != staged:
             raise ValueError("Native catalog committed-page count does not match staged pages")
@@ -571,18 +579,19 @@ def verify_native_catalog(call, snapshot, cache, capacity, *, max_record_bytes=N
     and snapshot stable. This validates the staged view and encoded content,
     not crash durability or complete language semantics.
     """
-    _require_nine_table_snapshot(snapshot)
+    table_count = _snapshot_table_count(snapshot)
+    options = {"table_count": table_count} if table_count != 9 else {}
     _limit(max_record_bytes)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
     node_count = snapshot.report["tables"][2]["records"]
-    with NativeCatalogWorkspace(call, cache, node_count) as work, ExitStack() as stack:
+    with NativeCatalogWorkspace(call, cache, node_count, **options) as work, ExitStack() as stack:
         write_set = _invoke(call, 18, 1, cache, capacity)
         stack.callback(_invoke, call, 18, 2, write_set)
         records = iter_native_catalog(
             call, write_set, work.directory, work.roots, work.root, work.leaf,
             work.overflow, work.ownership, work.bitmap, work.cycle_workspace,
-            max_record_bytes=max_record_bytes, read_buffer=getattr(call, "read_buffer", None),
+            max_record_bytes=max_record_bytes, read_buffer=getattr(call, "read_buffer", None), **options,
         )
         with closing(records):
             return snapshot.verify(records)
@@ -920,7 +929,7 @@ def migrate_snapshot_to_native(runtime, snapshot, *, directory_path, private_nam
     return count
 
 
-def export_native_catalog_sqlite(call, cache, capacity, path, *, max_record_bytes=None):
+def export_native_catalog_sqlite(call, cache, capacity, path, *, max_record_bytes=None, table_count=9):
     """Export a stable recovered native catalog to a new SQLite file.
 
     The caller must exclusively lock the recovered database and keep its cache
@@ -929,10 +938,13 @@ def export_native_catalog_sqlite(call, cache, capacity, path, *, max_record_byte
     """
     from .catalog_interchange import write_catalog_sqlite
 
+    if type(table_count) is not int or table_count not in (9, 10):
+        raise ValueError("Native catalog requires nine or ten tables")
+    options = {"table_count": table_count} if table_count != 9 else {}
     _limit(max_record_bytes)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
-    with NativeCatalogWorkspace(call, cache, 0) as work, ExitStack() as stack:
+    with NativeCatalogWorkspace(call, cache, 0, **options) as work, ExitStack() as stack:
         write_set = _invoke(call, 18, 1, cache, capacity)
         stack.callback(_invoke, call, 18, 2, write_set)
         common = (write_set, work.directory, work.roots)
@@ -948,16 +960,16 @@ def export_native_catalog_sqlite(call, cache, capacity, path, *, max_record_byte
             node_count += 1
             if node_count > (2**63 - 1) // 17:
                 raise ValueError("Node count must fit the native cycle workspace")
-    with NativeCatalogWorkspace(call, cache, node_count) as work, ExitStack() as stack:
+    with NativeCatalogWorkspace(call, cache, node_count, **options) as work, ExitStack() as stack:
         write_set = _invoke(call, 18, 1, cache, capacity)
         stack.callback(_invoke, call, 18, 2, write_set)
         records = iter_native_catalog(
             call, write_set, work.directory, work.roots, work.root, work.leaf,
             work.overflow, work.ownership, work.bitmap, work.cycle_workspace,
-            max_record_bytes=max_record_bytes, read_buffer=getattr(call, "read_buffer", None),
+            max_record_bytes=max_record_bytes, read_buffer=getattr(call, "read_buffer", None), **options,
         )
         with closing(records):
-            write_catalog_sqlite(records, path)
+            write_catalog_sqlite(records, path, **options)
 
 
 def stage_new_native_catalog(call, records, cache, capacity, directory, roots, root,

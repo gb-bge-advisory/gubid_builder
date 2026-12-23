@@ -581,6 +581,31 @@ class SignedEdgesTests(unittest.TestCase):
                 self.assertEqual(export_json(exported), export_json(sqlite_path))
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
             self.close_chain(database, cache)
+            self.assertEqual(create_native_catalog(
+                runtime, directory_path=directory_path, database_name="byte-managed",
+                temporary_name="byte-managed-bootstrap-temp", journal_name="byte-managed-bootstrap-journal",
+                identity=124, transaction=6011, free_pages=6, table_count=10), 6)
+            database = runtime.open_recovered(
+                str(self.root / "byte-managed"), scratch, 124, directory_path=directory_path,
+                database_name="byte-managed", journal_name="byte-managed-bootstrap-journal")
+            error, cache = self.call(11, 1, database, 1, 124, scratch)
+            self.assertEqual(error, 0)
+            with NativeCatalogJournal(runtime, str(self.root / "byte-managed-temp")) as journal:
+                self.assertEqual(import_catalog_snapshot(
+                    runtime, snapshot, cache, journal.handle, 6012, 16, directory_path=directory_path,
+                    database_name="byte-managed", temporary_name="byte-managed-temp",
+                    journal_name="byte-managed-journal"), len(expected))
+            self.close_chain(database, cache)
+            database = runtime.open_recovered(
+                str(self.root / "byte-managed"), scratch, 124, directory_path=directory_path,
+                database_name="byte-managed", journal_name="byte-managed-journal")
+            error, cache = self.call(11, 1, database, 1, 124, scratch)
+            self.assertEqual(error, 0)
+            self.assertEqual(verify_native_catalog(runtime, snapshot, cache, 1), len(expected))
+            managed_export = self.root / "byte-managed-export.sqlite"
+            export_native_catalog_sqlite(runtime, cache, 1, managed_export, table_count=10)
+            self.assertEqual(export_json(managed_export), export_json(sqlite_path))
+            self.close_chain(database, cache)
 
     def test_bootstrap_ten_table_catalog(self):
         runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})

@@ -108,11 +108,6 @@ class MigrationPreflightTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "requires nine tables"):
                 plan_native_migration(snapshot, directory_path=str(self.path.parent), destination_name="target",
                                       identity=123, first_transaction=1)
-            with self.assertRaisesRegex(ValueError, "requires nine tables"):
-                import_catalog_snapshot(None, snapshot, 1, 2, 3, 4, directory_path=str(self.path.parent),
-                                        database_name="target", temporary_name="temp", journal_name="journal")
-            with self.assertRaisesRegex(ValueError, "requires nine tables"):
-                verify_native_catalog(None, snapshot, 1, 1)
         for invalid in (True, 8, 11):
             with self.assertRaises(ValueError):
                 migration_preflight(self.path, table_count=invalid)

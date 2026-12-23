@@ -59,7 +59,9 @@ not approved decisions.
   writes to its byte table; library 58 validates ten-table file growth and
   shrinkage. Managed bootstrap, workspace, commit and growth support explicit
   `table_count=10`; low-level staging and scanning also accept that explicit
-  option. High-level migration and structured edits remain nine-table only.
+  option. Managed snapshot import and verification use the snapshot's table
+  count; managed SQLite export accepts `table_count=10`. Automated migration
+  and structured edits remain nine-table only.
   SQLite preflight and pinned snapshot encoding also accept explicit
   `table_count=10`, as do record decoding and SQLite/JSON interchange.
   These do not enable high-level native migration.
