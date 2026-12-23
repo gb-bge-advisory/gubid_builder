@@ -20,6 +20,7 @@ class BitmapRangeVerifierTests(unittest.TestCase):
     buffer = base.TwoLevelTests.buffer
     call = base.TwoLevelTests.call
     contents = base.TwoLevelTests.contents
+    read_locked = base.TwoLevelTests.read_locked
     write = base.TwoLevelTests.write
     work = sequence.BitmapRangeSequenceTests.work
     tearDown = sequence.BitmapRangeSequenceTests.tearDown
@@ -83,6 +84,11 @@ class BitmapRangeVerifierTests(unittest.TestCase):
         self.assertEqual(error, 0)
         return path, bytes(content), file_id.value, cache
 
+    def cached_file_contents(self, cache):
+        error, file_id = self.call(11, 8, cache)
+        self.assertEqual(error, 0)
+        return self.read_locked(file_id)
+
     def verify_case(self, pages, records, expected, **kwargs):
         path, before_file, _, cache = self.database(pages, records, **kwargs)
         source, scratch, vector = self.work(records)
@@ -92,7 +98,7 @@ class BitmapRangeVerifierTests(unittest.TestCase):
         self.assertEqual(error, expected)
         if not error:
             self.assertEqual(result, len(records))
-        self.assertEqual(path.read_bytes(), before_file)
+        self.assertEqual(self.cached_file_contents(cache), before_file)
         self.assertEqual(self.contents(source, len(before_source)), before_source)
         return cache, source, scratch, vector, page
 
@@ -176,7 +182,7 @@ class BitmapRangeVerifierTests(unittest.TestCase):
         self.assertEqual(self.call(11, 10, cache), (0, generation + 2))
         self.assertEqual(self.call(62, 1, cache, source, scratch, vector, page), (0, 2))
         self.assertEqual(self.contents(source, 2 * SIZE), before_source)
-        self.assertEqual(path.read_bytes(), before_file)
+        self.assertEqual(self.cached_file_contents(cache), before_file)
 
     def test_equal_source_and_vector_handle_values(self):
         path, before_file, _, cache = self.database(6, [(2, 4, 2)])
@@ -200,7 +206,7 @@ class BitmapRangeVerifierTests(unittest.TestCase):
         self.assertEqual(error, 0)
         self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page), (0, 1))
         self.assertEqual(self.contents(source, SIZE), before_source)
-        self.assertEqual(path.read_bytes(), before_file)
+        self.assertEqual(self.cached_file_contents(cache), before_file)
 
     def test_staged_cross_range_allocations_and_preservation(self):
         records = [(2, 4, 6), (6, 4, 3)]
@@ -225,7 +231,7 @@ class BitmapRangeVerifierTests(unittest.TestCase):
             self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page)[0], 17)
             self.assertEqual(self.contents(write_set, size), before_write_set)
             self.assertEqual(self.contents(source, 2 * SIZE), before_source)
-            self.assertEqual(path.read_bytes(), before_file)
+            self.assertEqual(self.cached_file_contents(cache), before_file)
         self.assertEqual(self.call(18, 6, write_set, 6), (0, 1))
         self.assertEqual(self.call(18, 4, write_set, 3, page), (0, 0))
         self.assertEqual(self.call(25, 4, page, 6), (0, 0))
@@ -251,7 +257,7 @@ class BitmapRangeVerifierTests(unittest.TestCase):
             self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page), (0, 2))
             self.assertEqual(self.contents(write_set, size), before_set)
             self.assertEqual(self.contents(source, 2 * SIZE), before_source)
-            self.assertEqual(path.read_bytes(), before_file)
+            self.assertEqual(self.cached_file_contents(cache), before_file)
         self.assertEqual(self.call(62, 1, cache, source, scratch, vector, page)[0], 17)
 
     def test_staged_mismatch_corruption_and_empty(self):
@@ -268,7 +274,7 @@ class BitmapRangeVerifierTests(unittest.TestCase):
         self.assertEqual(self.call(6, 13, page, 0, 0), (0, 0))
         self.assertEqual(self.call(18, 5, write_set, 2, page), (0, 0))
         self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page)[0], 17)
-        self.assertEqual(path.read_bytes(), before_file)
+        self.assertEqual(self.cached_file_contents(cache), before_file)
         _, _, _, empty_cache = self.database(2, [])
         empty, empty_scratch, empty_vector = self.work([])
         error, empty_set = self.call(18, 1, empty_cache, 1)
@@ -291,7 +297,7 @@ class BitmapRangeVerifierTests(unittest.TestCase):
             before = self.contents(bad, SIZE)
             self.assertEqual(self.call(62, 2, write_set, bad, bad_scratch, bad_vector, page)[0], 17)
             self.assertEqual(self.contents(bad, SIZE), before)
-        self.assertEqual(path.read_bytes(), before_file)
+        self.assertEqual(self.cached_file_contents(cache), before_file)
 
     def test_staged_duplicate_ids_and_direct_cache_refresh(self):
         records = [(2, 4, 6), (6, 4, 3)]
@@ -310,7 +316,7 @@ class BitmapRangeVerifierTests(unittest.TestCase):
         self.assertEqual(self.call(11, 4, cache, page), (0, 0))
         self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page)[0], 12)
         self.assertEqual(self.contents(write_set, size), before_set)
-        self.assertEqual(path.read_bytes(), before_file)
+        self.assertEqual(self.cached_file_contents(cache), before_file)
 
     def test_staged_aliases_invalid_and_stale_write_set(self):
         path, before_file, _, cache = self.database(6, [(2, 4, 2)])
@@ -333,7 +339,7 @@ class BitmapRangeVerifierTests(unittest.TestCase):
         self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, self.buffer(PAGE_SIZE - 1))[0], 16)
         self.assertEqual(self.contents(source, SIZE), before_source)
         self.assertEqual(self.contents(write_set, size), before_set)
-        self.assertEqual(path.read_bytes(), before_file)
+        self.assertEqual(self.cached_file_contents(cache), before_file)
         self.assertEqual(self.call(9, 15, write_set, 56, 0), (0, 0))
         self.assertEqual(self.call(62, 2, write_set, source, scratch, vector, page)[0], 12)
         self.assertEqual(self.call(9, 15, write_set, 56, 1), (0, 0))

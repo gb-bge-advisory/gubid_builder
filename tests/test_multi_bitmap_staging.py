@@ -18,6 +18,8 @@ class MultiBitmapStagingTests(unittest.TestCase):
     buffer = base.TwoLevelTests.buffer
     call = base.TwoLevelTests.call
     contents = base.TwoLevelTests.contents
+    read_locked = base.TwoLevelTests.read_locked
+    cached_file_contents = verifier.BitmapRangeVerifierTests.cached_file_contents
     write = base.TwoLevelTests.write
     work = verifier.BitmapRangeVerifierTests.work
     database = verifier.BitmapRangeVerifierTests.database
@@ -66,7 +68,7 @@ class MultiBitmapStagingTests(unittest.TestCase):
         return (path, original, cache, common, image, bitmap, target, indexes, images, rindexes, rimages)
 
     def test_claim_search_release_and_cross_owner(self):
-        path, original, _, common, image, bitmap, target, indexes, images, ri, rp = self.setup_case(
+        path, original, cache, common, image, bitmap, target, indexes, images, ri, rp = self.setup_case(
             {6: (2, 4), 3: (7, 9)})
         ws = common[0]
         self.assertEqual(self.call(64, 1, *common, 7, image, bitmap, target, indexes, images), (0, 7))
@@ -83,7 +85,7 @@ class MultiBitmapStagingTests(unittest.TestCase):
         self.assertEqual(self.call(64, 3, *common, 7, bitmap, target, ri, rp), (0, 0))
         self.assertEqual(self.call(64, 2, *common, image, bitmap, target, indexes, images), (0, 7))
         self.assertEqual(self.call(62, 2, *common), (0, 2))
-        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(self.cached_file_contents(cache), original)
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/multi-bitmap-staging.json").read_text()),
                          generate())
         self.assertEqual(json.loads(self.multi_manifests["shared"].read_text())["exports"], [1, 2, 3])
@@ -99,7 +101,7 @@ class MultiBitmapStagingTests(unittest.TestCase):
             self.assertEqual(self.contents(ws, size), before)
             self.assertEqual(self.contents(source, 2 * SIZE), source_before)
             self.assertEqual(self.contents(image), image_before)
-            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(self.cached_file_contents(cache), original)
 
         for page in (-1, 0, 1, 3, 6, 10, 100):
             self.assertNotEqual(self.call(64, 1, *common, page, image, bitmap, target, indexes, images)[0], 0)
@@ -130,7 +132,7 @@ class MultiBitmapStagingTests(unittest.TestCase):
             unchanged()
 
     def test_staged_inconsistent_and_staged_free_target(self):
-        path, original, _, common, image, bitmap, target, indexes, images, ri, rp = self.setup_case(
+        path, original, cache, common, image, bitmap, target, indexes, images, ri, rp = self.setup_case(
             {6: (4,), 3: (7,)})
         ws = common[0]
         self.assertEqual(self.call(18, 5, ws, 4, image), (0, 1))
@@ -146,7 +148,7 @@ class MultiBitmapStagingTests(unittest.TestCase):
         before = self.contents(ws, size)
         self.assertEqual(self.call(64, 3, *common, 5, bitmap, target, ri, rp)[0], 17)
         self.assertEqual(self.contents(ws, size), before)
-        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(self.cached_file_contents(cache), original)
 
     def test_empty_full_corrupt_and_stale(self):
         path, original, _, cache = self.database(2, [])
@@ -162,7 +164,7 @@ class MultiBitmapStagingTests(unittest.TestCase):
         self.assertNotEqual(self.call(64, 1, *common, 2, image, bitmap, target, indexes, images)[0], 0)
         self.assertNotEqual(self.call(64, 3, *common, 2, bitmap, target, ri, rp)[0], 0)
         self.assertEqual(self.contents(ws, size), before)
-        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(self.cached_file_contents(cache), original)
 
         path, original, cache, common, image, bitmap, target, indexes, images, ri, rp = self.setup_case()
         ws = common[0]
@@ -177,10 +179,10 @@ class MultiBitmapStagingTests(unittest.TestCase):
         self.assertEqual(self.call(11, 4, cache, common[4]), (0, 0))
         self.assertEqual(self.call(64, 2, *common, image, bitmap, target, indexes, images)[0], 12)
         self.assertEqual(self.contents(ws, size), before)
-        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(self.cached_file_contents(cache), original)
 
     def test_release_cross_owner_and_repeat(self):
-        path, original, _, common, image, bitmap, target, indexes, images, ri, rp = self.setup_case()
+        path, original, cache, common, image, bitmap, target, indexes, images, ri, rp = self.setup_case()
         ws = common[0]
         for page in (3, 6):
             size = self.call(6, 11, ws)[1]
@@ -194,7 +196,7 @@ class MultiBitmapStagingTests(unittest.TestCase):
         self.assertEqual(self.contents(ws, size), before)
         self.assertEqual(self.call(64, 1, *common, 5, image, bitmap, target, indexes, images), (0, 5))
         self.assertEqual(self.call(62, 2, *common), (0, 2))
-        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(self.cached_file_contents(cache), original)
 
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
     def test_windows_cross_build(self):
