@@ -38,6 +38,8 @@ not approved decisions.
   outgoing cursors contain position and edge ID; incoming add source ID first.
   Separate pages do not retain one snapshot; native pages still scan and
   validate the graph.
+  Python `GraphReadSnapshot` pins SQLite node and edge pages across calls;
+  close it promptly to avoid blocking writers or delaying WAL checkpoints.
   `native-nodes-inspect` batches those views in order under one lock and one
   validation and edge scan, with optional per-node edge and total request limits.
   Native edge queries and node inspections also offer `--max-scanned-edges`

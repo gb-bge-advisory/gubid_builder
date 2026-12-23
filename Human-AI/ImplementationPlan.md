@@ -385,6 +385,7 @@
   kind and result-count limits; native `native-edges` exposes the same shapes.
   Both also support cursor pages, including signed edge IDs and tied positions;
   native paging still validates and scans the complete catalog per page.
+  `GraphReadSnapshot` pins SQLite node and edge pages in one read transaction.
 - `nodes-search` and `native-nodes-search` page node summaries by ID with
   optional kind, activation and intention substring filters. Native search
   scans and validates the graph rather than using a search index.

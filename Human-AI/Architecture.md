@@ -152,6 +152,14 @@ validate and scan the whole graph on each request; page selection retains up
 to N+1 matches plus the current decoded record. `--max-scanned-edges` limits consumed
 edge records, not validation, prefetch, time or total memory.
 
+Python callers needing a consistent SQLite view across node and edge pages
+can use `with GraphReadSnapshot(path) as snapshot`, then call
+`snapshot.nodes_page(...)` and `snapshot.edges_page(...)`. The read transaction
+is pinned when the object is created and released on exit or `close()`;
+continuation filters must still remain unchanged. A long-lived read transaction
+can block writers in rollback-journal mode or delay WAL checkpointing. This
+does not validate graph semantics or bound query work, bytes or snapshot lifetime.
+
 `nodes-search DB --max-results N` searches SQLite node summaries by optional
 signed `--kind`, `--activated 0|1`, case-sensitive Unicode `--intention`
 substring and half-open node ID range `--lower`/`--upper`. The result includes

@@ -30,3 +30,21 @@ def node_search_page(records, *, kind, activated, intention, max_results):
                 return rows, node["id"]
             rows.append(node)
     return rows, None
+
+
+def search_nodes_connection(connection, *, lower, upper, kind, activated, intention, max_results):
+    """Search node summaries using a caller-owned read transaction."""
+    validate_node_search(lower=lower, upper=upper, kind=kind, activated=activated,
+                         intention=intention, max_results=max_results)
+    query = "SELECT id, kind, intention, activated FROM raw_nodes WHERE 1=1"
+    parameters = []
+    for column, operator, value in (("id", ">=", lower), ("id", "<", upper),
+                                    ("kind", "=", kind), ("activated", "=", activated)):
+        if value is not None:
+            query += f" AND {column} {operator} ?"
+            parameters.append(value)
+    query += " ORDER BY id"
+    with closing(connection.execute(query, parameters)) as cursor:
+        records = (dict(zip(("id", "kind", "intention", "activated"), row)) for row in cursor)
+        return node_search_page(records, kind=kind, activated=activated, intention=intention,
+                                max_results=max_results)

@@ -239,34 +239,80 @@ def incoming_edges(path, target_id, *, kind=None, max_edges=None):
     return _graph_edges(path, target_id, True, kind, max_edges)
 
 
-def graph_edges_page(path, node_id, *, incoming=False, kind=None, max_results, cursor=None):
-    """Return one ordered edge page and the inclusive first-unread cursor."""
+def _graph_edges_page_connection(connection, node_id, *, incoming, kind, max_results, cursor):
     from .edge_page import edge_page_key, validate_edge_page
 
     cursor = validate_edge_page(node_id, incoming, kind, max_results, cursor)
-    with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
-        connection.execute("BEGIN")
-        _check_version(connection)
-        if node_id and not connection.execute(
-                "SELECT 1 FROM raw_nodes WHERE id = ?", (node_id,)).fetchone():
-            raise ValueError(f"Node {node_id} does not exist")
-        endpoint = "source_id" if incoming else "target_id"
-        column = "target_id" if incoming else "source_id"
-        ordering = ("source_id", "position", "id") if incoming else ("position", "id")
-        query = f"SELECT id, {endpoint}, kind, position FROM edges WHERE {column} = ?"
-        parameters = [node_id]
-        if kind is not None:
-            query += " AND kind = ?"
-            parameters.append(kind)
-        if cursor is not None:
-            query += f" AND ({', '.join(ordering)}) >= ({', '.join('?' for _ in cursor)})"
-            parameters.extend(cursor)
-        query += f" ORDER BY {', '.join(ordering)} LIMIT ?"
-        parameters.append(max_results + 1)
-        rows = [dict(zip(("id", endpoint, "kind", "position"), row))
-                for row in connection.execute(query, parameters)]
-        next_cursor = edge_page_key(rows.pop(), incoming) if len(rows) > max_results else None
-        return rows, next_cursor
+    if node_id and not connection.execute(
+            "SELECT 1 FROM raw_nodes WHERE id = ?", (node_id,)).fetchone():
+        raise ValueError(f"Node {node_id} does not exist")
+    endpoint = "source_id" if incoming else "target_id"
+    column = "target_id" if incoming else "source_id"
+    ordering = ("source_id", "position", "id") if incoming else ("position", "id")
+    query = f"SELECT id, {endpoint}, kind, position FROM edges WHERE {column} = ?"
+    parameters = [node_id]
+    if kind is not None:
+        query += " AND kind = ?"
+        parameters.append(kind)
+    if cursor is not None:
+        query += f" AND ({', '.join(ordering)}) >= ({', '.join('?' for _ in cursor)})"
+        parameters.extend(cursor)
+    query += f" ORDER BY {', '.join(ordering)} LIMIT ?"
+    parameters.append(max_results + 1)
+    rows = [dict(zip(("id", endpoint, "kind", "position"), row))
+            for row in connection.execute(query, parameters)]
+    next_cursor = edge_page_key(rows.pop(), incoming) if len(rows) > max_results else None
+    return rows, next_cursor
+
+
+class GraphReadSnapshot:
+    """Pinned SQLite read transaction for repeated graph pages."""
+
+    def __init__(self, path):
+        self._connection = sqlite3.connect(_uri(path, "ro"), uri=True)
+        try:
+            self._connection.execute("BEGIN")
+            _check_version(self._connection)
+            self._connection.execute("SELECT id FROM raw_nodes LIMIT 1").fetchone()
+        except BaseException:
+            self.close()
+            raise
+
+    def __enter__(self):
+        if self._connection is None:
+            raise RuntimeError("Graph read snapshot is closed")
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+
+    def close(self):
+        if self._connection is not None:
+            self._connection.close()
+            self._connection = None
+
+    def edges_page(self, node_id, *, incoming=False, kind=None, max_results, cursor=None):
+        if self._connection is None:
+            raise RuntimeError("Graph read snapshot is closed")
+        return _graph_edges_page_connection(self._connection, node_id, incoming=incoming, kind=kind,
+                                            max_results=max_results, cursor=cursor)
+
+    def nodes_page(self, *, lower=None, upper=None, kind=None, activated=None, intention=None, max_results):
+        from .node_search import search_nodes_connection
+
+        if self._connection is None:
+            raise RuntimeError("Graph read snapshot is closed")
+        return search_nodes_connection(self._connection, lower=lower, upper=upper, kind=kind,
+                                       activated=activated, intention=intention, max_results=max_results)
+
+
+def graph_edges_page(path, node_id, *, incoming=False, kind=None, max_results, cursor=None):
+    """Return one ordered edge page and the inclusive first-unread cursor."""
+    from .edge_page import validate_edge_page
+
+    validate_edge_page(node_id, incoming, kind, max_results, cursor)
+    with GraphReadSnapshot(path) as snapshot:
+        return snapshot.edges_page(node_id, incoming=incoming, kind=kind, max_results=max_results, cursor=cursor)
 
 
 def _validate_connection(connection, profile):

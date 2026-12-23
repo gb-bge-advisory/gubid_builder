@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gubid.database import (SCHEMA_VERSION, graph_edges_page, incoming_edges, initialize, migrate,
+from gubid.database import (GraphReadSnapshot, SCHEMA_VERSION, graph_edges_page, incoming_edges, initialize, migrate,
                             outgoing_edges, validate)
 from gubid.interchange import export_json, import_json
 from gubid.spec import NodeKind
@@ -135,6 +135,47 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(([item["id"] for item in second["edges"]], second["next_cursor"]), ([-1], [1, 2]))
         bad = subprocess.run(command[:-3] + ["--cursor", "1", "2"], capture_output=True, text=True)
         self.assertEqual((bad.returncode, bad.stdout), (2, ""))
+
+    def test_graph_snapshot_pins_node_and_edge_pages_across_concurrent_writes(self):
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.executemany("INSERT INTO raw_nodes (id, kind, intention) VALUES (?, 1, ?)",
+                             [(1, "first"), (2, "second"), (3, "third")])
+            conn.executemany(
+                "INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (?, 1, ?, 1, ?)",
+                [(1, 2, 1), (2, 3, 2)])
+        with GraphReadSnapshot(self.path) as snapshot:
+            first_edges, edge_cursor = snapshot.edges_page(1, max_results=1)
+            first_nodes, node_cursor = snapshot.nodes_page(max_results=2)
+            self.assertEqual(([item["id"] for item in first_edges], edge_cursor), ([1], (2, 2)))
+            self.assertEqual(([item["id"] for item in first_nodes], node_cursor), ([1, 2], 3))
+            with closing(sqlite3.connect(self.path)) as conn, conn:
+                conn.execute("INSERT INTO raw_nodes (id, kind, intention) VALUES (4, 1, 'fourth')")
+                conn.execute("DELETE FROM edges WHERE id = 2")
+                conn.execute("INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (3, 1, 4, 1, 3)")
+            old_edges, next_edge = snapshot.edges_page(1, max_results=1, cursor=edge_cursor)
+            old_nodes, next_node = snapshot.nodes_page(lower=node_cursor, max_results=2)
+            self.assertEqual(([item["id"] for item in old_edges], next_edge), ([2], None))
+            self.assertEqual(([item["id"] for item in old_nodes], next_node), ([3], None))
+            self.assertEqual(snapshot.nodes_page(intention="third", max_results=1)[0][0]["id"], 3)
+            new_edges, _ = graph_edges_page(self.path, 1, max_results=2, cursor=edge_cursor)
+            self.assertEqual([item["id"] for item in new_edges], [3])
+        snapshot.close()
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            snapshot.edges_page(1, max_results=1)
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            snapshot.nodes_page(max_results=1)
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            snapshot.__enter__()
+        with GraphReadSnapshot(self.path) as fresh:
+            self.assertEqual([item["id"] for item in fresh.nodes_page(lower=3, max_results=2)[0]], [3, 4])
+        with GraphReadSnapshot(self.path) as pinned:
+            with closing(sqlite3.connect(self.path)) as conn, conn:
+                conn.execute("INSERT INTO raw_nodes (id, kind, intention) VALUES (5, 1, 'fifth')")
+            self.assertEqual([item["id"] for item in pinned.nodes_page(lower=4, max_results=2)[0]], [4])
+            with self.assertRaises(ValueError):
+                pinned.nodes_page(max_results=0)
+            self.assertEqual([item["id"] for item in pinned.nodes_page(lower=4, max_results=2)[0]], [4])
 
     def test_profiles_only_require_entry_for_executables(self):
         self.assertEqual(validate(self.path, "draft"), [])
