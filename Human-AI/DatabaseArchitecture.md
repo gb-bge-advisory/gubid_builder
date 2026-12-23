@@ -406,8 +406,10 @@ Library 49 operation 1 takes the same arguments as library 47 operation 2
 and validates exactly nine trees, all base records and references, every
 signed edge and endpoint, export uniqueness, the reserved special-key range
 and containment cycles across all three edge trees. It returns the total
-record count, counting each edge once. Node IDs are listed in sorted order
-and searched by binary search. The cycle check makes two logical passes over signed edges,
+record count, counting each edge once. It counts nodes with a shared-tree
+count operation, then lists node IDs in sorted order and searches them by
+binary search. Listing still performs individual validated tree scans.
+The cycle check makes two logical passes over signed edges,
 then uses an in-memory adjacency index and zero-degree queue. Besides the
 caller's 17-byte-per-node workspace, it allocates a temporary buffer of
 16 bytes per node and per non-root containment edge; allocation and size

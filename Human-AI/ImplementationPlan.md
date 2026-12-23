@@ -204,7 +204,7 @@
 - Experimental source library 48 stores full signed-int64 edge IDs across
   three trees. Library 49 validates all nine tables, including cycles across
   those trees, and offers a restricted validated commit. It uses binary
-  node lookup and a temporary adjacency queue for cycle checks; underlying
+  node lookup, shared-tree node counting and a temporary adjacency queue for cycle checks; underlying
   tree validation and scanning remain expensive and unqualified.
   Allocation, splitting,
   migration, native Windows journal publication and production readiness

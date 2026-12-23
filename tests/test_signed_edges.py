@@ -1625,6 +1625,10 @@ class SignedEdgesTests(unittest.TestCase):
         for edge_id, source, target in ((MIN_ID, 1, 2), (0, 2, 3), (5, 0, 1)):
             put_edge(edge_id, source, target)
         workspace = self.buffer(51)
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        for size in (50, 52):
+            self.assertNotEqual(self.call(49, 1, *common, *work_buffers, self.buffer(size))[0], 0)
+            self.assertEqual(self.contents(write_set, len(before)), before)
         self.assertNotEqual(self.call(47, 1, *common, *work_buffers)[0], 0)
         self.assertNotEqual(self.call(47, 2, *common, *work_buffers, workspace)[0], 0)
 

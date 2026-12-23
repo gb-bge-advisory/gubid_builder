@@ -38,6 +38,9 @@ def build():
     g.imports.append({"local_node_id": function, "library_id": 45,
                       "external_id": 4, "source": 0, "bundle_version": None})
     imports[(45, 4)] = function, definitions
+    # Resolve this late import after generating the existing graph.
+    count_placeholders = (-1, tuple(range(-2, -11, -1)))
+    imports[(45, 11)] = count_placeholders
 
     def c(number):
         return g.constant(number)
@@ -105,12 +108,11 @@ def build():
 
         special_max = s.declare(call(45, 10, *query(9, c(2**63 - 1))), "Check the special-edge key range.")
         s.require(eq(op("less", c(2), v(special_max)), c(0)), state, "binary_format_exception")
-        nodes = s.declare(c(0), "Count the node records.")
-        key = s.declare(call(46, 5, *query(2, c(0))), "Find the first node.")
-        count_nodes = s.loop(op("less", c(0), v(key)))
-        count_nodes.require(op("less", v(nodes), c((2**63 - 1) // 17)), state, "bounds_exception")
-        count_nodes.edge(g.assign(nodes, op("add", v(nodes), c(1))))
-        count_nodes.edge(g.assign(key, call(46, 5, *query(2, v(key)))))
+        nodes = s.declare(call(45, 11, *(a(args, i) for i in range(3)), c(2),
+                               *(a(args, i) for i in range(3, 8))),
+                          "Count node records after one shared-view validation.")
+        s.require(eq(op("less", v(nodes), c(0)), c(0)), state, "bounds_exception")
+        s.require(eq(op("less", c((2**63 - 1) // 17), v(nodes)), c(0)), state, "bounds_exception")
         size = s.declare(op("multiply", v(nodes), c(17)), "Measure node-state storage.")
         s.require(eq(g.native_call(6, 11, a(args, 8)), v(size)), state, "bounds_exception")
         s.edge(g.native_call(6, 14, a(args, 8), c(0), v(size), c(0)))
@@ -136,7 +138,7 @@ def build():
             return v(low)
 
         index = s.declare(c(0), "List all node IDs.")
-        s.edge(g.assign(key, call(46, 5, *query(2, c(0)))))
+        key = s.declare(call(46, 5, *query(2, c(0))), "Find the first node.")
         list_nodes = s.loop(op("less", c(0), v(key)))
         list_nodes.require(op("less", v(index), v(nodes)), state, "binary_format_exception")
         list_nodes.edge(call(9, 15, a(args, 8), slot(v(index)), v(key)))
@@ -254,6 +256,15 @@ def build():
 
     g.function(2, ("int64",) * 14 + ("text",) * 4, "int64",
                "Validate and journal a full signed-edge graph catalog.", commit)
+    function = g.node(K.EXTERNAL_FUNCTION, "Call source library 45:11.")
+    prototype, definitions = g.prototype(("int64",) * 9, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 45,
+                      "external_id": 11, "source": 0, "bundle_version": None})
+    references = dict(zip((count_placeholders[0], *count_placeholders[1]), (function, *definitions)))
+    for edge in g.edges:
+        edge["target_id"] = references.get(edge["target_id"], edge["target_id"])
+    assert all(edge["target_id"] >= 0 for edge in g.edges)
     document = g.document()
     document["metadata"][0]["library_id"] = 49
     return document

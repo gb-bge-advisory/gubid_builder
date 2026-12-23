@@ -103,7 +103,8 @@ not approved decisions.
   support local `--max-nodes` and `--max-edges` limits; these do not bound
   supplied library metadata, output size or native staging memory.
   Source library 49 uses binary search over sorted node IDs during signed-graph
-  validation and an in-memory adjacency queue for cycle checks. Its temporary
+  validation and an in-memory adjacency queue for cycle checks. Node counting
+  uses a shared-tree operation; listing IDs still scans one at a time. Its temporary
   buffer uses 16 bytes per node and per non-root containment edge; underlying
   tree operations remain expensive and not performance-qualified. Library 43
   skips irrelevant leaf ranges for next/floor queries, but still validates the
