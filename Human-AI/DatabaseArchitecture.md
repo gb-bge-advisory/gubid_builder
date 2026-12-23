@@ -629,6 +629,17 @@ hold the lock and supply the exact final node count; rebuild the workspace if
 the page or node count changes. This only manages memory, not locks, files,
 write sets, journal buffers, durability or concurrent mutation.
 
+`bootstrap_native_catalog(runtime, cache, journal, transaction, free_pages,
+...)` creates a private write set, encodes the nine ordered table IDs,
+allocates the exact bootstrap buffers and journals the empty catalog. It
+returns the requested free-page count and releases its temporary resources.
+The caller supplies the locked header-only database through its cache, a
+private locked journal and trusted paths, and retains those handles. Failures
+including cleanup errors can leave an uncertain outcome; close, reopen and
+recover before access. This does not create or publish the database file,
+automatically choose free space or prove durability. Windows publication
+remains unsupported.
+
 `import_catalog_snapshot(runtime, snapshot, cache, journal, transaction,
 capacity, ...)` composes those primitives for a **pre-existing empty** native
 catalog. It sizes workspaces from the pinned `CatalogSnapshot`, stages its

@@ -18,8 +18,8 @@ from gubid.migration import (
 )
 from gubid.native_catalog import (
     NativeCatalogCapacityError, NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace,
-    export_native_catalog_sqlite, import_catalog_snapshot, iter_native_catalog, stage_native_catalog,
-    stage_new_native_catalog, verify_native_catalog,
+    bootstrap_native_catalog, export_native_catalog_sqlite, import_catalog_snapshot,
+    iter_native_catalog, stage_native_catalog, stage_new_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
 from scripts.generate_allocation_bitmap import CAPACITY as GENERATED_BITMAP_CAPACITY
@@ -172,6 +172,63 @@ class MigrationPreflightTests(unittest.TestCase):
         allocated.clear()
         with self.assertRaisesRegex(ValueError, "Node count"):
             NativeCatalogWorkspace(call, 1, True)
+
+    def test_native_bootstrap_owns_temporary_resources(self):
+        state = {"buffers": {}, "sets": set(), "failure": None, "writes": []}
+        handles = iter(range(10, 100))
+
+        class Runtime:
+            def __call__(self, library, operation, *args):
+                if (library, operation) == (18, 1):
+                    state["sets"].add(9)
+                    return 0, 9
+                if (library, operation) == (18, 2):
+                    state["sets"].remove(args[0])
+                    return 0, 0
+                if (library, operation) == (6, 10):
+                    if state["failure"] == "allocate" and len(state["buffers"]) == 3:
+                        return 13, 0
+                    handle = next(handles)
+                    state["buffers"][handle] = args[0]
+                    return 0, handle
+                if (library, operation) == (6, 17):
+                    del state["buffers"][args[0]]
+                    return 0, 0
+                raise AssertionError((library, operation))
+
+            def write_buffer(self, handle, data):
+                state["writes"].append(data)
+                assert state["buffers"][handle] == len(data)
+                if state["failure"] == "write":
+                    raise ValueError("write failed")
+
+            def bootstrap_catalog(self, *args, **kwargs):
+                self.assert_buffers = [state["buffers"][handle] for handle in
+                                       (args[3], *args[5:12])]
+                if state["failure"] == "commit":
+                    raise NativeCatalogError(45, 5, 12)
+                return args[4] + (state["failure"] == "wrong_count")
+
+        runtime = Runtime()
+        paths = {"directory_path": "/tmp", "database_name": "database",
+                 "temporary_name": "temporary", "journal_name": "journal"}
+        for invalid in (-1, True, BITMAP_CAPACITY - 18):
+            with self.assertRaises(ValueError):
+                bootstrap_native_catalog(runtime, 1, 2, 3, invalid, **paths)
+        for failure in ("allocate", "write", "commit", "wrong_count", None):
+            with self.subTest(failure=failure):
+                state["failure"] = failure
+                if failure:
+                    with self.assertRaises(ValueError):
+                        bootstrap_native_catalog(runtime, 1, 2, 3, 3, **paths)
+                else:
+                    self.assertEqual(bootstrap_native_catalog(runtime, 1, 2, 3, 3, **paths), 3)
+                    self.assertEqual(runtime.assert_buffers,
+                                     [72, 4096, 8, 24 * 4096, 4096, 4096, 4096, 4096])
+                    self.assertEqual(state["writes"][-1],
+                                     b"".join(i.to_bytes(8, "little") for i in range(1, 10)))
+                self.assertFalse(state["sets"])
+                self.assertFalse(state["buffers"])
 
     def test_native_import_releases_owned_resources_after_commit_or_failure(self):
         state = {"buffers": set(), "set_released": False, "records_closed": False,

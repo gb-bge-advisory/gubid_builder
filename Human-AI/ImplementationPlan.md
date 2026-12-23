@@ -230,6 +230,8 @@
   recovered open and validated journal commit bindings;
   `NativeCatalogWorkspace` sizes and releases catalog work buffers. Callers
   still own file handles, locking, write sets and recovery.
+  `bootstrap_native_catalog` manages temporary resources and journals the
+  nine empty tables into a caller-locked header-only file.
   `import_catalog_snapshot` stages and commits a pinned snapshot to a
   pre-bootstrapped empty locked view; after reopen,
   `verify_native_catalog` compares it with the same pinned snapshot.

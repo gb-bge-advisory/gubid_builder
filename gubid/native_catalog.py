@@ -227,6 +227,43 @@ class NativeCatalogWorkspace:
             raise error
 
 
+def bootstrap_native_catalog(runtime, cache, journal, transaction, free_pages, *,
+                             directory_path, database_name, temporary_name, journal_name):
+    """Bootstrap nine empty tables into a locked header-only native database.
+
+    The caller owns the cache and locked database and private journal. Any
+    failure can leave an uncertain outcome: close, reopen and recover before
+    further access. This does not create or publish the database file.
+    """
+    from .migration import BITMAP_CAPACITY
+
+    if type(free_pages) is not int or not 0 <= free_pages <= BITMAP_CAPACITY - 19:
+        raise ValueError("Invalid native catalog free-page count")
+    with ExitStack() as stack:
+        write_set = _invoke(runtime, 18, 1, cache, 1)
+        stack.callback(_invoke, runtime, 18, 2, write_set)
+
+        def allocate(size):
+            handle = _invoke(runtime, 6, 10, size)
+            stack.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        table_ids, scratch, indexes, images, directory, root, leaf, bitmap = (
+            allocate(size) for size in (72, 4096, 8, (21 + free_pages) * 4096,
+                                        4096, 4096, 4096, 4096)
+        )
+        runtime.write_buffer(table_ids, b"".join(table.to_bytes(8, "little")
+                                                for table in range(1, 10)))
+        result = runtime.bootstrap_catalog(
+            write_set, journal, transaction, table_ids, free_pages, scratch, indexes,
+            images, directory, root, leaf, bitmap, directory_path=directory_path,
+            database_name=database_name, temporary_name=temporary_name, journal_name=journal_name,
+        )
+        if result != free_pages:
+            raise ValueError("Native catalog bootstrap free-page count changed")
+        return result
+
+
 def import_catalog_snapshot(runtime, snapshot, cache, journal, transaction, capacity, *,
                             directory_path, database_name, temporary_name, journal_name,
                             max_record_bytes=None):
