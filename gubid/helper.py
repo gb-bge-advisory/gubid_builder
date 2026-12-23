@@ -70,11 +70,14 @@ def apply_batch(path, document):
                 return node_id
 
             for operation in operations:
-                if operation["op"] in ("if", "while"):
+                if operation["op"] in ("if", "while", "cleanup"):
                     name = operation["op"]
-                    required = (("op", "as", "condition", "then", "else", "block", "position")
-                                if name == "if" else
-                                ("op", "as", "condition", "body", "break_as", "continue_as", "block", "position"))
+                    required = {
+                        "if": ("op", "as", "condition", "then", "else", "block", "position"),
+                        "while": ("op", "as", "condition", "body", "break_as", "continue_as",
+                                  "block", "position"),
+                        "cleanup": ("op", "as", "body", "finally", "block", "position"),
+                    }[name]
                     _fields(operation, required, ("intention",))
                     names = [operation["as"]]
                     if name == "while":
@@ -86,7 +89,7 @@ def apply_batch(path, document):
                     if not isinstance(intention, str):
                         raise ValueError("Invalid node intention")
                     call, argument_list = allocate(), allocate()
-                    argument_nodes = [allocate() for _ in range(3 if name == "if" else 4)]
+                    argument_nodes = [allocate() for _ in range({"if": 3, "while": 4, "cleanup": 2}[name])]
                     nodes = [(call, K.FUNCTION_CALL, intention), (argument_list, K.ARGUMENT_LIST, ""),
                              *((node, K.ARGUMENT, "") for node in argument_nodes)]
                     ghosts = []
@@ -231,7 +234,7 @@ def apply_batch(path, document):
                 name = operation["op"]
                 if name == "node":
                     continue
-                if name in ("if", "while"):
+                if name in ("if", "while", "cleanup"):
                     call = aliases[operation["as"]]
                     argument_list, argument_nodes, ghosts = controls[call]
                     position = operation["position"]
@@ -244,13 +247,18 @@ def apply_batch(path, document):
                         values = (reference(operation["condition"]),
                                   typed_reference(operation["then"], K.BLOCK, "a block"),
                                   typed_reference(operation["else"], K.BLOCK, "a block"))
-                    else:
+                    elif name == "while":
                         function = "while_loop"
                         definitions = ("while_condition_argument", "while_body_argument",
                                        "while_break_argument", "while_continue_argument")
                         values = (reference(operation["condition"]),
                                   typed_reference(operation["body"], K.BLOCK, "a block"),
                                   *(ghost[0] for ghost in ghosts))
+                    else:
+                        function = "scoped_cleanup"
+                        definitions = ("scoped_body_argument", "scoped_finally_argument")
+                        values = (typed_reference(operation["body"], K.BLOCK, "a block"),
+                                  typed_reference(operation["finally"], K.BLOCK, "a block"))
                     for ghost, prototype, returns, arguments in ghosts:
                         add_edge(ghost, prototype, CONTAINMENT, 0)
                         add_edge(prototype, returns, CONTAINMENT, 0)

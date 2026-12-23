@@ -224,7 +224,7 @@
 - `function-inspect` summarizes reachable local call graphs and ordered
   argument bindings, and `graph-apply`
   applies structurally checked edits atomically, including call, initialized
-  local, variable-reference, argument-reference, assignment, if and while builders,
+  local, variable-reference, argument-reference, assignment, if, while and cleanup builders,
   optional call-statement attachment, bidirectional edge shifts and activation
   flag updates, optionally checking the executable compiler subset. See `Architecture.md`;
   additional higher-level builders and complete semantic validation remain future work.

@@ -149,7 +149,7 @@ fields are `intention`, `activated` and `value` for a typed constant.
 2 reference), and signed int64 `position`; source 0 denotes the virtual root.
 Node references may use numeric IDs or aliases, even before their creating
 operation. Aliases are temporary batch references, not program identifiers.
-Nodes from `node`, `call`, `if`, `while`, `local`, `local_ref`,
+Nodes from `node`, `call`, `if`, `while`, `cleanup`, `local`, `local_ref`,
 `argument_ref` and `assign` are created before other operations, which then
 execute in order.
 The response contains the allocated node and edge IDs.
@@ -243,6 +243,18 @@ exist; these builders do not create them. Optional `intention` describes the
 generated call. Aliases may be forward references. Request semantic checking
 to validate condition types, ghost scope and the supported compiler grammar;
 the builders do not add new control-flow semantics.
+
+`cleanup` constructs the existing scoped-cleanup statement:
+
+```json
+{"op":"cleanup", "as":"scope", "body":"work_block", "finally":"cleanup_block",
+ "block":"body", "position":3}
+```
+
+The scoped-cleanup built-in and its two argument-definition nodes must exist.
+All three block references accept forward aliases. The supported compiler
+checks cleanup scope and rejects control transfer from the cleanup block;
+the builder itself does not change those rules.
 
 Other operations are `remove_edge` with an edge `id`; `intention` and
 `constant` with `node` and `value`; and `entry` with a node or null. Reserved
