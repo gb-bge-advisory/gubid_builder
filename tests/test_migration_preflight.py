@@ -52,6 +52,31 @@ class MigrationPreflightTests(unittest.TestCase):
         self.assertEqual((failure.exception.library, failure.exception.operation, failure.exception.code),
                          (49, 2, 12))
 
+    def test_native_bootstrap_and_recovery_adapters_propagate_errors(self):
+        class Fail:
+            def __call__(self, *args):
+                return 12
+
+        class Bootstrap:
+            gubid_lib_45_fn_5 = Fail()
+
+        class Recovery:
+            gubid_lib_10_fn_13 = Fail()
+
+        runtime = NativeCatalogRuntime({45: Bootstrap(), 10: Recovery()})
+        paths = {"directory_path": "/tmp", "database_name": "database",
+                 "temporary_name": "temporary", "journal_name": "journal"}
+        with self.assertRaises(NativeCatalogError) as failure:
+            runtime.bootstrap_catalog(*range(1, 13), **paths)
+        self.assertEqual((failure.exception.library, failure.exception.operation), (45, 5))
+        with self.assertRaises(NativeCatalogError) as failure:
+            runtime.open_recovered("/tmp/database", 1, 123, directory_path="/tmp",
+                                   database_name="database", journal_name="journal")
+        self.assertEqual((failure.exception.library, failure.exception.operation), (10, 13))
+        with self.assertRaisesRegex(ValueError, "NUL-free"):
+            runtime.open_recovered("invalid\0path", 1, 123, directory_path="/tmp",
+                                   database_name="database", journal_name="journal")
+
     def test_native_scan_errors_release_buffers_and_reject_unstable_views(self):
         records = {(1, 1): b"meta", (2, 5): b"node", (9, 2): b"edge"}
         buffers, freed = {}, []

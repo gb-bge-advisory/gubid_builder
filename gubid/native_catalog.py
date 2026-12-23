@@ -7,6 +7,16 @@ class _Bytes(ctypes.Structure):
     _fields_ = [("data", ctypes.c_void_p), ("length", ctypes.c_size_t)]
 
 
+def _texts(paths):
+    if any(not isinstance(path, str) or "\0" in path for path in paths):
+        raise ValueError("Native catalog paths must be NUL-free text")
+    encoded = [path.encode("utf-8") for path in paths]
+    storage = [ctypes.c_char_p(path) for path in encoded]
+    views = [_Bytes(ctypes.cast(data, ctypes.c_void_p), len(path))
+             for data, path in zip(storage, encoded)]
+    return storage, views
+
+
 class NativeCatalogRuntime:
     """Dispatch calls to caller-loaded shared libraries using the GUBID C ABI."""
 
@@ -45,13 +55,7 @@ class NativeCatalogRuntime:
                     roots, root, leaf, overflow, ownership, bitmap, cycle_workspace)
         if any(type(value) is not int or not -(2**63) <= value < 2**63 for value in integers):
             raise ValueError("Native catalog arguments must be signed int64 integers")
-        paths = (directory_path, database_name, temporary_name, journal_name)
-        if any(not isinstance(path, str) or "\0" in path for path in paths):
-            raise ValueError("Native catalog paths must be NUL-free text")
-        encoded = [path.encode("utf-8") for path in paths]
-        storage = [ctypes.c_char_p(path) for path in encoded]
-        views = [_Bytes(ctypes.cast(data, ctypes.c_void_p), len(path))
-                 for data, path in zip(storage, encoded)]
+        storage, views = _texts((directory_path, database_name, temporary_name, journal_name))
         function = self.libraries[49].gubid_lib_49_fn_2
         function.argtypes = [ctypes.c_int64] * len(integers) + [_Bytes] * len(views) + [
             ctypes.POINTER(ctypes.c_int64)
@@ -61,6 +65,43 @@ class NativeCatalogRuntime:
         error = function(*integers, *views, ctypes.byref(result))
         if error:
             raise NativeCatalogError(49, 2, error)
+        return result.value
+
+    def bootstrap_catalog(self, write_set, journal, transaction, table_ids, free_pages,
+                          scratch, indexes, images, directory, root, leaf, bitmap, *,
+                          directory_path, database_name, temporary_name, journal_name):
+        """Create empty shared trees in a header-only database through the journal."""
+        integers = (write_set, journal, transaction, table_ids, free_pages, scratch,
+                    indexes, images, directory, root, leaf, bitmap)
+        if any(type(value) is not int or not -(2**63) <= value < 2**63 for value in integers):
+            raise ValueError("Native catalog arguments must be signed int64 integers")
+        storage, views = _texts((directory_path, database_name, temporary_name, journal_name))
+        function = self.libraries[45].gubid_lib_45_fn_5
+        function.argtypes = [ctypes.c_int64] * len(integers) + [_Bytes] * len(views) + [
+            ctypes.POINTER(ctypes.c_int64)
+        ]
+        function.restype = ctypes.c_int64
+        result = ctypes.c_int64()
+        error = function(*integers, *views, ctypes.byref(result))
+        if error:
+            raise NativeCatalogError(45, 5, error)
+        return result.value
+
+    def open_recovered(self, path, scratch, identity, *, directory_path,
+                       database_name, journal_name):
+        """Open, exclusively lock and recover an existing native database."""
+        if any(type(value) is not int or not -(2**63) <= value < 2**63
+               for value in (scratch, identity)):
+            raise ValueError("Native catalog arguments must be signed int64 integers")
+        storage, views = _texts((path, directory_path, database_name, journal_name))
+        function = self.libraries[10].gubid_lib_10_fn_13
+        function.argtypes = [_Bytes, ctypes.c_int64, ctypes.c_int64, _Bytes, _Bytes, _Bytes,
+                             ctypes.POINTER(ctypes.c_int64)]
+        function.restype = ctypes.c_int64
+        result = ctypes.c_int64()
+        error = function(views[0], scratch, identity, *views[1:], ctypes.byref(result))
+        if error:
+            raise NativeCatalogError(10, 13, error)
         return result.value
 
 

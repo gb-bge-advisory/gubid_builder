@@ -226,7 +226,8 @@
   and separately bootstrap and commit. `stage_new_native_catalog` creates and
   releases a private write set on failure. `NativeCatalogRuntime` adapts
   caller-loaded shared libraries and provides checked bulk staging copies and
-  the restricted validated journal commit; callers own locking and recovery.
+  restricted bootstrap, recovered open and validated journal commit bindings;
+  callers own handles, locking and recovery.
   Automated native file opening and
   transactional import orchestration remain open.
 - The helper can inspect node intention graphs and resolve explicitly supplied

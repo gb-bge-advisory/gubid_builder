@@ -589,6 +589,18 @@ failure can leave an uncertain outcome and invalidate the set or cache:
 discard them, close, reopen and recover the designated journal before access.
 The method does not open files, manage locks, create journals, retry, or
 guarantee crash durability. Windows publication remains unsupported.
+Its `bootstrap_catalog` method adapts library 45 operation 5 for a locked
+header-only database and caller-supplied nine-table ID array, work buffers,
+private journal and trusted paths. It journals the empty trees and returns the
+free-page count; it inherits that operation's size, cache invalidation and
+uncertain-outcome rules. `open_recovered` adapts library 10 operation 13: it
+opens an existing database, locks it, and recovers the designated journal,
+returning a still-open, still-locked handle owned by the caller. It closes the
+handle on failure, but recovery may already have changed persistent state.
+The supplied directory and names must identify the opened database; they
+cannot protect an untrusted directory. These methods do not orchestrate a
+complete import or prove crash durability. On Windows the no-journal path can
+open, but bootstrap publication and recovery of an existing journal fail closed.
 
 ## Experimental shared-tree file growth
 

@@ -160,6 +160,7 @@ class SignedEdgesTests(unittest.TestCase):
         self.assertEqual(records[7, 3], self.contents(binding, 40))
 
         directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
         if os.name == "nt":
             self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
             self.assertEqual(self.call(25, 1, bitmap, 2, 22), (0, 0))
@@ -183,24 +184,17 @@ class SignedEdgesTests(unittest.TestCase):
             table_ids = self.buffer(72)
             for table in range(1, 10):
                 self.assertEqual(self.call(9, 15, table_ids, (table - 1) * 8, table), (0, 0))
-            bootstrap = self.loaded[45].gubid_lib_45_fn_5
-            bootstrap.argtypes = [ctypes.c_int64] * 12 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
-            bootstrap.restype = ctypes.c_int64
-            outcome = ctypes.c_int64(-1)
-            self.assertEqual(bootstrap(
+            self.assertEqual(runtime.bootstrap_catalog(
                 bootstrap_set, bootstrap_journal, 5303, table_ids, 3, scratch, self.buffer(8),
                 self.buffer(24 * PAGE_SIZE), directory, root, leaf, bitmap,
-                value(str(self.root).encode()), value(b"snapshot-import"), value(b"snapshot-bootstrap-temp"),
-                value(b"snapshot-bootstrap-journal"), ctypes.byref(outcome)), 0)
-            self.assertEqual(outcome.value, 3)
+                directory_path=str(self.root), database_name="snapshot-import",
+                temporary_name="snapshot-bootstrap-temp", journal_name="snapshot-bootstrap-journal"), 3)
             self.assertEqual(self.call(18, 2, bootstrap_set), (0, 0))
             self.assertEqual(self.call(6, 2, bootstrap_journal)[0], 0)
             self.close_chain(database, cache)
-            handle = ctypes.c_int64()
-            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
-                value(str(self.root / "snapshot-import").encode()), 1, ctypes.byref(handle)), 0)
-            database = handle.value
-            self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+            database = runtime.open_recovered(
+                str(self.root / "snapshot-import"), scratch, 123, directory_path=str(self.root),
+                database_name="snapshot-import", journal_name="snapshot-bootstrap-journal")
             error, cache = self.call(11, 1, database, 1, 123, scratch)
             self.assertEqual(error, 0)
         roots, root, leaf, overflow, ownership, work = (
@@ -209,7 +203,6 @@ class SignedEdgesTests(unittest.TestCase):
             self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
         work_buffers = (root, leaf, overflow, ownership)
         workspace = self.buffer(3 * 17)
-        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
         buffer = self.buffer(3)
         runtime.write_buffer(buffer, b"\x00\xffA")
         self.assertEqual(self.contents(buffer, 3), b"\x00\xffA")
@@ -246,11 +239,9 @@ class SignedEdgesTests(unittest.TestCase):
         self.close_chain(database, cache)
         if error:
             return
-        handle = ctypes.c_int64()
-        self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
-            value(str(self.root / "snapshot-import").encode()), 1, ctypes.byref(handle)), 0)
-        database = handle.value
-        self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+        database = runtime.open_recovered(
+            str(self.root / "snapshot-import"), scratch, 123, directory_path=str(self.root),
+            database_name="snapshot-import", journal_name="snapshot-import-journal")
         error, cache = self.call(11, 1, database, 1, 123, scratch)
         self.assertEqual(error, 0)
         _, write_set = self.call(18, 1, cache, 16)
