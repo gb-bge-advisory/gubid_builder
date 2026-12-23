@@ -78,8 +78,9 @@ For a bundled function add `--standard`; its catalog entry must exist. Bundled
 text-file functions support typed arguments and returns; binding them also
 creates their local prototypes. See `FileIO.md`.
 `library-info` shows a database's imports and exports. `graph-apply` supports
-explicit `remove_export` and `remove_import` operations in an atomic graph
-batch; they do not cascade to nodes or calls. See `Architecture.md`.
+setting `library_id`, creating or updating an `export`, and explicitly
+removing export and import bindings in an atomic graph batch. Removal does not
+cascade to nodes or calls. See `Architecture.md`.
 
 ## End-to-end example
 

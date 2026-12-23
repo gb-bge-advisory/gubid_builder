@@ -549,6 +549,35 @@ def apply_batch(path, document):
                 elif name == "constant":
                     _fields(operation, ("op", "node", "value"))
                     _set_constant(connection, reference(operation["node"]), operation["value"])
+                elif name == "library_id":
+                    _fields(operation, ("op", "value"))
+                    library_id = _integer(operation["value"], "Library ID", 1)
+                    if not connection.execute(
+                        "UPDATE metadata SET library_id = ? WHERE singleton = 1", (library_id,)
+                    ).rowcount:
+                        raise ValueError("Missing metadata row")
+                elif name == "export":
+                    _fields(operation, ("op", "node", "external_id"))
+                    node = typed_reference(operation["node"], K.FUNCTION_DEFINITION, "a function definition")
+                    external_id = _integer(operation["external_id"], "External function ID", 1)
+                    metadata = connection.execute(
+                        "SELECT library_id FROM metadata WHERE singleton = 1"
+                    ).fetchone()
+                    if metadata is None or metadata[0] is None:
+                        raise ValueError("Set the library ID before declaring exports")
+                    if connection.execute(
+                        "SELECT activated FROM raw_nodes WHERE id = ?", (node,)
+                    ).fetchone()[0] != 1:
+                        raise ValueError(f"Node {node} must be an active function definition")
+                    if connection.execute(
+                        "SELECT 1 FROM public_functions WHERE external_id = ? AND node_id != ?",
+                        (external_id, node),
+                    ).fetchone():
+                        raise ValueError(f"External function ID {external_id} is already exported")
+                    connection.execute(
+                        "INSERT INTO public_functions (node_id, external_id) VALUES (?, ?) "
+                        "ON CONFLICT(node_id) DO UPDATE SET external_id = excluded.external_id",
+                        (node, external_id))
                 elif name == "entry":
                     _fields(operation, ("op", "node"))
                     node = None if operation["node"] is None else reference(operation["node"])

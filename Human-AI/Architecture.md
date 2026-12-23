@@ -182,6 +182,12 @@ library-import bindings respectively, without deleting their node or edges.
 They can be combined with `remove_node` in either order; absent bindings
 reject the batch. Compiler-subset validation is optional and still needed
 to detect uses incompatible with a removed binding.
+`{"op":"library_id","value":123}` sets a positive library ID, and
+`{"op":"export","node":ID,"external_id":7}` creates or updates an export
+for an active function definition. The library ID must already be set earlier
+in the batch or database, and external IDs must be positive and unique.
+Function nodes can use forward aliases. These operations do not establish
+complete function semantics; use the optional compiler-subset check.
 
 `{"op":"activation","node":1000001,"value":0}` deactivates an existing
 node; value 1 reactivates it. The node may also be a batch-local alias,

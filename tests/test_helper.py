@@ -173,6 +173,35 @@ class HelperTests(unittest.TestCase):
                 self.assertEqual(connection.execute(
                     f"SELECT COUNT(*) FROM {table} WHERE {column} IN (?, ?)", (export, imported)).fetchone()[0], 0)
 
+    def test_graph_batch_library_id_and_export_are_atomic_and_accept_aliases(self):
+        before = export_json(self.path)
+        operations = [
+            {"op": "library_id", "value": 123},
+            {"op": "export", "node": "function", "external_id": 7},
+            {"op": "node", "as": "function", "kind": int(K.FUNCTION_DEFINITION)},
+        ]
+        for invalid in (
+            [{"op": "export", "node": self.base, "external_id": 7}],
+            [{"op": "library_id", "value": True}],
+            operations + [{"op": "export", "node": self.base, "external_id": 7}],
+            operations + [{"op": "activation", "node": self.base, "value": 0},
+                          {"op": "export", "node": self.base, "external_id": 8}],
+            operations + [{"op": "export", "node": BUILTINS["int64_type"], "external_id": 8}],
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                apply_batch(self.path, self.batch(invalid))
+            self.assertEqual(export_json(self.path), before)
+        function = apply_batch(self.path, self.batch(operations))["aliases"]["function"]
+        apply_batch(self.path, self.batch([{"op": "export", "node": "next", "external_id": 8},
+                                           {"op": "node", "as": "next", "kind": int(K.FUNCTION_DEFINITION)},
+                                           {"op": "export", "node": function, "external_id": 9}]))
+        with closing(sqlite3.connect(self.path)) as connection:
+            self.assertEqual(connection.execute("SELECT library_id FROM metadata").fetchone(), (123,))
+            self.assertEqual(connection.execute(
+                "SELECT external_id FROM public_functions WHERE node_id = ?", (function,)).fetchone(), (9,))
+            self.assertEqual(connection.execute(
+                "SELECT external_id FROM public_functions ORDER BY external_id").fetchall(), [(8,), (9,)])
+
     def test_function_inspection_separates_direct_and_transitive_calls(self):
         result = inspect_function(self.path, self.base)
         self.assertEqual(result["recursive_groups"], [])
