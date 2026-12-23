@@ -268,8 +268,8 @@ the resulting nine-table graph before a restricted commit. Library 47 rejects
 that layout except for its explicitly partial operation 4. Allocation,
 splitting, migration and native Windows journal publication remain open.
 Library 50 stages inline puts, automatic leaf splits and fitting adjacent
-leaf merges using shared bitmap pages. Deletion and merge are separate edits.
-Library 51 checks typed catalog records and signed edges on
+leaf merges using shared bitmap pages. Library 51 also offers atomic
+deletion-and-merge for catalog records. It checks typed records and signed edges on
 put, can split a leaf for a new overflow record or inline replacement, and
 reclaims overflow pages on deletion. Library 52
 journals bounded shared-tree growth and free, unstaged tail shrinkage;

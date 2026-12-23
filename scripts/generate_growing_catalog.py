@@ -23,7 +23,7 @@ def build():
     for library, operations in (
         (18, ((9, 1),)), (27, ((7, 1), (8, 1), (13, 1))), (32, ((2, 1), (4, 1))),
         (36, ((2, 1),)), (39, ((2, 1), (6, 1))), (46, ((3, 10), (4, 10))), (48, ((3, 9), (4, 9))),
-        (50, ((2, 20),)), (54, ((1, 18), (2, 10), (3, 18), (5, 10))),
+        (50, ((2, 20), (4, 12))), (54, ((1, 18), (2, 10), (3, 18), (5, 10))),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -214,10 +214,57 @@ def build():
         present.edge(g.assign(result, c(1)))
         return v(result), s.position
 
-    g.function(3, ("int64",) * 10, "int64", "Delete a checked code-table key and reclaim overflow pages.",
-               lambda block, args: delete(block, args, False))
-    g.function(4, ("int64",) * 9, "int64", "Delete a signed edge and reclaim overflow pages.",
-               lambda block, args: delete(block, args, True))
+    delete_table_fn, delete_table_args = g.function(
+        3, ("int64",) * 10, "int64", "Delete a checked code-table key and reclaim overflow pages.",
+        lambda block, args: delete(block, args, False))
+    delete_edge_fn, delete_edge_args = g.function(
+        4, ("int64",) * 9, "int64", "Delete a signed edge and reclaim overflow pages.",
+        lambda block, args: delete(block, args, True))
+
+    def delete_merge(block, args, signed):
+        s = Steps(block)
+        state = s.declare(c(0), "Isolate deletion and merge buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        first = 4 if signed else 5
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in (1, 2, *range(first, first + 7))))
+        for index, first_handle in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first_handle, second), c(0)), state, "bounds_exception")
+        for index in (1, first, first + 1, first + 2, first + 3, first + 5, first + 6):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        if signed:
+            table, key = resolve_edge(s, a(args, 3))
+        else:
+            table, key = a(args, 3), a(args, 4)
+        size = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the write set.")
+        backup = s.declare(g.native_call(6, 10, v(size)), "Allocate a private working copy.")
+        result = s.declare(c(0), "Return zero for an absent key.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(size)))
+        delete_fn, delete_args = ((delete_edge_fn, delete_edge_args) if signed
+                                  else (delete_table_fn, delete_table_args))
+        deleted = body.declare(g.call(delete_fn, delete_args,
+                                      (v(backup), *(a(args, i) for i in range(1, first + 2)),
+                                       a(args, first + 3), a(args, first + 4), a(args, first + 6))),
+                               "Delete and reclaim overflow pages privately.")
+        present, _ = body.branch(eq(v(deleted), c(1)))
+        present.edge(g.assign(result, c(1)))
+        merged = present.declare(call(50, 4, v(backup), a(args, 1), a(args, 2), table, key,
+                                      *(a(args, i) for i in range(first, first + 7))),
+                                 "Merge a fitting adjacent leaf.")
+        did_merge, _ = present.branch(op("less", c(0), v(merged)))
+        did_merge.edge(g.assign(result, c(2)))
+        present.edge(g.native_call(6, 15, v(backup), c(0), a(args, 0), c(0), v(size)))
+        cleanup.edge(g.native_call(6, 17, v(backup)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(result), s.position
+
+    g.function(5, ("int64",) * 12, "int64", "Delete a code-table key and merge a fitting neighbor atomically.",
+               lambda block, args: delete_merge(block, args, False))
+    g.function(6, ("int64",) * 11, "int64", "Delete a signed edge and merge a fitting neighbor atomically.",
+               lambda block, args: delete_merge(block, args, True))
     document = g.document()
     document["metadata"][0]["library_id"] = 51
     return document

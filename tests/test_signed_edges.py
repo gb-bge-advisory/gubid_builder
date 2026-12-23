@@ -389,6 +389,13 @@ class SignedEdgesTests(unittest.TestCase):
                     self.assertEqual(self.contents(output, NODE_HEADER + 5000),
                                      self.contents(large_node, NODE_HEADER + 5000))
                     self.assertEqual(self.call(45, 1, *common, *work_buffers, work), (0, 4))
+                    delete_args = (*common, 2, 4, root, leaf, right, overflow, ownership, scratch, work)
+                    self.assertEqual(self.call(51, 5, *delete_args), (0, 2))
+                    self.assertEqual(self.call(51, 5, *delete_args), (0, 0))
+                    self.assertEqual(self.call(45, 1, *common, *work_buffers, work), (0, 3))
+                    self.assertEqual(self.call(25, 2, work), (0, 3))
+                    no_merge_args = (*common, 2, 3, root, leaf, right, overflow, ownership, scratch, work)
+                    self.assertEqual(self.call(51, 5, *no_merge_args), (0, 1))
                 self.assertEqual(self.call(18, 2, write_set), (0, 0))
                 self.close_chain(database, cache)
 
@@ -507,8 +514,9 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertEqual(self.call(27, 6, edge_id, source_id, target, 1, 0, edge), (0, 0))
             self.assertEqual(self.call(51, 2, *common, edge_id, edge, *work_buffers, left, right, scratch,
                                        edge_envelope, work, page, indexes, images), (0, 0))
-        self.assertEqual(self.call(51, 4, *common, -1, *work_buffers, work), (0, 1))
-        self.assertEqual(self.call(51, 4, *common, -1, *work_buffers, work), (0, 0))
+        signed_delete_args = (*common, -1, root, leaf, right, overflow, ownership, scratch, work)
+        self.assertEqual(self.call(51, 6, *signed_delete_args), (0, 1))
+        self.assertEqual(self.call(51, 6, *signed_delete_args), (0, 0))
         self.assertEqual(self.call(49, 1, *common, *work_buffers, work, workspace), (0, 10))
         self.assertEqual(self.call(27, 6, -1, 1, 2, 1, 0, edge), (0, 0))
         self.assertEqual(self.call(51, 2, *common, -1, edge, *work_buffers, left, right, scratch,

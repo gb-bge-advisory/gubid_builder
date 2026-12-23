@@ -176,12 +176,12 @@
 - Experimental source library 50 stages inline shared-tree puts and
   size-aware leaf splits using free bitmap pages, plus explicit adjacent leaf
   merges with page reclamation and fitting-neighbor selection. These use
-  atomic write-set updates and ownership checks. Atomic deletion-and-merge
-  and larger trees remain unfinished.
+  atomic write-set updates and ownership checks. Larger trees remain unfinished.
 - Experimental source library 51 applies shared inline puts and overflow
   insertion, replacement and deletion to code-table records and full signed-ID
   edges. Overflow insertion and overflow-to-inline replacement can split a
-  full leaf atomically. It validates
+  full leaf atomically; deletion and fitting-neighbor merge can also be one
+  atomic edit. It validates
   records on put, not on deletion, and does not enforce
   graph-wide integrity per edit; library 49 validates before its restricted
   commit.

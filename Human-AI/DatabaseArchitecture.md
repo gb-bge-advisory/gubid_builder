@@ -383,7 +383,7 @@ replacement, automatic splitting and free-page exhaustion.
 
 Windows cross-compilation is not native runtime validation. Library 50
 does not split full routing pages, mutate overflow values or grow the file.
-Automatic deletion-and-merge and general transactional allocation remain open.
+General transactional allocation remains open.
 
 Library 50 operation 3 merges the leaf selected by a positive key with its
 immediate right neighbor and frees the right page in the shared bitmap.
@@ -398,7 +398,7 @@ although work buffers may change. The caller must hold the exclusive lock.
 It preserves overflow references. Operation 4 takes the same arguments,
 selects a fitting right neighbor or, failing that, a fitting left neighbor,
 and returns the released page ID, or zero when neither fits. It can be
-called after a deletion, but the deletion and merge are not one atomic edit.
+called after a deletion, but those two separate calls are not one atomic edit.
 
 ## Experimental growing code-table puts
 
@@ -417,6 +417,14 @@ They take the corresponding library 46 or 48 existence-check arguments,
 reclaim overflow pages when necessary, and return 1 if deleted or 0 if
 absent. They check keys and storage structure, not the deleted record's
 contents or remaining graph references.
+Operations 5 and 6 delete a code-table key or signed edge and merge a
+fitting adjacent leaf in one atomic staged edit. Their arguments are
+`(write set, directory, roots, table ID, key, root, leaf, right, overflow,
+ownership, merged, bitmap work)`, omitting the table ID for signed edges.
+Buffers follow library 50 operation 4. They return 0 when absent, 1 when
+deleted without a merge, and 2 when deleted and merged. Overflow pages
+are reclaimed on deletion. Errors leave the write set unchanged; work
+buffers may change. These operations do not enforce graph references.
 
 Put operations 1 and 2 return 0 for an in-place put, the new leaf page ID for a
 split, the first overflow page ID for a larger record, or -1 without changing

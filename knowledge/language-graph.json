@@ -95,7 +95,7 @@
     {"id": "catalog-validation", "label": "Shared catalog validation and restricted validated commit", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-catalog-validation"},
     {"id": "signed-edge-graph", "label": "Full signed edge IDs and validated nine-tree graph", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-signed-edge-graph-catalog"},
     {"id": "shared-tree-splits", "label": "Shared tree leaf splits and fitting-neighbor merges", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-tree-leaf-splits"},
-    {"id": "growing-catalog", "label": "Atomic catalog overflow and inline leaf splits and deletion", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-growing-code-table-puts"},
+    {"id": "growing-catalog", "label": "Atomic catalog overflow, leaf splits and deletion merges", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-growing-code-table-puts"},
     {"id": "shared-tree-growth", "label": "Journaled bounded shared-tree free-page growth and shrinkage", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-tree-file-growth"},
     {"id": "validated-growth", "label": "Validated signed-edge graph resize commits", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-tree-file-growth"},
     {"id": "shared-overflow", "label": "Shared overflow insertion, reclamation and replacement", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-tree-overflow-values"},
