@@ -2023,29 +2023,16 @@ def _iter_validated_native_rows(call, common, buffers, table, physical, lower, u
                 yield row
         else:
             previous = (lower if lower is not None else 1) - 1
-            while True:
-                next_key = _invoke(call, 45, 9, *common, physical, previous, *buffers)
-                if next_key == 0:
-                    break
-                if not previous < next_key < 2**63:
-                    raise ValueError("Invalid native catalog key order")
-                if upper is not None and next_key >= upper:
-                    break
-                query = (*common, physical, next_key, *buffers)
-                size = _invoke(call, 45, 7, *query)
-                if size < 0 or (max_record_bytes is not None and size > max_record_bytes):
-                    raise ValueError("Native catalog record exceeds size limit")
-                with ExitStack() as record_cleanup:
-                    output = _invoke(call, 6, 10, size)
-                    record_cleanup.callback(_invoke, call, 6, 17, output)
-                    if _invoke(call, 45, 8, *query, output, 0) != size:
-                        raise ValueError("Native catalog record size changed during scan")
-                    data = _read_catalog_buffer(call, output, size, read_buffer)
-                name, row = decode_catalog_record(physical, next_key, data, **options)
-                if name != table:
-                    raise ValueError("Native catalog record table changed during scan")
-                previous = next_key
-                yield row
+            batch_buffer = _invoke(call, 6, 10, _NATIVE_SCAN_BUFFER_SIZE)
+            stack.callback(_invoke, call, 6, 17, batch_buffer)
+            records = _iter_packed_native_records(call, common, buffers, physical, previous, batch_buffer,
+                                                  max_record_bytes, read_buffer, upper=upper)
+            with closing(records):
+                for next_key, data in records:
+                    name, row = decode_catalog_record(physical, next_key, data, **options)
+                    if name != table:
+                        raise ValueError("Native catalog record table changed during scan")
+                    yield row
 
 
 def _native_graph_edges(call, cache, capacity, node_count, node_id, incoming, kind, max_edges,
@@ -2265,6 +2252,57 @@ def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,
     return count
 
 
+_NATIVE_SCAN_BUFFER_SIZE = 8192
+
+
+def _iter_packed_native_records(call, common, work, table, key, batch_buffer,
+                                max_record_bytes, read_buffer, *, upper=None):
+    record_limit = min(max_record_bytes if max_record_bytes is not None else 2**63 - 1, 2**63 - 1)
+    while True:
+        used = _invoke(call, 45, 15, *common, table, key, *work, batch_buffer, record_limit)
+        if not 8 <= used <= _NATIVE_SCAN_BUFFER_SIZE:
+            raise ValueError("Invalid native catalog scan result")
+        batch = _read_catalog_buffer(call, batch_buffer, used, read_buffer)
+        found = int.from_bytes(batch[:8], "little")
+        if found > (used - 8) // 24:
+            raise ValueError("Invalid native catalog scan result")
+        if found == 0:
+            if used != 8:
+                raise ValueError("Invalid native catalog scan result")
+            return
+        offset = 8
+        for index in range(found):
+            if offset + 24 > used:
+                raise ValueError("Invalid native catalog scan result")
+            next_key = int.from_bytes(batch[offset:offset + 8], "little")
+            size = int.from_bytes(batch[offset + 8:offset + 16], "little")
+            copied = int.from_bytes(batch[offset + 16:offset + 24], "little")
+            offset += 24
+            if not key < next_key < 2**63:
+                raise ValueError("Invalid native catalog key order")
+            if upper is not None and next_key >= upper:
+                return
+            key = next_key
+            if size >= 2**63 or (max_record_bytes is not None and size > max_record_bytes):
+                raise ValueError("Native catalog record exceeds size limit")
+            if copied == size and copied <= used - offset:
+                data = batch[offset:offset + copied]
+                offset += copied
+            elif copied == 0 and size > 0 and index == found - 1:
+                output = _invoke(call, 6, 10, size)
+                try:
+                    if _invoke(call, 45, 8, *common, table, key, *work, output, 0) != size:
+                        raise ValueError("Native catalog record size changed during scan")
+                    data = _read_catalog_buffer(call, output, size, read_buffer)
+                finally:
+                    _invoke(call, 6, 17, output)
+            else:
+                raise ValueError("Invalid native catalog scan result")
+            if index == found - 1 and offset != used:
+                raise ValueError("Invalid native catalog scan result")
+            yield key, data
+
+
 def iter_native_catalog(call, write_set, directory, roots, root, leaf, overflow,
                         ownership, bitmap, cycle_workspace, *, max_record_bytes=None, max_records=None,
                         read_buffer=None, table_count=9):
@@ -2298,59 +2336,16 @@ def iter_native_catalog(call, write_set, directory, roots, root, leaf, overflow,
     if max_records is not None and expected > max_records:
         raise ValueError("Native catalog record count exceeds limit")
     count = 0
-    batch_capacity = 8192
-    batch_buffer = invoke(6, 10, batch_capacity)
-    record_limit = min(max_record_bytes if max_record_bytes is not None else 2**63 - 1, 2**63 - 1)
+    batch_buffer = invoke(6, 10, _NATIVE_SCAN_BUFFER_SIZE)
     try:
         for table in range(1, table_count + 1):
-            key = 0
-            while True:
-                used = invoke(45, 15, *common, table, key, *work, batch_buffer, record_limit)
-                if not 8 <= used <= batch_capacity:
-                    raise ValueError("Invalid native catalog scan result")
-                batch = _read_catalog_buffer(call, batch_buffer, used, read_buffer)
-                found = int.from_bytes(batch[:8], "little")
-                if found > (used - 8) // 24:
-                    raise ValueError("Invalid native catalog scan result")
-                if found == 0:
-                    if used != 8:
-                        raise ValueError("Invalid native catalog scan result")
-                    break
-                if count + found > expected:
-                    raise ValueError("Native catalog record count changed during scan")
-                offset, entries = 8, []
-                for index in range(found):
-                    if offset + 24 > used:
-                        raise ValueError("Invalid native catalog scan result")
-                    next_key = int.from_bytes(batch[offset:offset + 8], "little")
-                    size = int.from_bytes(batch[offset + 8:offset + 16], "little")
-                    copied = int.from_bytes(batch[offset + 16:offset + 24], "little")
-                    offset += 24
-                    if not key < next_key < 2**63:
-                        raise ValueError("Invalid native catalog key order")
-                    key = next_key
-                    if size >= 2**63 or (max_record_bytes is not None and size > max_record_bytes):
-                        raise ValueError("Native catalog record exceeds size limit")
-                    if copied == size and copied <= used - offset:
-                        data = batch[offset:offset + copied]
-                        offset += copied
-                    elif copied == 0 and size > 0 and index == found - 1:
-                        data = None
-                    else:
-                        raise ValueError("Invalid native catalog scan result")
-                    entries.append((key, size, data))
-                if offset != used:
-                    raise ValueError("Invalid native catalog scan result")
-                for record_key, size, data in entries:
-                    if data is None:
-                        output = invoke(6, 10, size)
-                        try:
-                            if invoke(45, 8, *common, table, record_key, *work, output, 0) != size:
-                                raise ValueError("Native catalog record size changed during scan")
-                            data = _read_catalog_buffer(call, output, size, read_buffer)
-                        finally:
-                            invoke(6, 17, output)
+            records = _iter_packed_native_records(call, common, work, table, 0, batch_buffer,
+                                                  max_record_bytes, read_buffer)
+            with closing(records):
+                for record_key, data in records:
                     count += 1
+                    if count > expected:
+                        raise ValueError("Native catalog record count changed during scan")
                     yield table, record_key, data
         if count != expected:
             raise ValueError("Native catalog record count changed during scan")

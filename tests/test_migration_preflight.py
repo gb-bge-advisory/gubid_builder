@@ -2339,6 +2339,25 @@ class MigrationPreflightTests(unittest.TestCase):
                     return 0, 1
                 if (library, operation) == (45, 9):
                     return 0, next((key for key in node_rows if key > args[4]), 0)
+                if (library, operation) == (45, 15):
+                    output, count = bytearray(8), 0
+                    for key in (key for key in node_rows if key > args[4]):
+                        data = encode_catalog_row("raw_nodes", node_rows[key])[2]
+                        if len(output) + 24 > 8192:
+                            break
+                        permitted = len(data) <= args[-1]
+                        fits = len(data) <= 8192 - len(output) - 24
+                        if permitted and not fits and count:
+                            break
+                        copied = len(data) if permitted and fits else 0
+                        output.extend(key.to_bytes(8, "little") + len(data).to_bytes(8, "little") +
+                                      copied.to_bytes(8, "little") + data[:copied])
+                        count += 1
+                        if not permitted or not fits:
+                            break
+                    output[:8] = count.to_bytes(8, "little")
+                    state["buffers"][args[-2]] = bytes(output)
+                    return 0, len(output)
                 if (library, operation) == (45, 11):
                     return 0, len(node_rows)
                 if (library, operation) == (45, 7):
@@ -2363,6 +2382,8 @@ class MigrationPreflightTests(unittest.TestCase):
         self.assertEqual(list(scan("raw_nodes", lower=5, upper=5)), [])
         with closing(scan("edges")) as records:
             self.assertEqual(next(records)["id"], -(2**63))
+        with closing(scan("raw_nodes")) as records:
+            self.assertEqual(next(records)["id"], 2)
         self.assertFalse(state["buffers"])
         self.assertFalse(state["sets"])
         for flag in ("repeat", "bad_read"):
@@ -2377,6 +2398,16 @@ class MigrationPreflightTests(unittest.TestCase):
                 list(scan("edges", **bounds))
             self.assertFalse(state["buffers"])
             self.assertFalse(state["sets"])
+        limit = len(encode_catalog_row("raw_nodes", node_rows[5])[2])
+        node_rows[10]["intention"] = "x" * 100
+        self.assertEqual([row["id"] for row in scan("raw_nodes", lower=3, upper=10, max_record_bytes=limit)], [5])
+        with self.assertRaisesRegex(ValueError, "size limit"):
+            list(scan("raw_nodes", lower=3, max_record_bytes=limit))
+        rows, next_lower = search_native_nodes(runtime, 1, 4, max_results=1, max_record_bytes=limit)
+        self.assertEqual(([row["id"] for row in rows], next_lower), ([2], 5))
+        self.assertFalse(state["buffers"])
+        self.assertFalse(state["sets"])
+        node_rows[10]["intention"] = "10"
         for table_count in (9, 10):
             with self.subTest(table_count=table_count):
                 state["validations"] = 0

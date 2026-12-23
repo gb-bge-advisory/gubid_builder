@@ -1316,7 +1316,11 @@ validates a stable locked view and yields structured rows in logical key
 order, with optional inclusive `lower` and exclusive `upper` bounds.
 For edges it merges the three physical trees into signed-int64 order,
 including `INT64_MIN` and zero; other tables use positive keys. Reversed or
-equal bounds produce no rows. The caller must keep the database exclusively
+equal bounds produce no rows. Positive-key scans use the bounded packed-record
+batch operation and separately read values that do not fit; signed-edge scans
+still use individual ordered lookups. A bounded scan stops at its exclusive
+upper key without enforcing the record-size limit on excluded rows. The
+caller must keep the database exclusively
 locked and unchanged, supply the exact node count, exhaust or close the
 iterator, and discard partial output on errors. Optional record-size limits
 bound allocations. The scan is not performance-qualified and does not
