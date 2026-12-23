@@ -139,6 +139,26 @@ class MultiTreeTests(unittest.TestCase):
                 self.assertEqual(self.call(43, 16, write_set, roots, 3, bound, root, leaf, overflow,
                                            ownership, 2, work, next_key), (0, expected_size))
                 self.assertEqual(int.from_bytes(self.contents(next_key, 8), "little"), expected_next)
+        for bound in (0, 10, 20, 31, 2**63 - 1):
+            for capacity in (1, 2, 4, 8):
+                with self.subTest(bound=bound, capacity=capacity):
+                    output = self.buffer(16 * capacity)
+                    expected = keys[bisect.bisect_right(keys, bound):][:capacity]
+                    arguments = (write_set, directory, roots, 1, bound, root, leaf, overflow, ownership, work)
+                    self.assertEqual(self.call(45, 14, *arguments, output), (0, len(expected)))
+                    result = self.contents(output, 16 * len(expected))
+                    pairs = [(int.from_bytes(result[i:i + 8], "little"),
+                              int.from_bytes(result[i + 8:i + 16], "little"))
+                             for i in range(0, len(result), 16)]
+                    self.assertEqual(pairs, [(key, int(key != 10)) for key in expected])
+                    self.assertEqual(self.call(43, 17, write_set, roots, 3, bound, root, leaf, overflow,
+                                               ownership, 2, work, output), (0, len(expected)))
+                    self.assertEqual(self.contents(output, len(result)), result)
+        for output in (self.buffer(0), self.buffer(15), self.buffer(17), roots):
+            self.assertNotEqual(self.call(45, 14, write_set, directory, roots, 1, 0,
+                                          root, leaf, overflow, ownership, work, output)[0], 0)
+        self.assertNotEqual(self.call(45, 14, write_set, directory, roots, 1, -1,
+                                      root, leaf, overflow, ownership, work, self.buffer(16))[0], 0)
         self.assertNotEqual(self.call(45, 13, write_set, directory, roots, 1, -1,
                                       root, leaf, overflow, ownership, work, next_key)[0], 0)
         self.assertNotEqual(self.call(45, 13, write_set, directory, roots, 1, 0,
@@ -155,6 +175,10 @@ class MultiTreeTests(unittest.TestCase):
         self.assertEqual(self.call(45, 13, write_set, directory, roots, 1, 20,
                                    root, leaf, overflow, ownership, work, next_key), (0, 1))
         self.assertEqual(int.from_bytes(self.contents(next_key, 8), "little"), 30)
+        pairs = self.buffer(32)
+        self.assertEqual(self.call(45, 14, write_set, directory, roots, 1, 20,
+                                   root, leaf, overflow, ownership, work, pairs), (0, 2))
+        self.assertEqual(int.from_bytes(self.contents(pairs, 8), "little"), 30)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
@@ -170,9 +194,45 @@ class MultiTreeTests(unittest.TestCase):
         _, write_set = self.call(18, 1, cache, 1)
         roots, root, leaf, overflow, ownership, work, key = (
             self.buffer(8), self.buffer(), self.buffer(), self.buffer(),
-            self.buffer(8), self.buffer(), self.buffer(8))
+            self.buffer(5), self.buffer(), self.buffer(8))
         self.assertNotEqual(self.call(45, 13, write_set, directory, roots, 1, 0,
                                       root, leaf, overflow, ownership, work, key)[0], 0)
+        self.assertNotEqual(self.call(45, 14, write_set, directory, roots, 1, 0,
+                                      root, leaf, overflow, ownership, work, self.buffer(16))[0], 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
+    def test_batch_sizes_crosses_leaf_and_capacity_boundaries(self):
+        directory, bitmap, root, left, right, scratch = (self.buffer() for _ in range(6))
+        self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+        self.assertEqual(self.call(44, 3, directory, 1, 3), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 4), (0, 0))
+        self.assertEqual(self.call(14, 1, root, 4), (0, 0))
+        self.assertEqual(self.call(14, 6, root, 0, 65, 5), (0, 0))
+        for leaf in (left, right):
+            self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        empty, envelope = self.buffer(0), self.buffer(HEADER)
+        self.assertEqual(self.call(23, 1, empty, 0, 0, envelope), (0, 0))
+        for key in range(1, 131):
+            leaf = left if key <= 65 else right
+            self.assertEqual(self.call(13, 5, leaf, key, envelope, 0, HEADER, scratch), (0, 1))
+        database, cache = self.open_chain(
+            "batch-sizes", [self.contents(directory), self.contents(bitmap), self.contents(root),
+                            self.contents(left), self.contents(right)])
+        _, write_set = self.call(18, 1, cache, 1)
+        roots, root, leaf, overflow, ownership, work, output = (
+            self.buffer(8), self.buffer(), self.buffer(), self.buffer(),
+            self.buffer(6), self.buffer(), self.buffer(64 * 16))
+        self.assertEqual(self.call(45, 1, write_set, directory, roots, root, leaf, overflow, ownership, work),
+                         (0, 130))
+        for bound, first, count in ((0, 1, 64), (64, 65, 64), (128, 129, 2), (130, 0, 0)):
+            self.assertEqual(self.call(45, 14, write_set, directory, roots, 1, bound,
+                                       root, leaf, overflow, ownership, work, output), (0, count))
+            entries = self.contents(output, count * 16)
+            self.assertEqual([(int.from_bytes(entries[i:i + 8], "little"),
+                               int.from_bytes(entries[i + 8:i + 16], "little"))
+                              for i in range(0, len(entries), 16)],
+                             [(key, 0) for key in range(first, first + count)])
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 

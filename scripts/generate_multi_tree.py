@@ -493,6 +493,53 @@ def build():
 
     g.function(16, ("int64",) * 11, "int64",
                "Find the next checked shared-tree key and measure its value.", next_and_size)
+
+    def scan_sizes(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Isolate the output before validating the shared view.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        for other in (a(args, 0), v(cache), *(a(args, i) for i in (1, 4, 5, 6, 7, 9))):
+            s.require(eq(eq(a(args, 10), other), c(0)), state, "bounds_exception")
+        size = s.declare(g.native_call(6, 11, a(args, 10)), "Measure the output buffer.")
+        s.require(op("less", c(0), v(size)), state, "bounds_exception")
+        s.require(eq(op("remainder", v(size), c(16)), c(0)), state, "bounds_exception")
+        capacity = s.declare(op("divide", v(size), c(16)), "Count available key-length entries.")
+        select_root(s, args, (0, 1, 4, 5, 6, 7, 8, 9), state, True)
+        s.require(le(c(0), a(args, 3)), state, "numeric_range_exception")
+        routes = s.declare(call(14, 2, a(args, 4)), "Count ordered leaf routes.")
+        cursor = s.declare(c(0), "Visit eligible leaf ranges.")
+        last = s.declare(a(args, 3), "Continue strictly after this key.")
+        count = s.declare(c(0), "Count emitted entries.")
+        scan = s.loop(op("multiply", op("less", v(cursor), v(routes)), op("less", v(count), v(capacity))))
+        upper = scan.declare(call(9, 14, a(args, 4), entry(v(cursor))), "Read the inclusive upper bound.")
+        eligible, _ = scan.branch(op("less", v(last), v(upper)))
+        child = eligible.declare(call(9, 14, a(args, 4), op("add", entry(v(cursor)), c(8))),
+                                 "Read the next eligible leaf ID.")
+        eligible.edge(call(18, 4, a(args, 0), v(child), a(args, 5)))
+        done = eligible.declare(c(0), "Stop after the leaf is exhausted.")
+        records = eligible.loop(op("multiply", op("less", v(count), v(capacity)), eq(v(done), c(0))))
+        key = records.declare(call(13, 7, a(args, 5), v(last)), "Find the next key in this leaf.")
+        present, absent = records.branch(op("less", c(0), v(key)))
+        length = present.declare(call(13, 3, a(args, 5), v(key)), "Measure the encoded envelope.")
+        envelope = present.declare(g.native_call(6, 10, v(length)), "Allocate the envelope.")
+        decoded = present.declare(c(0), "Measure the decoded value.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(call(13, 4, a(args, 5), v(key), v(envelope), c(0)))
+        body.edge(g.assign(decoded, call(23, 4, v(envelope))))
+        cleanup.edge(g.native_call(6, 17, v(envelope)))
+        present.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (body.block, cleanup.block)))
+        present.edge(call(9, 15, a(args, 10), op("multiply", v(count), c(16)), v(key)))
+        present.edge(call(9, 15, a(args, 10), op("add", op("multiply", v(count), c(16)), c(8)), v(decoded)))
+        present.edge(g.assign(last, v(key)))
+        present.edge(g.assign(count, op("add", v(count), c(1))))
+        absent.edge(g.assign(done, c(1)))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        return v(count), s.position
+
+    g.function(17, ("int64",) * 11, "int64",
+               "Scan checked shared-tree keys and value lengths in bounded batches.", scan_sizes)
     document = g.document()
     document["metadata"][0]["library_id"] = 43
     return document

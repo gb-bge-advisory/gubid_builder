@@ -252,6 +252,14 @@ returns its decoded value length. A zero key and zero length indicate no
 successor; a positive key with zero length is a valid empty value. Buffers can
 change on failure. The locked view must remain stable; this is not a cursor or
 a performance qualification.
+Operation 14 takes the same arguments but requires a distinct, nonempty output
+buffer whose size is a multiple of 16 bytes. It delegates to library 43
+operation 17 and returns the number of ordered entries written, each an
+eight-byte little-endian key followed by its eight-byte value length. It scans
+strictly after the bound and returns zero at the end. A full buffer does not
+prove that more entries exist; continue from the last returned key. Failed
+calls can leave partial output, which must be discarded. The caller must keep
+the view stable; this batches validation but is not a persistent cursor.
 
 Directory and root-list work buffers may change on failure; failed staging
 does not change the write set. Validation rejects orphaned pages, duplicate
@@ -597,9 +605,9 @@ ownership, bitmap, cycle_workspace)` scans a caller-supplied nine-table native
 view. The callable dispatches integer-only GUBID library operations and returns
 `(error, result)`; the handles must belong to its loaded runtimes. The scanner
 first invokes library 49's graph validation, then scans each physical table in
-key order via library 45 operation 13, then copies each record using operation
+key order via library 45 operation 14, then copies each record using operation
 8 to a temporary positioned buffer and releases that buffer before yielding
-`(table, key, bytes)`. A separate key buffer remains allocated until the
+`(table, key, bytes)`. A separate 64-entry key/size buffer remains allocated until the
 iterator is exhausted or closed. It checks
 strict key order, record-copy lengths and the final record count. Optionally
 set `max_record_bytes` to reject oversized records before allocation, or
@@ -612,7 +620,7 @@ keep the write set, cache and all work buffers stable until iteration finishes
 or is closed. Work buffers can change, and partial results must be discarded
 on any error, including a final count mismatch. Native mutation or unlocking
 can invalidate the view without detection. The scan still checks the full
-shared view once to find and measure each record and again to copy it. Without
+shared view once per key/size batch and again to copy each record. Without
 an optional bulk buffer reader, copying also requires one runtime call per
 byte; this is not performance-qualified. Linux integration bootstraps, commits,
 reopens and validates all nine tables, then passes this scanner directly to

@@ -10,6 +10,8 @@
   and numeric library export/import mappings.
 - Native catalog migration defaults to nine tables and rejects byte literals;
   explicit ten-table POSIX migration supports them experimentally.
+- Native catalog scans batch up to 64 keys and value sizes per shared-view
+  validation; copying each value still revalidates the shared view.
 - Source library 32 and matching Python codecs encode, validate and copy
   provisional byte-constant records. Library 55 stores them in an independent
   experimental tree, and library 35 checks its node references and kinds.

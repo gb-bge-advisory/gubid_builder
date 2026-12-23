@@ -320,6 +320,28 @@ def build():
 
     g.function(13, ("int64",) * 11, "int64",
                "Find the next checked directory-backed key and measure its value.", next_and_size)
+
+    function = g.node(K.EXTERNAL_FUNCTION, "Call source library 43:17.")
+    prototype, definitions = g.prototype(("int64",) * 11, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 43,
+                      "external_id": 17, "source": 0, "bundle_version": None})
+    imports[(43, 17)] = function, definitions
+
+    def scan_sizes(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Isolate the output before preparing the directory.")
+        isolate(s, args, (1, 2, 5, 6, 7, 8, 9, 10), state)
+        bitmap = s.declare(g.call(prepare_fn, prepare_args,
+                                  (a(args, 0), a(args, 1), a(args, 2), *(a(args, i) for i in range(5, 10)))),
+                           "Prepare the checked directory.")
+        root = s.declare(call(44, 4, a(args, 1), a(args, 3)), "Find the requested table.")
+        s.require(op("less", c(0), v(root)), state, "bounds_exception")
+        return call(43, 17, a(args, 0), a(args, 2), v(root), a(args, 4), *(a(args, i) for i in range(5, 9)),
+                    v(bitmap), a(args, 9), a(args, 10)), s.position
+
+    g.function(14, ("int64",) * 11, "int64",
+               "Scan checked directory-backed keys and value lengths in bounded batches.", scan_sizes)
     document = g.document()
     document["metadata"][0]["library_id"] = 45
     return document
