@@ -605,6 +605,10 @@ locally validated descriptors and a next-page ID. It does not traverse chains,
 validate cross-page ordering or ownership, or integrate with the catalog.
 `read_bitmap_directory` reads a bounded stable staged chain and validates its
 assembled sequence, but does not check coverage or page ownership.
+`validate_bitmap_directory` also validates the staged trees and bitmap
+ownership, automatically including discovered directory pages. Its caller
+must supply all roots and other reservations and validate graph references;
+it does not commit or reserve anything.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full

@@ -2307,6 +2307,14 @@ An integration test supplies the returned directory IDs as library 68's other
 ordinary-page inventory, rejects an omitted directory page, then journals and
 reopens the staged directory and trees on POSIX. This is a caller-coordinated
 prototype, not an integrated catalog or crash-durability qualification.
+`validate_bitmap_directory` composes that reader with library 68 operation 1,
+automatically including every discovered directory page in the supplied
+ordinary-page reservations. It allocates and releases its workspaces and
+requires explicit limits for directory pages, ranges, physical file pages and
+ordinary owners. These limits do not bound elapsed time or all memory. The
+caller still supplies complete roots and other reservations, independently
+validates graph references and keeps the locked view stable. It does not
+commit or reserve anything, so results do not guarantee a later commit.
 
 ## Experimental multi-bitmap transaction validation
 

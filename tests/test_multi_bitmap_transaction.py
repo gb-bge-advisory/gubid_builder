@@ -6,7 +6,7 @@ import sys
 import unittest
 
 from gubid.build import build_library
-from gubid.native_bitmap_directory import read_bitmap_directory
+from gubid.native_bitmap_directory import read_bitmap_directory, validate_bitmap_directory
 from gubid.native_catalog import NativeCatalogRuntime
 from gubid.stdlib import import_source
 from scripts.generate_multi_bitmap_transaction import build as generate
@@ -264,6 +264,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.write(roots, (2).to_bytes(8, "little") + (4).to_bytes(8, "little"))
         trees = [ws, roots, self.buffer(), self.buffer(), self.buffer(), self.buffer(12)]
         runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        limits = dict(max_directory_pages=2, max_ranges=2, max_file_pages=12, max_owned_pages=8)
+        expected = {"ordinary_pages": 8, "bitmap_ranges": 2, "directory_pages": (6, 11)}
+        self.assertEqual(validate_bitmap_directory(runtime, ws, roots, 6, **limits), expected)
+        one_root = self.buffer(8)
+        self.write(one_root, (2).to_bytes(8, "little"))
+        self.assertEqual(validate_bitmap_directory(runtime, ws, one_root, 6,
+                                                   other_pages=(4, 8, 10), **limits), expected)
+        with self.assertRaises(ValueError):
+            validate_bitmap_directory(runtime, ws, one_root, 6, **limits)
+        for overrides in ({"max_file_pages": 11}, {"max_owned_pages": 7},
+                          {"max_directory_pages": 1}, {"max_ranges": 1}):
+            with self.assertRaises(ValueError):
+                validate_bitmap_directory(runtime, ws, roots, 6, **(limits | overrides))
+        with self.assertRaises(ValueError):
+            validate_bitmap_directory(runtime, ws, roots, 6, other_pages=(6,), **limits)
         sequence, directory_pages = read_bitmap_directory(runtime, ws, 6, max_pages=2, max_ranges=2)
         args = self.arguments(records, trees, directory_pages)
         self.write(args[6], sequence)
@@ -290,6 +305,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         trees[0] = ws
         recovered, directory_pages = read_bitmap_directory(runtime, ws, 6, max_pages=2, max_ranges=2)
         self.assertEqual(recovered, sequence)
+        self.assertEqual(validate_bitmap_directory(runtime, ws, roots, 6, **limits), expected)
         args = self.arguments(records, trees, directory_pages)
         self.write(args[6], recovered)
         self.assertEqual(self.call(68, 1, *args), (0, 8))

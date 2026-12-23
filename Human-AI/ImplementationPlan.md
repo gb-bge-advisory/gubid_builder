@@ -188,9 +188,10 @@
   resizing and platform durability qualification remain open.
 - Experimental source library 69 encodes individual checksummed bitmap
   directory pages with next-page IDs. A bounded Python helper reads
-  staged-or-original chains and validates the assembled sequence; directory
-  page allocation, complete ownership, transactional persistence and catalog
-  integration remain open.
+  staged-or-original chains and validates the assembled sequence; another
+  composes that reader with tree and bitmap ownership validation, including
+  directory pages. Directory allocation, complete root/reference discovery,
+  transactional persistence and catalog integration remain open.
 - Experimental source library 26 atomically stages a bitmap claim with its
   reused page image, or stages a bitmap release, through library 18. Callers
   still own reference updates, ownership validation and the journal commit.
