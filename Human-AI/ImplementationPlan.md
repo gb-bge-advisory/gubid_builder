@@ -212,7 +212,8 @@
 - `iter_catalog_snapshot` encodes sorted provisional records from one SQLite
   snapshot without accumulating the encoded collection; `catalog_snapshot`
   materializes it and `verify_catalog_snapshot` compares an ordered record
-  stream against a fresh snapshot. `catalog_records_json` validates supplied
+  stream against a fresh snapshot. `CatalogSnapshot` pins a read transaction
+  across repeated scans and verification. `catalog_records_json` validates supplied
   records and converts them back to canonical SQLite interchange;
   `write_catalog_sqlite` loads them into a temporary database and publishes a
   new SQLite file without replacement.

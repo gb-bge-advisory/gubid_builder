@@ -121,26 +121,67 @@ def verify_catalog_snapshot(path, records):
     The caller owns the supplied iterator. This checks encoded content, not
     the integrity or durability of the storage from which it was read.
     """
+    with closing(iter_catalog_snapshot(path)) as expected:
+        return _compare_catalog_records(expected, records)
+
+
+def _compare_catalog_records(expected, records):
     missing = object()
     supplied = iter(records)
     count = 0
-    with closing(iter_catalog_snapshot(path)) as expected:
-        for record in expected:
-            actual = next(supplied, missing)
-            if actual is missing:
-                raise ValueError(f"Missing catalog record {record[:2]}")
-            if (not isinstance(actual, tuple) or len(actual) != 3 or
-                    type(actual[0]) is not int or type(actual[1]) is not int or
-                    not isinstance(actual[2], bytes)):
-                raise ValueError("Invalid supplied catalog record")
-            if actual[:2] != record[:2]:
-                raise ValueError(f"Expected catalog key {record[:2]}, got {actual[:2]}")
-            if actual[2] != record[2]:
-                raise ValueError(f"Catalog record differs at {record[:2]}")
-            count += 1
-        if next(supplied, missing) is not missing:
-            raise ValueError("Unexpected extra catalog record")
+    for record in expected:
+        actual = next(supplied, missing)
+        if actual is missing:
+            raise ValueError(f"Missing catalog record {record[:2]}")
+        if (not isinstance(actual, tuple) or len(actual) != 3 or
+                type(actual[0]) is not int or type(actual[1]) is not int or
+                not isinstance(actual[2], bytes)):
+            raise ValueError("Invalid supplied catalog record")
+        if actual[:2] != record[:2]:
+            raise ValueError(f"Expected catalog key {record[:2]}, got {actual[:2]}")
+        if actual[2] != record[2]:
+            raise ValueError(f"Catalog record differs at {record[:2]}")
+        count += 1
+    if next(supplied, missing) is not missing:
+        raise ValueError("Unexpected extra catalog record")
     return count
+
+
+class CatalogSnapshot:
+    """A pinned SQLite read transaction for repeated migration record scans."""
+
+    def __init__(self, path):
+        self._connection = sqlite3.connect(_uri(path, "ro"), uri=True)
+        try:
+            self._connection.execute("BEGIN")
+            self.report = _preflight(self._connection)
+            if self.report["issues"]:
+                raise ValueError("; ".join(self.report["issues"]))
+        except BaseException:
+            self.close()
+            raise
+
+    def __enter__(self):
+        if self._connection is None:
+            raise RuntimeError("Catalog snapshot is closed")
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+
+    def close(self):
+        if self._connection is not None:
+            self._connection.close()
+            self._connection = None
+
+    def records(self):
+        if self._connection is None:
+            raise RuntimeError("Catalog snapshot is closed")
+        return _encode_catalog_records(self._connection)
+
+    def verify(self, records):
+        with closing(self.records()) as expected:
+            return _compare_catalog_records(expected, records)
 
 
 def _edge_records(connection, table):
@@ -171,66 +212,66 @@ def iter_catalog_snapshot(path):
     Validation or encoding can fail after earlier records have been yielded.
     Close the iterator if it is not exhausted to release its read transaction.
     """
-    with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
-        connection.execute("BEGIN")
-        report = _preflight(connection)
-        if report["issues"]:
-            raise ValueError("; ".join(report["issues"]))
-        metadata = bytearray(b"GUBIDM01" + bytes(32))
-        values = connection.execute(
-            "SELECT entry_function_id, language_version, library_id FROM metadata WHERE singleton = 1"
-        ).fetchone()
-        if values is None:
-            raise ValueError("Missing singleton metadata")
-        for index, value in enumerate(values):
-            if value is not None:
-                if index == 2:
-                    _number(value, positive=True)
-                sign, magnitude = _signed(value)
-                metadata[8 + index], metadata[11 + index] = 1, sign
-                metadata[16 + index * 8:24 + index * 8] = magnitude
-        yield 1, 1, bytes(metadata)
+    with CatalogSnapshot(path) as snapshot:
+        yield from snapshot.records()
 
-        for node_id, kind, intention, activated in connection.execute(
-            "SELECT id, kind, intention, activated FROM raw_nodes ORDER BY id"
-        ):
-            _number(node_id, positive=True)
-            sign, magnitude = _signed(kind)
-            if type(activated) is not int or activated not in (0, 1):
-                raise ValueError("Invalid node activation")
-            text = intention.encode("utf-8")
-            record = b"GUBIDN01" + bytes((sign, activated)) + bytes(6) + magnitude + _number(len(text)) + text
-            yield 2, node_id, record
 
-        yield from _edge_records(connection, 3)
-
-        for node_id, value in connection.execute("SELECT node_id, value FROM integer_constants ORDER BY node_id"):
-            _number(node_id, positive=True)
+def _encode_catalog_records(connection):
+    metadata = bytearray(b"GUBIDM01" + bytes(32))
+    values = connection.execute(
+        "SELECT entry_function_id, language_version, library_id FROM metadata WHERE singleton = 1"
+    ).fetchone()
+    if values is None:
+        raise ValueError("Missing singleton metadata")
+    for index, value in enumerate(values):
+        if value is not None:
+            if index == 2:
+                _number(value, positive=True)
             sign, magnitude = _signed(value)
-            yield 4, node_id, b"GUBIDI01" + bytes((sign,)) + bytes(7) + magnitude
-        for node_id, value in connection.execute("SELECT node_id, value FROM text_constants ORDER BY node_id"):
-            _number(node_id, positive=True)
-            text = value.encode("utf-8")
-            yield 5, node_id, b"GUBIDT01" + _number(len(text)) + text
-        for node_id, external_id in connection.execute(
-            "SELECT node_id, external_id FROM public_functions ORDER BY node_id"
-        ):
-            _number(node_id, positive=True)
-            if external_id is not None:
-                _number(external_id, positive=True)
-            sign, magnitude = _signed(external_id if external_id is not None else 0)
-            yield 6, node_id, (b"GUBIDP01" + bytes((int(external_id is not None), sign)) +
-                               bytes(6) + magnitude)
-        for node_id, library_id, external_id, source, version in connection.execute(
-            "SELECT local_node_id, library_id, external_id, source, bundle_version "
-            "FROM library_imports ORDER BY local_node_id"
-        ):
-            _number(node_id, positive=True)
-            if source not in (0, 1) or (source == 0 and version is not None) or (
-                    source == 1 and (type(version) is not int or version <= 0)):
-                raise ValueError("Invalid import source or bundle version")
-            yield 7, node_id, (b"GUBIDL01" + bytes((source, source)) + bytes(6) +
-                               _number(library_id, positive=True) + _number(external_id, positive=True) +
-                               _number(version if version is not None else 0))
-        yield from _edge_records(connection, 8)
-        yield from _edge_records(connection, 9)
+            metadata[8 + index], metadata[11 + index] = 1, sign
+            metadata[16 + index * 8:24 + index * 8] = magnitude
+    yield 1, 1, bytes(metadata)
+
+    for node_id, kind, intention, activated in connection.execute(
+        "SELECT id, kind, intention, activated FROM raw_nodes ORDER BY id"
+    ):
+        _number(node_id, positive=True)
+        sign, magnitude = _signed(kind)
+        if type(activated) is not int or activated not in (0, 1):
+            raise ValueError("Invalid node activation")
+        text = intention.encode("utf-8")
+        record = b"GUBIDN01" + bytes((sign, activated)) + bytes(6) + magnitude + _number(len(text)) + text
+        yield 2, node_id, record
+
+    yield from _edge_records(connection, 3)
+
+    for node_id, value in connection.execute("SELECT node_id, value FROM integer_constants ORDER BY node_id"):
+        _number(node_id, positive=True)
+        sign, magnitude = _signed(value)
+        yield 4, node_id, b"GUBIDI01" + bytes((sign,)) + bytes(7) + magnitude
+    for node_id, value in connection.execute("SELECT node_id, value FROM text_constants ORDER BY node_id"):
+        _number(node_id, positive=True)
+        text = value.encode("utf-8")
+        yield 5, node_id, b"GUBIDT01" + _number(len(text)) + text
+    for node_id, external_id in connection.execute(
+        "SELECT node_id, external_id FROM public_functions ORDER BY node_id"
+    ):
+        _number(node_id, positive=True)
+        if external_id is not None:
+            _number(external_id, positive=True)
+        sign, magnitude = _signed(external_id if external_id is not None else 0)
+        yield 6, node_id, (b"GUBIDP01" + bytes((int(external_id is not None), sign)) +
+                           bytes(6) + magnitude)
+    for node_id, library_id, external_id, source, version in connection.execute(
+        "SELECT local_node_id, library_id, external_id, source, bundle_version "
+        "FROM library_imports ORDER BY local_node_id"
+    ):
+        _number(node_id, positive=True)
+        if source not in (0, 1) or (source == 0 and version is not None) or (
+                source == 1 and (type(version) is not int or version <= 0)):
+            raise ValueError("Invalid import source or bundle version")
+        yield 7, node_id, (b"GUBIDL01" + bytes((source, source)) + bytes(6) +
+                           _number(library_id, positive=True) + _number(external_id, positive=True) +
+                           _number(version if version is not None else 0))
+    yield from _edge_records(connection, 8)
+    yield from _edge_records(connection, 9)

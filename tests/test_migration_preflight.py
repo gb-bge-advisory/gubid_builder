@@ -12,7 +12,7 @@ from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
 from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.migration import (
-    BITMAP_CAPACITY, MAX_INLINE, OVERFLOW_CAPACITY, ROUTING_CAPACITY, catalog_snapshot,
+    BITMAP_CAPACITY, MAX_INLINE, OVERFLOW_CAPACITY, ROUTING_CAPACITY, CatalogSnapshot, catalog_snapshot,
     iter_catalog_snapshot, migration_preflight, verify_catalog_snapshot,
 )
 from gubid.spec import NodeKind
@@ -154,6 +154,40 @@ class MigrationPreflightTests(unittest.TestCase):
             iterator.close()
             writer.execute("UPDATE metadata SET language_version = 1")
             writer.commit()
+
+    def test_pinned_snapshot_repeats_scans_and_verification_across_wal_writes(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("PRAGMA journal_mode = WAL")
+            connection.execute("INSERT INTO raw_nodes (id, kind, intention) VALUES (1, 100, 'before')")
+        with CatalogSnapshot(self.path) as snapshot:
+            self.assertEqual(snapshot.report["tables"][2]["records"], 1)
+            records = tuple(snapshot.records())
+            with closing(sqlite3.connect(self.path)) as writer, writer:
+                writer.execute("UPDATE raw_nodes SET intention = 'after' WHERE id = 1")
+                writer.execute("INSERT INTO raw_nodes (id, kind) VALUES (2, 100)")
+            self.assertEqual(tuple(snapshot.records()), records)
+            self.assertEqual(snapshot.verify(iter(records)), len(records))
+            with self.assertRaisesRegex(ValueError, "Missing catalog record"):
+                snapshot.verify(records[:-1])
+            self.assertEqual(snapshot.verify(records), len(records))
+            with self.assertRaises(ValueError):
+                verify_catalog_snapshot(self.path, records)
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            snapshot.records()
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            snapshot.verify(records)
+        snapshot.close()
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            with snapshot:
+                self.fail("closed snapshot cannot be reopened")
+
+    def test_snapshot_construction_failure_releases_connection(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT INTO edges VALUES (1, 0, 7, 1, 0)")
+        with self.assertRaisesRegex(ValueError, "missing target"):
+            CatalogSnapshot(self.path)
+        with closing(sqlite3.connect(self.path, timeout=0)) as connection, connection:
+            connection.execute("DELETE FROM edges")
 
     def test_verify_ordered_records_checks_content_and_closes_on_failure(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:

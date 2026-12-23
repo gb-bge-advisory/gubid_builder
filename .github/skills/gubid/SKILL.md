@@ -74,6 +74,8 @@ not approved decisions.
   Neither writes a native database or establishes migration readiness.
   `verify_catalog_snapshot` compares an ordered stream but does not validate
   its source storage or durability.
+  Use `CatalogSnapshot` as a context manager to scan and compare against the
+  same pinned SQLite version; close iterators before closing the session.
   `gubid.catalog_interchange.catalog_records_json` validates supplied
   provisional records and produces canonical interchange, not native-file export.
   `write_catalog_sqlite` loads supplied records into a temporary SQLite file

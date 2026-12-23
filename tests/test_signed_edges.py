@@ -10,7 +10,7 @@ from gubid.build import build_library
 from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
 from gubid.database import initialize
 from gubid.interchange import export_json
-from gubid.migration import catalog_snapshot, verify_catalog_snapshot
+from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
 from scripts.generate_graph_records import EDGE_SIZE, NODE_HEADER
@@ -111,6 +111,7 @@ class SignedEdgesTests(unittest.TestCase):
                      (3, MIN_ID, "reference", 1)]
         edge_data = [(edge_id, 0, 3, 1, MIN_ID) for edge_id in (MIN_ID, -1, 0, 1, 2**63 - 1)]
         with closing(sqlite3.connect(source)) as connection, connection:
+            connection.execute("PRAGMA journal_mode = WAL")
             connection.execute("UPDATE metadata SET entry_function_id = 1, library_id = 4")
             connection.executemany("INSERT INTO raw_nodes VALUES (?, ?, ?, ?)", node_data)
             connection.executemany("INSERT INTO edges VALUES (?, ?, ?, ?, ?)", edge_data)
@@ -118,7 +119,12 @@ class SignedEdgesTests(unittest.TestCase):
             connection.execute("INSERT INTO text_constants VALUES (?, ?)", (2, "text \u2603"))
             connection.execute("INSERT INTO public_functions VALUES (?, ?)", (3, 77))
             connection.execute("INSERT INTO library_imports VALUES (?, ?, ?, ?, ?)", (3, 6, 12, 1, 7))
-        snapshot = catalog_snapshot(source)
+        pinned = CatalogSnapshot(source)
+        self.addCleanup(pinned.close)
+        snapshot = tuple(pinned.records())
+        original_json = export_json(source)
+        with closing(sqlite3.connect(source)) as writer, writer:
+            writer.execute("UPDATE raw_nodes SET intention = 'changed concurrently' WHERE id = 3")
         self.assertEqual(list(snapshot), sorted(snapshot, key=lambda record: record[:2]))
         records = {(table, key): record for table, key, record in snapshot}
         metadata = self.buffer(METADATA_SIZE)
@@ -258,11 +264,13 @@ class SignedEdgesTests(unittest.TestCase):
                 self.assertEqual(self.call(45, 8, *query, output, 0), (0, size))
                 recovered.append((table, key, self.contents(output, size)))
         self.assertEqual(recovered, list(snapshot))
-        self.assertEqual(verify_catalog_snapshot(source, iter(recovered)), len(recovered))
-        self.assertEqual(catalog_records_json(recovered), export_json(source))
+        self.assertEqual(pinned.verify(iter(recovered)), len(recovered))
+        with self.assertRaises(ValueError):
+            verify_catalog_snapshot(source, iter(recovered))
+        self.assertEqual(catalog_records_json(recovered), original_json)
         restored = self.root / "catalog-restored.sqlite"
         write_catalog_sqlite(iter(recovered), restored)
-        self.assertEqual(export_json(restored), export_json(source))
+        self.assertEqual(export_json(restored), original_json)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 

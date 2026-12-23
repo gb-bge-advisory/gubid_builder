@@ -481,6 +481,15 @@ to the preflight memory limits above. Matching bytes alone do not validate the
 source of those records, native storage integrity, or crash durability; the
 caller must separately validate and consistently scan the destination.
 
+For a migration that must compare against the same source version it encoded,
+`with CatalogSnapshot(path) as snapshot` pins one read-only SQLite transaction.
+Its `report`, `records()` and `verify(records)` use that same snapshot even
+when a WAL writer commits changes. Exhaust or close record iterators before
+closing the session; do not share the session across threads. Close it promptly:
+long-lived readers can retain WAL history or block writers in rollback-journal
+mode. Errors can occur after records are yielded, and matching a snapshot does
+not validate destination storage or prove migration readiness.
+
 `gubid.catalog_interchange.catalog_records_json(records)` performs the reverse
 conversion from supplied provisional record bytes to canonical SQLite JSON
 interchange. It checks record headers, canonical fields, physical key
