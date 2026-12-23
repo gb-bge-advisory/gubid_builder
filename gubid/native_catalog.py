@@ -958,6 +958,117 @@ def stage_new_native_catalog(call, records, cache, capacity, directory, roots, r
     return write_set, count
 
 
+def _catalog_key(table, key):
+    if (type(table) is not int or not 1 <= table <= 9 or type(key) is not int or
+            not 1 <= key < 2**63):
+        raise ValueError("Invalid native catalog table or key")
+    if table == 9 and key not in (1, 2):
+        raise ValueError("Invalid special edge key")
+    if table == 3:
+        return key
+    if table == 8:
+        return -key
+    if table == 9:
+        return -(2**63) if key == 1 else 0
+    return None
+
+
+def _stage_catalog_put(call, table, key, data, common, work, left, right, scratch, bitmap,
+                       page, indexes, images, write_buffer):
+    edge = _catalog_key(table, key)
+    with ExitStack() as stack:
+        source = _invoke(call, 6, 10, len(data))
+        stack.callback(_invoke, call, 6, 17, source)
+        envelope = _invoke(call, 6, 10, 32 + len(data) if len(data) <= 4008 else 32)
+        stack.callback(_invoke, call, 6, 17, envelope)
+        if write_buffer is None:
+            for index, value in enumerate(data):
+                _invoke(call, 6, 13, source, index, value)
+        else:
+            write_buffer(source, data)
+        tail = (*work, left, right, scratch, envelope, bitmap, page, indexes, images)
+        if edge is None:
+            result = _invoke(call, 51, 1, *common, table, key, source, *tail)
+        else:
+            result = _invoke(call, 51, 2, *common, edge, source, *tail)
+        if result == -1:
+            raise NativeCatalogCapacityError("Native catalog has insufficient free pages")
+        if result < -1:
+            raise ValueError("Invalid native catalog staging result")
+
+
+def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capacity, node_count, *,
+                               directory_path, database_name, temporary_name, journal_name,
+                               max_record_bytes=None):
+    """Validate and journal physical catalog edits in a bounded write set.
+
+    Each edit is a dict with op, table, key and, for put, data bytes. The
+    caller owns the locked database, stable cache, private journal and input
+    iterator. Node count must be the exact final node count. Discard all
+    partial results on failure; after any error close, reopen and recover.
+    """
+    _limit(max_record_bytes)
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    if type(transaction) is not int or not 1 <= transaction < 2**63:
+        raise ValueError("Transaction must be a positive int64")
+    _texts((directory_path, database_name, temporary_name, journal_name))
+    with NativeCatalogWorkspace(runtime, cache, node_count) as work, ExitStack() as stack:
+        write_set = _invoke(runtime, 18, 1, cache, capacity)
+        stack.callback(_invoke, runtime, 18, 2, write_set)
+        common = (write_set, work.directory, work.roots)
+        buffers = (work.root, work.leaf, work.overflow, work.ownership)
+        summary = {"puts": 0, "deleted": 0, "missing": 0, "staged_pages": 0}
+        for edit in edits:
+            if not isinstance(edit, dict) or edit.get("op") not in ("put", "delete"):
+                raise ValueError("Invalid native catalog edit")
+            expected = {"op", "table", "key", "data"} if edit["op"] == "put" else {"op", "table", "key"}
+            if set(edit) != expected:
+                raise ValueError("Invalid native catalog edit fields")
+            table, key = edit["table"], edit["key"]
+            edge = _catalog_key(table, key)
+            if edit["op"] == "put":
+                data = edit["data"]
+                if not isinstance(data, bytes):
+                    raise ValueError("Native catalog record must be bytes")
+                if max_record_bytes is not None and len(data) > max_record_bytes:
+                    raise ValueError("Native catalog record exceeds size limit")
+                _stage_catalog_put(
+                    runtime, table, key, data, common, buffers, work.left, work.right,
+                    work.scratch, work.bitmap, work.page, work.indexes, work.images,
+                    runtime.write_buffer,
+                )
+                summary["puts"] += 1
+            else:
+                if edge is None:
+                    deleted = _invoke(runtime, 51, 3, *common, table, key, *buffers, work.bitmap)
+                else:
+                    deleted = _invoke(runtime, 51, 4, *common, edge, *buffers, work.bitmap)
+                if deleted not in (0, 1):
+                    raise ValueError("Invalid native catalog deletion result")
+                summary["deleted" if deleted else "missing"] += 1
+        staged = _invoke(runtime, 18, 3, write_set)
+        if not 0 <= staged <= (2**63 - 1) // 4096:
+            raise ValueError("Invalid native catalog staged-page count")
+        summary["staged_pages"] = staged
+        if not staged:
+            if _invoke(runtime, 49, 1, *common, *buffers, work.bitmap, work.cycle_workspace) < 0:
+                raise ValueError("Invalid native catalog record count")
+            return summary
+        indexes = _invoke(runtime, 6, 10, staged * 8)
+        stack.callback(_invoke, runtime, 6, 17, indexes)
+        images = _invoke(runtime, 6, 10, staged * 4096)
+        stack.callback(_invoke, runtime, 6, 17, images)
+        committed = runtime.commit_catalog(
+            write_set, journal, transaction, work.scratch, indexes, images, *common[1:], *buffers,
+            work.bitmap, work.cycle_workspace, directory_path=directory_path,
+            database_name=database_name, temporary_name=temporary_name, journal_name=journal_name,
+        )
+        if committed != staged:
+            raise ValueError("Native catalog committed-page count does not match staged pages")
+        return summary
+
+
 def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,
                          overflow, ownership, left, right, scratch, bitmap,
                          page, indexes, images, cycle_workspace, *, max_record_bytes=None,
@@ -989,33 +1100,11 @@ def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,
                 or not 1 <= key < 2**63 or not isinstance(data, bytes)
                 or (table, key) <= previous):
             raise ValueError("Invalid or unordered catalog record")
-        if table == 9 and key not in (1, 2):
-            raise ValueError("Invalid special edge key")
+        _catalog_key(table, key)
         if max_record_bytes is not None and len(data) > max_record_bytes:
             raise ValueError("Native catalog record exceeds size limit")
-        source = invoke(6, 10, len(data))
-        try:
-            envelope = invoke(6, 10, 32 + len(data) if len(data) <= 4008 else 32)
-            try:
-                if write_buffer is None:
-                    for index, value in enumerate(data):
-                        invoke(6, 13, source, index, value)
-                else:
-                    write_buffer(source, data)
-                tail = (*work, left, right, scratch, envelope, bitmap, page, indexes, images)
-                if table in (3, 8, 9):
-                    edge = key if table == 3 else -key if table == 8 else -(2**63) if key == 1 else 0
-                    result = invoke(51, 2, *common, edge, source, *tail)
-                else:
-                    result = invoke(51, 1, *common, table, key, source, *tail)
-                if result == -1:
-                    raise NativeCatalogCapacityError("Native catalog has insufficient free pages")
-                if result < -1:
-                    raise ValueError("Invalid native catalog staging result")
-            finally:
-                invoke(6, 17, envelope)
-        finally:
-            invoke(6, 17, source)
+        _stage_catalog_put(call, table, key, data, common, work, left, right, scratch,
+                           bitmap, page, indexes, images, write_buffer)
         previous = (table, key)
         count += 1
     actual = invoke(49, 1, *common, *work, bitmap, cycle_workspace)

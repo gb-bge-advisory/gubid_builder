@@ -12,8 +12,8 @@ from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
-    NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
-    create_native_catalog, export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot,
+    NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
+    apply_native_catalog_edits, create_native_catalog, export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot,
     import_snapshot_to_new_native, iter_native_catalog, migrate_snapshot_to_native,
     plan_native_migration, publish_verified_native_catalog, verify_native_catalog,
 )
@@ -323,6 +323,56 @@ class SignedEdgesTests(unittest.TestCase):
             restored = self.root / "planned-restored.sqlite"
             export_native_catalog_sqlite(runtime, planned_view.cache, 16, restored)
             self.assertEqual(export_json(restored), original_json)
+            changed_text = b"updated"
+            changed_node = records[2, 3][:24] + len(changed_text).to_bytes(8, "little") + changed_text
+            edits = [
+                {"op": "put", "table": 2, "key": 3, "data": changed_node},
+                {"op": "delete", "table": 9, "key": 2},
+                {"op": "put", "table": 9, "key": 2, "data": records[9, 2]},
+                {"op": "delete", "table": 2, "key": 9999},
+            ]
+            with NativeCatalogJournal(runtime, str(self.root / "planned-edit-temp")) as journal:
+                result = apply_native_catalog_edits(
+                    runtime, edits, planned_view.cache, journal.handle, 5700, 16, 3,
+                    directory_path=str(self.root), database_name="planned-published",
+                    temporary_name="planned-edit-temp", journal_name="planned-edit-journal",
+                )
+            self.assertEqual((result["puts"], result["deleted"], result["missing"]), (2, 1, 1))
+            self.assertGreater(result["staged_pages"], 0)
+        with RecoveredNativeCatalog(
+            runtime, str(self.root / "planned-published"), 1, 126, directory_path=str(self.root),
+            database_name="planned-published", journal_name="planned-edit-journal",
+        ) as edited:
+            restored = self.root / "edited-restored.sqlite"
+            export_native_catalog_sqlite(runtime, edited.cache, 16, restored)
+            with closing(sqlite3.connect(restored)) as connection:
+                self.assertEqual(connection.execute(
+                    "SELECT intention FROM raw_nodes WHERE id = 3").fetchone(), ("updated",))
+            with NativeCatalogJournal(runtime, str(self.root / "planned-noop-temp")) as journal:
+                result = apply_native_catalog_edits(
+                    runtime, [{"op": "delete", "table": 2, "key": 9999}],
+                    edited.cache, journal.handle, 5702, 16, 3, directory_path=str(self.root),
+                    database_name="planned-published", temporary_name="planned-noop-temp",
+                    journal_name="planned-noop-journal",
+                )
+            self.assertEqual(result, {"puts": 0, "deleted": 0, "missing": 1, "staged_pages": 0})
+            with NativeCatalogJournal(runtime, str(self.root / "planned-invalid-temp")) as journal:
+                with self.assertRaises(NativeCatalogError):
+                    apply_native_catalog_edits(
+                        runtime, [{"op": "delete", "table": 2, "key": 3}],
+                        edited.cache, journal.handle, 5701, 16, 2, directory_path=str(self.root),
+                        database_name="planned-published", temporary_name="planned-invalid-temp",
+                        journal_name="planned-invalid-journal",
+                    )
+        with RecoveredNativeCatalog(
+            runtime, str(self.root / "planned-published"), 1, 126, directory_path=str(self.root),
+            database_name="planned-published", journal_name="planned-invalid-journal",
+        ) as unchanged:
+            restored = self.root / "unchanged-restored.sqlite"
+            export_native_catalog_sqlite(runtime, unchanged.cache, 16, restored)
+            with closing(sqlite3.connect(restored)) as connection:
+                self.assertEqual(connection.execute(
+                    "SELECT intention FROM raw_nodes WHERE id = 3").fetchone(), ("updated",))
 
     def test_signed_edges_and_ordered_scans(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/signed-edges.json").read_text(encoding="utf-8"))

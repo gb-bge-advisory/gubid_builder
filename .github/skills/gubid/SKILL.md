@@ -139,6 +139,9 @@ not approved decisions.
   snapshot without asserting durability or complete language semantics.
   `export_native_catalog_sqlite` scans a stable recovered locked view to a
   new no-replace SQLite file; it requires a trusted hard-link-capable directory.
+  `apply_native_catalog_edits` stages encoded physical puts/deletes privately
+  and validates the final graph before journaled commit. Supply the exact final
+  node count and recover after errors; this is not full semantic validation.
 
 ## Described node shapes
 

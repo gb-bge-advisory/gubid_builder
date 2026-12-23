@@ -21,7 +21,7 @@ from gubid.migration import (
 from gubid.native_catalog import (
     NativeCatalogCache, NativeCatalogCapacityError, NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime,
     NativeCatalogWorkspace, RecoveredNativeCatalog,
-    bootstrap_native_catalog, create_native_catalog, export_native_catalog_sqlite, grow_native_catalog,
+    apply_native_catalog_edits, bootstrap_native_catalog, create_native_catalog, export_native_catalog_sqlite, grow_native_catalog,
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth,
     migrate_snapshot_to_native, plan_native_migration, publish_verified_native_catalog, _grow_native_catalog,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, verify_native_catalog,
@@ -1086,6 +1086,93 @@ class MigrationPreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "count changed"):
             list(scan())
         self.assertFalse(buffers)
+
+    def test_native_edits_are_atomic_and_handle_signed_edge_keys(self):
+        state = {"buffers": {}, "sets": set(), "staged": 0, "calls": [], "failure": None,
+                 "commit": 0}
+        handles = iter(range(10, 1000))
+
+        class Runtime:
+            def __call__(self, library, operation, *args):
+                state["calls"].append((library, operation, *args))
+                if (library, operation) == (11, 6):
+                    return 0, 24
+                if (library, operation) == (18, 1):
+                    state["sets"].add(9)
+                    return 0, 9
+                if (library, operation) == (18, 2):
+                    state["sets"].remove(args[0])
+                    return 0, 0
+                if (library, operation) == (18, 3):
+                    return 0, state["staged"]
+                if (library, operation) == (6, 10):
+                    handle = next(handles)
+                    state["buffers"][handle] = args[0]
+                    return 0, handle
+                if (library, operation) == (6, 17):
+                    del state["buffers"][args[0]]
+                    return 0, 0
+                if library == 51:
+                    if state["failure"] == "capacity":
+                        return 0, -1
+                    if operation in (1, 2):
+                        state["staged"] = 2
+                        return 0, 0
+                    if operation in (3, 4):
+                        deleted = int(args[3] != 4)
+                        if deleted:
+                            state["staged"] = 2
+                        return 0, deleted
+                if (library, operation) == (49, 1):
+                    return 0, 5
+                raise AssertionError((library, operation))
+
+            def write_buffer(self, buffer, data):
+                if state["failure"] == "copy":
+                    raise ValueError("copy failed")
+
+            def commit_catalog(self, *args, **kwargs):
+                state["commit"] += 1
+                if state["failure"] == "commit":
+                    raise NativeCatalogError(49, 2, 12)
+                return 1 if state["failure"] == "wrong_count" else state["staged"]
+
+        runtime = Runtime()
+        paths = {"directory_path": "/tmp", "database_name": "database",
+                 "temporary_name": "temporary", "journal_name": "journal"}
+        edits = [{"op": "put", "table": 9, "key": 1, "data": b"node"},
+                 {"op": "delete", "table": 9, "key": 2},
+                 {"op": "delete", "table": 4, "key": 7}]
+        result = apply_native_catalog_edits(runtime, edits, 1, 2, 3, 4, 5, **paths)
+        self.assertEqual(result, {"puts": 1, "deleted": 1, "missing": 1, "staged_pages": 2})
+        edge_put = next(call for call in state["calls"] if call[:2] == (51, 2))
+        edge_delete = next(call for call in state["calls"] if call[:2] == (51, 4))
+        self.assertEqual(edge_put[5], -(2**63))
+        self.assertEqual(edge_delete[5], 0)
+        self.assertFalse(state["buffers"])
+        self.assertFalse(state["sets"])
+        for failure in ("copy", "capacity", "commit", "wrong_count"):
+            state.update(failure=failure, staged=0, calls=[], commit=0)
+            with self.subTest(failure=failure), self.assertRaises(ValueError):
+                apply_native_catalog_edits(runtime, edits, 1, 2, 3, 4, 5, **paths)
+            self.assertFalse(state["buffers"])
+            self.assertFalse(state["sets"])
+            if failure in ("copy", "capacity"):
+                self.assertEqual(state["commit"], 0)
+        state.update(failure=None, staged=0, calls=[], commit=0)
+        result = apply_native_catalog_edits(runtime, [], 1, 2, 3, 4, 5, **paths)
+        self.assertEqual(result["staged_pages"], 0)
+        self.assertEqual(state["commit"], 0)
+        self.assertTrue(any(call[:2] == (49, 1) for call in state["calls"]))
+        for bad in ({"op": "delete", "table": 9, "key": 3},
+                    {"op": "put", "table": 2, "key": 1, "data": "not bytes"},
+                    {"op": "put", "table": 2, "key": 1, "data": b"a", "extra": 1}):
+            state.update(staged=0, calls=[], commit=0)
+            with self.assertRaises(ValueError):
+                apply_native_catalog_edits(runtime, [bad], 1, 2, 3, 4, 5, **paths)
+            self.assertEqual(state["commit"], 0)
+            self.assertFalse(state["buffers"])
+            self.assertFalse(state["sets"])
 
     def test_native_staging_validates_order_and_releases_temporary_buffers(self):
         state = {"buffers": {}, "staged": [], "capacity": False, "dirty": False,

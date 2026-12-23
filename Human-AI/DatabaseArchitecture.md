@@ -798,6 +798,22 @@ publication can leave the destination present, so inspect it before retrying.
 This does not prove complete language semantics or crash durability, and does
 not authorize replacing the compiler's SQLite backend.
 
+`apply_native_catalog_edits(runtime, edits, cache, journal, transaction,
+capacity, node_count, ...)` applies ordered physical-table `put` and `delete`
+operations in a private bounded write set. Puts require encoded record bytes;
+tables 3, 8 and 9 use the same physical signed-edge mapping as migration.
+Deletes report whether a key existed. The operation validates the complete
+staged graph immediately before journaled commit, using the caller-supplied
+exact final node count; an unchanged batch is still validated but not
+committed. It returns counts of puts, deleted and missing keys and staged
+pages. Any error discards the private set; after any error the caller must
+close, reopen and recover before access because a commit outcome may be
+uncertain. The caller owns the locked database, stable cache, input iterator,
+private locked journal and trusted paths. Record-size, free-page, write-set,
+single-bitmap and journal limits remain; no automatic growth or retry occurs.
+The checks are not complete language semantics, indexes, or a durability
+guarantee, and Windows journal publication remains unsupported.
+
 ## Experimental shared-tree file growth
 
 Source library 52 operation 1 validates the current directory-backed shared

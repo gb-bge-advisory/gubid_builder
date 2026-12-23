@@ -253,6 +253,8 @@
   Windows support and guaranteed sufficient automatic sizing remain open.
   `export_native_catalog_sqlite` scans a stable native view into a new SQLite
   file without requiring the original snapshot or replacing an existing path.
+  `apply_native_catalog_edits` stages ordered physical record puts and
+  deletes, then validates and journals the final graph in a private write set.
   Production-ready creation, publication, transactional import and recovery
   remain open.
 - The helper can inspect node intention graphs and resolve explicitly supplied
