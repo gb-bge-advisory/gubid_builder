@@ -2,9 +2,14 @@ import bisect
 import ctypes
 import json
 import os
+import sqlite3
 import unittest
+from contextlib import closing
 
 from gubid.build import build_library
+from gubid.database import initialize
+from gubid.migration import catalog_snapshot
+from gubid.spec import NodeKind
 from gubid.stdlib import import_source
 from scripts.generate_graph_records import EDGE_SIZE, NODE_HEADER
 from scripts.generate_growing_catalog import build as generate_growing
@@ -95,6 +100,130 @@ class SignedEdgesTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         base.TwoLevelTests.tearDownClass.__func__(cls)
+
+    def test_sqlite_snapshot_matches_gubid_record_codecs(self):
+        source = self.root / "catalog-snapshot.sqlite"
+        initialize(source)
+        node_data = [(1, int(NodeKind.INTEGER_CONSTANT), "", 1),
+                     (2, int(NodeKind.TEXT_CONSTANT), "\u00e9" * 2100, 0),
+                     (3, MIN_ID, "reference", 1)]
+        edge_data = [(edge_id, 0, 3, 1, MIN_ID) for edge_id in (MIN_ID, -1, 0, 1, 2**63 - 1)]
+        with closing(sqlite3.connect(source)) as connection, connection:
+            connection.execute("UPDATE metadata SET entry_function_id = 1, library_id = 4")
+            connection.executemany("INSERT INTO raw_nodes VALUES (?, ?, ?, ?)", node_data)
+            connection.executemany("INSERT INTO edges VALUES (?, ?, ?, ?, ?)", edge_data)
+            connection.execute("INSERT INTO integer_constants VALUES (?, ?)", (1, MIN_ID))
+            connection.execute("INSERT INTO text_constants VALUES (?, ?)", (2, "text \u2603"))
+            connection.execute("INSERT INTO public_functions VALUES (?, ?)", (3, 77))
+            connection.execute("INSERT INTO library_imports VALUES (?, ?, ?, ?, ?)", (3, 6, 12, 1, 7))
+        snapshot = catalog_snapshot(source)
+        self.assertEqual(list(snapshot), sorted(snapshot, key=lambda record: record[:2]))
+        records = {(table, key): record for table, key, record in snapshot}
+        metadata = self.buffer(METADATA_SIZE)
+        self.assertEqual(self.call(36, 1, 1, 1, 1, 7, 1, 4, metadata), (0, 0))
+        self.assertEqual(records[1, 1], self.contents(metadata, METADATA_SIZE))
+        for node_id, kind, intention, active in node_data:
+            text = intention.encode("utf-8")
+            source_buffer, record = self.buffer(len(text)), self.buffer(NODE_HEADER + len(text))
+            self.write(source_buffer, text)
+            self.assertEqual(self.call(27, 14, kind, active, source_buffer, 0, len(text), record), (0, 0))
+            self.assertEqual(records[2, node_id], self.contents(record, NODE_HEADER + len(text)))
+        for edge_id, edge_source, target, kind, position in edge_data:
+            record = self.buffer(EDGE_SIZE)
+            self.assertEqual(self.call(27, 6, edge_id, edge_source, target, kind, position, record), (0, 0))
+            table, key = ((9, 1) if edge_id == MIN_ID else (9, 2) if edge_id == 0 else
+                          (8, -edge_id) if edge_id < 0 else (3, edge_id))
+            self.assertEqual(records[table, key], self.contents(record, EDGE_SIZE))
+        integer = self.buffer(24)
+        self.assertEqual(self.call(32, 1, MIN_ID, integer), (0, 0))
+        self.assertEqual(records[4, 1], self.contents(integer, 24))
+        text = "text \u2603".encode("utf-8")
+        text_buffer, text_record = self.buffer(len(text)), self.buffer(16 + len(text))
+        self.write(text_buffer, text)
+        self.assertEqual(self.call(32, 3, text_buffer, 0, len(text), text_record), (0, 0))
+        self.assertEqual(records[5, 2], self.contents(text_record, 16 + len(text)))
+        export, binding = self.buffer(24), self.buffer(40)
+        self.assertEqual(self.call(39, 1, 1, 77, export), (0, 0))
+        self.assertEqual(self.call(39, 5, 6, 12, 1, 7, binding), (0, 0))
+        self.assertEqual(records[6, 3], self.contents(export, 24))
+        self.assertEqual(records[7, 3], self.contents(binding, 40))
+
+        directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
+        self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 22), (0, 0))
+        pages = [None] * 23
+        for page_id in (21, 22, 23):
+            self.assertEqual(self.call(25, 4, bitmap, page_id), (0, 0))
+            pages[page_id - 1] = bytes(PAGE_SIZE)
+        pages[1] = self.contents(bitmap)
+        for table in range(1, 10):
+            root_id, leaf_id = 2 * table + 1, 2 * table + 2
+            self.assertEqual(self.call(44, 3, directory, table, root_id), (0, 0))
+            self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
+            self.assertEqual(self.call(13, 10, leaf), (0, 0))
+            pages[root_id - 1], pages[leaf_id - 1] = self.contents(root), self.contents(leaf)
+        pages[0] = self.contents(directory)
+        database, cache = self.open_chain("snapshot-import", pages)
+        _, write_set = self.call(18, 1, cache, 16)
+        roots, root, leaf, overflow, ownership, work = (
+            self.buffer(72), self.buffer(), self.buffer(), self.buffer(), self.buffer(24), self.buffer())
+        left, right, scratch, page, indexes, images = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
+        common, work_buffers = (write_set, directory, roots), (root, leaf, overflow, ownership)
+        for table, key, encoded in snapshot:
+            data = self.buffer(len(encoded))
+            self.write(data, encoded)
+            envelope = self.buffer(VALUE_HEADER + len(encoded) if len(encoded) <= 4008 else VALUE_HEADER)
+            if table in (3, 8, 9):
+                edge_id = key if table == 3 else -key if table == 8 else MIN_ID if key == 1 else 0
+                result = self.call(51, 2, *common, edge_id, data, *work_buffers, left, right, scratch,
+                                   envelope, work, page, indexes, images)
+            else:
+                result = self.call(51, 1, *common, table, key, data, *work_buffers, left, right, scratch,
+                                   envelope, work, page, indexes, images)
+            self.assertEqual(result[0], 0)
+            self.assertNotEqual(result[1], -1)
+        workspace = self.buffer(3 * 17)
+        self.assertEqual(self.call(49, 1, *common, *work_buffers, work, workspace), (0, len(snapshot)))
+        journal = self.open_journal("snapshot-import-temp")
+        commit = self.loaded[49].gubid_lib_49_fn_2
+        commit.argtypes = [ctypes.c_int64] * 14 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        staged = self.call(18, 3, write_set)[1]
+        result = ctypes.c_int64(-1)
+        error = commit(write_set, journal, 5304, scratch, self.buffer(staged * 8),
+                       self.buffer(staged * PAGE_SIZE), directory, roots, root, leaf, overflow, ownership,
+                       work, workspace, value(str(self.root).encode()), value(b"snapshot-import"),
+                       value(b"snapshot-import-temp"), value(b"snapshot-import-journal"), ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        if not error:
+            self.assertEqual(result.value, staged)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.close_chain(database, cache)
+        if error:
+            return
+        handle = ctypes.c_int64()
+        self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+            value(str(self.root / "snapshot-import").encode()), 1, ctypes.byref(handle)), 0)
+        database = handle.value
+        self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+        error, cache = self.call(11, 1, database, 1, 123, scratch)
+        self.assertEqual(error, 0)
+        _, write_set = self.call(18, 1, cache, 16)
+        common = (write_set, directory, roots)
+        self.assertEqual(self.call(49, 1, *common, *work_buffers, work, workspace), (0, len(snapshot)))
+        for table, key, encoded in snapshot:
+            output = self.buffer(len(encoded))
+            if table in (3, 8, 9):
+                edge_id = key if table == 3 else -key if table == 8 else MIN_ID if key == 1 else 0
+                read = self.call(48, 2, *common, edge_id, output, *work_buffers, work)
+            else:
+                read = self.call(46, 2, *common, table, key, output, *work_buffers, work)
+            self.assertEqual(read, (0, len(encoded)))
+            self.assertEqual(self.contents(output, len(encoded)), encoded)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
 
     def test_signed_edges_and_ordered_scans(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/signed-edges.json").read_text(encoding="utf-8"))

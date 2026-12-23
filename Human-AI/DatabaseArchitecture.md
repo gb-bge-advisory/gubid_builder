@@ -458,6 +458,15 @@ validated. The report always sets `migration_supported` to false. It does
 not write a native-format database or modify SQLite. SQLite remains
 authoritative until real migration, validation and explicit approval.
 
+`gubid.migration.catalog_snapshot(path)` additionally encodes the nine
+provisional catalog record types from the same read-only SQLite transaction
+used for preflight. It rejects reported incompatibilities and returns records
+sorted by physical table and key, entirely in memory. Tests compare the bytes
+to the GUBID codecs and exercise staging, graph validation, journal commit
+and reopen on Linux. It does not create or import a native database, stream
+large inputs, prove catalog capacity, or guarantee a stable interchange format.
+Windows journal publication remains unsupported.
+
 ## Experimental shared-tree file growth
 
 Source library 52 operation 1 validates the current directory-backed shared

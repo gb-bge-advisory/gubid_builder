@@ -68,6 +68,8 @@ not approved decisions.
   migration is validated and explicitly approved.
   `migration-preflight` reports selected SQLite snapshot incompatibilities and
   storage lower bounds; it neither migrates data nor establishes readiness.
+  `gubid.migration.catalog_snapshot` encodes provisional records in memory,
+  but does not write a native database or establish migration readiness.
 
 ## Described node shapes
 

@@ -11,7 +11,7 @@ from unittest.mock import patch
 from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.migration import (
-    BITMAP_CAPACITY, MAX_INLINE, OVERFLOW_CAPACITY, ROUTING_CAPACITY, migration_preflight,
+    BITMAP_CAPACITY, MAX_INLINE, OVERFLOW_CAPACITY, ROUTING_CAPACITY, catalog_snapshot, migration_preflight,
 )
 from gubid.spec import NodeKind
 from scripts.generate_allocation_bitmap import CAPACITY as GENERATED_BITMAP_CAPACITY
@@ -80,6 +80,8 @@ class MigrationPreflightTests(unittest.TestCase):
         self.assertTrue(any("missing target" in issue for issue in report["issues"]))
         self.assertTrue(any("Containment cycle" in issue for issue in report["issues"]))
         self.assertEqual(export_json(self.path), before)
+        with self.assertRaisesRegex(ValueError, "incompatible kind"):
+            catalog_snapshot(self.path)
         result = subprocess.run([sys.executable, "-m", "gubid", "migration-preflight", str(self.path)],
                                 capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(result.returncode, 1)
@@ -102,6 +104,45 @@ class MigrationPreflightTests(unittest.TestCase):
             report = migration_preflight(self.path)
         self.assertEqual(report["tables"][2]["records"], 1)
         self.assertEqual(migration_preflight(self.path)["tables"][2]["records"], 2)
+
+    def test_record_snapshot_validation_and_encoding_share_one_transaction(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("PRAGMA journal_mode = WAL")
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (1, 100)")
+        from gubid import migration
+        original = migration._preflight
+
+        def mutate_after_validation(connection):
+            report = original(connection)
+            with closing(sqlite3.connect(self.path)) as writer, writer:
+                writer.execute("INSERT INTO raw_nodes (id, kind) VALUES (2, 100)")
+            return report
+
+        with patch.object(migration, "_preflight", side_effect=mutate_after_validation):
+            records = catalog_snapshot(self.path)
+        self.assertEqual([key for table, key, _ in records if table == 2], [1])
+        self.assertEqual([key for table, key, _ in catalog_snapshot(self.path) if table == 2], [1, 2])
+
+    def test_nullable_fields_and_signed_boundaries(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = ?", (-(2**63),))
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (1, 100)")
+            connection.execute("INSERT INTO public_functions VALUES (1, NULL)")
+            connection.execute("INSERT INTO library_imports VALUES (1, 1, 2, 0, NULL)")
+        records = {(table, key): value for table, key, value in catalog_snapshot(self.path)}
+        self.assertEqual(records[1, 1], b"GUBIDM01" + bytes((0, 1, 0, 0, 1, 0, 0, 0)) +
+                         bytes(8) + (2**63 - 1).to_bytes(8, "little") + bytes(8))
+        self.assertEqual(records[6, 1], b"GUBIDP01" + bytes(16))
+        self.assertEqual(records[7, 1], b"GUBIDL01" + bytes(8) +
+                         (1).to_bytes(8, "little") + (2).to_bytes(8, "little") + bytes(8))
+
+    def test_rejects_invalid_export_identity(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (1, 100)")
+            connection.execute("PRAGMA ignore_check_constraints = ON")
+            connection.execute("INSERT INTO public_functions VALUES (1, -1)")
+        with self.assertRaisesRegex(ValueError, "Invalid nonnegative catalog field"):
+            catalog_snapshot(self.path)
 
 
 if __name__ == "__main__":

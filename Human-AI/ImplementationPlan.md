@@ -209,6 +209,8 @@
 - The read-only `migration-preflight` command checks a SQLite snapshot for
   selected catalog incompatibilities and reports storage lower bounds; it is
   not a migration or readiness test.
+- `catalog_snapshot` encodes a checked SQLite snapshot into sorted provisional
+  catalog records in memory; actual native import and export remain open.
 - The helper can inspect node intention graphs and resolve explicitly supplied
   library metadata; GUBID-built libraries embed reachable public-function
   graphs. See `Intentions.md` for disclosure, native-library and dependency limits.
