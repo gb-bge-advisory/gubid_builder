@@ -38,6 +38,21 @@ class HelperTests(unittest.TestCase):
                 "SELECT id FROM edges WHERE source_id = ? AND kind = 1", (self.base + 17,)
             ).fetchone()[0]
 
+    def test_graph_batch_writes_byte_literals_from_hex_atomically(self):
+        before = export_json(self.path)
+        for value in ("0", "00 ff", "zz", 123):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "hexadecimal"):
+                apply_batch(self.path, self.batch([
+                    {"op": "node", "as": "literal", "kind": int(K.BYTES_CONSTANT), "value": value}]))
+            self.assertEqual(export_json(self.path), before)
+        result = apply_batch(self.path, self.batch([
+            {"op": "node", "as": "literal", "kind": int(K.BYTES_CONSTANT), "value": "00FF80"},
+            {"op": "constant", "node": "literal", "value": "0080ff"},
+        ]))
+        with closing(sqlite3.connect(self.path)) as connection:
+            self.assertEqual(connection.execute("SELECT value FROM bytes_constants WHERE node_id = ?",
+                                                (result["aliases"]["literal"],)).fetchone(), (b"\x00\x80\xff",))
+
     def test_function_inspection_separates_direct_and_transitive_calls(self):
         result = inspect_function(self.path, self.base)
         self.assertEqual(result["recursive_groups"], [])

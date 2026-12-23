@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 from gubid.build import build
+from gubid.compiler import compile_c
 from gubid.example import create_example, create_io_example
 from gubid.library import bind_function
 from gubid.spec import NodeKind, RESERVED_NODE_ID_MAX
@@ -222,6 +223,8 @@ class GraphBuilder:
                 connection.execute("INSERT INTO integer_constants VALUES (?, ?)", (node, value))
             if kind == NodeKind.TEXT_CONSTANT:
                 connection.execute("INSERT INTO text_constants VALUES (?, ?)", (node, value))
+            if kind == NodeKind.BYTES_CONSTANT:
+                connection.execute("INSERT INTO bytes_constants VALUES (?, ?)", (node, value))
         return node
 
     def call(self, external_id, arguments, library_id=3, manifest=None):
@@ -261,6 +264,37 @@ class GraphBuilder:
 
 @unittest.skipUnless(CC and AR, "C compiler and archiver required")
 class ByteIntegrationTests(unittest.TestCase):
+    def test_byte_literals_compile_and_preserve_arbitrary_values(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for index, (data, offset, expected) in enumerate((
+                (b"", None, 0), (b"\x00\xff\x80\x00", 0, 0),
+                (b"\x00\xff\x80\x00", 1, 255), (b"\x00\xff\x80\x00", 2, 128),
+            )):
+                graph = GraphBuilder(root / f"literal-{index}.sqlite")
+                literal = graph.new(NodeKind.BYTES_CONSTANT, data)
+                call = (graph.call(3, [literal]) if offset is None else
+                        graph.call(4, [literal, graph.new(NodeKind.INTEGER_CONSTANT, offset)]))
+                graph.entry(call)
+                _, program = build(graph.path, f"literal-{index}", cc=CC, ar=AR, output_root=root / "build")
+                result = subprocess.run([str(program)], capture_output=True, text=True, check=True)
+                self.assertEqual(result.stdout, f"{expected}\n")
+
+    def test_byte_literals_require_registry_version_and_value(self):
+        with tempfile.TemporaryDirectory() as directory:
+            graph = GraphBuilder(Path(directory) / "literal.sqlite")
+            literal = graph.new(NodeKind.BYTES_CONSTANT, b"")
+            graph.entry(graph.call(3, [literal]))
+            with closing(sqlite3.connect(graph.path)) as connection, connection:
+                connection.execute("UPDATE metadata SET language_version = 7")
+            with self.assertRaisesRegex(ValueError, "registry version 8"):
+                compile_c(graph.path)
+            with closing(sqlite3.connect(graph.path)) as connection, connection:
+                connection.execute("UPDATE metadata SET language_version = 8")
+                connection.execute("DELETE FROM bytes_constants WHERE node_id = ?", (literal,))
+            with self.assertRaisesRegex(ValueError, "has no value"):
+                compile_c(graph.path)
+
     def test_binary_example_command(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -373,6 +373,7 @@ class LibraryTests(unittest.TestCase):
             )
             connection.execute("DROP TABLE library_imports_v5")
             connection.execute("DROP TABLE text_constants")
+            connection.execute("DROP TABLE bytes_constants")
             connection.execute("PRAGMA user_version = 4")
         from gubid.database import migrate
         self.assertTrue(migrate(self.consumer))
@@ -384,6 +385,7 @@ class LibraryTests(unittest.TestCase):
         document = json.loads(export_json(self.consumer))
         document["schema_version"] = 4
         del document["text_constants"]
+        del document["bytes_constants"]
         for binding in document["library_imports"]:
             del binding["source"]
             del binding["bundle_version"]

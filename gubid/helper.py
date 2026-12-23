@@ -1,6 +1,7 @@
 """Atomic, ID-oriented code-database editing and function inspection."""
 
 from contextlib import closing
+import re
 import sqlite3
 
 from .database import CONTAINMENT, PROFILES, REFERENCE, _check_version, _uri, _validate_connection
@@ -543,6 +544,11 @@ def _set_constant(connection, node_id, value):
         except UnicodeEncodeError as error:
             raise ValueError("Text constant must be valid Unicode") from error
         table = "text_constants"
+    elif node[0] == K.BYTES_CONSTANT:
+        if not isinstance(value, str) or re.fullmatch(r"(?:[0-9a-fA-F]{2})*", value) is None:
+            raise ValueError("Bytes constant must be an even-length hexadecimal string")
+        value = bytes.fromhex(value)
+        table = "bytes_constants"
     else:
         raise ValueError(f"Node {node_id} is not a supported constant")
     connection.execute(f"INSERT INTO {table} (node_id, value) VALUES (?, ?) "

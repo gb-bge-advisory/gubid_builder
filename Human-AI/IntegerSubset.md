@@ -2,7 +2,7 @@
 
 This is the currently implemented subset, not the complete GUBID language.
 The user approved a signed 64-bit first program, overflow errors, return-ghost
-semantics, provisional IDs, and direct C generation. Registry versions 1 to 7
+semantics, provisional IDs, and direct C generation. Registry versions 1 to 8
 and their IDs are **provisional**. The schema records the registry version in metadata;
 the compiler rejects unknown or mismatched versions. Schema 1/2 migrations are
 marked unknown until reviewed; schema 3 retains its language version.
@@ -15,8 +15,12 @@ the source of node-kind and built-in IDs used by the prototype.
   values. A value's node has kind `INTEGER_CONSTANT` and no outgoing edges.
 - Schema 6 adds `text_constants(node_id, value)`. Text values are UTF-8;
   built-in text type node 5 and text constants require registry version 3.
-- Registry version 4 adds immutable byte values (built-in type node 15);
-  byte literals do not yet have a constant table.
+- Registry version 4 adds immutable byte values (built-in type node 15).
+- Schema 7 and registry version 8 add `bytes_constants(node_id, value)` for
+  arbitrary byte literals, including empty values and embedded NUL. JSON
+  interchange and `graph-apply` encode their values as hexadecimal strings.
+  The nine-table native catalog cannot store these literals and migration
+  rejects databases containing them.
 - Registry version 5 adds local variables, assignment, comparisons and
   statement-form if/while calls, with scoped break and continue ghosts.
 - Registry version 6 adds the `scoped_cleanup` statement and its two argument IDs.
@@ -50,7 +54,7 @@ Each list below is in increasing edge-position order:
 | Argument list | C arguments in signature order |
 | Argument | R corresponding argument definition, C value expression |
 | Argument value | R argument definition of the current function (registry version 3) |
-| Value expression | int64/text constant, argument value, variable value, call, throw, or try/catch/finally expression; byte values come from calls |
+| Value expression | int64/text/bytes constant, argument value, variable value, call, throw, or try/catch/finally expression |
 
 Add has two int64 arguments identified by built-in definitions 3 and 4. A
 return ghost call takes one argument referencing its own definition.

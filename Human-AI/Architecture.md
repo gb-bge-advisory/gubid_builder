@@ -38,12 +38,12 @@ native stack exhaustion is unchecked and is not a catchable GUBID error.
 
 The approved direction uses typed edges for shared references; the user also
 proposed placing ordering on edges and possibly removing parent columns.
-Versions 2 through 6 explore this idea: containment and reference edges are separate,
+Versions 2 through 7 explore this idea: containment and reference edges are separate,
 ordered per edge, and nodes have no parent column. It is an experiment, not a
 final decision that all containment may be shared or that every context has
 the same activation and scope.
 
-## Prototype database version 6
+## Prototype database version 7
 
 `raw_nodes` stores `id`, numeric `kind`, `intention` and `activated`.
 `metadata` holds a nullable entry ID, registry version, and library ID.
@@ -52,7 +52,8 @@ caller-local IDs to library/external IDs. Imports also record their external or
 standard origin; standard imports
 pin a bundle version so that an existing external library ID cannot silently
 resolve to a bundled library. `integer_constants` stores int64
-values keyed by node ID; `text_constants` stores Unicode text literals.
+values keyed by node ID; `text_constants` stores Unicode text literals and
+`bytes_constants` stores binary literals.
 `edges` stores an internal edge ID, source, target, numeric kind and
 integer position. Prototype edge kind 1 is containment and 2 is reference;
 these are **not** assigned language node-kind or built-in IDs. Source 0 is a
@@ -75,7 +76,7 @@ establish that a GUBID program is valid.
 `validate PATH --profile draft|executable|library` checks one read-only
 snapshot; `edges PATH SOURCE_ID` prints outgoing edges sorted by position then
 edge ID (`SOURCE_ID` 0 inspects root edges). `migrate PATH` atomically upgrades
-version-1 through version-5 prototype schemas in place, retaining metadata, node
+version-1 through version-6 prototype schemas in place, retaining metadata, node
 contents, and edges; for version 1 it preserves each old parent and order,
 including root order and unresolved references.
 It refuses modified node schemas and dependent custom objects rather than
@@ -85,9 +86,9 @@ discarding them; back up valuable databases before migration.
 validates the interchange shape and database constraints, then creates a new
 database without overwriting. The JSON is a versioned database snapshot,
 including invalid/incomplete draft references; run validation separately.
-It preserves edge IDs and all fields in the seven prototype tables. It is not a semantic
+It preserves edge IDs and all fields in the eight prototype tables. It is not a semantic
 canonicalization across differently numbered programs, nor a merge system.
-Version-2 through version-5 JSON snapshots import into version 6. Version-4
+Version-2 through version-6 JSON snapshots import into version 7. Version-4
 imports remain external; version-5 import origins and pins are preserved.
 Missing library IDs or export IDs are not invented.
 Other unsupported versions are rejected.
@@ -103,15 +104,15 @@ An external C compiler builds the executable;
 it prints the result or reports an unhandled error. See
 [IntegerSubset.md](IntegerSubset.md) for precise semantics and limitations.
 Node-kind and built-in IDs in `gubid/data/node-kinds.json` are provisional;
-new databases record registry version 7. Schema 1/2 migrations and version-2 JSON
+new databases record registry version 8. Schema 1/2 migrations and version-2 JSON
 imports have an unknown (`NULL`) registry version and cannot compile until
 their node IDs and meanings are reviewed and the version is explicitly set.
 Version-3 migration retains its recorded language version. Language versions
-1 to 7 are supported; imported library functions require version 2,
+1 to 8 are supported; imported library functions require version 2,
 user-function arguments require version 3, and byte values and their errors
 require version 4. Scoped initialized locals, comparisons and statement-form
 if/while require version 5; scoped cleanup requires version 6; checked
-arithmetic beyond addition requires version 7; see
+arithmetic beyond addition requires version 7; byte literals require version 8; see
 [IntegerSubset.md](IntegerSubset.md).
 Full semantic rules, program graph indexes and editing APIs remain future work.
 
@@ -153,6 +154,7 @@ use `-` instead of the filename to read standard input. Example:
 `node` operations require a numeric `kind` and either an explicit numeric `id`
 or a transaction-local `as` alias for an automatically allocated ID. Optional
 fields are `intention`, `activated` and `value` for a typed constant.
+For byte constants, `value` is an even-length hexadecimal string.
 `edge` operations require `source`, `target`, numeric `kind` (1 containment,
 2 reference), and signed int64 `position`; source 0 denotes the virtual root.
 Node references may use numeric IDs or aliases, even before their creating

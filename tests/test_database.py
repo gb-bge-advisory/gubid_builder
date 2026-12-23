@@ -7,8 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gubid.database import initialize, migrate, outgoing_edges, validate
+from gubid.database import SCHEMA_VERSION, initialize, migrate, outgoing_edges, validate
 from gubid.interchange import export_json, import_json
+from gubid.spec import NodeKind
 
 
 V1_SCHEMA = """
@@ -97,12 +98,55 @@ class DatabaseTests(unittest.TestCase):
         import_json(copy, snapshot)
         self.assertEqual(export_json(copy), snapshot)
 
+    def test_bytes_constants_round_trip_and_validation(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                               (10, int(NodeKind.BYTES_CONSTANT)))
+            connection.execute("INSERT INTO bytes_constants VALUES (?, ?)", (10, b"\x00\x80\xff"))
+            connection.execute("INSERT INTO bytes_constants VALUES (?, ?)", (11, b""))
+            with self.assertRaises(sqlite3.IntegrityError):
+                connection.execute("INSERT INTO bytes_constants VALUES (12, 'not a blob')")
+        self.assertEqual(validate(self.path), ["Bytes constant references missing node 11"])
+        snapshot = export_json(self.path)
+        document = json.loads(snapshot)
+        self.assertEqual(document["bytes_constants"], [{"node_id": 10, "value": "0080ff"},
+                                                        {"node_id": 11, "value": ""}])
+        copy = self.path.parent / "bytes-copy.sqlite"
+        document["bytes_constants"][0]["value"] = "0080FF"
+        import_json(copy, json.dumps(document))
+        self.assertEqual(export_json(copy), snapshot)
+        for invalid in ("0", "00 ff", "zz", 123):
+            document["bytes_constants"][0]["value"] = invalid
+            destination = self.path.parent / f"bad-bytes-{invalid!s}.sqlite"
+            with self.subTest(value=invalid), self.assertRaises(ValueError):
+                import_json(destination, json.dumps(document))
+            self.assertFalse(destination.exists())
+
+    def test_schema_six_migration_and_interchange_preserve_data(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 7")
+            connection.execute("INSERT INTO text_constants VALUES (10, 'text')")
+        document = json.loads(export_json(self.path))
+        document["schema_version"] = 6
+        del document["bytes_constants"]
+        copy = self.path.parent / "v6-copy.sqlite"
+        import_json(copy, json.dumps(document))
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("DROP TABLE bytes_constants")
+            connection.execute("PRAGMA user_version = 6")
+        self.assertTrue(migrate(self.path))
+        self.assertEqual(export_json(self.path), export_json(copy))
+        with closing(sqlite3.connect(self.path)) as connection:
+            self.assertEqual(connection.execute("SELECT language_version FROM metadata").fetchone(), (7,))
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM bytes_constants").fetchone(), (0,))
+
     def test_schema_five_migration_preserves_import_origin(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute(
                 "INSERT INTO library_imports VALUES (1000000, 1, 2, 1, 1)"
             )
             connection.execute("DROP TABLE text_constants")
+            connection.execute("DROP TABLE bytes_constants")
             connection.execute("PRAGMA user_version = 5")
         self.assertTrue(migrate(self.path))
         with closing(sqlite3.connect(self.path)) as connection:
@@ -130,7 +174,7 @@ class DatabaseTests(unittest.TestCase):
         self.assertTrue(migrate(path))
         self.assertFalse(migrate(path))
         with closing(sqlite3.connect(path)) as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 6)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
             self.assertEqual(
                 connection.execute("SELECT * FROM raw_nodes ORDER BY id").fetchall(),
                 [(1, 10, "root", 1), (2, 20, "child", 0), (3, 30, "orphan", 1)],
@@ -189,6 +233,7 @@ class DatabaseTests(unittest.TestCase):
             )
             connection.execute("DROP TABLE metadata_v3")
             connection.execute("DROP TABLE text_constants")
+            connection.execute("DROP TABLE bytes_constants")
             connection.execute("PRAGMA user_version = 2")
         self.assertTrue(migrate(self.path))
         self.assertEqual(validate(self.path), [])
@@ -217,6 +262,7 @@ class DatabaseTests(unittest.TestCase):
             )
             connection.execute("DROP TABLE metadata_v4")
             connection.execute("DROP TABLE text_constants")
+            connection.execute("DROP TABLE bytes_constants")
             connection.execute("PRAGMA user_version = 3")
         self.assertTrue(migrate(self.path))
         document = json.loads(export_json(self.path))
@@ -239,8 +285,8 @@ class DatabaseTests(unittest.TestCase):
             connection.execute("DELETE FROM metadata")
         self.assertEqual(validate(self.path), ["Missing metadata row"])
         with closing(sqlite3.connect(self.path)) as connection, connection:
-            connection.execute("PRAGMA user_version = 7")
-        self.assertEqual(validate(self.path), ["Unsupported database schema version: 7"])
+            connection.execute("PRAGMA user_version = 8")
+        self.assertEqual(validate(self.path), ["Unsupported database schema version: 8"])
 
     def test_cli_profiles_and_edges(self):
         for args, code, output in (
@@ -295,6 +341,7 @@ class DatabaseTests(unittest.TestCase):
             connection.execute("INSERT INTO edges (source_id, target_id, kind) VALUES (0, 10, 1)")
         document = json.loads(export_json(self.path))
         document["schema_version"] = 2
+        del document["bytes_constants"]
         del document["text_constants"]
         del document["integer_constants"]
         del document["library_imports"]
@@ -316,6 +363,7 @@ class DatabaseTests(unittest.TestCase):
             connection.execute("UPDATE metadata SET language_version = 1")
         document = json.loads(export_json(self.path))
         document["schema_version"] = 3
+        del document["bytes_constants"]
         del document["text_constants"]
         del document["library_imports"]
         for row in document["metadata"]:

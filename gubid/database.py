@@ -6,8 +6,8 @@ import re
 import sqlite3
 
 
-SCHEMA_VERSION = 6
-DEFAULT_LANGUAGE_VERSION = 7
+SCHEMA_VERSION = 7
+DEFAULT_LANGUAGE_VERSION = 8
 CONTAINMENT = 1
 REFERENCE = 2
 PROFILES = ("draft", "executable", "library")
@@ -40,6 +40,12 @@ TEXT_CONSTANT_TABLE = """
 CREATE TABLE text_constants (
     node_id INTEGER PRIMARY KEY,
     value TEXT NOT NULL CHECK (typeof(value) = 'text')
+)
+"""
+BYTES_CONSTANT_TABLE = """
+CREATE TABLE bytes_constants (
+    node_id INTEGER PRIMARY KEY,
+    value BLOB NOT NULL CHECK (typeof(value) = 'blob')
 )
 """
 IMPORT_TABLE = """
@@ -81,6 +87,7 @@ CREATE UNIQUE INDEX public_external_id ON public_functions (external_id);
 {EDGE_TABLE};
 {INTEGER_CONSTANT_TABLE};
 {TEXT_CONSTANT_TABLE};
+{BYTES_CONSTANT_TABLE};
 {IMPORT_TABLE};
 CREATE INDEX edges_source ON edges (source_id, kind, position, id);
 CREATE INDEX edges_target ON edges (target_id);
@@ -102,7 +109,7 @@ def initialize(path):
 
 
 def migrate(path):
-    """Atomically upgrade version 1 through 5 to the current prototype schema."""
+    """Atomically upgrade version 1 through 6 to the current prototype schema."""
     with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as connection:
         connection.execute("BEGIN IMMEDIATE")
         try:
@@ -110,7 +117,7 @@ def migrate(path):
             if version == SCHEMA_VERSION:
                 connection.rollback()
                 return False
-            if version not in (1, 2, 3, 4, 5):
+            if version not in (1, 2, 3, 4, 5, 6):
                 raise ValueError(f"Unsupported database schema version: {version}")
             if version == 1:
                 _migrate_v1(connection)
@@ -143,7 +150,9 @@ def migrate(path):
                     "((source = 0 AND bundle_version IS NULL) OR "
                     "(source = 1 AND typeof(bundle_version) = 'integer' AND bundle_version > 0))"
                 )
-            connection.execute(TEXT_CONSTANT_TABLE)
+            if version <= 5:
+                connection.execute(TEXT_CONSTANT_TABLE)
+            connection.execute(BYTES_CONSTANT_TABLE)
             connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             connection.commit()
         except Exception:
@@ -234,6 +243,9 @@ def _validate_connection(connection, profile):
     for (node_id,) in connection.execute("SELECT node_id FROM text_constants ORDER BY node_id"):
         if node_id not in nodes:
             issues.append(f"Text constant references missing node {node_id}")
+    for (node_id,) in connection.execute("SELECT node_id FROM bytes_constants ORDER BY node_id"):
+        if node_id not in nodes:
+            issues.append(f"Bytes constant references missing node {node_id}")
     for (node_id,) in connection.execute(
         "SELECT local_node_id FROM library_imports ORDER BY local_node_id"
     ):

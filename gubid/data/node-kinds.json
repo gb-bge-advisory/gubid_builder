@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "language_version": 7,
+  "language_version": 8,
   "status": "provisional",
   "reserved_node_id_max": 999999,
   "builtins": {
@@ -112,6 +112,7 @@
     {"id": 24, "name": "VARIABLE"},
     {"id": 25, "name": "VARIABLE_DEFINITION"},
     {"id": 26, "name": "VARIABLE_ASSIGNMENT"},
-    {"id": 27, "name": "VARIABLE_VALUE"}
+    {"id": 27, "name": "VARIABLE_VALUE"},
+    {"id": 28, "name": "BYTES_CONSTANT"}
   ]
 }

@@ -19,7 +19,10 @@ It prints `305419896`. On Windows run
 `build\test-versions\binary-001.exe`.
 
 Bytes are immutable length-delimited sequences, including NUL and non-UTF-8
-data. They can be constructed from hex or UTF-8 text, sliced, concatenated,
+data. Registry 8 byte literals are stored as SQLite blobs and compiled into
+static byte sequences; JSON interchange and `graph-apply` use hexadecimal.
+The experimental native catalog does not yet support byte literals and
+migration fails closed for them. Bytes can also be constructed from hex or UTF-8 text, sliced, concatenated,
 compared, indexed, copied with a changed byte, and filled by repetition.
 Conversion to text validates UTF-8. Integer codecs cover unsigned 8/16/32-bit
 and signed 32/64-bit values with explicit endianness; inputs and reads are
@@ -52,8 +55,9 @@ verified.
 Byte-returning native calls currently retain allocations until executable exit;
 slices and UTF-8 views borrow existing data. This is a provisional,
 single-process lifetime strategy, not the intended mutable numeric-buffer
-memory model. No byte literal table, streaming, handles, writes at offsets,
-locks, transactions or durable sync are implemented.
+memory model. Streaming and automatic byte ownership remain unimplemented;
+positioned file handles and other experimental storage primitives are
+documented in [FileIO.md](FileIO.md).
 
 ## Experimental UTF-8 buffer library
 

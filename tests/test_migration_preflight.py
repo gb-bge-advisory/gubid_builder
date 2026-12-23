@@ -49,6 +49,25 @@ class MigrationPreflightTests(unittest.TestCase):
         self.path = Path(self.temp.name) / "source.sqlite"
         initialize(self.path)
 
+    def test_native_migration_rejects_byte_literals_without_data_loss(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                               (1, int(NodeKind.BYTES_CONSTANT)))
+            connection.execute("INSERT INTO bytes_constants VALUES (?, ?)", (1, b"\x00\xff"))
+        original = export_json(self.path)
+        self.assertIn("does not support byte literals", " ".join(migration_preflight(self.path)["issues"]))
+        with self.assertRaisesRegex(ValueError, "does not support byte literals"):
+            CatalogSnapshot(self.path)
+        with self.assertRaisesRegex(ValueError, "does not support byte literals"):
+            encode_catalog_row("bytes_constants", {"node_id": 1, "value": "00ff"})
+        with self.assertRaisesRegex(ValueError, "does not support byte literals"):
+            encode_catalog_row("raw_nodes", {"id": 1, "kind": int(NodeKind.BYTES_CONSTANT),
+                                              "intention": "", "activated": 1})
+        self.assertEqual(export_json(self.path), original)
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("DELETE FROM bytes_constants")
+        self.assertIn("does not support byte literals", " ".join(migration_preflight(self.path)["issues"]))
+
     def test_native_semantic_check_supports_executable_and_library_profiles(self):
         executable = self.path.parent / "executable.sqlite"
         library = self.path.parent / "library.sqlite"
@@ -1603,6 +1622,16 @@ class MigrationPreflightTests(unittest.TestCase):
             self.assertEqual(state["commit"], 0)
             self.assertFalse(state["buffers"])
             self.assertFalse(state["sets"])
+        byte_node = bytearray(encode_catalog_row("raw_nodes", {
+            "id": 1, "kind": int(NodeKind.TEXT_CONSTANT), "intention": "", "activated": 1})[2])
+        byte_node[16:24] = int(NodeKind.BYTES_CONSTANT).to_bytes(8, "little")
+        state.update(staged=0, calls=[], commit=0)
+        with self.assertRaisesRegex(ValueError, "does not support byte literals"):
+            apply_native_catalog_edits(runtime, [{"op": "put", "table": 2, "key": 1,
+                                                  "data": bytes(byte_node)}], 1, 2, 3, 4, 5, **paths)
+        self.assertEqual(state["commit"], 0)
+        self.assertFalse(state["buffers"])
+        self.assertFalse(state["sets"])
 
     def test_native_staging_validates_order_and_releases_temporary_buffers(self):
         state = {"buffers": {}, "staged": [], "capacity": False, "dirty": False,

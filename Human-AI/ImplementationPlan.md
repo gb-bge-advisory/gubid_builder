@@ -5,9 +5,11 @@
 - The user approved SQLite for the prototype, typed references, an initial
   integer program, draft/executable/library validation profiles, and a
   versioned node-kind registry. Ordering on edges is being explored.
-- The version-6 prototype supports ordered edges, structural profiles,
-  version-1 through version-5 migration, integer/text constants, deterministic JSON interchange,
+- The version-7 prototype supports ordered edges, structural profiles,
+  version-1 through version-6 migration, integer/text/bytes constants, deterministic JSON interchange,
   and numeric library export/import mappings.
+- Native catalog migration currently rejects byte-literal nodes and values:
+  the nine-table format has no bytes-constant tree.
 - A provisional int64/Add subset supports user functions with int64 arguments and
   generates C99; the example reports overflow as an unhandled runtime error.
   Build data and uniquely named test executables go in separate directories.

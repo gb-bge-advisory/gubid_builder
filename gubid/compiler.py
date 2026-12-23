@@ -104,6 +104,7 @@ class _Compiler:
             self.edges[source].append((target, kind, position))
         self.constants = dict(connection.execute("SELECT node_id, value FROM integer_constants"))
         self.text_constants = dict(connection.execute("SELECT node_id, value FROM text_constants"))
+        self.bytes_constants = dict(connection.execute("SELECT node_id, value FROM bytes_constants"))
         self.entry, self.language_version, self.library_id = connection.execute(
             "SELECT entry_function_id, language_version, library_id "
             "FROM metadata WHERE singleton = 1"
@@ -319,6 +320,15 @@ class _Compiler:
                 raise CompileError(f"Text constant {node_id} is not valid Unicode") from error
             encoded = "".join(f"\\{byte:03o}" for byte in data)
             return f'((gubid_text){{(const unsigned char *)"{encoded}", {len(data)}}})', BUILTINS["text_type"]
+        if kind == K.BYTES_CONSTANT:
+            if self.language_version < 8:
+                raise CompileError("Byte literals require language registry version 8")
+            self.leaf(node_id, K.BYTES_CONSTANT)
+            if node_id not in self.bytes_constants:
+                raise CompileError(f"Bytes constant {node_id} has no value")
+            data = self.bytes_constants[node_id]
+            encoded = "".join(f"\\{byte:03o}" for byte in data)
+            return f'((gubid_bytes){{(const unsigned char *)"{encoded}", {len(data)}}})', BUILTINS["bytes_type"]
         self.node(node_id, K.FUNCTION_CALL)
         function_id, argument_list = self.children(node_id, (REFERENCE, CONTAINMENT))
         if function_id == BUILTINS["add_int64"]:

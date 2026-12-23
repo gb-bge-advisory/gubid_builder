@@ -64,6 +64,10 @@ def _preflight(connection):
         add(4, 24)
     for _, text in connection.execute("SELECT node_id, value FROM text_constants"):
         add(5, 16 + len(text.encode("utf-8")))
+    if (connection.execute("SELECT 1 FROM bytes_constants LIMIT 1").fetchone() or
+            connection.execute("SELECT 1 FROM raw_nodes WHERE kind = ? LIMIT 1",
+                               (int(NodeKind.BYTES_CONSTANT),)).fetchone()):
+        issues.append("The experimental native catalog does not support byte literals")
     for _, in connection.execute("SELECT node_id FROM public_functions"):
         add(6, 24)
     for _, in connection.execute("SELECT local_node_id FROM library_imports"):
@@ -115,6 +119,8 @@ def encode_catalog_key(table, key):
     """Map a logical interchange-table key to a provisional physical key."""
     if not isinstance(table, str) or table not in TABLES:
         raise ValueError("Invalid catalog table")
+    if table == "bytes_constants":
+        raise ValueError("The experimental native catalog does not support byte literals")
     if table == "edges":
         _signed(key)
         return ((9, 1) if key == MIN_EDGE_ID else (9, 2) if key == 0 else
@@ -130,6 +136,8 @@ def encode_catalog_row(table, row):
     """Encode one structured provisional catalog row as (physical table, key, bytes)."""
     if not isinstance(table, str) or table not in TABLES or not isinstance(row, dict) or set(row) != set(TABLES[table]):
         raise ValueError("Invalid catalog row fields")
+    if table == "bytes_constants":
+        raise ValueError("The experimental native catalog does not support byte literals")
     values = tuple(row[name] for name in TABLES[table])
     if table == "metadata":
         singleton, *fields = values
@@ -158,6 +166,8 @@ def encode_catalog_row(table, row):
     _number(key, positive=True)
     if table == "raw_nodes":
         _, kind, intention, activated = values
+        if kind == NodeKind.BYTES_CONSTANT:
+            raise ValueError("The experimental native catalog does not support byte literals")
         sign, magnitude = _signed(kind)
         if type(activated) is not int or activated not in (0, 1):
             raise ValueError("Invalid node activation")

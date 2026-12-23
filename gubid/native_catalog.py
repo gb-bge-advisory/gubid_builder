@@ -976,6 +976,9 @@ def _catalog_key(table, key):
 def _stage_catalog_put(call, table, key, data, common, work, left, right, scratch, bitmap,
                        page, indexes, images, write_buffer):
     edge = _catalog_key(table, key)
+    if table == 2:
+        from .catalog_interchange import decode_catalog_record
+        decode_catalog_record(table, key, data)
     with ExitStack() as stack:
         source = _invoke(call, 6, 10, len(data))
         stack.callback(_invoke, call, 6, 17, source)

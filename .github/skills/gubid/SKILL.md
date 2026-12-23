@@ -31,7 +31,7 @@ not approved decisions.
 - A raw node has an ID, numeric node kind, intention text and activation flag.
   The original draft puts parent and order on nodes; the user approved typed
   reference edges and suggested replacing parents with edges ordered per
-  relationship. The version-6 prototype explores that representation.
+  relationship. The version-7 prototype explores that representation.
 - Children within a block execute in ascending order. How ordering ties,
   shared containment, scopes and inactive descendants behave is open.
 - Intention is a description attached to a node, distinct from deactivation.
@@ -47,6 +47,9 @@ not approved decisions.
   loop builders expose fresh break/continue ghost aliases. Built-in nodes must
   already exist, and semantic checking is needed for types and control scope.
 - Constants are to be stored in type-specific tables keyed by raw node ID.
+  Schema 7 stores byte literals as blobs; registry 8 compiles them and JSON
+  and graph batches use even-length hex. Native migration and staging reject
+  byte literals until the native catalog gains a bytes-constant tree.
 - Built-in types and functions have toolchain-known IDs and protected ranges.
   `gubid/data/node-kinds.json` assigns provisional node-kind and built-in IDs;
   long-term identity and registry evolution remain open.

@@ -8,7 +8,7 @@ from contextlib import closing
 
 from gubid.build import build_library
 from gubid.catalog_interchange import catalog_records_json
-from gubid.database import initialize
+from gubid.database import DEFAULT_LANGUAGE_VERSION, initialize
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
@@ -137,7 +137,7 @@ class SignedEdgesTests(unittest.TestCase):
         self.assertEqual(list(snapshot), sorted(snapshot, key=lambda record: record[:2]))
         records = {(table, key): record for table, key, record in snapshot}
         metadata = self.buffer(METADATA_SIZE)
-        self.assertEqual(self.call(36, 1, 1, 1, 1, 7, 1, 4, metadata), (0, 0))
+        self.assertEqual(self.call(36, 1, 1, 1, 1, DEFAULT_LANGUAGE_VERSION, 1, 4, metadata), (0, 0))
         self.assertEqual(records[1, 1], self.contents(metadata, METADATA_SIZE))
         for node_id, kind, intention, active in node_data:
             text = intention.encode("utf-8")
