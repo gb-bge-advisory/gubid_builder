@@ -284,6 +284,13 @@ def _limit(max_record_bytes):
         raise ValueError("Maximum record size must be a nonnegative integer")
 
 
+def _catalog_byte_limit(max_catalog_bytes):
+    if max_catalog_bytes is not None and (
+        type(max_catalog_bytes) is not int or max_catalog_bytes < 0
+    ):
+        raise ValueError("Maximum total record size must be a nonnegative integer")
+
+
 def _cache_arguments(database, capacity, identity):
     max_slots = (2**63 - 1 - 64) // 4104
     if (type(database) is not int or not 1 <= database < 2**63 or
@@ -1176,13 +1183,14 @@ def validate_native_catalog_semantics(call, cache, capacity, *, profile, node_co
 
 @contextmanager
 def _native_staging_connection(call, cache, capacity, *, max_record_bytes=None, max_catalog_records=None,
-                               table_count=9):
+                               max_catalog_bytes=None, table_count=9):
     import sqlite3
     from .catalog_interchange import _load_records
 
     options = _layout_options(table_count)
     _limit(max_record_bytes)
     _catalog_record_limit(max_catalog_records)
+    _catalog_byte_limit(max_catalog_bytes)
     count, _ = _scan_native_node_count(call, cache, capacity, set(), **options)
     if max_catalog_records is not None and count > max_catalog_records:
         raise ValueError("Native catalog record count exceeds limit")
@@ -1195,6 +1203,7 @@ def _native_staging_connection(call, cache, capacity, *, max_record_bytes=None, 
                 call, write_set, work.directory, work.roots, work.root, work.leaf,
                 work.overflow, work.ownership, work.bitmap, work.cycle_workspace,
                 max_record_bytes=max_record_bytes, max_records=max_catalog_records,
+                max_total_record_bytes=max_catalog_bytes,
                 read_buffer=getattr(call, "read_buffer", None), **options,
             )
             with closing(records):
@@ -1533,14 +1542,16 @@ def _tracked_native_graph_edits(connection, max_changes, *, table_count=9):
 
 
 def _prepare_native_graph_batch(runtime, document, cache, capacity, *, max_record_bytes=None,
-                                max_changes=None, max_touched_rows=None, max_catalog_records=None, table_count=9):
+                                max_changes=None, max_touched_rows=None, max_catalog_records=None,
+                                max_catalog_bytes=None, table_count=9):
     import sqlite3
     from .helper import _apply_batch_connection
     from .migration import _preflight
 
     options = _layout_options(table_count)
     with _native_staging_connection(runtime, cache, capacity, max_record_bytes=max_record_bytes,
-                                    max_catalog_records=max_catalog_records, **options) as connection:
+                                    max_catalog_records=max_catalog_records, max_catalog_bytes=max_catalog_bytes,
+                                    **options) as connection:
         original_nodes = connection.execute("SELECT COUNT(*) FROM raw_nodes").fetchone()[0]
         _track_native_graph_changes(connection, max_touched_rows=max_touched_rows)
         try:
@@ -1561,7 +1572,7 @@ def _prepare_native_graph_batch(runtime, document, cache, capacity, *, max_recor
 
 def preview_native_graph_batch(runtime, document, cache, capacity, *, max_record_bytes=None,
                                max_changes=None, max_operations=None, max_touched_rows=None,
-                               max_catalog_records=None, stage_native=False, table_count=9):
+                               max_catalog_records=None, max_catalog_bytes=None, stage_native=False, table_count=9):
     """Preview graph edits in SQLite; the caller must keep the recovered view exclusively locked.
 
     Optional native staging validates the resulting private write set but does
@@ -1572,6 +1583,7 @@ def preview_native_graph_batch(runtime, document, cache, capacity, *, max_record
     _validate_batch_document(document, max_operations=max_operations)
     _graph_touch_limit(max_touched_rows)
     _catalog_record_limit(max_catalog_records)
+    _catalog_byte_limit(max_catalog_bytes)
     options = _layout_options(table_count)
     _limit(max_record_bytes)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
@@ -1583,7 +1595,7 @@ def preview_native_graph_batch(runtime, document, cache, capacity, *, max_record
     graph, edits, node_count, original_nodes, profile = _prepare_native_graph_batch(
         runtime, document, cache, capacity, max_record_bytes=max_record_bytes,
         max_changes=max_changes, max_touched_rows=max_touched_rows,
-        max_catalog_records=max_catalog_records, **options)
+        max_catalog_records=max_catalog_records, max_catalog_bytes=max_catalog_bytes, **options)
     if max_record_bytes is not None and any(
         edit["op"] == "put" and len(edit["data"]) > max_record_bytes for edit in edits
     ):
@@ -1602,7 +1614,7 @@ def preview_native_graph_batch(runtime, document, cache, capacity, *, max_record
 def apply_native_graph_batch(runtime, document, cache, journal, transaction, capacity, *,
                              directory_path, database_name, temporary_name, journal_name,
                              max_record_bytes=None, max_changes=None, max_operations=None,
-                             max_touched_rows=None, max_catalog_records=None, table_count=9):
+                             max_touched_rows=None, max_catalog_records=None, max_catalog_bytes=None, table_count=9):
     """Apply a graph-helper batch through an in-memory staging copy and one native commit.
 
     The caller must continuously hold the recovered native catalog's exclusive
@@ -1614,6 +1626,7 @@ def apply_native_graph_batch(runtime, document, cache, journal, transaction, cap
     _validate_batch_document(document, max_operations=max_operations)
     _graph_touch_limit(max_touched_rows)
     _catalog_record_limit(max_catalog_records)
+    _catalog_byte_limit(max_catalog_bytes)
     options = _layout_options(table_count)
     _limit(max_record_bytes)
     if max_changes is not None and (type(max_changes) is not int or not 0 <= max_changes < 2**63):
@@ -1627,7 +1640,7 @@ def apply_native_graph_batch(runtime, document, cache, journal, transaction, cap
     graph_result, edits, node_count, _, profile = _prepare_native_graph_batch(
         runtime, document, cache, capacity, max_record_bytes=max_record_bytes,
         max_changes=max_changes, max_touched_rows=max_touched_rows,
-        max_catalog_records=max_catalog_records, **options,
+        max_catalog_records=max_catalog_records, max_catalog_bytes=max_catalog_bytes, **options,
     )
     summary = apply_native_catalog_edits(
         runtime, edits, cache, journal, transaction, capacity, node_count,
@@ -1727,7 +1740,7 @@ def apply_native_graph_batch_with_growth(runtime, document, *, directory_path, d
                                          recovery_journal_name, identity, attempts, capacity,
                                          cache_capacity=1, max_record_bytes=None, max_changes=None,
                                          max_operations=None, max_touched_rows=None, max_catalog_records=None,
-                                         table_count=9):
+                                         max_catalog_bytes=None, table_count=9):
     """Retry a graph batch after free-page exhaustion while retaining the exclusive lock.
 
     Growth is a separate committed transaction, not part of the graph edit.
@@ -1744,13 +1757,15 @@ def apply_native_graph_batch_with_growth(runtime, document, *, directory_path, d
     _validate_batch_document(document, max_operations=max_operations)
     _graph_touch_limit(max_touched_rows)
     _catalog_record_limit(max_catalog_records)
+    _catalog_byte_limit(max_catalog_bytes)
     if max_changes is not None and (type(max_changes) is not int or not 0 <= max_changes < 2**63):
         raise ValueError("Maximum changes must be a nonnegative signed 64-bit integer")
 
     def prepare(cache):
         graph_result, edits, final_nodes, original_nodes, profile = _prepare_native_graph_batch(
             runtime, document, cache, capacity, max_record_bytes=max_record_bytes, max_changes=max_changes,
-            max_touched_rows=max_touched_rows, max_catalog_records=max_catalog_records, **options,
+            max_touched_rows=max_touched_rows, max_catalog_records=max_catalog_records,
+            max_catalog_bytes=max_catalog_bytes, **options,
         )
         return {"graph": graph_result, "changes": len(edits)}, edits, final_nodes, original_nodes, profile
 
@@ -2381,10 +2396,7 @@ def iter_native_catalog(call, write_set, directory, roots, root, leaf, overflow,
     """
     _limit(max_record_bytes)
     _catalog_record_limit(max_records)
-    if max_total_record_bytes is not None and (
-        type(max_total_record_bytes) is not int or max_total_record_bytes < 0
-    ):
-        raise ValueError("Maximum total record size must be a nonnegative integer")
+    _catalog_byte_limit(max_total_record_bytes)
     if type(table_count) is not int or table_count not in (9, 10):
         raise ValueError("Native catalog requires nine or ten tables")
 

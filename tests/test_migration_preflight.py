@@ -144,6 +144,27 @@ class MigrationPreflightTests(unittest.TestCase):
                 preview_native_graph_batch(None, document, None, 4, max_catalog_records=1)
             workspace.assert_not_called()
 
+    def test_native_graph_byte_limit_rejects_invalid_values_before_recovery(self):
+        document = {"format": "gubid-graph-batch", "version": 1, "operations": []}
+        options = dict(directory_path=str(self.path.parent), database_name="db",
+                       temporary_name="temp", journal_name="journal")
+        growth_options = dict(directory_path=str(self.path.parent), database_name="db",
+                              recovery_journal_name="prior", identity=1, attempts=[], capacity=4)
+        with patch("gubid.native_catalog._prepare_native_graph_batch") as prepare, \
+             patch("gubid.native_catalog.RecoveredNativeCatalog") as recover:
+            for limit in (-1, True, "0"):
+                with self.subTest(limit=limit):
+                    with self.assertRaises(ValueError):
+                        preview_native_graph_batch(None, document, None, 4, max_catalog_bytes=limit)
+                    with self.assertRaises(ValueError):
+                        apply_native_graph_batch(None, document, None, None, 1, 4,
+                                                 max_catalog_bytes=limit, **options)
+                    with self.assertRaises(ValueError):
+                        apply_native_graph_batch_with_growth(None, document, max_catalog_bytes=limit,
+                                                             **growth_options)
+            prepare.assert_not_called()
+            recover.assert_not_called()
+
     def test_native_compilation_and_inspection_catalog_limit_rejects_before_staging(self):
         with patch("gubid.native_catalog._scan_native_node_count", return_value=(2, set())), \
              patch("gubid.native_catalog.NativeCatalogWorkspace") as workspace:

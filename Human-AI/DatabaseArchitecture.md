@@ -1142,6 +1142,11 @@ the Python graph APIs expose `max_catalog_records`. An initial node count can
 reject early, but the complete graph must otherwise be validated to obtain the
 record count. This limit does not bound record sizes, graph validation work,
 SQLite overhead, new rows produced by the batch, parsed input or total memory.
+`--max-catalog-bytes` (Python `max_catalog_bytes`) separately limits the sum
+of original physical record payload sizes copied into SQLite. A scan may already
+have copied packed data into its fixed buffer before rejecting a record; it
+checks the budget before a separate oversized-record read. This does not bound
+graph validation, SQLite overhead, new rows, parsed input or total memory.
 Recovery can occur before this limit is checked, and non-growth apply can
 already have created a private journal. This is a compatibility bridge, not a
 native graph editor or a performance-qualified compiler backend. Large edits

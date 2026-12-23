@@ -192,6 +192,7 @@ class NativeBuildTests(unittest.TestCase):
             options = [*plan_options, "--identity", "1", "--capacity", "8", "--cache-capacity", "2",
                        "--max-record-bytes", "9000", "--max-changes", "3", "--table-count", "10",
                        "--max-operations", "1", "--max-touched-rows", "7", "--max-catalog-records", "21",
+                       "--max-catalog-bytes", "12000",
                        "--build-root", directory, "--build-name", "native-test"]
             output, errors = io.StringIO(), io.StringIO()
             summary = {"graph": {}, "changes": 1, "growth_steps": 1, "growth_pages": 2,
@@ -207,7 +208,7 @@ class NativeBuildTests(unittest.TestCase):
                 1, document, directory_path=directory, database_name="catalog", recovery_journal_name="prior",
                 identity=1, attempts=plan["attempts"], capacity=8, cache_capacity=2,
                 max_record_bytes=9000, max_changes=3, max_operations=1, max_touched_rows=7,
-                max_catalog_records=21, table_count=10)
+                max_catalog_records=21, max_catalog_bytes=12000, table_count=10)
 
             edits = [{"op": "delete", "table": "raw_nodes", "key": 1}]
             batch.write_text(json.dumps({"format": "gubid-native-edits", "version": 1, "edits": edits}),
@@ -234,6 +235,7 @@ class NativeBuildTests(unittest.TestCase):
                 [*options, "--max-operations", "-1"],
                 [*options, "--max-touched-rows", "-1"],
                 [*options, "--max-catalog-records", "-1"],
+                [*options, "--max-catalog-bytes", "-1"],
             ):
                 output, errors = io.StringIO(), io.StringIO()
                 with redirect_stdout(output), redirect_stderr(errors), \
@@ -293,6 +295,7 @@ class NativeBuildTests(unittest.TestCase):
             options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
                        "--capacity", "4", "--max-record-bytes", "128", "--max-changes", "5",
                        "--max-operations", "1", "--max-touched-rows", "7", "--max-catalog-records", "21",
+                       "--max-catalog-bytes", "1000",
                        "--stage-native", "--build-root", directory,
                        "--build-name", "native-test"]
             summary = {"graph": {}, "changes": 1, "puts": 1, "deletes": 0,
@@ -310,7 +313,7 @@ class NativeBuildTests(unittest.TestCase):
                     self.assertEqual(main(["native-graph-preview", path, str(batch), *options]), 2 if failure else 0)
                 preview.assert_called_once_with(1, document, 2, 4, max_record_bytes=128,
                                                 max_changes=5, max_operations=1, max_touched_rows=7,
-                                                max_catalog_records=21,
+                                                max_catalog_records=21, max_catalog_bytes=1000,
                                                 stage_native=True, table_count=10)
                 self.assertEqual(recovered.call_args.kwargs["journal_name"], "journal")
                 if failure:
@@ -325,12 +328,32 @@ class NativeBuildTests(unittest.TestCase):
                                    (document, ["--max-operations", "-1"]),
                                    (document, ["--max-touched-rows", "-1"]),
                                    (document, ["--max-catalog-records", "-1"]),
+                                   (document, ["--max-catalog-bytes", "-1"]),
                                    ({**document, "operations": [{"op": "node"}]}, ["--max-operations", "0"])):
                 batch.write_text(json.dumps(content), encoding="utf-8")
                 with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
                      patch("gubid.__main__._build_native_runtime") as build:
                     self.assertEqual(main(["native-graph-preview", path, str(batch), *options, *flags]), 2)
                 build.assert_not_called()
+
+    def test_native_graph_apply_cli_forwards_catalog_byte_limit_without_growth(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path, batch = str(Path(directory) / "catalog"), Path(directory) / "batch.json"
+            document = {"format": "gubid-graph-batch", "version": 1, "operations": []}
+            batch.write_text(json.dumps(document), encoding="utf-8")
+            options = ["--identity", "1", "--temporary", "temporary", "--journal", "journal",
+                       "--transaction", "1", "--max-catalog-bytes", "123",
+                       "--build-root", directory, "--build-name", "native-test"]
+            with redirect_stdout(io.StringIO()), patch("gubid.__main__._build_native_runtime", return_value=1), \
+                 patch("gubid.native_catalog._require_posix_publication"), \
+                 patch("gubid.native_catalog.RecoveredNativeCatalog",
+                       return_value=nullcontext(SimpleNamespace(cache=2))), \
+                 patch("gubid.native_catalog.NativeCatalogJournal",
+                       return_value=nullcontext(SimpleNamespace(handle=3))), \
+                 patch("gubid.native_catalog.apply_native_graph_batch",
+                       return_value={"graph": {}, "changes": 0}) as apply:
+                self.assertEqual(main(["native-graph-apply", path, str(batch), *options]), 0)
+            self.assertEqual(apply.call_args.kwargs["max_catalog_bytes"], 123)
 
     def test_native_edges_cli_forwards_options_and_rejects_errors(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -49,6 +49,8 @@ not approved decisions.
   An optional original-catalog record limit rejects before copying records into
   SQLite, but does not bound validation work, record bytes, new rows or memory;
   recovery and private-journal creation may already have occurred.
+  Graph apply and preview also accept a cumulative original-record payload
+  budget; it does not bound validation, SQLite overhead, new rows or total memory.
   The same original-catalog record limit is available for native compilation,
   compiler-subset validation and function/intention inspection.
   `native-graph-preview` reports that staged result; `--stage-native` also
@@ -112,7 +114,7 @@ not approved decisions.
   Catalog scans use an 8192-byte buffer and perform separately checked reads
   for oversized values; they are not persistent cursors or performance-qualified.
   The low-level full-catalog iterator can cap cumulative physical payload
-  bytes, but not validation work or total memory; staging does not expose it yet.
+  bytes, but not validation work or total memory; graph staging exposes it.
   Native table scans and node searches also use packed batches, including
   signed edges via reverse negative-key scans; edge scans fall back to
   individual lookups when the record-size limit is below 56 bytes.

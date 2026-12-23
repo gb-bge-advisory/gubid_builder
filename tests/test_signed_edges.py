@@ -337,7 +337,7 @@ class SignedEdgesTests(unittest.TestCase):
                     export_native_catalog_sqlite(runtime, view.cache, 32, unchanged, table_count=table_count)
                     before_preview = (self.root / prefix).read_bytes()
                     preview = preview_native_graph_batch(runtime, graph, view.cache, 32,
-                                                         max_touched_rows=2, max_catalog_records=1,
+                                                         max_touched_rows=2, max_catalog_records=1, max_catalog_bytes=40,
                                                          table_count=table_count)
                     self.assertEqual((preview["original_nodes"], preview["final_nodes"]), (0, 1))
                     self.assertEqual((preview["changes"], preview["puts"], preview["deletes"]), (2, 2, 0))
@@ -356,6 +356,9 @@ class SignedEdgesTests(unittest.TestCase):
                                                    table_count=table_count)
                     with self.assertRaisesRegex(ValueError, "record count exceeds"):
                         preview_native_graph_batch(runtime, graph, view.cache, 32, max_catalog_records=0,
+                                                   table_count=table_count)
+                    with self.assertRaisesRegex(ValueError, "total record size exceeds"):
+                        preview_native_graph_batch(runtime, graph, view.cache, 32, max_catalog_bytes=39,
                                                    table_count=table_count)
                     with self.assertRaisesRegex(ValueError, "size limit"):
                         preview_native_graph_batch(runtime, graph, view.cache, 32, max_record_bytes=100,

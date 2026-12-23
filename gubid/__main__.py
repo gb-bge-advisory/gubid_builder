@@ -227,6 +227,7 @@ def main(argv=None):
                 command.add_argument("--max-operations", type=int, help="Maximum top-level graph operations")
                 command.add_argument("--max-touched-rows", type=int, help="Maximum distinct logical rows touched")
                 command.add_argument("--max-catalog-records", type=int, help="Maximum original catalog records")
+                command.add_argument("--max-catalog-bytes", type=int, help="Maximum original record payload bytes")
                 command.add_argument("--stage-native", action="store_true",
                                      help="Stage and validate native pages without publishing them")
             elif name == "native-edit-preview":
@@ -318,6 +319,7 @@ def main(argv=None):
                 command.add_argument("--max-operations", type=int, help="Maximum top-level graph operations")
                 command.add_argument("--max-touched-rows", type=int, help="Maximum distinct logical rows touched")
                 command.add_argument("--max-catalog-records", type=int, help="Maximum original catalog records")
+                command.add_argument("--max-catalog-bytes", type=int, help="Maximum original record payload bytes")
             command.add_argument("--growth-pages", type=int, action="append",
                                  help="Opt in to growth and retry; repeat for further growth steps")
             command.add_argument("--build-root", required=True, help="Trusted build output directory")
@@ -487,7 +489,8 @@ def main(argv=None):
             return 0
         if args.command in ("native-apply", "native-graph-apply"):
             from .native_catalog import (NativeCatalogJournal, RecoveredNativeCatalog, _cache_arguments,
-                                         _catalog_names, _catalog_record_limit, _graph_touch_limit, _limit, _require_posix_publication,
+                                         _catalog_byte_limit, _catalog_names, _catalog_record_limit, _graph_touch_limit, _limit,
+                                         _require_posix_publication,
                                          apply_native_graph_batch, apply_native_graph_batch_with_growth,
                                          apply_structured_native_catalog_edits,
                                          apply_structured_native_catalog_edits_with_growth, plan_native_graph_growth)
@@ -514,6 +517,7 @@ def main(argv=None):
                 _validate_batch_document(document, max_operations=args.max_operations)
                 _graph_touch_limit(args.max_touched_rows)
                 _catalog_record_limit(args.max_catalog_records)
+                _catalog_byte_limit(args.max_catalog_bytes)
                 if args.max_changes is not None and not 0 <= args.max_changes < 2**63:
                     raise ValueError("Maximum changes must be a nonnegative signed 64-bit integer")
             if args.growth_pages is not None:
@@ -537,7 +541,8 @@ def main(argv=None):
                 else:
                     summary = apply_native_graph_batch_with_growth(
                         runtime, document, max_changes=args.max_changes, max_operations=args.max_operations,
-                        max_touched_rows=args.max_touched_rows, max_catalog_records=args.max_catalog_records, **common)
+                        max_touched_rows=args.max_touched_rows, max_catalog_records=args.max_catalog_records,
+                        max_catalog_bytes=args.max_catalog_bytes, **common)
             else:
                 with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
                                         directory_path=directory, database_name=name,
@@ -558,7 +563,8 @@ def main(argv=None):
                                 journal_name=args.journal, max_record_bytes=args.max_record_bytes,
                                 max_changes=args.max_changes, max_operations=args.max_operations,
                                 max_touched_rows=args.max_touched_rows,
-                                max_catalog_records=args.max_catalog_records, table_count=args.table_count,
+                                max_catalog_records=args.max_catalog_records, max_catalog_bytes=args.max_catalog_bytes,
+                                table_count=args.table_count,
                             )
             result_format = ("gubid-native-graph-batch-result" if args.command == "native-graph-apply"
                              else "gubid-native-edit-result")
@@ -568,7 +574,8 @@ def main(argv=None):
         if args.command in ("native-graph-preview", "native-edit-preview"):
             from .helper import _validate_batch_document
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
-                                         _catalog_record_limit, _graph_touch_limit, _limit, _require_posix_publication, preview_native_graph_batch,
+                                         _catalog_byte_limit, _catalog_record_limit, _graph_touch_limit, _limit,
+                                         _require_posix_publication, preview_native_graph_batch,
                                          preview_structured_native_catalog_edits)
 
             path = os.path.abspath(args.path)
@@ -590,6 +597,7 @@ def main(argv=None):
                 _validate_batch_document(document, max_operations=args.max_operations)
                 _graph_touch_limit(args.max_touched_rows)
                 _catalog_record_limit(args.max_catalog_records)
+                _catalog_byte_limit(args.max_catalog_bytes)
             else:
                 edits = _native_edits(document, args.table_count, args.max_edits, args.max_record_bytes)
             _require_posix_publication()
@@ -602,6 +610,7 @@ def main(argv=None):
                         runtime, document, recovered.cache, args.capacity, max_record_bytes=args.max_record_bytes,
                         max_changes=args.max_changes, max_operations=args.max_operations,
                         max_touched_rows=args.max_touched_rows, max_catalog_records=args.max_catalog_records,
+                        max_catalog_bytes=args.max_catalog_bytes,
                         stage_native=args.stage_native,
                         table_count=args.table_count)
                 else:

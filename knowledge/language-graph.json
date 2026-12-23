@@ -79,7 +79,7 @@
     {"id": "pinned-catalog-snapshot", "label": "Pinned SQLite snapshot for repeated catalog scans and verification", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-catalog-scan", "label": "Validated native scans with cumulative byte limits, deduplicated batched lookups and edge queries", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-catalog-build", "label": "Bundled native catalog shared-library dependency build", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
-    {"id": "native-catalog-staging", "label": "Bounded native catalog staging and graph validation", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
+    {"id": "native-catalog-staging", "label": "Native graph staging with record count and original payload budgets", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-catalog-import", "label": "Pinned snapshot import into a caller-locked empty native catalog", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-catalog-verification", "label": "Recovered native catalog compared with its pinned SQLite snapshot", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-catalog-export", "label": "Validated native catalog export to a new SQLite file and CLI", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
