@@ -20,6 +20,16 @@ from .native_catalog import plan_native_migration
 from .stdlib import catalog, import_source
 
 
+def _build_native_runtime(args):
+    import ctypes
+    from .native_build import build_native_catalog_libraries
+    from .native_catalog import NativeCatalogRuntime
+
+    artifacts = build_native_catalog_libraries(args.build_root, args.build_name, cc=args.cc, ar=args.ar)
+    return NativeCatalogRuntime({library: ctypes.CDLL(str(path.resolve()))
+                                 for library, path in artifacts.items()})
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Experimental GUBID database helper")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -29,9 +39,10 @@ def main(argv=None):
                  "library-info", "library-build", "example-library", "example-consumer",
                  "example-io", "example-binary", "example-control", "intention-set", "intention-graph",
                  "library-intentions", "stdlib-source", "graph-apply", "function-inspect",
-                 "migration-preflight", "migration-plan", "native-migrate"):
+                 "migration-preflight", "migration-plan", "native-migrate", "native-export"):
         command = commands.add_parser(name)
         command.add_argument("path", help=("Path to the compiled library" if name == "library-intentions"
+                                           else "Path to the native catalog" if name == "native-export"
                                            else "Path to the SQLite code database"))
         if name == "validate":
             command.add_argument("--profile", choices=PROFILES, default="draft")
@@ -85,6 +96,18 @@ def main(argv=None):
                 command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
                                      help="C compiler executable")
                 command.add_argument("--ar", default="ar", help="Archiver executable")
+        elif name == "native-export":
+            command.add_argument("--output", required=True, help="New SQLite destination file")
+            command.add_argument("--journal", required=True, help="Exact native catalog journal filename")
+            command.add_argument("--identity", type=int, required=True, help="Native database identity")
+            command.add_argument("--capacity", type=int, default=16, help="Write-set page capacity")
+            command.add_argument("--cache-capacity", type=int, default=1, help="Page-cache slots")
+            command.add_argument("--max-record-bytes", type=int, help="Maximum record allocation")
+            command.add_argument("--build-root", required=True, help="Trusted build output directory")
+            command.add_argument("--build-name", required=True, help="Fresh native library build name")
+            command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
+                                 help="C compiler executable")
+            command.add_argument("--ar", default="ar", help="Archiver executable")
         elif name == "library-export":
             command.add_argument("node_id", type=int, help="Local function node ID")
             command.add_argument("external_id", type=int, help="Public function ID")
@@ -145,6 +168,30 @@ def main(argv=None):
             report = migration_preflight(args.path)
             print(json.dumps(report, indent=2, ensure_ascii=False))
             return 1 if report["issues"] else 0
+        if args.command == "native-export":
+            from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
+                                         _limit, _require_posix_publication,
+                                         export_native_catalog_sqlite)
+
+            path = os.path.abspath(args.path)
+            directory, name = os.path.split(path)
+            _catalog_names(directory, (name, args.journal))
+            _cache_arguments(1, args.cache_capacity, args.identity)
+            _limit(args.max_record_bytes)
+            if not 1 <= args.capacity < 2**63:
+                raise ValueError("Write-set capacity must be a positive int64")
+            _require_posix_publication()
+            if os.path.lexists(args.output):
+                raise FileExistsError(f"Destination already exists: {args.output}")
+            runtime = _build_native_runtime(args)
+            with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
+                                        directory_path=directory, database_name=name,
+                                        journal_name=args.journal) as recovered:
+                export_native_catalog_sqlite(runtime, recovered.cache, args.capacity, args.output,
+                                             max_record_bytes=args.max_record_bytes)
+            print(json.dumps({"format": "gubid-native-export-result", "version": 1,
+                              "source": path, "destination": args.output}, indent=2, ensure_ascii=False))
+            return 0
         if args.command in ("migration-plan", "native-migrate"):
             def migration_plan(snapshot):
                 return plan_native_migration(
@@ -158,14 +205,10 @@ def main(argv=None):
             if args.command == "migration-plan":
                 print(json.dumps(report, indent=2, ensure_ascii=False))
                 return 0
-            import ctypes
-            from .native_build import build_native_catalog_libraries
-            from .native_catalog import NativeCatalogRuntime, _require_posix_publication, migrate_snapshot_to_native
+            from .native_catalog import _require_posix_publication, migrate_snapshot_to_native
 
             _require_posix_publication()
-            artifacts = build_native_catalog_libraries(args.build_root, args.build_name, cc=args.cc, ar=args.ar)
-            runtime = NativeCatalogRuntime({library: ctypes.CDLL(str(path.resolve()))
-                                            for library, path in artifacts.items()})
+            runtime = _build_native_runtime(args)
             with CatalogSnapshot(args.path) as snapshot:
                 report = migration_plan(snapshot)
                 count = migrate_snapshot_to_native(runtime, snapshot, **report["options"])

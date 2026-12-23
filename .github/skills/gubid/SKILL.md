@@ -145,6 +145,8 @@ not approved decisions.
   `native-migrate` builds the bundled libraries and replans against a fresh
   pinned snapshot before POSIX migration. Run it in a fresh trusted process;
   failures can leave partial build and database files or a published destination.
+  `native-export` similarly builds the libraries and exports to a new SQLite
+  file; callers must supply the exact name of any pending recovery journal.
   `verify_native_catalog` checks a recovered locked view against the pinned
   snapshot without asserting durability or complete language semantics.
   `export_native_catalog_sqlite` scans a stable recovered locked view to a

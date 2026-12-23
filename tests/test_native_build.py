@@ -58,6 +58,25 @@ class NativeBuildTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("already exists", result.stderr)
             self.assertEqual(destination.read_bytes(), before)
+            restored = root / "restored.sqlite"
+            export_command = [
+                sys.executable, "-m", "gubid", "native-export", str(destination),
+                "--output", str(restored), "--identity", "1234", "--journal", "catalog.gubid.journal",
+                "--build-root", str(root / "build"), "--build-name", "native-export",
+                "--cc", CC, "--ar", AR,
+            ]
+            result = subprocess.run(export_command, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout), {
+                "format": "gubid-native-export-result", "version": 1,
+                "source": str(destination), "destination": str(restored),
+            })
+            self.assertEqual(export_json(restored), original)
+            before = restored.read_bytes()
+            result = subprocess.run(export_command, text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Destination already exists", result.stderr)
+            self.assertEqual(restored.read_bytes(), before)
 
     def test_dependency_order_contains_every_entry_point(self):
         order = _source_order()
@@ -77,6 +96,18 @@ class NativeBuildTests(unittest.TestCase):
                 text=True, capture_output=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Growth steps", result.stderr)
+            self.assertFalse((root / "build").exists())
+
+    def test_export_rejects_unsafe_journal_before_building(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = subprocess.run(
+                [sys.executable, "-m", "gubid", "native-export", str(root / "catalog"),
+                 "--output", str(root / "result.sqlite"), "--journal", "../other",
+                 "--identity", "1", "--build-root", str(root / "build"), "--build-name", "native-test"],
+                text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("simple names", result.stderr)
             self.assertFalse((root / "build").exists())
 
     def test_cli_rejects_unsupported_publication_before_building(self):

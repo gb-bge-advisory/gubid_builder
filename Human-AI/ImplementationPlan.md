@@ -271,7 +271,9 @@
   `build_native_catalog_libraries` builds the matching bundled shared-library
   dependency closure under a fresh name; callers still own safe loading and
   process isolation. The experimental `native-migrate` CLI builds that closure
-  and runs the pinned, planned POSIX migration in a fresh process.
+  and runs the pinned, planned POSIX migration in a fresh process;
+  `native-export` recovers the specified native journal, if present, and writes a new
+  SQLite file without replacement.
   Production-ready creation, publication, transactional import and recovery
   remain open.
 - The helper can inspect node intention graphs and resolve explicitly supplied

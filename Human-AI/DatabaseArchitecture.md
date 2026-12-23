@@ -801,6 +801,20 @@ Failure may leave partial build files, journals, private files or even a
 published destination; inspect and recover before retrying. Native Windows
 publication remains unsupported.
 
+`python -m gubid native-export NATIVE --output NEW_SQLITE --identity ID
+--journal JOURNAL_NAME --build-root BUILD_DIR --build-name FRESH_NAME` builds
+the bundled libraries, opens and recovers the native catalog under an
+exclusive lock, and exports a validated SQLite file without replacement.
+The journal name must match any pending transaction against that catalog;
+an incorrect name can bypass needed recovery. After migration, use a separate
+consistent journal name for future transactions against the published name.
+Use trusted directories and a
+fresh process. The output directory must support hard-link publication.
+Existing output files are never replaced. Failures may leave partial build
+outputs or a published SQLite file, and neither command proves crash durability.
+This command currently requires POSIX publication support and rebuilds the
+libraries for each fresh build name.
+
 `verify_native_catalog(call, snapshot, cache, capacity)` allocates its own
 workspace and read-only write-set view, validates and scans a caller-locked,
 recovered native catalog, and compares it with the supplied pinned snapshot.
