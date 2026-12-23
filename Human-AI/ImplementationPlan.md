@@ -292,7 +292,7 @@
   result without emitting C, with identical recovery and platform limits.
   `native-function-inspect` provides the existing static call-graph view
   through the same full-catalog in-memory staging bridge. Both function views
-  can limit distinct node lookups, but not edge counts or staging memory.
+  can limit distinct node lookups and edge IDs read, but not staging memory.
   An optional compiler-subset check loads the staged view into in-memory
   SQLite before commit; a read-only variant checks an existing locked view.
   Neither is native semantic validation.

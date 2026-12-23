@@ -932,8 +932,8 @@ compiler bridge, and `--max-record-bytes` limits individual records only.
 same static call graph, bindings, intentions and recursion groups as SQLite
 `function-inspect`. They validate and copy the complete locked catalog into
 in-memory SQLite; neither the catalog nor result size is bounded. Optional
-`--max-nodes` limits distinct node lookups during inspection, but not the
-staging copy, edge counts or output bytes. The helper
+`--max-nodes` and `--max-edges` limit distinct node lookups and edge IDs read
+during inspection, but not the staging copy or output bytes. The helper
 does not prove execution, resolve external implementations or perform complete
 semantic validation. `--max-record-bytes` limits individual records only, and
 byte literals require `--table-count 10`. Exact-journal recovery, continuous

@@ -344,6 +344,14 @@ class MigrationPreflightTests(unittest.TestCase):
                         inspect_native_function(None, 1, 4, entry, max_nodes=1)
                     self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
                     calls.clear()
+                    self.assertEqual(inspect_native_function(None, 1, 4, entry, max_edges=2**63 - 1),
+                                     inspect_function(path, entry))
+                    self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
+                    calls.clear()
+                    with self.assertRaisesRegex(ValueError, "edge count exceeds limit"):
+                        inspect_native_function(None, 1, 4, entry, max_edges=0)
+                    self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
+                    calls.clear()
                     with self.assertRaisesRegex(ValueError, "missing node"):
                         inspect_native_function(None, 1, 4, 2**62)
                     self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
@@ -384,6 +392,8 @@ class MigrationPreflightTests(unittest.TestCase):
                     for invalid in (-1, True, 2**63):
                         with self.assertRaises(ValueError):
                             inspect_native_function(None, 1, 4, entry, max_nodes=invalid)
+                        with self.assertRaises(ValueError):
+                            inspect_native_function(None, 1, 4, entry, max_edges=invalid)
                     self.assertEqual(calls, [])
 
         with closing(sqlite3.connect(executable)) as connection, connection:

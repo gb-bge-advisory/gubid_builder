@@ -276,19 +276,56 @@ class HelperTests(unittest.TestCase):
             inspect_function(self.path, BUILTINS["int64_type"])
         with sqlite3.connect(self.path) as connection:
             total_nodes = connection.execute("SELECT COUNT(*) FROM raw_nodes").fetchone()[0]
+            total_edges = connection.execute("SELECT COUNT(*) FROM edges").fetchone()[0]
         self.assertEqual(inspect_function(self.path, self.base, max_nodes=total_nodes), result)
+        self.assertEqual(inspect_function(self.path, self.base, max_edges=total_edges), result)
         for limit in (0, 1):
             with self.subTest(limit=limit), self.assertRaisesRegex(ValueError, "node count exceeds limit"):
                 inspect_function(self.path, self.base, max_nodes=limit)
         for limit in (-1, True, 2**63):
             with self.subTest(limit=limit), self.assertRaises(ValueError):
                 inspect_function(self.path, self.base, max_nodes=limit)
+            with self.subTest(edge_limit=limit), self.assertRaises(ValueError):
+                inspect_function(self.path, self.base, max_edges=limit)
+        for limit in range(total_edges + 1):
+            try:
+                bounded = inspect_function(self.path, self.base, max_edges=limit)
+            except ValueError as error:
+                self.assertIn("edge count exceeds limit", str(error))
+            else:
+                self.assertEqual(bounded, result)
+                self.assertGreater(limit, 0)
+                with self.assertRaisesRegex(ValueError, "edge count exceeds limit"):
+                    inspect_function(self.path, self.base, max_edges=limit - 1)
+                break
+        else:
+            self.fail("inspection counted repeated reads as distinct edges")
         output = subprocess.run(
             [sys.executable, "-m", "gubid", "function-inspect", str(self.path), str(self.base),
              "--max-nodes", "1"], text=True, capture_output=True)
         self.assertEqual(output.returncode, 2)
         self.assertEqual(output.stdout, "")
         self.assertIn("node count exceeds limit", output.stderr)
+        output = subprocess.run(
+            [sys.executable, "-m", "gubid", "function-inspect", str(self.path), str(self.base),
+             "--max-edges", "0"], text=True, capture_output=True)
+        self.assertEqual(output.returncode, 2)
+        self.assertEqual(output.stdout, "")
+        self.assertIn("edge count exceeds limit", output.stderr)
+
+    def test_function_edge_limit_handles_signed_edge_ids(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            edges = connection.execute(
+                "SELECT id FROM edges WHERE source_id = ? ORDER BY position, id LIMIT 2", (self.base,)
+            ).fetchall()
+            self.assertEqual(len(edges), 2)
+            for old, new in zip(edges, (-(2**63), 0)):
+                connection.execute("UPDATE edges SET id = ? WHERE id = ?", (new, old[0]))
+            total_edges = connection.execute("SELECT COUNT(*) FROM edges").fetchone()[0]
+        self.assertEqual(inspect_function(self.path, self.base, max_edges=total_edges),
+                         inspect_function(self.path, self.base))
+        with self.assertRaisesRegex(ValueError, "edge count exceeds limit"):
+            inspect_function(self.path, self.base, max_edges=0)
 
     def test_node_inspection_reports_bounded_immediate_references_and_bytes(self):
         created = apply_batch(self.path, self.batch([

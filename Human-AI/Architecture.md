@@ -161,8 +161,9 @@ emitting C, subject to the same recovery, platform and memory limits.
 `native-function-inspect` provides the SQLite function-inspection view from
 the same full-catalog staging bridge; it does not switch the compiler backend.
 Both function-inspection commands accept `--max-nodes` to fail when the number
-of distinct nodes looked up exceeds the limit. The limit does not bound edge
-counts, output bytes or the native staging copy.
+of distinct nodes looked up exceeds the limit, and `--max-edges` limits
+distinct edge IDs read, even when an edge is revisited. Neither limit bounds
+output bytes or the native staging copy.
 
 `python -m gubid function-inspect DB FUNCTION_ID` returns JSON with the
 function's ID-based signature, contained calls, intentions, activation and

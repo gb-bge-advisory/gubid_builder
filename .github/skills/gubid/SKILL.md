@@ -45,8 +45,8 @@ not approved decisions.
   semantic or durability validation.
   `native-function-inspect` uses full-catalog staging to provide the SQLite
   static function and call-graph view. Both function-inspection commands can
-  limit distinct node lookups with `--max-nodes`; this does not bound edge
-  counts, output bytes or the native staging copy.
+  limit distinct node lookups with `--max-nodes` and edge IDs read with
+  `--max-edges`; neither bounds output bytes or the native staging copy.
 - Specialized types or alternative representations may coexist when they
   provide a real long-term benefit, such as a demonstrated performance/memory
   tradeoff. Avoid unnecessary alternatives that evade design decisions.

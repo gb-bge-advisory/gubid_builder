@@ -31,7 +31,7 @@ class NativeBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "catalog")
             options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
-                       "--capacity", "4", "--max-record-bytes", "128", "--max-nodes", "10",
+                       "--capacity", "4", "--max-record-bytes", "128", "--max-nodes", "10", "--max-edges", "20",
                        "--build-root", directory, "--build-name", "native-test"]
             result = {"format": "gubid-function-inspection", "version": 1, "root_node_id": 42}
             for invalid in (False, True):
@@ -45,7 +45,8 @@ class NativeBuildTests(unittest.TestCase):
                            side_effect=ValueError("Invalid catalog") if invalid else None) as inspect:
                     self.assertEqual(main(["native-function-inspect", path, "42"] + options),
                                      2 if invalid else 0)
-                inspect.assert_called_once_with(1, 2, 4, 42, max_nodes=10, max_record_bytes=128, table_count=10)
+                inspect.assert_called_once_with(1, 2, 4, 42, max_nodes=10, max_edges=20,
+                                                max_record_bytes=128, table_count=10)
                 self.assertEqual(recovered.call_args.kwargs["journal_name"], "journal")
                 if invalid:
                     self.assertEqual(output.getvalue(), "")
@@ -55,6 +56,11 @@ class NativeBuildTests(unittest.TestCase):
             invalid = subprocess.run(
                 [sys.executable, "-m", "gubid", "native-function-inspect", path, "0"] + options,
                 text=True, capture_output=True)
+            self.assertEqual(invalid.returncode, 2, invalid.stderr)
+            self.assertFalse((Path(directory) / "native-test").exists())
+            invalid = subprocess.run(
+                [sys.executable, "-m", "gubid", "native-function-inspect", path, "42"] +
+                options + ["--max-edges", "-1"], text=True, capture_output=True)
             self.assertEqual(invalid.returncode, 2, invalid.stderr)
             self.assertFalse((Path(directory) / "native-test").exists())
             invalid = subprocess.run(
@@ -218,7 +224,7 @@ class NativeBuildTests(unittest.TestCase):
             inspected = subprocess.run(
                 [sys.executable, "-m", "gubid", "native-function-inspect", str(root / "program"), str(entry),
                  "--identity", "1234", "--journal", ".program.import-1.journal", "--capacity", "32",
-                 "--max-nodes", "1000",
+                 "--max-nodes", "1000", "--max-edges", "2000",
                  "--build-root", str(root / "build"), "--build-name", "native-function-inspect",
                  "--cc", CC, "--ar", AR], text=True, capture_output=True)
             self.assertEqual(inspected.returncode, 0, inspected.stderr)

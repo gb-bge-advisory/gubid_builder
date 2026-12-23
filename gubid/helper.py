@@ -828,33 +828,36 @@ def search_nodes(path, *, lower=None, upper=None, kind=None, activated=None, int
                                 max_results=max_results)
 
 
-def inspect_function(path, node_id, *, max_nodes=None):
+def inspect_function(path, node_id, *, max_nodes=None, max_edges=None):
     """Describe reachable functions, calls and ordered argument bindings from one snapshot.
 
     Binding IDs are arrays so incomplete or ambiguous draft graphs remain inspectable.
     """
-    return _inspect_function_snapshot(node_id, max_nodes, lambda: sqlite3.connect(_uri(path, "ro"), uri=True), True)
+    return _inspect_function_snapshot(node_id, max_nodes, max_edges,
+                                      lambda: sqlite3.connect(_uri(path, "ro"), uri=True), True)
 
 
-def _inspect_function_connection(connection, node_id, *, max_nodes=None):
+def _inspect_function_connection(connection, node_id, *, max_nodes=None, max_edges=None):
     """Inspect a function using an existing stable caller-owned connection."""
-    return _inspect_function_snapshot(node_id, max_nodes, lambda: connection, False)
+    return _inspect_function_snapshot(node_id, max_nodes, max_edges, lambda: connection, False)
 
 
-def _validate_function_inspection(node_id, max_nodes):
+def _validate_function_inspection(node_id, max_nodes, max_edges):
     _integer(node_id, "Function node ID", 1)
-    if max_nodes is not None:
-        _integer(max_nodes, "Maximum nodes")
+    for label, value in (("Maximum nodes", max_nodes), ("Maximum edges", max_edges)):
+        if value is not None:
+            _integer(value, label)
 
 
-def _inspect_function_snapshot(node_id, max_nodes, connect, owned):
-    _validate_function_inspection(node_id, max_nodes)
+def _inspect_function_snapshot(node_id, max_nodes, max_edges, connect, owned):
+    _validate_function_inspection(node_id, max_nodes, max_edges)
     connection = connect()
     with closing(connection) if owned else nullcontext(connection):
         if owned:
             connection.execute("BEGIN")
         _check_version(connection)
         nodes, outgoing = {}, {}
+        seen_edges = set() if max_edges is not None else None
 
         def node(identifier):
             if identifier not in nodes:
@@ -868,21 +871,33 @@ def _inspect_function_snapshot(node_id, max_nodes, connect, owned):
                 nodes[identifier] = {"kind": row[0], "intention": row[1], "activated": row[2]}
             return nodes[identifier]
 
+        def record_edge(identifier):
+            if seen_edges is not None and identifier not in seen_edges:
+                if len(seen_edges) >= max_edges:
+                    raise ValueError("Function inspection edge count exceeds limit")
+                seen_edges.add(identifier)
+
         def children(identifier):
             if identifier not in outgoing:
-                outgoing[identifier] = [
-                    (target, kind) for target, kind in connection.execute(
-                        "SELECT target_id, kind FROM edges WHERE source_id = ? ORDER BY position, id",
-                        (identifier,))
-                ]
+                rows = []
+                with closing(connection.execute(
+                    "SELECT id, target_id, kind FROM edges WHERE source_id = ? ORDER BY position, id",
+                    (identifier,))) as cursor:
+                    for edge, target, kind in cursor:
+                        record_edge(edge)
+                        rows.append((target, kind))
+                outgoing[identifier] = rows
             return outgoing[identifier]
 
         def contained_edges(identifier):
-            return connection.execute(
+            with closing(connection.execute(
                 "SELECT id, target_id, position FROM edges "
                 "WHERE source_id = ? AND kind = ? ORDER BY position, id",
                 (identifier, CONTAINMENT),
-            )
+            )) as cursor:
+                for edge, target, position in cursor:
+                    record_edge(edge)
+                    yield edge, target, position
 
         if node(node_id)["kind"] != K.FUNCTION_DEFINITION:
             raise ValueError(f"Node {node_id} is not a function definition")
