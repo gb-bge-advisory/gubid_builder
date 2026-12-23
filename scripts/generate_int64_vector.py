@@ -369,6 +369,24 @@ def build():
                    lambda block, args: sorted_bound(block, args, False))
     graph.function(22, 2, "Find the first sorted position greater than a value.",
                    lambda block, args: sorted_bound(block, args, True))
+
+    def is_sorted(block, args):
+        length = graph.declare(block, 0, graph.buffer_call(2, value(args, 0)), "Capture the vector length.")
+        cursor = graph.declare(block, 1, graph.constant(1), "Compare each element with its predecessor.")
+        result = graph.declare(block, 2, graph.constant(1), "Assume nondecreasing order until disproved.")
+        body = graph.node(K.BLOCK, "Check the next adjacent pair.")
+        previous = graph.buffer_call(3, value(args, 0),
+                                     graph.add(graph.local_value(cursor), graph.constant(-1)))
+        current = graph.buffer_call(3, value(args, 0), graph.local_value(cursor))
+        invalid, valid = graph.node(K.BLOCK), graph.node(K.BLOCK)
+        graph.edge(invalid, graph.assign(result, graph.constant(0)), 1, 0)
+        graph.edge(invalid, graph.assign(cursor, graph.local_value(length)), 1, 1)
+        graph.edge(valid, graph.assign(cursor, graph.add(graph.local_value(cursor), graph.constant(1))), 1, 0)
+        graph.edge(body, graph.branch(graph.less(current, previous), invalid, valid), 1, 0)
+        graph.edge(block, graph.loop(graph.less(graph.local_value(cursor), graph.local_value(length)), body), 1, 3)
+        return graph.local_value(result), 4
+
+    graph.function(23, 1, "Check whether vector elements are in nondecreasing signed order.", is_sorted)
     return graph.document()
 
 

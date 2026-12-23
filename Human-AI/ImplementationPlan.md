@@ -55,8 +55,8 @@
   handle-checked same-directory publication with file and directory sync;
   trusted-directory and uncertain-outcome limitations still apply.
 - Experimental source library 7 implements int64 vectors in GUBID using
-  library 5, including binary-search bounds for sorted vectors. It is built
-  explicitly rather than automatically catalog-resolved.
+  library 5, including binary-search bounds and an optional sortedness check.
+  It is built explicitly rather than automatically catalog-resolved.
 - Experimental source library 9 implements checked fixed-page I/O and a
   provisional checksummed header in GUBID; it is not a transactional pager.
 - Experimental source library 10 prepares ordered multi-page temporary journals,

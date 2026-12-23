@@ -132,7 +132,7 @@
     {"id": "windows-journal-absence", "label": "Windows checked journal-absence detection", "status": "prototype", "source": "Human-AI/FileIO.md#reusable-byte-buffers"},
     {"id": "scoped-cleanup", "label": "Scoped cleanup on completion, errors and control transfer", "status": "prototype", "source": "Human-AI/IntegerSubset.md#scoped-cleanup-version-6"},
     {"id": "library-dependencies", "label": "Transitive library dependencies and built-in error propagation", "status": "prototype", "source": "Human-AI/Libraries.md"},
-    {"id": "int64-vector", "label": "GUBID-authored experimental int64 vectors with sorted binary-search bounds", "status": "prototype", "source": "Human-AI/MemoryArchitecture.md#experimental-gubid-int64-vectors"},
+    {"id": "int64-vector", "label": "GUBID-authored experimental int64 vectors with sorted bounds and sortedness checks", "status": "prototype", "source": "Human-AI/MemoryArchitecture.md#experimental-gubid-int64-vectors"},
     {"id": "page-io", "label": "GUBID-authored experimental fixed-page I/O", "status": "prototype", "source": "Human-AI/FileIO.md#experimental-gubid-page-io"},
     {"id": "page-header", "label": "Experimental checksummed page header", "status": "prototype", "source": "Human-AI/FileIO.md#experimental-gubid-page-io"},
     {"id": "page-cache", "label": "GUBID-authored bounded read-only page cache", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-read-only-page-cache"},
