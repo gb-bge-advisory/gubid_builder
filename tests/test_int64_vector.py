@@ -79,7 +79,7 @@ class VectorTests(unittest.TestCase):
     def test_source_is_reproducible_and_publishes_intentions(self):
         self.assertEqual(json.loads(SOURCE.read_text()), generate())
         document = json.loads(self.manifests["shared"].read_text())
-        self.assertEqual(document["exports"], list(range(1, 27)))
+        self.assertEqual(document["exports"], list(range(1, 29)))
         self.assertEqual(document["requirements"][0]["library_id"], 5)
         intentions = read_library(self.shared_artifact)
         self.assertEqual(intentions["library_id"], 7)
@@ -247,6 +247,45 @@ class VectorTests(unittest.TestCase):
             self.assertEqual(self.call(23, handle), (0, 1))
         self.assertEqual(self.call(10, handle), (0, 0))
         self.assertEqual(self.call(26, handle)[0], 16)
+
+    def test_remove_and_reverse_ranges_match_list_model(self):
+        rng = random.Random(4228)
+        _, handle = self.call(1, 0)
+        for operation in (27, 28):
+            self.assertEqual(self.call(operation, handle, 0, 0), (0, 0))
+            self.assertEqual(self.call(7, handle, 3), (0, 0))
+            for index in range(3):
+                self.assertEqual(self.call(4, handle, index, index + 1), (0, 0))
+            self.assertEqual(self.call(operation, handle, 3, 0), (0, 0))
+            self.assertEqual(self.call(operation, handle, 0, 3), (0, 0))
+            expected = [] if operation == 27 else [3, 2, 1]
+            self.assertEqual(self.call(2, handle), (0, len(expected)))
+            self.assertEqual([self.call(3, handle, index)[1] for index in range(len(expected))], expected)
+            self.assertEqual(self.call(7, handle, 0), (0, 0))
+        cases = [[], [-(2**63)], [2**63 - 1, -(2**63), 0]]
+        cases.extend([rng.randrange(-5, 6) for _ in range(rng.randrange(30))] for _ in range(100))
+        for original in cases:
+            for operation in (27, 28):
+                model = list(original)
+                self.assertEqual(self.call(7, handle, len(model)), (0, 0))
+                for index, value in enumerate(model):
+                    self.assertEqual(self.call(4, handle, index, value), (0, 0))
+                start = rng.randrange(len(model) + 1)
+                count = rng.randrange(len(model) - start + 1)
+                self.assertEqual(self.call(operation, handle, start, count), (0, 0))
+                if operation == 27:
+                    del model[start:start + count]
+                else:
+                    model[start:start + count] = reversed(model[start:start + count])
+                self.assertEqual(self.call(2, handle), (0, len(model)))
+                self.assertEqual([self.call(3, handle, index)[1] for index in range(len(model))], model)
+                for bad_start, bad_count in ((-1, 0), (0, -1), (len(model) + 1, 0),
+                                             (len(model), 1), (2**63 - 1, 1)):
+                    self.assertEqual(self.call(operation, handle, bad_start, bad_count)[0], 16)
+                    self.assertEqual([self.call(3, handle, index)[1] for index in range(len(model))], model)
+        self.assertEqual(self.call(10, handle), (0, 0))
+        self.assertEqual(self.call(27, handle, 0, 0)[0], 16)
+        self.assertEqual(self.call(28, handle, 0, 0)[0], 16)
 
     def test_gubid_consumer_links_transitive_dependency(self):
         database = self.root / "consumer.sqlite"

@@ -473,6 +473,45 @@ def build():
         return graph.constant(0), 5
 
     graph.function(26, 1, "Sort a vector in nondecreasing signed order in place.", sort)
+
+    def remove_range(block, args):
+        length = graph.declare(block, 0, graph.buffer_call(2, value(args, 0)), "Capture the original length.")
+        graph.edge(block, graph.buffer_call(6, value(args, 0), value(args, 1),
+                                           value(args, 0), value(args, 1), value(args, 2)), 1, 1)
+        end = graph.declare(block, 2, graph.add(value(args, 1), value(args, 2)),
+                            "Find the end of the validated removal range.")
+        nonempty = graph.node(K.BLOCK, "Shift the retained suffix and shorten the vector.")
+        tail = graph.binary("subtract", graph.local_value(length), graph.local_value(end))
+        graph.edge(nonempty, graph.buffer_call(6, value(args, 0), graph.local_value(end),
+                                              value(args, 0), value(args, 1), tail), 1, 0)
+        new_length = graph.binary("subtract", graph.local_value(length), value(args, 2))
+        graph.edge(nonempty, graph.buffer_call(8, value(args, 0), new_length), 1, 1)
+        graph.edge(block, graph.branch(graph.less(graph.constant(0), value(args, 2)), nonempty), 1, 3)
+        return graph.constant(0), 4
+
+    def reverse_range(block, args):
+        graph.edge(block, graph.buffer_call(6, value(args, 0), value(args, 1),
+                                           value(args, 0), value(args, 1), value(args, 2)), 1, 0)
+        left = graph.declare(block, 1, value(args, 1), "Walk forward from the start of the validated range.")
+        end = graph.add(value(args, 1), value(args, 2))
+        right = graph.declare(block, 2, graph.add(end, graph.constant(-1)),
+                              "Walk backward from the final element of the range.")
+        body = graph.node(K.BLOCK, "Swap the ends of the remaining range.")
+        first = graph.declare(body, 0, graph.buffer_call(3, value(args, 0), graph.local_value(left)),
+                              "Retain the first element.")
+        last = graph.declare(body, 1, graph.buffer_call(3, value(args, 0), graph.local_value(right)),
+                             "Retain the final element.")
+        graph.edge(body, graph.buffer_call(4, value(args, 0), graph.local_value(left),
+                                           graph.local_value(last)), 1, 2)
+        graph.edge(body, graph.buffer_call(4, value(args, 0), graph.local_value(right),
+                                           graph.local_value(first)), 1, 3)
+        graph.edge(body, graph.assign(left, graph.add(graph.local_value(left), graph.constant(1))), 1, 4)
+        graph.edge(body, graph.assign(right, graph.add(graph.local_value(right), graph.constant(-1))), 1, 5)
+        graph.edge(block, graph.loop(graph.less(graph.local_value(left), graph.local_value(right)), body), 1, 3)
+        return graph.constant(0), 4
+
+    graph.function(27, 3, "Remove a checked range of vector elements, preserving the remaining order.", remove_range)
+    graph.function(28, 3, "Reverse a checked range of vector elements in place.", reverse_range)
     return graph.document()
 
 

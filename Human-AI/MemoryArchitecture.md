@@ -87,6 +87,8 @@ numeric-buffer dependency are both deployed beside the built executable.
 | 24 | sorted_count | handle, value | matching element count using binary search |
 | 25 | sorted_index_of | handle, value | first matching index using binary search, or -1 |
 | 26 | sort | handle | 0; sorts in nondecreasing signed order in place |
+| 27 | remove_range | handle, start, count | 0; removes the checked range |
+| 28 | reverse_range | handle, start, count | 0; reverses the checked range |
 
 Empty pop, minimum and maximum, and invalid indexes raise bounds exception 16;
 sum raises overflow 7 if any intermediate addition overflows, even if a
@@ -105,7 +107,12 @@ library 5: use only valid handles, do not mix ownership abstractions, and
 free once when finished. No operation is thread-safe. Each push and insert
 resizes the backing buffer. Removal shifts elements before shrinking; if its
 final shrink fails, the vector retains its old length but may have modified
-contents. Capacity management and higher-level collections remain future work.
+contents. Range removal preserves the retained order, but has the same
+partial-modification risk if shrinking fails. Range reversal can be partially
+applied if an error occurs while swapping. Both range operations validate the
+entire half-open range before changing elements; a zero count is valid at any
+position through the length and leaves the vector unchanged. Capacity
+management and higher-level collections remain future work.
 The snapshot can be regenerated with
 `PYTHONPATH=. python3 scripts/generate_int64_vector.py`; published function
 intentions and dependent GUBID rows are included in the library.

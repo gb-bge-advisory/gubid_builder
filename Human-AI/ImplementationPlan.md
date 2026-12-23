@@ -404,8 +404,9 @@
    unresolved.
 2. **Complete immediate language and library foundations.** Broaden checked
    arithmetic, error propagation across user libraries, and resource handling;
-   finish and integrate the GUBID vector library, then build useful text and
-   serialization facilities. Consider specialized types or representations
+   continue integrating the GUBID vector library, including checked range
+   removal and reversal, and build useful text and serialization facilities.
+   Consider specialized types or representations
    when their measured benefits justify their complexity, rather than
    multiplying options without a reason.
 3. **Validate real platforms.** Run the prepared opt-in Windows test script
