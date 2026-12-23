@@ -1515,6 +1515,13 @@ the locked snapshot; another writer can change the tail after the lock is
 released, so `native-resize` always revalidates it. The inspection scans and
 validates the graph and is not performance-qualified. Linux tests cover holes
 versus free tails and real nine- and ten-table catalogs.
+The optional `include_routing=True` / `native-capacity --routing` also reports
+each physical table's root page, current routing-entry count, maximum entries
+and remaining entry slots. These slots describe root headroom, not the number
+of records or inserts available: a record may fit an existing leaf, while a
+split or overflow allocation can fail for other reasons. This does not lift
+the single-level routing limit or predict journal, free-page or write-set
+capacity. The default omits routing details.
 
 `native-resize --trim-free-tail` derives the current free tail and shrinks it
 without releasing the database lock. Optional `--max-pages N` bounds removal

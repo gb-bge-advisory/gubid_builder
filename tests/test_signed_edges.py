@@ -589,6 +589,12 @@ class SignedEdgesTests(unittest.TestCase):
                     database_name=prefix, journal_name=f"{prefix}-import-journal",
                 ) as view:
                     before = (self.root / prefix).read_bytes()
+                    capacity = inspect_native_capacity(runtime, view.cache, 32, table_count=table_count,
+                                                       include_routing=True)
+                    self.assertEqual([item["table"] for item in capacity["routing"]],
+                                     list(range(1, table_count + 1)))
+                    self.assertTrue(all(item["entries"] == 1 and item["remaining_entries"] == item["capacity"] - 1
+                                        for item in capacity["routing"]))
                     with self.assertRaisesRegex(ValueError, "scanned edge count"):
                         native_outgoing_edges(runtime, view.cache, 32, 2, 0,
                                               kind=2, max_scanned_edges=1, table_count=table_count)
@@ -1845,6 +1851,42 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertEqual(self.call(49, 1, write_set, directory, roots, *work_buffers, workspace), (0, 8))
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
             self.close_chain(database, cache)
+
+    def test_native_capacity_reports_split_routing_headroom(self):
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        for table_count in (9, 10):
+            with self.subTest(table_count=table_count):
+                directory, bitmap, root, leaf, right, scratch = (self.buffer() for _ in range(6))
+                pages_count = 2 * table_count + 4
+                self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+                self.assertEqual(self.call(25, 1, bitmap, 2, pages_count - 1), (0, 0))
+                metadata = self.buffer(METADATA_SIZE)
+                envelope = self.buffer(VALUE_HEADER + METADATA_SIZE)
+                self.assertEqual(self.call(36, 1, 0, 0, 0, 0, 0, 0, metadata), (0, 0))
+                self.assertEqual(self.call(23, 1, metadata, 0, METADATA_SIZE, envelope), (0, 0))
+                pages = [None] * pages_count
+                pages[1] = self.contents(bitmap)
+                for table in range(1, table_count + 1):
+                    root_id, leaf_id = 2 * table + 1, 2 * table + 2
+                    self.assertEqual(self.call(44, 3, directory, table, root_id), (0, 0))
+                    self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
+                    self.assertEqual(self.call(13, 10, leaf), (0, 0))
+                    if table == 1:
+                        self.assertEqual(self.call(13, 5, leaf, 1, envelope, 0,
+                                                   VALUE_HEADER + METADATA_SIZE, scratch), (0, 1))
+                    if table in (2, 3):
+                        extra = pages_count - 3 + table
+                        self.assertEqual(self.call(14, 6, root, 0, 1, extra), (0, 0))
+                        self.assertEqual(self.call(13, 10, right), (0, 0))
+                        pages[extra - 1] = self.contents(right)
+                    pages[root_id - 1], pages[leaf_id - 1] = self.contents(root), self.contents(leaf)
+                pages[0] = self.contents(directory)
+                database, cache = self.open_chain(f"routing-capacity-{table_count}", pages)
+                routing = inspect_native_capacity(runtime, cache, 4, table_count=table_count,
+                                                  include_routing=True)["routing"]
+                self.assertEqual([(item["table"], item["entries"]) for item in routing
+                                  if item["entries"] > 1], [(2, 2), (3, 2)])
+                self.close_chain(database, cache)
 
     def test_signed_graph_validation_lists_multiple_node_batches(self):
         for table_count in (9, 10):

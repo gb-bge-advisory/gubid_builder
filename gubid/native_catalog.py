@@ -1882,10 +1882,12 @@ def _validated_native_read(call, cache, capacity, node_count, *, table_count=9):
         yield common, buffers
 
 
-def inspect_native_capacity(call, cache, capacity, *, table_count=9):
+def inspect_native_capacity(call, cache, capacity, *, table_count=9, include_routing=False):
     """Inspect free pages of a stable, exclusively locked, validated native catalog."""
-    from .migration import BITMAP_CAPACITY
+    from .migration import BITMAP_CAPACITY, ROUTING_CAPACITY
 
+    if type(include_routing) is not bool:
+        raise ValueError("Include routing must be a boolean")
     options = _layout_options(table_count)
     node_count, _ = _scan_native_node_count(call, cache, capacity, set(), **options)
     with _validated_native_read(call, cache, capacity, node_count, **options) as (common, buffers):
@@ -1908,8 +1910,23 @@ def inspect_native_capacity(call, cache, capacity, *, table_count=9):
             if data[32 + bit // 8] & (1 << (bit % 8)):
                 break
             tail += 1
-        return {"total_pages": pages, "free_pages": free, "free_tail_pages": tail,
-                "bitmap_headroom_pages": BITMAP_CAPACITY - count, "node_count": node_count}
+        result = {"total_pages": pages, "free_pages": free, "free_tail_pages": tail,
+                  "bitmap_headroom_pages": BITMAP_CAPACITY - count, "node_count": node_count}
+        if include_routing:
+            routing = []
+            for table in range(1, table_count + 1):
+                root_id = _invoke(call, 44, 4, common[1], table)
+                if not 1 <= root_id < pages:
+                    raise ValueError("Invalid native catalog routing root")
+                if _invoke(call, 18, 4, common[0], root_id, buffers[0]) != 0:
+                    raise ValueError("Unexpected staged native routing root")
+                entries = _invoke(call, 14, 2, buffers[0])
+                if not 1 <= entries <= ROUTING_CAPACITY:
+                    raise ValueError("Invalid native catalog routing entry count")
+                routing.append({"table": table, "root_page": root_id, "entries": entries,
+                                "capacity": ROUTING_CAPACITY, "remaining_entries": ROUTING_CAPACITY - entries})
+            result["routing"] = routing
+        return result
 
 
 def _read_validated_native_rows(call, common, buffers, requests, max_record_bytes, *, table_count=9):

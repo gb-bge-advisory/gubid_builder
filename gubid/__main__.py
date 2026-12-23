@@ -276,6 +276,7 @@ def main(argv=None):
         elif name == "native-capacity":
             command.add_argument("--identity", type=int, required=True, help="Native database identity")
             command.add_argument("--journal", required=True, help="Exact prior journal filename")
+            command.add_argument("--routing", action="store_true", help="Include per-table routing entry headroom")
             command.add_argument("--capacity", type=int, default=16, help="Validation write-set page capacity")
             command.add_argument("--cache-capacity", type=int, default=1, help="Page-cache slots")
             command.add_argument("--build-root", required=True, help="Trusted build output directory")
@@ -447,7 +448,8 @@ def main(argv=None):
             with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
                                         directory_path=directory, database_name=name,
                                         journal_name=args.journal) as recovered:
-                result = inspect_native_capacity(runtime, recovered.cache, args.capacity, table_count=args.table_count)
+                result = inspect_native_capacity(runtime, recovered.cache, args.capacity,
+                                                 table_count=args.table_count, include_routing=args.routing)
             print(json.dumps({"format": "gubid-native-capacity", "version": 1, "source": path, **result},
                              indent=2, ensure_ascii=False))
             return 0

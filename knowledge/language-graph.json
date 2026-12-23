@@ -90,7 +90,7 @@
     {"id": "native-catalog-bootstrap", "label": "Managed nine-table journaled native catalog bootstrap", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-catalog-growth", "label": "Managed validated journaled native catalog growth", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-tree-file-growth"},
     {"id": "native-catalog-shrink", "label": "Managed validated journaled free-tail shrinkage and same-lock trim", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-tree-file-growth"},
-    {"id": "native-catalog-capacity", "label": "Locked free-page, free-tail and bitmap-headroom inspection", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-tree-file-growth"},
+    {"id": "native-catalog-capacity", "label": "Locked free-page, bitmap and optional routing-headroom inspection", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-tree-file-growth"},
     {"id": "native-catalog-cache", "label": "Managed native page cache borrowing a locked database", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-recovered-catalog", "label": "Managed recovered locked native file and cache", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-catalog-journal", "label": "Scoped create-only private native journal", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},

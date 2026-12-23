@@ -474,6 +474,45 @@ class MigrationPreflightTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "bitmap range"):
                 inspect_native_capacity(None, 1, 4)
 
+    def test_native_capacity_reports_checked_routing_headroom(self):
+        data = bytearray(4096)
+        data[8:16] = (2).to_bytes(8, "little")
+        data[16:24] = (28).to_bytes(8, "little")
+        state = {"root": 0, "failure": None}
+
+        def invoke(call, library, operation, *args):
+            if (library, operation) == (44, 8):
+                return 2
+            if (library, operation) == (44, 4):
+                return 0 if state["failure"] == "root" else args[1] + 2
+            if (library, operation) == (18, 4):
+                state["root"] = args[1]
+                return int(state["failure"] == "staged" and args[1] != 2)
+            if (library, operation) == (14, 2):
+                return ROUTING_CAPACITY + 1 if state["failure"] == "entries" else state["root"] - 2
+            if (library, operation) == (25, 2):
+                return 4
+            if (library, operation) == (11, 6):
+                return 30
+            raise AssertionError((library, operation))
+
+        with patch("gubid.native_catalog._scan_native_node_count", return_value=(2, set())), \
+             patch("gubid.native_catalog._validated_native_read",
+                   return_value=nullcontext(((1, 2, 3), (4, 5, 6, 7, 8)))), \
+             patch("gubid.native_catalog._read_catalog_buffer", return_value=bytes(data)), \
+             patch("gubid.native_catalog._invoke", side_effect=invoke):
+            result = inspect_native_capacity(None, 1, 4, table_count=10, include_routing=True)
+            self.assertEqual(len(result["routing"]), 10)
+            self.assertEqual(result["routing"][4],
+                             {"table": 5, "root_page": 7, "entries": 5, "capacity": ROUTING_CAPACITY,
+                              "remaining_entries": ROUTING_CAPACITY - 5})
+            for failure in ("root", "staged", "entries"):
+                state["failure"] = failure
+                with self.subTest(failure=failure), self.assertRaises(ValueError):
+                    inspect_native_capacity(None, 1, 4, include_routing=True)
+            with self.assertRaisesRegex(ValueError, "boolean"):
+                inspect_native_capacity(None, 1, 4, include_routing=1)
+
     def test_native_shrink_rejects_invalid_arguments_before_opening_workspace(self):
         options = dict(directory_path=str(self.path.parent), database_name="db",
                        temporary_name="temp", journal_name="journal")

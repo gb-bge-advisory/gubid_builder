@@ -145,8 +145,16 @@ class NativeBuildTests(unittest.TestCase):
                 self.assertEqual(main(["native-capacity", path, *options]), 0)
             self.assertEqual(json.loads(output.getvalue())["free_tail_pages"], 3)
             self.assertEqual(recovered.call_args.kwargs["journal_name"], "journal")
-            inspect.assert_called_once_with(1, 2, 4, table_count=10)
+            inspect.assert_called_once_with(1, 2, 4, table_count=10, include_routing=False)
             self.assertEqual(errors.getvalue(), "")
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                 patch("gubid.__main__._build_native_runtime", return_value=1), \
+                 patch("gubid.native_catalog._require_posix_publication"), \
+                 patch("gubid.native_catalog.RecoveredNativeCatalog",
+                       return_value=nullcontext(SimpleNamespace(cache=2))), \
+                 patch("gubid.native_catalog.inspect_native_capacity", return_value={}) as inspect:
+                self.assertEqual(main(["native-capacity", path, *options, "--routing"]), 0)
+            inspect.assert_called_once_with(1, 2, 4, table_count=10, include_routing=True)
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
                  patch("gubid.__main__._build_native_runtime") as build:
                 self.assertEqual(main(["native-capacity", path, *options, "--capacity", "0"]), 2)

@@ -92,7 +92,9 @@ not approved decisions.
   `native-resize` explicitly journals free-page growth or free-tail shrinkage;
   it does not relocate allocated pages or establish durability.
   `native-capacity` reports a validated free-tail and bitmap snapshot, which
-  can become stale as soon as its lock is released.
+  can become stale as soon as its lock is released. Optional `--routing`
+  reports per-physical-table root-entry headroom, not remaining insert counts
+  or a guarantee that a split or transaction will succeed.
   `native-resize --trim-free-tail` computes and trims under the same lock,
   optionally bounded by `--max-pages`; an empty tail creates no journal.
   `native-compile-c` generates executable or library C through the same
