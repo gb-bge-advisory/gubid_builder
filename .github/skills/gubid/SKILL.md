@@ -76,8 +76,9 @@ not approved decisions.
   Int64 vector library 7 offers binary-search bounds, counts and first matches
   for nondecreasing vectors; callers must check sortedness when needed. It
   also provides an in-place, non-stable heapsort and checked range removal and
-  reversal. Removal can leave modified contents if its final resize fails;
-  reversal can leave partial swaps on errors.
+  reversal, element swapping, and lexicographic comparison and equality.
+  Removal can leave modified contents if its final resize fails; reversal and
+  swapping can leave partial swaps on errors.
   `native-edit-preview` stages and validates structured native edits without
   publishing them. It requires current capacity; recovery can still write.
   The Python `apply_native_graph_batch_with_growth` retries free-page

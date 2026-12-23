@@ -79,7 +79,7 @@ class VectorTests(unittest.TestCase):
     def test_source_is_reproducible_and_publishes_intentions(self):
         self.assertEqual(json.loads(SOURCE.read_text()), generate())
         document = json.loads(self.manifests["shared"].read_text())
-        self.assertEqual(document["exports"], list(range(1, 29)))
+        self.assertEqual(document["exports"], list(range(1, 32)))
         self.assertEqual(document["requirements"][0]["library_id"], 5)
         intentions = read_library(self.shared_artifact)
         self.assertEqual(intentions["library_id"], 7)
@@ -286,6 +286,42 @@ class VectorTests(unittest.TestCase):
         self.assertEqual(self.call(10, handle), (0, 0))
         self.assertEqual(self.call(27, handle, 0, 0)[0], 16)
         self.assertEqual(self.call(28, handle, 0, 0)[0], 16)
+
+    def test_swap_and_lexicographic_comparison(self):
+        rng = random.Random(2931)
+        _, left = self.call(1, 0)
+        _, right = self.call(1, 0)
+        cases = [([], []), ([], [0]), ([0], []), ([1], [1, 0]),
+                 ([2**63 - 1], [-(2**63)]), ([1, 5], [2, -10])]
+        for _ in range(100):
+            first = [rng.randrange(-5, 6) for _ in range(rng.randrange(15))]
+            second = (list(first) if rng.randrange(3) == 0 else
+                      [rng.randrange(-5, 6) for _ in range(rng.randrange(15))])
+            cases.append((first, second))
+        for first, second in cases:
+            for handle, model in ((left, first), (right, second)):
+                self.assertEqual(self.call(7, handle, len(model)), (0, 0))
+                for index, value in enumerate(model):
+                    self.assertEqual(self.call(4, handle, index, value), (0, 0))
+            self.assertEqual(self.call(30, left, right), (0, (first > second) - (first < second)))
+            self.assertEqual(self.call(31, left, right), (0, int(first == second)))
+            self.assertEqual(self.call(30, left, left), (0, 0))
+            if first:
+                first_index, second_index = rng.randrange(len(first)), rng.randrange(len(first))
+                expected = list(first)
+                expected[first_index], expected[second_index] = expected[second_index], expected[first_index]
+                self.assertEqual(self.call(29, left, first_index, second_index), (0, 0))
+                self.assertEqual([self.call(3, left, i)[1] for i in range(len(first))], expected)
+                for a, b in ((-1, 0), (0, len(first)), (len(first), 0)):
+                    self.assertEqual(self.call(29, left, a, b)[0], 16)
+                    self.assertEqual([self.call(3, left, i)[1] for i in range(len(first))], expected)
+            else:
+                self.assertEqual(self.call(29, left, 0, 0)[0], 16)
+        self.assertEqual(self.call(10, right), (0, 0))
+        for operation in (30, 31):
+            self.assertEqual(self.call(operation, left, right)[0], 16)
+            self.assertEqual(self.call(operation, right, left)[0], 16)
+        self.assertEqual(self.call(10, left), (0, 0))
 
     def test_gubid_consumer_links_transitive_dependency(self):
         database = self.root / "consumer.sqlite"

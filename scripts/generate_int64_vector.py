@@ -512,6 +512,60 @@ def build():
 
     graph.function(27, 3, "Remove a checked range of vector elements, preserving the remaining order.", remove_range)
     graph.function(28, 3, "Reverse a checked range of vector elements in place.", reverse_range)
+
+    def swap(block, args):
+        first = graph.declare(block, 0, graph.buffer_call(3, value(args, 0), value(args, 1)),
+                              "Read and validate the first element.")
+        second = graph.declare(block, 1, graph.buffer_call(3, value(args, 0), value(args, 2)),
+                               "Read and validate the second element before changing either.")
+        graph.edge(block, graph.buffer_call(4, value(args, 0), value(args, 1), graph.local_value(second)), 1, 2)
+        return graph.buffer_call(4, value(args, 0), value(args, 2), graph.local_value(first)), 3
+
+    graph.function(29, 3, "Swap two checked vector elements.", swap)
+
+    def compare(block, args):
+        left_length = graph.declare(block, 0, graph.buffer_call(2, value(args, 0)),
+                                    "Validate the first vector and capture its length.")
+        right_length = graph.declare(block, 1, graph.buffer_call(2, value(args, 1)),
+                                     "Validate the second vector and capture its length.")
+        length = graph.declare(block, 2, graph.local_value(left_length), "Compare only their common prefix.")
+        shorter = graph.node(K.BLOCK)
+        graph.edge(shorter, graph.assign(length, graph.local_value(right_length)), 1, 0)
+        graph.edge(block, graph.branch(graph.less(graph.local_value(right_length), graph.local_value(length)),
+                                      shorter), 1, 3)
+        result = graph.declare(block, 4, graph.constant(0), "Assume equality until a difference is found.")
+        index = graph.declare(block, 5, graph.constant(0), "Visit the common prefix in order.")
+        body = graph.node(K.BLOCK, "Compare the next pair of signed elements.")
+        first = graph.declare(body, 0, graph.buffer_call(3, value(args, 0), graph.local_value(index)),
+                              "Read the first vector's element.")
+        second = graph.declare(body, 1, graph.buffer_call(3, value(args, 1), graph.local_value(index)),
+                               "Read the second vector's element.")
+        less, not_less, greater, equal = (graph.node(K.BLOCK) for _ in range(4))
+        for branch, order in ((less, -1), (greater, 1)):
+            graph.edge(branch, graph.assign(result, graph.constant(order)), 1, 0)
+            graph.edge(branch, graph.assign(index, graph.local_value(length)), 1, 1)
+        graph.edge(equal, graph.assign(index, graph.add(graph.local_value(index), graph.constant(1))), 1, 0)
+        graph.edge(not_less, graph.branch(graph.less(graph.local_value(second), graph.local_value(first)),
+                                         greater, equal), 1, 0)
+        graph.edge(body, graph.branch(graph.less(graph.local_value(first), graph.local_value(second)),
+                                      less, not_less), 1, 2)
+        graph.edge(block, graph.loop(graph.less(graph.local_value(index), graph.local_value(length)), body), 1, 6)
+        same_prefix, left_shorter, right_shorter = (graph.node(K.BLOCK) for _ in range(3))
+        graph.edge(left_shorter, graph.assign(result, graph.constant(-1)), 1, 0)
+        graph.edge(right_shorter, graph.assign(result, graph.constant(1)), 1, 0)
+        graph.edge(same_prefix, graph.branch(graph.less(graph.local_value(left_length), graph.local_value(right_length)),
+                                              left_shorter), 1, 0)
+        graph.edge(same_prefix, graph.branch(graph.less(graph.local_value(right_length), graph.local_value(left_length)),
+                                              right_shorter), 1, 1)
+        graph.edge(block, graph.branch(graph.equal(graph.local_value(result), graph.constant(0)), same_prefix), 1, 7)
+        return graph.local_value(result), 8
+
+    compare_function, compare_args = graph.function(
+        30, 2, "Compare vectors lexicographically by signed values and then by length.", compare)
+    graph.function(31, 2, "Check whether vectors have equal lengths and equal elements.",
+                   lambda block, args: (graph.equal(graph.call(compare_function, compare_args,
+                                                               (value(args, 0), value(args, 1))),
+                                                     graph.constant(0)), 0))
     return graph.document()
 
 

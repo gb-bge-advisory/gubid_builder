@@ -89,6 +89,9 @@ numeric-buffer dependency are both deployed beside the built executable.
 | 26 | sort | handle | 0; sorts in nondecreasing signed order in place |
 | 27 | remove_range | handle, start, count | 0; removes the checked range |
 | 28 | reverse_range | handle, start, count | 0; reverses the checked range |
+| 29 | swap | handle, first index, second index | 0; swaps two elements |
+| 30 | compare | first handle, second handle | -1, 0, or 1 in lexicographic signed order |
+| 31 | equal | first handle, second handle | 1 if equal, otherwise 0 |
 
 Empty pop, minimum and maximum, and invalid indexes raise bounds exception 16;
 sum raises overflow 7 if any intermediate addition overflows, even if a
@@ -112,7 +115,11 @@ partial-modification risk if shrinking fails. Range reversal can be partially
 applied if an error occurs while swapping. Both range operations validate the
 entire half-open range before changing elements; a zero count is valid at any
 position through the length and leaves the vector unchanged. Capacity
-management and higher-level collections remain future work.
+management and higher-level collections remain future work. Swap checks both
+indexes before writing, but an error during writing can leave a partial swap.
+Comparison and equality validate both handles, do not modify either vector,
+and compare corresponding signed values before using length to break a
+prefix tie.
 The snapshot can be regenerated with
 `PYTHONPATH=. python3 scripts/generate_int64_vector.py`; published function
 intentions and dependent GUBID rows are included in the library.
