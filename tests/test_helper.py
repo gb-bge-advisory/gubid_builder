@@ -10,7 +10,7 @@ import unittest
 
 from gubid.build import build
 from gubid.example import create_consumer_example, create_example
-from gubid.helper import apply_batch, inspect_function
+from gubid.helper import _recursive_groups, apply_batch, inspect_function
 from gubid.interchange import export_json
 from gubid.spec import BUILTINS, NodeKind as K, RESERVED_NODE_ID_MAX
 
@@ -40,6 +40,7 @@ class HelperTests(unittest.TestCase):
 
     def test_function_inspection_separates_direct_and_transitive_calls(self):
         result = inspect_function(self.path, self.base)
+        self.assertEqual(result["recursive_groups"], [])
         by_id = {function["node_id"]: function for function in result["functions"]}
         self.assertEqual(set(by_id), {self.base, self.base + 20})
         self.assertEqual(by_id[self.base]["signature"]["parameters"], [])
@@ -53,6 +54,30 @@ class HelperTests(unittest.TestCase):
         self.assertTrue(by_id[self.base + 20]["intentions"])
         with self.assertRaisesRegex(ValueError, "not a function definition"):
             inspect_function(self.path, BUILTINS["int64_type"])
+
+    def test_function_inspection_reports_direct_and_mutual_recursion_in_drafts(self):
+        call = self.base + 14
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 2",
+                               (self.base + 20, call))
+            connection.execute("UPDATE raw_nodes SET activated = 0 WHERE id = ?", (call,))
+        self.assertEqual(inspect_function(self.path, self.base)["recursive_groups"],
+                         [[self.base + 20]])
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 2",
+                               (self.base, call))
+        self.assertEqual(inspect_function(self.path, self.base)["recursive_groups"],
+                         [[self.base, self.base + 20]])
+
+    def test_recursive_groups_handle_large_graphs_and_separate_cycles(self):
+        def function(node, targets):
+            return {"node_id": node, "calls": [
+                {"target_id": target, "target_kind": K.FUNCTION_DEFINITION}
+                for target in targets]}
+        functions = [function(node, [node + 1]) for node in range(1, 1500)]
+        functions.extend((function(1500, [1000]), function(1501, [1501]),
+                          function(1502, [1501])))
+        self.assertEqual(_recursive_groups(functions), [list(range(1000, 1501)), [1501]])
 
     def test_function_inspection_reports_external_binding(self):
         consumer = self.root / "consumer.sqlite"

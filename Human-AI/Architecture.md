@@ -128,6 +128,12 @@ edge-position/edge-ID order, including edge IDs, positions, definition
 references and value children. Multiple or missing bindings are preserved as
 arrays rather than interpreted as valid; this does not perform type checking
 or define execution order for ties. Calls still require exactly one target.
+The `recursive_groups` array lists sorted strongly connected groups of local
+function IDs, including a one-function group for a self-call. It describes
+potential cycles in the inspected static graph, including inactive or
+unreachable-at-runtime calls; it does not follow external implementations,
+prove a cycle can execute, or validate the program. Function groups and IDs
+are deterministically ordered, and large call graphs are traversed iteratively.
 
 `python -m gubid graph-apply DB BATCH.json` applies a JSON batch atomically;
 use `-` instead of the filename to read standard input. Example:

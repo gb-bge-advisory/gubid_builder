@@ -424,6 +424,49 @@ def _set_constant(connection, node_id, value):
                        "ON CONFLICT(node_id) DO UPDATE SET value = excluded.value", (node_id, value))
 
 
+def _recursive_groups(functions):
+    adjacency = {
+        function["node_id"]: {call["target_id"] for call in function["calls"]
+                              if call["target_kind"] == K.FUNCTION_DEFINITION}
+        for function in functions
+    }
+    reverse = {node: set() for node in adjacency}
+    for source, targets in adjacency.items():
+        for target in targets:
+            reverse[target].add(source)
+    seen, order = set(), []
+    for start in sorted(adjacency):
+        if start in seen:
+            continue
+        seen.add(start)
+        pending = [(start, iter(sorted(adjacency[start])))]
+        while pending:
+            node, children = pending[-1]
+            child = next(children, None)
+            if child is None:
+                order.append(node)
+                pending.pop()
+            elif child not in seen:
+                seen.add(child)
+                pending.append((child, iter(sorted(adjacency[child]))))
+    seen, groups = set(), []
+    for start in reversed(order):
+        if start in seen:
+            continue
+        component, pending = [], [start]
+        seen.add(start)
+        while pending:
+            node = pending.pop()
+            component.append(node)
+            for parent in reverse[node]:
+                if parent not in seen:
+                    seen.add(parent)
+                    pending.append(parent)
+        if len(component) > 1 or start in adjacency[start]:
+            groups.append(sorted(component))
+    return sorted(groups)
+
+
 def inspect_function(path, node_id):
     """Describe reachable functions, calls and ordered argument bindings from one snapshot.
 
@@ -553,4 +596,5 @@ def inspect_function(path, node_id):
                                              for item in sorted(visited) if node(item)["intention"]]})
         return {"format": "gubid-function-inspection", "version": 1, "root_node_id": node_id,
                 "functions": sorted(functions, key=lambda item: item["node_id"]),
-                "imports": [imports[key] for key in sorted(imports)]}
+                "imports": [imports[key] for key in sorted(imports)],
+                "recursive_groups": _recursive_groups(functions)}

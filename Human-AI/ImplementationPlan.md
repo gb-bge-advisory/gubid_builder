@@ -223,8 +223,8 @@
 - The helper can inspect node intention graphs and resolve explicitly supplied
   library metadata; GUBID-built libraries embed reachable public-function
   graphs. See `Intentions.md` for disclosure, native-library and dependency limits.
-- `function-inspect` summarizes reachable local call graphs and ordered
-  argument bindings, and `graph-apply`
+- `function-inspect` summarizes reachable local call graphs, potential
+  recursive groups and ordered argument bindings, and `graph-apply`
   applies structurally checked edits atomically, including call, initialized
   local, variable-reference, argument-reference, assignment, if, while and cleanup builders,
   optional call-statement attachment, bidirectional edge shifts and activation

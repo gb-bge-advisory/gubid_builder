@@ -65,7 +65,9 @@ def main(argv=None):
             command.add_argument("node_id", type=int, help="Function definition node ID")
             command.epilog = ("Call argument_lists contain ordered argument nodes, their containment "
                               "edge IDs and positions, and definition_ids/value_ids arrays. Arrays "
-                              "preserve missing or multiple bindings in draft graphs.")
+                              "preserve missing or multiple bindings in draft graphs. "
+                              "recursive_groups reports potential local call cycles, including "
+                              "inactive calls; external implementations are not inspected.")
         elif name == "library-export":
             command.add_argument("node_id", type=int, help="Local function node ID")
             command.add_argument("external_id", type=int, help="Public function ID")

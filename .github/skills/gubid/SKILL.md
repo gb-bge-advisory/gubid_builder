@@ -311,7 +311,9 @@ The `call` builder can attach a call to a block using `block` and `position`.
 Its `activation` operation updates a node's stored 0/1 flag; inactive-node
 execution semantics remain unsupported.
 `function-inspect` summarizes local call graphs, argument bindings and
-intentions. See `Human-AI/Architecture.md` for limits.
+intentions, including potential recursive groups in the static graph.
+These groups include inactive calls and do not resolve external implementations.
+See `Human-AI/Architecture.md` for limits.
 The numeric handle API does not implement a final pointer type or
 object-reference family. Shared and static GUBID libraries and local bindings are
 implemented for this subset; see `Human-AI/Libraries.md`. See
