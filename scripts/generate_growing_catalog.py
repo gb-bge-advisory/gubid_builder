@@ -1,6 +1,6 @@
 """Generate checked catalog puts with shared inline leaf splitting."""
 
-from gubid.spec import NodeKind as K
+from gubid.spec import BUILTINS, NodeKind as K
 from scripts.generate_node_store import MAX_INLINE
 from scripts.generate_page_io import Graph, PAGE_SIZE, print_document
 from scripts.generate_signed_edges import MIN_ID
@@ -9,6 +9,16 @@ from scripts.generate_value_envelope import HEADER as VALUE_HEADER
 
 def build():
     g = Graph()
+    g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["scoped_cleanup"])
+    for name in ("scoped_body_argument", "scoped_finally_argument"):
+        g.node(K.ARGUMENT_DEFINITION, node_id=BUILTINS[name])
+    for operation, count in ((10, 1), (15, 5), (17, 1)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call positioned-buffer operation {operation}.")
+        prototype, definitions = g.prototype(("int64",) * count, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 6,
+                          "external_id": operation, "source": 1, "bundle_version": 7})
+        g.native[(6, operation)] = function, definitions
     imports = {}
     for library, operations in (
         (18, ((9, 1),)), (27, ((7, 1), (8, 1), (13, 1))), (32, ((2, 1), (4, 1))),
@@ -103,9 +113,24 @@ def build():
         result = s.declare(c(0), "Return the inline or overflow allocation result.")
         large, inline = s.branch(op("less", c(MAX_INLINE), v(length)))
         replace_large, insert_large = large.branch(eq(v(existing), c(1)))
-        for branch, operation in ((replace_large, 3), (insert_large, 1)):
-            branch.edge(g.assign(result, call(54, operation, *(a(args, i) for i in range(6)), c(0), v(length),
-                                               *(a(args, i) for i in (6, 7, 8, 9, 12, 13, 14, 15, 16, 17)))))
+        replace_large.edge(g.assign(result, call(54, 3, *(a(args, i) for i in range(6)), c(0), v(length),
+                                                 *(a(args, i) for i in (6, 7, 8, 9, 12, 13, 14, 15, 16, 17)))))
+        size = insert_large.declare(g.native_call(6, 11, a(args, 0)), "Measure the write set.")
+        backup = insert_large.declare(g.native_call(6, 10, v(size)), "Allocate a private working copy.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(size)))
+        placeholder = body.declare(call(50, 2, v(backup), *(a(args, i) for i in range(1, 6)), c(0), c(0),
+                                        *(a(args, i) for i in range(6, 18))),
+                                   "Reserve an overflow reference, splitting the leaf if necessary.")
+        reserved, _ = body.branch(eq(eq(v(placeholder), c(-1)), c(0)))
+        reserved.edge(g.assign(result, call(54, 1, v(backup), *(a(args, i) for i in range(1, 6)), c(0),
+                                             v(length), *(a(args, i) for i in (6, 7, 8, 9, 12, 13, 14, 15, 16, 17)))))
+        success, _ = reserved.branch(op("less", c(0), v(result)))
+        success.edge(g.native_call(6, 15, v(backup), c(0), a(args, 0), c(0), v(size)))
+        cleanup.edge(g.native_call(6, 17, v(backup)))
+        insert_large.edge(g.call(BUILTINS["scoped_cleanup"],
+                                 (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                 (body.block, cleanup.block)))
         full, _ = large.branch(eq(v(result), c(0)))
         full.edge(g.assign(result, c(-1)))
         replace_inline, insert_inline = inline.branch(eq(v(existing), c(1)))

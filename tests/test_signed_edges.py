@@ -268,6 +268,67 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
             self.close_chain(database, cache)
 
+    def test_large_catalog_put_splits_full_leaf_atomically(self):
+        for free_pages in (0, 1, 2, 3):
+            with self.subTest(free_pages=free_pages):
+                directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
+                self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+                self.assertEqual(self.call(25, 1, bitmap, 2, 19 + free_pages), (0, 0))
+                pages = [None] * (20 + free_pages)
+                for page_id in range(21, 21 + free_pages):
+                    self.assertEqual(self.call(25, 4, bitmap, page_id), (0, 0))
+                    pages[page_id - 1] = bytes(PAGE_SIZE)
+                pages[1] = self.contents(bitmap)
+                for table in range(1, 10):
+                    root_id, leaf_id = 2 * table + 1, 2 * table + 2
+                    self.assertEqual(self.call(44, 3, directory, table, root_id), (0, 0))
+                    self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
+                    self.assertEqual(self.call(13, 10, leaf), (0, 0))
+                    pages[root_id - 1], pages[leaf_id - 1] = self.contents(root), self.contents(leaf)
+                pages[0] = self.contents(directory)
+                database, cache = self.open_chain(f"large-split-{free_pages}", pages)
+                _, write_set = self.call(18, 1, cache, 9)
+                roots, root, leaf, overflow, ownership, work = (
+                    self.buffer(72), self.buffer(), self.buffer(), self.buffer(),
+                    self.buffer(21 + free_pages), self.buffer())
+                left, right, scratch, page, indexes, images = (
+                    self.buffer(), self.buffer(), self.buffer(), self.buffer(),
+                    self.buffer(16), self.buffer(2 * PAGE_SIZE))
+                common = (write_set, directory, roots)
+                work_buffers = (root, leaf, overflow, ownership)
+                text, node = self.buffer(1260), self.buffer(NODE_HEADER + 1260)
+                self.write(text, b"x" * 1260)
+                self.assertEqual(self.call(27, 14, 1, 1, text, 0, 1260, node), (0, 0))
+                envelope = self.buffer(VALUE_HEADER + NODE_HEADER + 1260)
+
+                def put(key, record, record_envelope):
+                    return self.call(51, 1, *common, 2, key, record, *work_buffers, left, right,
+                                     scratch, record_envelope, work, page, indexes, images)
+
+                for key in (1, 2, 3):
+                    self.assertEqual(put(key, node, envelope), (0, 0))
+                large_text, large_node, large_envelope = (
+                    self.buffer(5000), self.buffer(NODE_HEADER + 5000), self.buffer(VALUE_HEADER))
+                self.write(large_text, b"z" * 5000)
+                self.assertEqual(self.call(27, 14, 1, 1, large_text, 0, 5000, large_node), (0, 0))
+                before = self.contents(write_set, self.call(6, 11, write_set)[1])
+                error, result = put(4, large_node, large_envelope)
+                self.assertEqual(error, 0)
+                if free_pages < 3:
+                    self.assertEqual(result, -1)
+                    self.assertEqual(self.contents(write_set, len(before)), before)
+                    self.assertEqual(self.call(46, 3, *common, 2, 4, *work_buffers, work), (0, 0))
+                else:
+                    self.assertGreater(result, 0)
+                    output = self.buffer(NODE_HEADER + 5000)
+                    self.assertEqual(self.call(46, 2, *common, 2, 4, output, *work_buffers, work),
+                                     (0, NODE_HEADER + 5000))
+                    self.assertEqual(self.contents(output, NODE_HEADER + 5000),
+                                     self.contents(large_node, NODE_HEADER + 5000))
+                    self.assertEqual(self.call(45, 1, *common, *work_buffers, work), (0, 4))
+                self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                self.close_chain(database, cache)
+
     def test_checked_catalog_put_automatically_splits(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/growing-catalog.json").read_text(encoding="utf-8"))
         self.assertEqual(source, generate_growing())
