@@ -16,7 +16,8 @@ from gubid.native_catalog import (
     apply_native_catalog_edits, apply_structured_native_catalog_edits, create_native_catalog,
     export_native_catalog_sqlite, get_native_catalog_row, grow_native_catalog, import_catalog_snapshot,
     import_snapshot_to_new_native, iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
-    plan_native_migration, publish_verified_native_catalog, verify_native_catalog,
+    native_incoming_edges, native_outgoing_edges, plan_native_migration,
+    publish_verified_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
@@ -362,6 +363,13 @@ class SignedEdgesTests(unittest.TestCase):
                 self.assertEqual(next(rows)["id"], MIN_ID)
             self.assertEqual([row["id"] for row in iter_native_catalog_rows(
                 runtime, edited.cache, 16, 3, "raw_nodes", lower=2, upper=3)], [2])
+            self.assertEqual([row["id"] for row in native_outgoing_edges(
+                runtime, edited.cache, 16, 3, 0)], [MIN_ID, -1, 0, 1, 2**63 - 1])
+            self.assertEqual([row["id"] for row in native_incoming_edges(
+                runtime, edited.cache, 16, 3, 3)], [MIN_ID, -1, 0, 1, 2**63 - 1])
+            self.assertEqual(native_outgoing_edges(runtime, edited.cache, 16, 3, 0, kind=2), [])
+            with self.assertRaisesRegex(ValueError, "exceeds limit"):
+                native_incoming_edges(runtime, edited.cache, 16, 3, 3, max_edges=4)
             with self.assertRaisesRegex(ValueError, "size limit"):
                 list(scan(max_record_bytes=55))
             with self.assertRaisesRegex(ValueError, "size limit"):

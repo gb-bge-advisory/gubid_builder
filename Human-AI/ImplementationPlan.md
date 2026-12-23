@@ -263,6 +263,8 @@
   an exclusively locked stable view, returning a structured row or absence.
   `iter_native_catalog_rows` scans logical key ranges, including signed edges
   across their physical trees, while holding the caller's locked view.
+  `native_outgoing_edges` and `native_incoming_edges` provide ordered,
+  optionally bounded graph queries by scanning the native edges.
   Production-ready creation, publication, transactional import and recovery
   remain open.
 - The helper can inspect node intention graphs and resolve explicitly supplied

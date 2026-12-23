@@ -25,7 +25,8 @@ from gubid.native_catalog import (
     apply_native_catalog_edits, apply_structured_native_catalog_edits, bootstrap_native_catalog,
     create_native_catalog, export_native_catalog_sqlite, get_native_catalog_row, grow_native_catalog,
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
-    migrate_snapshot_to_native, plan_native_migration, publish_verified_native_catalog, _grow_native_catalog,
+    migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
+    plan_native_migration, publish_verified_native_catalog, _grow_native_catalog,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
@@ -1302,6 +1303,50 @@ class MigrationPreflightTests(unittest.TestCase):
                 list(scan("edges", **bounds))
             self.assertFalse(state["buffers"])
             self.assertFalse(state["sets"])
+
+    def test_native_graph_queries_order_filter_and_bound_results(self):
+        state = {"closed": 0}
+        rows = [
+            {"id": 0, "source_id": 0, "target_id": 3, "kind": 1, "position": 5},
+            {"id": -1, "source_id": 0, "target_id": 3, "kind": 1, "position": -2},
+            {"id": 3, "source_id": 2, "target_id": 3, "kind": 2, "position": 1},
+            {"id": 2, "source_id": 2, "target_id": 3, "kind": 1, "position": 1},
+            {"id": 1, "source_id": 2, "target_id": 4, "kind": 2, "position": -1},
+        ]
+
+        def scan(*args, **kwargs):
+            try:
+                yield from rows
+            finally:
+                state["closed"] += 1
+
+        def lookup(call, cache, capacity, count, table, key, **kwargs):
+            return {"id": key} if key in (2, 3, 4) else None
+
+        with patch("gubid.native_catalog.iter_native_catalog_rows", side_effect=scan), \
+             patch("gubid.native_catalog.get_native_catalog_row", side_effect=lookup):
+            outgoing = native_outgoing_edges(None, 1, 4, 3, 2)
+            self.assertEqual([edge["id"] for edge in outgoing], [1, 2, 3])
+            self.assertEqual([edge["id"] for edge in native_outgoing_edges(
+                None, 1, 4, 3, 0)], [-1, 0])
+            incoming = native_incoming_edges(None, 1, 4, 3, 3)
+            self.assertEqual([edge["id"] for edge in incoming], [-1, 0, 2, 3])
+            self.assertEqual([edge["id"] for edge in native_incoming_edges(
+                None, 1, 4, 3, 3, kind=2)], [3])
+            with self.assertRaisesRegex(ValueError, "exceeds limit"):
+                native_incoming_edges(None, 1, 4, 3, 3, max_edges=1)
+            self.assertEqual(state["closed"], 5)
+            with self.assertRaisesRegex(ValueError, "does not exist"):
+                native_outgoing_edges(None, 1, 4, 3, 99)
+            for value in (True, -1, 2**63):
+                with self.assertRaises(ValueError):
+                    native_outgoing_edges(None, 1, 4, 3, value)
+            with self.assertRaises(ValueError):
+                native_incoming_edges(None, 1, 4, 3, 0)
+            with self.assertRaises(ValueError):
+                native_outgoing_edges(None, 1, 4, 3, 0, kind=True)
+            with self.assertRaises(ValueError):
+                native_outgoing_edges(None, 1, 4, 3, 0, max_edges=True)
 
     def test_native_edits_are_atomic_and_handle_signed_edge_keys(self):
         state = {"buffers": {}, "sets": set(), "staged": 0, "calls": [], "failure": None,

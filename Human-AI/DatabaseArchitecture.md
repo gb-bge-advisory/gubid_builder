@@ -850,6 +850,16 @@ iterator, and discard partial output on errors. Optional record-size limits
 bound allocations. The scan is not performance-qualified and does not
 establish full language semantics or durability.
 
+`native_outgoing_edges` returns a node's outgoing edges ordered by position
+and signed ID, matching the SQLite helper's shape; source 0 denotes the
+virtual root. `native_incoming_edges` returns incoming edges ordered by
+source, position and signed ID. Both support an optional kind filter and
+maximum result count, reject missing non-root nodes and require the caller's
+stable exclusive lock and exact node count. They scan all edges and sort
+matching results in memory; no adjacency index exists yet, so set a result
+limit for untrusted or large graphs. They validate graph storage, not full
+language semantics or durability.
+
 ## Experimental shared-tree file growth
 
 Source library 52 operation 1 validates the current directory-backed shared

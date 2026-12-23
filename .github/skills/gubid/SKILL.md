@@ -150,6 +150,8 @@ not approved decisions.
   or `None`; hold the lock and supply the exact node count.
   `iter_native_catalog_rows` scans a half-open logical-key range in order;
   close or exhaust it while holding the lock and discard partial results on error.
+  `native_outgoing_edges` and `native_incoming_edges` scan and sort graph edges;
+  use a result limit when appropriate and keep the view exclusively locked.
 
 ## Described node shapes
 

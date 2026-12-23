@@ -1226,6 +1226,50 @@ def iter_native_catalog_rows(call, cache, capacity, node_count, table, *, lower=
                 yield row
 
 
+def _native_graph_edges(call, cache, capacity, node_count, node_id, incoming, kind, max_edges,
+                        max_record_bytes):
+    if (type(node_id) is not int or not (1 if incoming else 0) <= node_id < 2**63 or
+            (kind is not None and (type(kind) is not int or kind not in (1, 2))) or
+            (max_edges is not None and (type(max_edges) is not int or max_edges < 0))):
+        raise ValueError("Invalid native graph edge query")
+    if node_id and get_native_catalog_row(
+        call, cache, capacity, node_count, "raw_nodes", node_id, max_record_bytes=max_record_bytes,
+    ) is None:
+        raise ValueError(f"Node {node_id} does not exist")
+    selected = []
+    records = iter_native_catalog_rows(
+        call, cache, capacity, node_count, "edges", max_record_bytes=max_record_bytes,
+    )
+    with closing(records):
+        for row in records:
+            if row["target_id" if incoming else "source_id"] != node_id:
+                continue
+            if kind is not None and row["kind"] != kind:
+                continue
+            if max_edges is not None and len(selected) >= max_edges:
+                raise ValueError("Native graph edge result exceeds limit")
+            selected.append(row)
+    if incoming:
+        selected.sort(key=lambda row: (row["source_id"], row["position"], row["id"]))
+        return [{name: row[name] for name in ("id", "source_id", "kind", "position")} for row in selected]
+    selected.sort(key=lambda row: (row["position"], row["id"]))
+    return [{name: row[name] for name in ("id", "target_id", "kind", "position")} for row in selected]
+
+
+def native_outgoing_edges(call, cache, capacity, node_count, source_id, *, kind=None,
+                          max_edges=None, max_record_bytes=None):
+    """Return outgoing edges ordered by position and signed ID."""
+    return _native_graph_edges(call, cache, capacity, node_count, source_id, False,
+                               kind, max_edges, max_record_bytes)
+
+
+def native_incoming_edges(call, cache, capacity, node_count, target_id, *, kind=None,
+                          max_edges=None, max_record_bytes=None):
+    """Return incoming edges ordered by source, position and signed ID."""
+    return _native_graph_edges(call, cache, capacity, node_count, target_id, True,
+                               kind, max_edges, max_record_bytes)
+
+
 def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,
                          overflow, ownership, left, right, scratch, bitmap,
                          page, indexes, images, cycle_workspace, *, max_record_bytes=None,
