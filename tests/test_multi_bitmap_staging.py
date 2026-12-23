@@ -30,6 +30,7 @@ class MultiBitmapStagingTests(unittest.TestCase):
         verifier.BitmapRangeVerifierTests.setUpClass.__func__(cls)
         import_source(26, cls.root / "staging.sqlite")
         import_source(64, cls.root / "multi.sqlite")
+        import_source(66, cls.root / "ownership.sqlite")
         cls.multi_manifests = {}
         for linkage in ("static", "shared"):
             directory = cls.root / "build" / "compiled-data"
@@ -45,10 +46,15 @@ class MultiBitmapStagingTests(unittest.TestCase):
                 cls.root / "multi.sqlite", f"multi-{linkage}", cc=base.CC, ar=base.AR,
                 output_root=cls.root / "build", linkage=linkage,
                 libraries=[*deps, staging_manifest, cls.verifier_manifests[linkage]])
+            _, _, ownership_artifact, _ = build_library(
+                cls.root / "ownership.sqlite", f"multi-ownership-{linkage}", cc=base.CC, ar=base.AR,
+                output_root=cls.root / "build", linkage=linkage,
+                libraries=[*deps, cls.verifier_manifests[linkage]])
             cls.multi_manifests[linkage] = manifest
             if linkage == "shared":
                 cls.loaded[26] = ctypes.CDLL(str(staging_artifact))
                 cls.loaded[64] = ctypes.CDLL(str(artifact))
+                cls.loaded[66] = ctypes.CDLL(str(ownership_artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -196,6 +202,28 @@ class MultiBitmapStagingTests(unittest.TestCase):
         self.assertEqual(self.contents(ws, size), before)
         self.assertEqual(self.call(64, 1, *common, 5, image, bitmap, target, indexes, images), (0, 5))
         self.assertEqual(self.call(62, 2, *common), (0, 2))
+        self.assertEqual(self.cached_file_contents(cache), original)
+
+    def test_staged_changes_match_complete_ownership_inventory(self):
+        _, original, cache, common, image, bitmap, target, indexes, images, ri, rp = self.setup_case(
+            {6: (4,), 3: (7,)})
+
+        def verify(inventory, expected):
+            error, owned = self.call(7, 1, len(inventory))
+            self.assertEqual(error, 0)
+            for index, page in enumerate(inventory):
+                self.assertEqual(self.call(7, 4, owned, index, page), (0, 0))
+            error, workspace = self.call(7, 1, len(inventory) + 2)
+            self.assertEqual(error, 0)
+            self.assertEqual(self.call(66, 2, *common, owned, workspace)[0], expected)
+
+        verify([2, 5, 8, 9], 0)
+        self.assertEqual(self.call(64, 1, *common, 4, image, bitmap, target, indexes, images), (0, 4))
+        verify([2, 5, 8, 9], 17)
+        verify([2, 4, 5, 8, 9], 0)
+        self.assertEqual(self.call(64, 3, *common, 5, bitmap, target, ri, rp), (0, 0))
+        verify([2, 4, 5, 8, 9], 17)
+        verify([2, 4, 8, 9], 0)
         self.assertEqual(self.cached_file_contents(cache), original)
 
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
