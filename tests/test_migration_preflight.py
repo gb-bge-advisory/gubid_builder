@@ -41,7 +41,7 @@ from gubid.native_catalog import (
     migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
     preview_native_graph_batch, preview_structured_native_catalog_edits,
     plan_native_migration, publish_verified_native_catalog, _grow_native_catalog, _native_node_edges,
-    _native_nodes_edges, _track_native_graph_changes, _tracked_native_graph_edits,
+    _native_nodes_edges, _scan_native_node_count, _track_native_graph_changes, _tracked_native_graph_edits,
     inspect_native_capacity, inspect_native_function, inspect_native_intention_graph, inspect_native_nodes,
     search_native_nodes,
     shrink_native_catalog,
@@ -2032,7 +2032,8 @@ class MigrationPreflightTests(unittest.TestCase):
         self.assertFalse(buffers)
 
     def test_native_node_count_validates_view_and_releases_resources(self):
-        state = {"buffers": {}, "sets": set(), "repeat": False, "invalid": False}
+        state = {"buffers": {}, "sets": set(), "repeat": False, "invalid": False,
+                 "bad_count": False, "count_calls": 0, "next_calls": 0}
         handles = iter(range(10, 1000))
 
         def call(library, operation, *args):
@@ -2052,16 +2053,26 @@ class MigrationPreflightTests(unittest.TestCase):
                 del state["buffers"][args[0]]
                 return 0, 0
             if (library, operation) == (45, 9):
+                state["next_calls"] += 1
                 previous = args[4]
                 if state["repeat"] and previous:
                     return 0, previous
                 return 0, next((key for key in (2, 5, 10) if key > previous), 0)
+            if (library, operation) == (45, 11):
+                state["count_calls"] += 1
+                return 0, -1 if state["bad_count"] else 3
             if (library, operation) == (49, 1):
                 return (17, 0) if state["invalid"] else (0, 10)
             raise AssertionError((library, operation))
 
         self.assertEqual(count_native_catalog_nodes(call, 1, 4), 3)
-        for flag in ("repeat", "invalid"):
+        self.assertEqual((state["count_calls"], state["next_calls"]), (1, 0))
+        self.assertEqual(_scan_native_node_count(call, 1, 4, {5}), (3, {5}))
+        state["repeat"] = True
+        with self.assertRaisesRegex(ValueError, "key order"):
+            _scan_native_node_count(call, 1, 4, {5})
+        state["repeat"] = False
+        for flag in ("invalid", "bad_count"):
             state[flag] = True
             with self.subTest(flag=flag), self.assertRaises(ValueError):
                 count_native_catalog_nodes(call, 1, 4)
@@ -2196,6 +2207,8 @@ class MigrationPreflightTests(unittest.TestCase):
                     return 0, 1
                 if (library, operation) == (45, 9):
                     return 0, next((key for key in node_rows if key > args[4]), 0)
+                if (library, operation) == (45, 11):
+                    return 0, len(node_rows)
                 if (library, operation) == (45, 7):
                     return 0, len(encode_catalog_row("raw_nodes", node_rows[args[4]])[2])
                 if (library, operation) == (45, 8):

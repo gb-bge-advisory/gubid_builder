@@ -256,6 +256,26 @@ def build():
     for external, operation, count in ((6, 9, 10), (7, 10, 10), (8, 11, 12), (9, 12, 10), (10, 13, 10)):
         g.function(external, ("int64",) * count, "int64", "Read or scan a directory-backed table.",
                    lambda block, args, operation=operation: query(block, args, operation))
+
+    function = g.node(K.EXTERNAL_FUNCTION, "Call source library 43:14.")
+    prototype, definitions = g.prototype(("int64",) * 9, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 43,
+                      "external_id": 14, "source": 0, "bundle_version": None})
+    imports[(43, 14)] = function, definitions
+
+    def count_keys(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Prepare the checked table view.")
+        bitmap = s.declare(g.call(prepare_fn, prepare_args,
+                                  (a(args, 0), a(args, 1), a(args, 2), *(a(args, i) for i in range(4, 9)))),
+                           "Prepare the checked directory.")
+        root = s.declare(call(44, 4, a(args, 1), a(args, 3)), "Find the requested table.")
+        s.require(op("less", c(0), v(root)), state, "bounds_exception")
+        return call(43, 14, a(args, 0), a(args, 2), v(root), *(a(args, i) for i in range(4, 8)),
+                    v(bitmap), a(args, 8)), s.position
+
+    g.function(11, ("int64",) * 9, "int64", "Count live records in a checked directory-backed table.", count_keys)
     document = g.document()
     document["metadata"][0]["library_id"] = 45
     return document

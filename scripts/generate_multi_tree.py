@@ -395,6 +395,23 @@ def build():
                lambda block, args: bound(block, args, 7))
     g.function(13, ("int64",) * 10, "int64", "Find the floor shared-tree key.",
                lambda block, args: bound(block, args, 9))
+
+    def count_keys(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Validate the selected directory-backed root.")
+        select_root(s, args, (0, 1, 3, 4, 5, 6, 7, 8), state, True)
+        routes = s.declare(call(14, 2, a(args, 3)), "Count the selected root's leaf routes.")
+        cursor = s.declare(c(0), "Visit each leaf once.")
+        total = s.declare(c(0), "Count the live records.")
+        scan = s.loop(op("less", v(cursor), v(routes)))
+        child = scan.declare(call(9, 14, a(args, 3), op("add", entry(v(cursor)), c(8))),
+                             "Read the next leaf ID.")
+        scan.edge(call(18, 4, a(args, 0), v(child), a(args, 4)))
+        scan.edge(g.assign(total, op("add", v(total), call(13, 1, a(args, 4)))))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        return v(total), s.position
+
+    g.function(14, ("int64",) * 9, "int64", "Count live records in a checked shared tree.", count_keys)
     document = g.document()
     document["metadata"][0]["library_id"] = 43
     return document

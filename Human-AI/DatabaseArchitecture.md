@@ -174,6 +174,10 @@ chains, but failed I/O may partially modify its destination. Next and floor
 skip leaf ranges that cannot satisfy the bound and stop at the first qualifying
 leaf in ascending or descending order respectively. They still validate the
 entire shared view before every query; this is not a native cursor or index.
+Operation 14 takes `(write set, roots, root ID, root, leaf, overflow, ownership,
+bitmap ID, bitmap work)`, validates the directory-reserving shared view once,
+then sums live records across the selected root's leaves. It counts records,
+not graph nodes specifically, and does not check graph semantics.
 
 These operations do not derive or persist the root list, distinguish logical
 tables, check records or references, split or allocate pages, or validate
@@ -227,6 +231,10 @@ with destination and offset appended for copy. Missing keys make size and
 copy fail; existence distinguishes missing from a zero-length value.
 Queries repeatedly validate the complete shared view, and are not indexed
 across tables or performance-qualified.
+Operation 11 takes `(write set, directory, roots, table ID, root, leaf,
+overflow, ownership, bitmap work)` and counts that table's live records using
+library 43 operation 14. It validates the shared tree view but not graph
+semantics; the caller must keep the locked view stable.
 
 Directory and root-list work buffers may change on failure; failed staging
 does not change the write set. Validation rejects orphaned pages, duplicate
@@ -1226,8 +1234,11 @@ name; recovery may change the database. SQLite remains authoritative.
 
 `count_native_catalog_nodes(call, cache, capacity)` counts nodes in a stable
 locked view and validates the graph with a correctly sized workspace. It
-performs multiple expensive passes and does not establish language semantics
-or durability.
+uses one shared-view validation and leaf-count pass to size the workspace,
+then validates the graph. It no longer needs one full tree validation per
+node for count-only requests. Counting with requested key membership still
+uses the older repeated-key scan. These paths remain expensive and do not
+establish language semantics, performance qualification or durability.
 
 `get_native_catalog_row(call, cache, capacity, node_count, table, key)`
 validates a stable locked nine-table view, maps the logical key, reads and

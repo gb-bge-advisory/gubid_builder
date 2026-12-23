@@ -88,12 +88,17 @@ class MultiTreeTests(unittest.TestCase):
         _, write_set = self.call(18, 1, cache, 3)
         roots, root, leaf, overflow, ownership, work = (
             self.buffer(8), self.buffer(), self.buffer(), self.buffer(), self.buffer(8), self.buffer())
+        count_arguments = (write_set, directory, roots, 1, root, leaf, overflow, ownership, work)
+        self.assertEqual(self.call(45, 11, *count_arguments), (0, 0))
         source = self.buffer(1)
         self.write(source, b"x")
         keys = [1, 10, 21, 30, 31, 2**63 - 1]
         for key in keys:
             self.assertEqual(self.call(45, 2, write_set, directory, roots, 1, key, source, 0, 1,
                                        root, leaf, overflow, ownership, work, scratch)[0], 0)
+        self.assertEqual(self.call(45, 11, *count_arguments), (0, len(keys)))
+        self.assertEqual(self.call(43, 14, write_set, roots, 3, root, leaf, overflow, ownership, 2, work),
+                         (0, len(keys)))
         for bound in (0, 1, 9, 10, 11, 19, 20, 21, 29, 30, 31, 32, 2**63 - 2, 2**63 - 1):
             with self.subTest(bound=bound):
                 next_index = bisect.bisect_right(keys, bound)
@@ -103,6 +108,13 @@ class MultiTreeTests(unittest.TestCase):
                 arguments = (write_set, directory, roots, 1, bound, root, leaf, overflow, ownership, work)
                 self.assertEqual(self.call(45, 9, *arguments), (0, expected_next))
                 self.assertEqual(self.call(45, 10, *arguments), (0, expected_floor))
+        self.assertNotEqual(self.call(45, 11, write_set, directory, roots, 2,
+                                      root, leaf, overflow, ownership, work)[0], 0)
+        self.assertNotEqual(self.call(45, 11, write_set, directory, roots, 1,
+                                      root, root, overflow, ownership, work)[0], 0)
+        self.assertEqual(self.call(45, 3, write_set, directory, roots, 1, 21,
+                                   root, leaf, overflow, ownership, work)[0], 0)
+        self.assertEqual(self.call(45, 11, *count_arguments), (0, len(keys) - 1))
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 

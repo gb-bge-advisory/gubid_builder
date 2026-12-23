@@ -1772,6 +1772,11 @@ def _scan_native_node_count(call, cache, capacity, targets, *, table_count=9):
         stack.callback(_invoke, call, 18, 2, write_set)
         common = (write_set, work.directory, work.roots)
         buffers = (work.root, work.leaf, work.overflow, work.ownership, work.bitmap)
+        if not targets:
+            count = _invoke(call, 45, 11, *common, 2, *buffers)
+            if not 0 <= count <= (2**63 - 1) // 17:
+                raise ValueError("Node count must fit the native cycle workspace")
+            return count, found
         count, key = 0, 0
         while True:
             next_key = _invoke(call, 45, 9, *common, 2, key, *buffers)

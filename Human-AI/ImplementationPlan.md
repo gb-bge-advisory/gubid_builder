@@ -332,6 +332,9 @@
   Neither is native semantic validation.
   `get_native_catalog_row` validates the graph and reads a logical key from
   an exclusively locked stable view, returning a structured row or absence.
+  Count-only workspace sizing validates the shared tree once and sums leaf
+  counts rather than repeating full validation for every node; requests that
+  also need key membership still use the older scan.
   `get_native_catalog_rows` reads a bounded batch of logical keys after one
   graph validation and preserves request order and missing rows.
   `iter_native_catalog_rows` scans logical key ranges, including signed edges

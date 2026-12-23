@@ -96,7 +96,9 @@ not approved decisions.
   buffer uses 16 bytes per node and per non-root containment edge; underlying
   tree operations remain expensive and not performance-qualified. Library 43
   skips irrelevant leaf ranges for next/floor queries, but still validates the
-  complete shared view on every query.
+  complete shared view on every query. A shared-tree leaf-count operation
+  sizes count-only native graph workspaces without a full validation per node;
+  key-membership scans still use repeated queries.
 - Specialized types or alternative representations may coexist when they
   provide a real long-term benefit, such as a demonstrated performance/memory
   tradeoff. Avoid unnecessary alternatives that evade design decisions.
