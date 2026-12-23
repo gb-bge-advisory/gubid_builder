@@ -364,7 +364,7 @@
   scans and validates the graph rather than using a search index.
 - `function-inspect` summarizes reachable local call graphs, potential
   recursive groups and ordered argument bindings, and `graph-apply`
-  applies structurally checked edits atomically, including call, binary and unary expression, initialized
+  applies structurally checked edits atomically, including call, return, binary and unary expression, initialized
   local, typed function, variable-reference, argument-reference, assignment,
   if, while, cleanup, exception-type, throw and try/catch/finally builders,
   optional call-statement attachment, bidirectional edge shifts and activation

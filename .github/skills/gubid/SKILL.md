@@ -52,6 +52,9 @@ not approved decisions.
   does not bound parsed input, nested arguments, generated records or memory.
   Graph batches can build checked unary `negate` and `absolute` calls using
   existing built-in function and argument-definition nodes.
+  The graph `return` builder attaches a single-argument return-ghost call to
+  a block and checks node kinds; compiler-subset checking validates their
+  semantic relationship.
   Int64 vector library 7 offers binary-search bounds, counts and first matches
   for nondecreasing vectors; callers must check sortedness when needed. It
   also provides an in-place, non-stable heapsort.

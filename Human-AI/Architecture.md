@@ -231,7 +231,7 @@ For byte constants, `value` is an even-length hexadecimal string.
 Node references may use numeric IDs or aliases, even before their creating
 operation. Aliases are temporary batch references, not program identifiers.
 Nodes from `node`, `function`, `call`, `if`, `while`, `cleanup`, `local`, `local_ref`,
-`argument_ref`, `assign`, `binary`, `unary`, `exception_type`, `throw` and `try` are created before other operations, which then
+`argument_ref`, `assign`, `binary`, `unary`, `return`, `exception_type`, `throw` and `try` are created before other operations, which then
 execute in order.
 The response contains the allocated node and edge IDs.
 `{"op":"remove_edge","id":ID}` accepts any existing signed-int64 edge ID,
@@ -298,6 +298,12 @@ and each ordered argument definition. Types must reference existing or
 batch-created built-in type nodes. The builder creates exactly one return
 definition; it does not add a return call, entry point or export. Use
 `argument_ref` and `call` to populate the body and invoke the return ghost.
+Alternatively `{"op":"return", "as":"done", "ghost":"identity_return",
+"definition":"identity_result", "value":"input", "block":"identity_body",
+"position":0}` constructs and attaches that single-argument ghost call. The
+references accept forward aliases and optional `intention`; the builder checks
+the ghost and argument-definition node kinds but requires compiler-subset checking to validate
+that the return ghost, argument, value and containing function match.
 Semantic validation checks supported types, signatures, control flow and
 scope; the whole batch rolls back if any check fails.
 

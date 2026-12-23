@@ -63,6 +63,18 @@ def _validate_batch_document(document, *, max_operations=None):
         raise ValueError("Semantic validation requires an executable or library profile")
     expanded = []
     for operation in operations:
+        if isinstance(operation, dict) and operation.get("op") == "return":
+            _fields(operation, ("op", "as", "ghost", "definition", "value", "block", "position"),
+                    ("intention",))
+            call = {
+                "op": "return", "as": operation["as"], "function": operation["ghost"],
+                "arguments": [{"definition": operation["definition"], "value": operation["value"]}],
+                "block": operation["block"], "position": operation["position"],
+            }
+            if "intention" in operation:
+                call["intention"] = operation["intention"]
+            expanded.append(call)
+            continue
         if isinstance(operation, dict) and operation.get("op") == "unary":
             _fields(operation, ("op", "as", "operator", "value"), ("intention",))
             operator = operation["operator"]
@@ -287,7 +299,7 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     created.extend([variable, declaration, value_node])
                     locals_[variable] = (declaration, value_node)
                     continue
-                if operation["op"] == "call":
+                if operation["op"] in ("call", "return"):
                     _fields(operation, ("op", "as", "function", "arguments"),
                             ("intention", "block", "position"))
                     if ("block" in operation) != ("position" in operation):
@@ -482,14 +494,19 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     add_edge(declaration, reference(operation["initial"]), CONTAINMENT, 1)
                     add_edge(value_node, variable, REFERENCE, 0)
                     add_edge(reference(operation["block"]), declaration, CONTAINMENT, position)
-                elif name == "call":
+                elif name in ("call", "return"):
                     call = aliases[operation["as"]]
                     argument_list, argument_nodes = calls[call]
-                    add_edge(call, reference(operation["function"]), REFERENCE, 0)
+                    function = (typed_reference(operation["function"], K.GHOST_FUNCTION, "a ghost function")
+                                if name == "return" else reference(operation["function"]))
+                    add_edge(call, function, REFERENCE, 0)
                     add_edge(call, argument_list, CONTAINMENT, 1)
                     for index, (node, argument) in enumerate(zip(argument_nodes, operation["arguments"])):
                         add_edge(argument_list, node, CONTAINMENT, index)
-                        add_edge(node, reference(argument["definition"]), REFERENCE, 0)
+                        definition = (typed_reference(argument["definition"], K.ARGUMENT_DEFINITION,
+                                                      "an argument definition")
+                                      if name == "return" else reference(argument["definition"]))
+                        add_edge(node, definition, REFERENCE, 0)
                         add_edge(node, reference(argument["value"]), CONTAINMENT, 1)
                     if "block" in operation:
                         position = operation["position"]

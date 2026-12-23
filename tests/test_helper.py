@@ -650,8 +650,8 @@ class HelperTests(unittest.TestCase):
              "result_type": BUILTINS["int64_type"],
              "arguments": [{"as": "identity_input", "type": BUILTINS["int64_type"]}]},
             {"op": "argument_ref", "as": "input_value", "definition": "identity_input"},
-            {"op": "call", "as": "identity_done", "function": "identity_return",
-             "arguments": [{"definition": "identity_result", "value": "input_value"}],
+            {"op": "return", "as": "identity_done", "ghost": "identity_return",
+             "definition": "identity_result", "value": "input_value",
              "block": "identity_body", "position": 0},
             {"op": "call", "as": "identity_call", "function": "identity",
              "arguments": [{"definition": "identity_input", "value": "number"}]},
@@ -676,6 +676,34 @@ class HelperTests(unittest.TestCase):
         _, executable = build(self.path, "function-builder", cc=CC, output_root=self.root / "build")
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True).stdout, "42\n")
+
+    def test_return_builder_matches_explicit_call_and_rolls_back(self):
+        setup = [
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            {"op": "node", "as": "value", "kind": int(K.INTEGER_CONSTANT), "value": 42},
+        ]
+        shorthand = {"op": "return", "as": "done", "ghost": "ghost", "definition": "result",
+                     "value": "value", "block": "body", "position": 0, "intention": "Return the result."}
+        call = {"op": "call", "as": "done", "function": "ghost",
+                "arguments": [{"definition": "result", "value": "value"}],
+                "block": "body", "position": 0, "intention": "Return the result."}
+        return_path, call_path = self.root / "return.sqlite", self.root / "call.sqlite"
+        shutil.copyfile(self.path, return_path)
+        shutil.copyfile(self.path, call_path)
+        self.assertEqual(apply_batch(return_path, self.batch([shorthand, *setup])),
+                         apply_batch(call_path, self.batch([call, *setup])))
+        self.assertEqual(export_json(return_path), export_json(call_path))
+        before = export_json(self.path)
+        with self.assertRaisesRegex(ValueError, "Unknown node alias"):
+            apply_batch(self.path, self.batch([{**shorthand, "value": "missing"}, *setup]))
+        with self.assertRaisesRegex(ValueError, "fields"):
+            apply_batch(self.path, self.batch([{**shorthand, "unexpected": 1}, *setup]))
+        with self.assertRaisesRegex(ValueError, "ghost function"):
+            apply_batch(self.path, self.batch([{**shorthand, "ghost": "main"}, *setup]))
+        with self.assertRaisesRegex(ValueError, "argument definition"):
+            apply_batch(self.path, self.batch([{**shorthand, "definition": "value"}, *setup]))
+        self.assertEqual(export_json(self.path), before)
 
     @unittest.skipUnless(CC, "C compiler required")
     def test_exception_builders_create_ordered_catches_and_rollback(self):
