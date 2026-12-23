@@ -535,6 +535,35 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertEqual(self.call(46, 1, *common, 1, 1, metadata, *buffers, workspace.scratch)[0], 0)
             self.assertEqual(self.call(57, 1, *common, *buffers, workspace.cycle_workspace), (0, 1))
             self.assertNotEqual(self.call(49, 1, *common, *buffers, workspace.cycle_workspace)[0], 0)
+            with NativeCatalogJournal(runtime, str(self.root / "byte-commit-temp")) as journal:
+                self.assertEqual(runtime.commit_catalog(
+                    write_set, journal.handle, 5902, workspace.scratch, self.buffer(8), self.buffer(PAGE_SIZE),
+                    *common[1:], *buffers, workspace.cycle_workspace, directory_path=str(self.root),
+                    database_name="byte-bootstrap", temporary_name="byte-commit-temp",
+                    journal_name="byte-commit-journal", table_count=10), 1)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+        database = runtime.open_recovered(
+            str(self.root / "byte-bootstrap"), scratch, 123, directory_path=str(self.root),
+            database_name="byte-bootstrap", journal_name="byte-commit-journal")
+        error, cache = self.call(11, 1, database, 1, 123, scratch)
+        self.assertEqual(error, 0)
+        with NativeCatalogJournal(runtime, str(self.root / "byte-grow-temp")) as journal:
+            self.assertEqual(grow_native_catalog(
+                runtime, cache, journal.handle, 5903, 1, 0, directory_path=str(self.root),
+                database_name="byte-bootstrap", temporary_name="byte-grow-temp",
+                journal_name="byte-grow-journal", table_count=10), 1)
+        self.close_chain(database, cache)
+        database = runtime.open_recovered(
+            str(self.root / "byte-bootstrap"), scratch, 123, directory_path=str(self.root),
+            database_name="byte-bootstrap", journal_name="byte-grow-journal")
+        error, cache = self.call(11, 1, database, 1, 123, scratch)
+        self.assertEqual(error, 0)
+        _, write_set = self.call(18, 1, cache, 1)
+        with NativeCatalogWorkspace(runtime, cache, 0, table_count=10) as workspace:
+            self.assertEqual(self.call(57, 1, write_set, workspace.directory, workspace.roots,
+                                       workspace.root, workspace.leaf, workspace.overflow, workspace.ownership,
+                                       workspace.bitmap, workspace.cycle_workspace), (0, 1))
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 

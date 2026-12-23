@@ -106,14 +106,17 @@ class NativeCatalogRuntime:
     def commit_catalog(self, write_set, journal, transaction, scratch, indexes, images,
                        directory, roots, root, leaf, overflow, ownership, bitmap,
                        cycle_workspace, *, directory_path, database_name, temporary_name,
-                       journal_name):
+                       journal_name, table_count=9):
         """Validate and journal a staged catalog; failures require recovery."""
+        if type(table_count) is not int or table_count not in (9, 10):
+            raise ValueError("Native catalog requires nine or ten tables")
         integers = (write_set, journal, transaction, scratch, indexes, images, directory,
                     roots, root, leaf, overflow, ownership, bitmap, cycle_workspace)
         if any(type(value) is not int or not -(2**63) <= value < 2**63 for value in integers):
             raise ValueError("Native catalog arguments must be signed int64 integers")
         storage, views = _texts((directory_path, database_name, temporary_name, journal_name))
-        function = self.libraries[49].gubid_lib_49_fn_2
+        library = 57 if table_count == 10 else 49
+        function = getattr(self.libraries[library], f"gubid_lib_{library}_fn_2")
         function.argtypes = [ctypes.c_int64] * len(integers) + [_Bytes] * len(views) + [
             ctypes.POINTER(ctypes.c_int64)
         ]
@@ -121,7 +124,7 @@ class NativeCatalogRuntime:
         result = ctypes.c_int64()
         error = function(*integers, *views, ctypes.byref(result))
         if error:
-            raise NativeCatalogError(49, 2, error)
+            raise NativeCatalogError(library, 2, error)
         return result.value
 
     def bootstrap_catalog(self, write_set, journal, transaction, table_ids, free_pages,
@@ -147,14 +150,17 @@ class NativeCatalogRuntime:
     def grow_catalog(self, write_set, journal, transaction, new_pages, scratch, indexes,
                      images, directory, roots, root, leaf, overflow, ownership, bitmap,
                      cycle_workspace, *, directory_path, database_name, temporary_name,
-                     journal_name):
-        """Validate and journal growth of a nine-table catalog."""
+                     journal_name, table_count=9):
+        """Validate and journal growth of a nine- or ten-table catalog."""
+        if type(table_count) is not int or table_count not in (9, 10):
+            raise ValueError("Native catalog requires nine or ten tables")
         integers = (write_set, journal, transaction, new_pages, scratch, indexes, images,
                     directory, roots, root, leaf, overflow, ownership, bitmap, cycle_workspace)
         if any(type(value) is not int or not -(2**63) <= value < 2**63 for value in integers):
             raise ValueError("Native catalog arguments must be signed int64 integers")
         storage, views = _texts((directory_path, database_name, temporary_name, journal_name))
-        function = self.libraries[53].gubid_lib_53_fn_1
+        library = 58 if table_count == 10 else 53
+        function = getattr(self.libraries[library], f"gubid_lib_{library}_fn_1")
         function.argtypes = [ctypes.c_int64] * len(integers) + [_Bytes] * len(views) + [
             ctypes.POINTER(ctypes.c_int64)
         ]
@@ -162,7 +168,7 @@ class NativeCatalogRuntime:
         result = ctypes.c_int64()
         error = function(*integers, *views, ctypes.byref(result))
         if error:
-            raise NativeCatalogError(53, 1, error)
+            raise NativeCatalogError(library, 1, error)
         return result.value
 
     def grow_empty_catalog(self, write_set, journal, transaction, new_pages, scratch, indexes,
@@ -464,7 +470,7 @@ def create_native_catalog(runtime, *, directory_path, database_name, temporary_n
 
 
 def grow_native_catalog(runtime, cache, journal, transaction, additional_pages, node_count, *,
-                        directory_path, database_name, temporary_name, journal_name):
+                        directory_path, database_name, temporary_name, journal_name, table_count=9):
     """Journal free-page growth of a locked, stable, validated catalog.
 
     The caller owns the cache, locked database and private journal. Any
@@ -474,16 +480,19 @@ def grow_native_catalog(runtime, cache, journal, transaction, additional_pages, 
     return _grow_native_catalog(
         runtime, cache, journal, transaction, additional_pages, node_count, False,
         directory_path=directory_path, database_name=database_name,
-        temporary_name=temporary_name, journal_name=journal_name,
+        temporary_name=temporary_name, journal_name=journal_name, table_count=table_count,
     )
 
 
 def _grow_native_catalog(runtime, cache, journal, transaction, additional_pages, node_count, empty, *,
-                         directory_path, database_name, temporary_name, journal_name):
+                         directory_path, database_name, temporary_name, journal_name, table_count=9):
     from .migration import BITMAP_CAPACITY
     if type(additional_pages) is not int or not 1 <= additional_pages <= BITMAP_CAPACITY:
         raise ValueError("Invalid native catalog growth")
-    with NativeCatalogWorkspace(runtime, cache, node_count) as work, ExitStack() as stack:
+    if type(table_count) is not int or table_count not in (9, 10):
+        raise ValueError("Native catalog requires nine or ten tables")
+    workspace_options = {"table_count": table_count} if table_count != 9 else {}
+    with NativeCatalogWorkspace(runtime, cache, node_count, **workspace_options) as work, ExitStack() as stack:
         current_pages = _invoke(runtime, 11, 6, cache)
         new_pages = current_pages + additional_pages
         if new_pages > BITMAP_CAPACITY + 2:
@@ -506,7 +515,7 @@ def _grow_native_catalog(runtime, cache, journal, transaction, additional_pages,
                 raise ValueError("Native catalog growth requires empty tables")
             result = runtime.grow_empty_catalog(*common, **paths)
         else:
-            result = runtime.grow_catalog(*common, work.cycle_workspace, **paths)
+            result = runtime.grow_catalog(*common, work.cycle_workspace, **paths, **workspace_options)
         if result != additional_pages:
             raise ValueError("Native catalog growth count changed")
         return result

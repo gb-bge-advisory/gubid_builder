@@ -642,7 +642,8 @@ empty or partial file; the caller must inspect and safely remove it before
 retrying. The directory must be trusted, and directory sync and publication
 are not performed. File sync alone does not establish crash durability.
 Its `commit_catalog` method
-adapts library 49 operation 2, taking its 14 integer arguments plus four
+adapts library 49 operation 2 by default, or library 57 operation 2 with
+`table_count=10`, taking its 14 integer arguments plus four
 named Unicode path arguments. It validates paths for NUL before encoding UTF-8;
 the library checks the graph and journals the staged pages. The caller must
 provide an exclusively locked database and private locked journal, correctly
@@ -1030,7 +1031,8 @@ high-level migration.
 
 `grow_native_catalog(runtime, cache, journal, transaction, additional_pages,
 node_count, ...)` manages a private empty write set and distinct validation
-and journal buffers, and calls library 53 operation 1. It checks the
+and journal buffers, and calls library 53 operation 1 by default or library 58
+operation 1 with `table_count=10`. It checks the
 single-bitmap size bound and returns the number of pages appended. The exact
 node count, exclusively locked stable cache, private locked journal and trusted
 paths remain caller responsibilities. After a successful growth the caller

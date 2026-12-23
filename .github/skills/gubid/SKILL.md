@@ -57,8 +57,8 @@ not approved decisions.
   table's records and node references. Library 57 validates and journal-commits
   a caller-created ten-table graph. Library 51 supports split and overflow
   writes to its byte table; library 58 validates ten-table file growth and
-  shrinkage. Managed bootstrap and workspace support explicit `table_count=10`;
-  migration and structured edits remain limited to the nine-table layout.
+  shrinkage. Managed bootstrap, workspace, commit and growth support explicit
+  `table_count=10`; migration and structured edits remain nine-table only.
 - Built-in types and functions have toolchain-known IDs and protected ranges.
   `gubid/data/node-kinds.json` assigns provisional node-kind and built-in IDs;
   long-term identity and registry evolution remain open.
