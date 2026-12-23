@@ -197,8 +197,10 @@
   pages. Authoritative head updates, complete root/reference discovery,
   catalog integration and durability qualification remain open.
 - Experimental source library 70 encodes a separate root-directory page
-  identifying a bitmap-directory head. Existing single-bitmap catalogs
-  remain unchanged; integration and migration remain open.
+  identifying a bitmap-directory head. Bounded helpers derive its roots and
+  head for validation and journal commit and can stage a head update. Existing
+  single-bitmap catalogs remain unchanged; table/graph validation, integration
+  and migration remain open.
 - Experimental source library 26 atomically stages a bitmap claim with its
   reused page image, or stages a bitmap release, through library 18. Callers
   still own reference updates, ownership validation and the journal commit.

@@ -322,3 +322,66 @@ def commit_bitmap_directory(runtime, write_set, roots, first_page, journal, tran
         if error:
             raise BitmapDirectoryCommitError(error, journal_name)
         return result.value
+
+
+@contextmanager
+def _rooted_view(runtime, write_set):
+    with ExitStack() as resources:
+        page = _invoke(runtime, 6, 10, 4096)
+        resources.callback(_invoke, runtime, 6, 17, page)
+        _invoke(runtime, 18, 4, write_set, 1, page)
+        count = _invoke(runtime, 70, 2, page)
+        if not count:
+            raise ValueError("Bitmap root directory has no trees")
+        head = _invoke(runtime, 70, 8, page)
+        roots = sorted(_invoke(runtime, 70, 6, page, index) for index in range(count))
+        root_bytes = b"".join(root.to_bytes(8, "little") for root in roots)
+        root_handle = _invoke(runtime, 6, 10, len(root_bytes))
+        resources.callback(_invoke, runtime, 6, 17, root_handle)
+        runtime.write_buffer(root_handle, root_bytes)
+        yield root_handle, head, count
+
+
+def stage_bitmap_directory_head(runtime, write_set, first_page):
+    """Stage a new bitmap-directory head in the existing root page.
+
+    The caller must stage and validate the referenced directory and retire any
+    old pages before committing. This does not claim pages or validate graphs.
+    """
+    with ExitStack() as resources:
+        page = _invoke(runtime, 6, 10, 4096)
+        resources.callback(_invoke, runtime, 6, 17, page)
+        _invoke(runtime, 18, 4, write_set, 1, page)
+        _invoke(runtime, 70, 9, page, first_page)
+        return _invoke(runtime, 18, 5, write_set, 1, page)
+
+
+def validate_rooted_bitmap_directory(runtime, write_set, *, other_pages=(),
+                                     max_directory_pages, max_ranges, max_file_pages, max_owned_pages):
+    """Validate a staged view using every root and the head stored on page 1."""
+    with _rooted_view(runtime, write_set) as (roots, head, count):
+        result = validate_bitmap_directory(
+            runtime, write_set, roots, head, other_pages=other_pages,
+            max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+            max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+        return {**result, "table_count": count, "directory_head": head}
+
+
+def commit_rooted_bitmap_directory(runtime, write_set, journal, transaction, *,
+                                   directory_path, database_name, temporary_name, journal_name,
+                                   other_pages=(), max_directory_pages, max_ranges, max_file_pages,
+                                   max_owned_pages, max_staged_pages):
+    """Journal a validated staged view using the head and roots stored on page 1.
+
+    The caller must keep the locked view stable, supply other reservations,
+    validate table requirements and graph references, and follow the exact
+    journal recovery and uncertain-outcome rules of commit_bitmap_directory.
+    """
+    with _rooted_view(runtime, write_set) as (roots, head, _):
+        return commit_bitmap_directory(
+            runtime, write_set, roots, head, journal, transaction,
+            directory_path=directory_path, database_name=database_name,
+            temporary_name=temporary_name, journal_name=journal_name, other_pages=other_pages,
+            max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+            max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+            max_staged_pages=max_staged_pages)

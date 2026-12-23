@@ -408,6 +408,7 @@
     {"from": "bitmap-directory-validation", "relation": "depends_on", "to": "multi-bitmap-transaction"},
     {"from": "database-engine", "relation": "may_use", "to": "bitmap-directory-validation"},
     {"from": "bitmap-root-directory", "relation": "depends_on", "to": "page-io"},
+    {"from": "bitmap-directory-validation", "relation": "may_use", "to": "bitmap-root-directory"},
     {"from": "database-engine", "relation": "may_use", "to": "bitmap-root-directory"},
     {"from": "database-engine", "relation": "may_use", "to": "bitmap-ownership-inventory"},
     {"from": "database-engine", "relation": "may_use", "to": "bitmap-range-verifier"},

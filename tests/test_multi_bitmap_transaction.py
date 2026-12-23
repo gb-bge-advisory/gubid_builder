@@ -7,8 +7,10 @@ import unittest
 
 from gubid.build import build_library
 from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, claim_and_stage_bitmap_directory,
-                                           commit_bitmap_directory, read_bitmap_directory, release_bitmap_directory,
-                                           stage_bitmap_directory, validate_bitmap_directory)
+                                           commit_bitmap_directory, commit_rooted_bitmap_directory,
+                                           read_bitmap_directory, release_bitmap_directory, stage_bitmap_directory,
+                                           stage_bitmap_directory_head, validate_bitmap_directory,
+                                           validate_rooted_bitmap_directory)
 from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
 from gubid.stdlib import import_source
 from scripts.generate_multi_bitmap_transaction import build as generate
@@ -40,6 +42,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         tree.TreeInventoryTests.setUpClass.__func__(cls)
         import_source(68, cls.root / "transaction.sqlite")
         import_source(69, cls.root / "bitmap-directory-page.sqlite")
+        import_source(70, cls.root / "bitmap-root-directory.sqlite")
         cls.transaction_manifests = {}
         for linkage in ("static", "shared"):
             directory = cls.root / "build" / "compiled-data"
@@ -61,6 +64,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                for name in ("vector", "bitmap", "descriptor", "sequence")]
                               + [cls.all_manifests["shared"]["page"]])
                 cls.loaded[69] = ctypes.CDLL(str(artifact))
+                _, _, artifact, _ = build_library(
+                    cls.root / "bitmap-root-directory.sqlite", "transaction-root-shared",
+                    cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
+                    libraries=[cls.all_manifests["shared"]["page"]])
+                cls.loaded[70] = ctypes.CDLL(str(artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -246,7 +254,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
     def test_directory_chain_ownership_and_commit(self):
         records = [(2, 5, 7), (7, 6, 3)]
         path, before, file_id, cache = self.database(13, records, releases={7: (6,), 3: (11, 12)})
-        _, ws = self.call(18, 1, cache, 10)
+        _, ws = self.call(18, 1, cache, 11)
         root, leaf, overflow, scratch = (self.buffer() for _ in range(4))
         envelope = self.buffer(32)
         for root_id, leaf_id, overflow_id in ((2, 5, 9), (4, 8, 10)):
@@ -258,6 +266,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(18, 5, ws, leaf_id, leaf), (0, 1))
             self.write(overflow, self.fragment(0, b"abc"))
             self.assertEqual(self.call(18, 5, ws, overflow_id, overflow), (0, 1))
+        directory_page = self.buffer()
+        self.assertEqual(self.call(70, 1, directory_page, 6), (0, 0))
+        self.assertEqual(self.call(70, 3, directory_page, 1, 4), (0, 0))
+        self.assertEqual(self.call(70, 3, directory_page, 2, 2), (0, 0))
+        self.assertEqual(self.call(18, 5, ws, 1, directory_page), (0, 1))
         roots = self.buffer(16)
         self.write(roots, (2).to_bytes(8, "little") + (4).to_bytes(8, "little"))
         trees = [ws, roots, self.buffer(), self.buffer(), self.buffer(), self.buffer(13)]
@@ -310,6 +323,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         limits = dict(max_directory_pages=2, max_ranges=2, max_file_pages=13, max_owned_pages=8)
         expected = {"ordinary_pages": 8, "bitmap_ranges": 2, "directory_pages": (6, 11)}
         self.assertEqual(validate_bitmap_directory(runtime, ws, roots, 6, **limits), expected)
+        rooted_expected = {**expected, "table_count": 2, "directory_head": 6}
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits), rooted_expected)
+        saved = self.contents(ws, self.call(6, 11, ws)[1])
+        with self.assertRaises(NativeCatalogError):
+            stage_bitmap_directory_head(runtime, ws, 2)
+        self.assertEqual(self.contents(ws, len(saved)), saved)
         one_root = self.buffer(8)
         self.write(one_root, (2).to_bytes(8, "little"))
         self.assertEqual(validate_bitmap_directory(runtime, ws, one_root, 6,
@@ -332,11 +351,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         journal = self.open_journal("transaction-temp")
         commit_args = dict(directory_path=str(self.root), database_name=path.name,
                            temporary_name="transaction-temp", journal_name="transaction-journal",
-                           max_staged_pages=10, **limits)
+                           max_staged_pages=11, **limits)
         saved = self.contents(ws, self.call(6, 11, ws)[1])
         with self.assertRaises(ValueError):
             commit_bitmap_directory(runtime, ws, roots, 6, journal, 6801,
-                                    **(commit_args | {"max_staged_pages": 9}))
+                                    **(commit_args | {"max_staged_pages": 10}))
         with self.assertRaises(BitmapDirectoryCommitError) as error:
             commit_bitmap_directory(runtime, ws, one_root, 6, journal, 6801, **commit_args)
         self.assertEqual(error.exception.journal_name, "transaction-journal")
@@ -345,11 +364,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.read_locked(journal), b"")
         if os.name == "nt":
             with self.assertRaises(NativeCatalogError) as error:
-                commit_bitmap_directory(runtime, ws, roots, 6, journal, 6801, **commit_args)
+                commit_rooted_bitmap_directory(runtime, ws, journal, 6801, **commit_args)
             self.assertEqual(error.exception.code, 12)
         else:
-            self.assertEqual(commit_bitmap_directory(runtime, ws, roots, 6, journal, 6801,
-                                                     **commit_args), 10)
+            self.assertEqual(commit_rooted_bitmap_directory(runtime, ws, journal, 6801,
+                                                            **commit_args), 11)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(6, 2, journal)[0], 0)
         if os.name == "nt":
@@ -366,6 +385,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         recovered, directory_pages = read_bitmap_directory(runtime, ws, 6, max_pages=2, max_ranges=2)
         self.assertEqual(recovered, sequence)
         self.assertEqual(validate_bitmap_directory(runtime, ws, roots, 6, **limits), expected)
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits), rooted_expected)
         args = self.arguments(records, trees, directory_pages)
         self.write(args[6], recovered)
         self.assertEqual(self.call(68, 1, *args), (0, 8))
@@ -373,6 +393,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(claim_and_stage_bitmap_directory(
             runtime, ws, descriptors, (12,), max_pages=1, max_ranges=2,
             max_write_set_bytes=set_size, ranges_per_page=2), 1)
+        self.assertEqual(stage_bitmap_directory_head(runtime, ws, 12), 1)
         saved = self.contents(ws, set_size)
         with self.assertRaises(ValueError):
             release_bitmap_directory(runtime, ws, 6, max_pages=1, max_ranges=2,
@@ -387,9 +408,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         journal = self.open_journal("transaction-temp-replacement")
         replacement_args = commit_args | {"temporary_name": "transaction-temp-replacement",
                                          "journal_name": "transaction-journal-replacement",
-                                         "max_staged_pages": 3}
-        self.assertEqual(commit_bitmap_directory(runtime, ws, roots, 12, journal, 6802,
-                                                 **replacement_args), 3)
+                                         "max_staged_pages": 4}
+        self.assertEqual(commit_rooted_bitmap_directory(runtime, ws, journal, 6802,
+                                                        **replacement_args), 4)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(6, 2, journal)[0], 0)
         self.assertEqual(self.call(11, 2, cache), (0, 0))
@@ -404,6 +425,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                          (descriptors, (12,)))
         self.assertEqual(validate_bitmap_directory(runtime, ws, roots, 12, **limits),
                          {"ordinary_pages": 7, "bitmap_ranges": 2, "directory_pages": (12,)})
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits),
+                         {"ordinary_pages": 7, "bitmap_ranges": 2, "directory_pages": (12,),
+                          "table_count": 2, "directory_head": 12})
         bitmap = self.buffer()
         for bitmap_id, page_id in ((7, 6), (3, 11)):
             self.assertEqual(self.call(18, 4, ws, bitmap_id, bitmap), (0, 0))
@@ -411,7 +435,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         journal = self.open_journal("transaction-temp-empty")
         empty_args = commit_args | {"temporary_name": "transaction-temp-empty",
                                     "journal_name": "transaction-journal-empty", "max_staged_pages": 0}
-        self.assertEqual(commit_bitmap_directory(runtime, ws, roots, 12, journal, 6803, **empty_args), 0)
+        self.assertEqual(commit_rooted_bitmap_directory(runtime, ws, journal, 6803, **empty_args), 0)
         self.assertEqual(self.read_locked(journal), b"")
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(6, 2, journal)[0], 0)

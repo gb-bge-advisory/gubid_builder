@@ -2270,6 +2270,18 @@ page bounds, ownership, required tables or graph semantics. Its distinct
 magic makes it incompatible with the existing `GUBIDD01` catalog; no migration
 or production format is implied.
 
+`validate_rooted_bitmap_directory` loads staged-or-original page 1, derives
+all of its tree roots and its bitmap-directory head, and applies the bounded
+directory, tree and allocation checks. `stage_bitmap_directory_head` stages a
+head update; `commit_rooted_bitmap_directory` derives the same information
+and journals the validated fixed-size write set. The caller must stage the
+referenced chain, retire obsolete pages, enforce required table identities,
+include any other reserved ordinary pages and validate graph semantics. Keep
+the lock and view stable throughout, and follow the exact-journal recovery
+and uncertain-outcome rules. Loading each root currently revalidates the
+root page; this is not performance-qualified. These helpers do not migrate or
+integrate the existing catalog.
+
 Source library 69 encodes a provisional, checksummed page of bitmap range
 descriptors. Import with `gubid stdlib-source DB 69` and provide library 61
 and its transitive dependencies when building. The 4096-byte page contains
