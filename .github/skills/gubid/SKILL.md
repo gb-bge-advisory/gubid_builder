@@ -49,6 +49,8 @@ not approved decisions.
   `--max-edges`; neither bounds output bytes or the native staging copy.
   `native-intention-graph` exposes reachable intentions and supplied library
   metadata through the same unbounded full-catalog staging approach.
+  Source library 49 uses binary search over sorted node IDs during signed-graph
+  validation; its cycle checker still repeatedly scans edges and is not scalable.
 - Specialized types or alternative representations may coexist when they
   provide a real long-term benefit, such as a demonstrated performance/memory
   tradeoff. Avoid unnecessary alternatives that evade design decisions.

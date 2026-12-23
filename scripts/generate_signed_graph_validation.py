@@ -119,14 +119,21 @@ def build():
             return op("multiply", index, c(17))
 
         def find_node(steps, node_id):
-            index = steps.declare(c(0), "Search the node-state array.")
-            found = steps.declare(c(0), "Remember the matching position plus one.")
-            search = steps.loop(op("less", v(index), v(nodes)))
-            match, _ = search.branch(eq(call(9, 14, a(args, 8), slot(v(index))), node_id))
-            match.edge(g.assign(found, op("add", v(index), c(1))))
-            search.edge(g.assign(index, op("add", v(index), c(1))))
-            steps.require(op("less", c(0), v(found)), state, "binary_format_exception")
-            return op("subtract", v(found), c(1))
+            target = steps.declare(node_id, "Save the target node ID.")
+            low = steps.declare(c(0), "Start the node-state search range.")
+            high = steps.declare(v(nodes), "End the node-state search range.")
+            search = steps.loop(op("less", v(low), v(high)))
+            middle = search.declare(
+                op("add", v(low), op("divide", op("subtract", v(high), v(low)), c(2))),
+                "Choose the midpoint without overflow.")
+            key = search.declare(call(9, 14, a(args, 8), slot(v(middle))), "Read the sorted node ID.")
+            lower, upper = search.branch(op("less", v(key), v(target)))
+            lower.edge(g.assign(low, op("add", v(middle), c(1))))
+            upper.edge(g.assign(high, v(middle)))
+            steps.require(op("less", v(low), v(nodes)), state, "binary_format_exception")
+            steps.require(eq(call(9, 14, a(args, 8), slot(v(low))), v(target)),
+                          state, "binary_format_exception")
+            return v(low)
 
         index = s.declare(c(0), "List all node IDs.")
         s.edge(g.assign(key, call(46, 5, *query(2, c(0)))))
@@ -166,6 +173,8 @@ def build():
                                                           op("add", slot(v(cursor)), c(16))), c(0)))
         zero, _ = available.branch(eq(call(9, 14, a(args, 8), op("add", slot(v(cursor)), c(8))), c(0)))
         zero.edge(g.assign(selected, v(cursor)))
+        # Stop scanning after the first removable node.
+        zero.edge(g.assign(cursor, v(nodes)))
         search.edge(g.assign(cursor, op("add", v(cursor), c(1))))
         remove.require(eq(op("less", v(selected), c(0)), c(0)), state, "binary_format_exception")
         node = remove.declare(call(9, 14, a(args, 8), slot(v(selected))), "Read the selected node ID.")

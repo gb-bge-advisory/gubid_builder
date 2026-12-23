@@ -1142,6 +1142,20 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertEqual(self.contents(write_set, len(before)), before)
 
         check(True, 7)
+        for node_id in (10, 2**63 - 1):
+            self.assertEqual(self.call(46, 1, *common, 2, node_id, node, *work_buffers, scratch)[0], 0)
+        put_edge(7, 2, 10)
+        put_edge(8, 10, 2**63 - 1)
+        workspace = self.buffer(85)
+        check(True, 11)
+        put_edge(9, 2**63 - 1, 1)
+        check(False)
+        for edge_id in (7, 8, 9):
+            self.assertNotEqual(self.call(48, 4, *common, edge_id, *work_buffers)[1], 0)
+        for node_id in (10, 2**63 - 1):
+            self.assertNotEqual(self.call(45, 3, *common, 2, node_id, *work_buffers)[1], 0)
+        workspace = self.buffer(51)
+        check(True, 7)
         put_edge(-1, 3, 1)
         check(False)
         journal = self.open_journal("signed-graph-temp")

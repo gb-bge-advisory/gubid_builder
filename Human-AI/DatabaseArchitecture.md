@@ -353,7 +353,10 @@ Library 49 operation 1 takes the same arguments as library 47 operation 2
 and validates exactly nine trees, all base records and references, every
 signed edge and endpoint, export uniqueness, the reserved special-key range
 and containment cycles across all three edge trees. It returns the total
-record count, counting each edge once. Operation 2 has library 47 operation
+record count, counting each edge once. Node IDs are listed in sorted order
+and searched by binary search; selection of a removable node stops at the
+first match. The cycle algorithm still rescans edges for each removed node
+and is not scalable or performance-qualified. Operation 2 has library 47 operation
 3's arguments and performs that validation before the fixed-size journal
 commit. Library 47's full validation and commit reject nine-table catalogs;
 its operation 4 is deliberately partial and used only as a base check.

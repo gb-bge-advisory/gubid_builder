@@ -193,7 +193,9 @@
   transaction support remain open.
 - Experimental source library 48 stores full signed-int64 edge IDs across
   three trees. Library 49 validates all nine tables, including cycles across
-  those trees, and offers a restricted validated commit. Allocation, splitting,
+  those trees, and offers a restricted validated commit. It uses binary
+  search over sorted node IDs but still repeatedly scans edges for cycle checks.
+  Allocation, splitting,
   migration, native Windows journal publication and production readiness
   remain open; SQLite remains authoritative.
 - Experimental source library 50 stages inline shared-tree puts and
