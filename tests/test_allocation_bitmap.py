@@ -87,6 +87,24 @@ class AllocationBitmapTests(unittest.TestCase):
         self.assertEqual(self.call(25, 2, page)[0], 17)
         self.assertNotEqual(self.call(25, 2, self.buffer(PAGE_SIZE - 1))[0], 0)
 
+    def test_validation_checks_all_partial_byte_patterns(self):
+        page = self.buffer()
+        for count in range(1, 18):
+            self.assertEqual(self.call(25, 1, page, 2, count), (0, 0))
+            offset = 32 + (count - 1) // 8
+            managed = (count - 1) % 8 + 1
+            mask = (1 << managed) - 1
+            for byte in range(256):
+                free = managed - (byte & mask).bit_count()
+                self.assertEqual(self.call(6, 13, page, offset, byte), (0, 0))
+                self.assertEqual(self.call(9, 15, page, 24, free), (0, 0))
+                self.assertEqual(self.call(9, 8, page), (0, 0))
+                error, result = self.call(25, 2, page)
+                if byte | mask == 255:
+                    self.assertEqual((error, result), (0, free), (count, byte))
+                else:
+                    self.assertEqual(error, 17, (count, byte))
+
     def test_resize_preserves_range_and_requires_free_removed_pages(self):
         page = self.buffer()
         self.assertEqual(self.call(25, 1, page, 10, 7), (0, 0))

@@ -1938,7 +1938,9 @@ Source library 25 uses library 9 and bundle 7 positioned buffers. Import with
 32 and the library 9 checksum in the last four bytes. Bits are low-to-high:
 one means allocated, zero means free. A page covers 1 to 32480 consecutive
 page IDs beginning at 2 or above; padding bits are always allocated. The
-entire bitmap and free count are validated on each operation.
+entire bitmap and free count are validated on each operation. Validation
+processes uniform bytes together and inspects mixed bytes bit by bit, including
+the boundary between managed pages and padding; the format is unchanged.
 
 | ID | Operation | Parameters | Result |
 | --- | --- | --- | --- |
