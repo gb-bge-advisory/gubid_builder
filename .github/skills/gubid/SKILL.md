@@ -562,6 +562,10 @@ ascending disjoint ranges and unique bitmap page IDs, and finds a page's
 range. It uses caller-owned mutable scratch and vector buffers, validates
 the whole sequence on each call, and does not check page contents, file bounds,
 global page ownership or transactions; see `Human-AI/DatabaseArchitecture.md`.
+Source library 62 checks complete file-range coverage, cached bitmap contents
+and allocation of every bitmap page, including cross-range ownership. It
+requires an unchanged sequence and correctly refreshed, exclusively locked
+cache; it does not validate ordinary-page ownership or transaction atomicity.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full
