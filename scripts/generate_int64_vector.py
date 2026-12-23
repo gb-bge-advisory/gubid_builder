@@ -566,6 +566,40 @@ def build():
                    lambda block, args: (graph.equal(graph.call(compare_function, compare_args,
                                                                (value(args, 0), value(args, 1))),
                                                      graph.constant(0)), 0))
+
+    def compact(block, args, adjacent):
+        length = graph.declare(block, 0, graph.buffer_call(2, value(args, 0)), "Capture the original length.")
+        read = graph.declare(block, 1, graph.constant(0), "Read each original element once.")
+        write = graph.declare(block, 2, graph.constant(0), "Keep retained elements in their original order.")
+        previous = graph.declare(block, 3, graph.constant(0), "Remember the last retained value.")
+        body = graph.node(K.BLOCK, "Keep or discard the next element.")
+        item = graph.declare(body, 0, graph.buffer_call(3, value(args, 0), graph.local_value(read)),
+                             "Read before overwriting any earlier element.")
+        skip = graph.declare(body, 1, graph.constant(0), "Track whether to discard this element.")
+        if adjacent:
+            seen = graph.node(K.BLOCK)
+            graph.edge(seen, graph.assign(skip, graph.equal(graph.local_value(item),
+                                                            graph.local_value(previous))), 1, 0)
+            graph.edge(body, graph.branch(graph.less(graph.constant(0), graph.local_value(write)), seen), 1, 2)
+        else:
+            graph.edge(body, graph.assign(skip, graph.equal(graph.local_value(item), value(args, 1))), 1, 2)
+        keep = graph.node(K.BLOCK)
+        graph.edge(keep, graph.buffer_call(4, value(args, 0), graph.local_value(write),
+                                           graph.local_value(item)), 1, 0)
+        graph.edge(keep, graph.assign(previous, graph.local_value(item)), 1, 1)
+        graph.edge(keep, graph.assign(write, graph.add(graph.local_value(write), graph.constant(1))), 1, 2)
+        graph.edge(body, graph.branch(graph.equal(graph.local_value(skip), graph.constant(0)), keep), 1, 3)
+        graph.edge(body, graph.assign(read, graph.add(graph.local_value(read), graph.constant(1))), 1, 4)
+        graph.edge(block, graph.loop(graph.less(graph.local_value(read), graph.local_value(length)), body), 1, 4)
+        shrink = graph.node(K.BLOCK)
+        graph.edge(shrink, graph.buffer_call(8, value(args, 0), graph.local_value(write)), 1, 0)
+        graph.edge(block, graph.branch(graph.less(graph.local_value(write), graph.local_value(length)), shrink), 1, 5)
+        return graph.binary("subtract", graph.local_value(length), graph.local_value(write)), 6
+
+    graph.function(32, 2, "Remove every occurrence of a value, preserving order; return the number removed.",
+                   lambda block, args: compact(block, args, False))
+    graph.function(33, 1, "Remove adjacent duplicates, preserving order; return the number removed.",
+                   lambda block, args: compact(block, args, True))
     return graph.document()
 
 

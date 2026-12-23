@@ -92,6 +92,8 @@ numeric-buffer dependency are both deployed beside the built executable.
 | 29 | swap | handle, first index, second index | 0; swaps two elements |
 | 30 | compare | first handle, second handle | -1, 0, or 1 in lexicographic signed order |
 | 31 | equal | first handle, second handle | 1 if equal, otherwise 0 |
+| 32 | remove_all | handle, value | number of matching elements removed |
+| 33 | deduplicate_adjacent | handle | number of adjacent duplicates removed |
 
 Empty pop, minimum and maximum, and invalid indexes raise bounds exception 16;
 sum raises overflow 7 if any intermediate addition overflows, even if a
@@ -119,7 +121,11 @@ management and higher-level collections remain future work. Swap checks both
 indexes before writing, but an error during writing can leave a partial swap.
 Comparison and equality validate both handles, do not modify either vector,
 and compare corresponding signed values before using length to break a
-prefix tie.
+prefix tie. Bulk removal and adjacent deduplication preserve retained order,
+scan in O(n) time with O(1) auxiliary values and shrink at most once.
+Deduplication removes only consecutive duplicates, so nonadjacent equal values
+remain. A scan or final resize error can leave contents partially modified;
+the original length remains if the final shrink fails.
 The snapshot can be regenerated with
 `PYTHONPATH=. python3 scripts/generate_int64_vector.py`; published function
 intentions and dependent GUBID rows are included in the library.

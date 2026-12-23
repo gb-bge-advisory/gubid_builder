@@ -79,7 +79,7 @@ class VectorTests(unittest.TestCase):
     def test_source_is_reproducible_and_publishes_intentions(self):
         self.assertEqual(json.loads(SOURCE.read_text()), generate())
         document = json.loads(self.manifests["shared"].read_text())
-        self.assertEqual(document["exports"], list(range(1, 32)))
+        self.assertEqual(document["exports"], list(range(1, 34)))
         self.assertEqual(document["requirements"][0]["library_id"], 5)
         intentions = read_library(self.shared_artifact)
         self.assertEqual(intentions["library_id"], 7)
@@ -165,6 +165,30 @@ class VectorTests(unittest.TestCase):
                 model = (model + [0] * length)[:length]
             self.assertEqual(self.call(2, handle), (0, len(model)))
             self.assertEqual([self.call(3, handle, index)[1] for index in range(len(model))], model)
+
+    def test_bulk_compaction_preserves_order(self):
+        rng = random.Random(5184)
+        _, handle = self.call(1, 0)
+        cases = [[], [0], [1, 1, 1], [1, 2, 1, 1, 2], [-(2**63), 2**63 - 1, -(2**63)]]
+        cases.extend([rng.randrange(-3, 4) for _ in range(rng.randrange(40))] for _ in range(80))
+        for model in cases:
+            for operation, argument in ((32, 1), (33, None)):
+                self.assertEqual(self.call(7, handle, len(model)), (0, 0))
+                for index, value in enumerate(model):
+                    self.assertEqual(self.call(4, handle, index, value), (0, 0))
+                if operation == 32:
+                    expected = [item for item in model if item != argument]
+                    result = self.call(operation, handle, argument)
+                else:
+                    expected = [item for index, item in enumerate(model)
+                                if index == 0 or item != model[index - 1]]
+                    result = self.call(operation, handle)
+                self.assertEqual(result, (0, len(model) - len(expected)))
+                self.assertEqual(self.call(2, handle), (0, len(expected)))
+                self.assertEqual([self.call(3, handle, index)[1] for index in range(len(expected))], expected)
+        self.assertEqual(self.call(10, handle), (0, 0))
+        self.assertEqual(self.call(32, handle, 1)[0], 16)
+        self.assertEqual(self.call(33, handle)[0], 16)
 
     def test_aggregate_search_and_reverse_against_list_model(self):
         rng = random.Random(4201)

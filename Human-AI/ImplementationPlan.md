@@ -421,8 +421,8 @@
    unresolved.
 2. **Complete immediate language and library foundations.** Broaden checked
    arithmetic, error propagation across user libraries, and resource handling;
-   continue integrating the GUBID vector library, including checked range
-   removal and reversal, and build useful text and serialization facilities.
+   continue integrating the GUBID vector library, including its checked range
+   operations and bulk compaction, and build useful text and serialization facilities.
    Consider specialized types or representations
    when their measured benefits justify their complexity, rather than
    multiplying options without a reason.
