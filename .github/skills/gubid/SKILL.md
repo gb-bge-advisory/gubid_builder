@@ -543,6 +543,9 @@ lowest-free allocation skips fully allocated bytes, free growth clears whole
 bytes in bulk, and shrink validates all removed pages before bulk writes.
 It is not a transactional allocator and does not verify ownership,
 or protect metadata pages; library 24 integrates it in a restricted tree.
+Source library 60 encodes individual bitmap-range descriptors and checks
+pairwise compatibility or agreement with a loaded bitmap; it does not prove
+global ownership or implement multi-bitmap allocation or transactions.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full

@@ -157,6 +157,9 @@
   grow operation can instead mark new entries free. Library 24 can verify and
   commit a fixed-size tree with one bitmap; general allocation and
   transactional reclamation remain open.
+- Experimental source library 60 encodes bitmap range descriptors and checks
+  pairwise compatibility and matching bitmap metadata. It is not a directory,
+  global ownership validator or transactional multi-bitmap allocator.
 - Experimental source library 26 atomically stages a bitmap claim with its
   reused page image, or stages a bitmap release, through library 18. Callers
   still own reference updates, ownership validation and the journal commit.

@@ -2004,6 +2004,46 @@ ordinary allocation and resize operations. Library 24 has separate
 validation, commit, inline-edit and read operations for a fixed-size tree
 with one bitmap.
 
+## Experimental bitmap range descriptors
+
+Source library 60 is a GUBID-authored **tree-value codec**, not a
+fixed-capacity directory. Import with `gubid stdlib-source DB 60` and build
+with matching library 9 and 25 manifests. The provisional 32-byte value has
+magic `GUBIDBR1`, followed at offsets 8, 16 and 24 by little-endian checked
+nonnegative 64-bit first managed physical page, managed page count and bitmap
+physical page ID. The first page and bitmap ID are at least 2 and less than
+library 9's `MAX_PAGES`; count is 1 through library 25's capacity and at
+most `MAX_PAGES - first`. The range is half-open. The descriptor has no
+checksum; surrounding storage must provide any required corruption detection.
+
+| ID | Operation | Parameters | Result |
+| --- | --- | --- | --- |
+| 1 | encode | output buffer, first, count, bitmap ID | 0 |
+| 2 | validate | descriptor | 0 |
+| 3–5 | get first, count, bitmap ID | descriptor | requested field |
+| 6 | contains | descriptor, page ID | 1 if in range, else 0 |
+| 7 | compatible | two descriptors | 1 if ranges do not overlap and bitmap IDs differ, else 0 |
+| 8 | matches bitmap | descriptor, loaded bitmap buffer | 1 if validated bitmap's first and count match, else 0 |
+
+Encoding checks the exact output size and all inputs before writing; invalid
+arguments raise bounds errors without modifying the buffer. Descriptor reads
+require exactly 32 bytes and reject malformed fields or magic as binary-format
+errors. Membership requires a physical page ID in the same allowed ID range.
+Bitmap matching validates the entire supplied page with library 25 first;
+that library's buffer-size errors and malformed-page errors propagate. The
+caller must establish that the buffer was actually read from the descriptor's
+bitmap page ID: its image does not encode that physical identity. Callers must
+keep buffers live and unchanged throughout each operation. Compatibility
+accepts the same descriptor twice (and returns 0); a descriptor cannot also be
+the bitmap buffer because the required buffer sizes differ.
+
+Pairwise compatibility is **not global ownership validation**: it does not
+protect metadata, prove that bitmap pages are allocated or reserved, or
+check a complete set of descriptors. No operation checks actual file bounds,
+opens a file, manages transactions or allocation, or implements a
+multi-bitmap catalog. Existing storage continues to use its restricted
+single-bitmap layout.
+
 ## Experimental overflow pages
 
 Source library 20 uses library 9 and bundle 7 positioned buffers. Import with
