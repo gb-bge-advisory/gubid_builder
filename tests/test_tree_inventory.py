@@ -31,8 +31,8 @@ class TreeInventoryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         ownership.BitmapOwnershipTests.setUpClass.__func__(cls)
-        for library, name in ((20, "overflow"), (21, "overflow-reader"),
-                              (23, "envelope"), (67, "tree-inventory")):
+        for library, name in ((20, "overflow"), (21, "overflow-reader"), (23, "envelope"),
+                              (26, "staging"), (64, "multi"), (67, "tree-inventory")):
             import_source(library, cls.root / f"{name}.sqlite")
         cls.inventory_manifests = {}
         for linkage in ("static", "shared"):
@@ -45,12 +45,16 @@ class TreeInventoryTests(unittest.TestCase):
                 "overflow-reader": [m["cache"], write],
                 "envelope": [m["page"]],
                 "tree-inventory": [m["page"], m["cache"], m["map"], m["routing"], write, vector],
+                "staging": [m["page"], m["cache"], write, directory / f"sequence-bitmap-{linkage}.library.json"],
+                "multi": [m["page"], m["cache"], write, vector,
+                          *(directory / f"sequence-{name}-{linkage}.library.json"
+                            for name in ("bitmap", "descriptor", "sequence")), cls.verifier_manifests[linkage]],
             }
             manifests = {}
-            for name in ("overflow", "overflow-reader", "envelope", "tree-inventory"):
+            for name in ("overflow", "overflow-reader", "envelope", "tree-inventory", "staging", "multi"):
                 extra = {"overflow": [], "overflow-reader": ["overflow"],
                          "envelope": ["overflow-reader"],
-                         "tree-inventory": ["envelope"]}[name]
+                         "tree-inventory": ["envelope"], "staging": [], "multi": ["staging"]}[name]
                 _, _, artifact, manifest = build_library(
                     cls.root / f"{name}.sqlite", f"inventory-{name}-{linkage}",
                     cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
@@ -58,7 +62,8 @@ class TreeInventoryTests(unittest.TestCase):
                 manifests[name] = manifest
                 if linkage == "shared":
                     cls.loaded[{"overflow": 20, "overflow-reader": 21,
-                                "envelope": 23, "tree-inventory": 67}[name]] = ctypes.CDLL(str(artifact))
+                                "envelope": 23, "tree-inventory": 67,
+                                "staging": 26, "multi": 64}[name]] = ctypes.CDLL(str(artifact))
             cls.inventory_manifests[linkage] = manifests["tree-inventory"]
 
     @classmethod
@@ -115,6 +120,54 @@ class TreeInventoryTests(unittest.TestCase):
         self.assertEqual(self.read_locked(file_id), before)
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/tree-inventory.json").read_text()), generate())
         self.assertEqual(json.loads(self.inventory_manifests["shared"].read_text())["exports"], [1, 2])
+
+    def test_allocation_tree_update_and_ownership_validation(self):
+        records = [(2, 5, 7), (7, 5, 3)]
+        _, before, file_id, cache = self.database(12, records, releases={7: (6,), 3: (11,)})
+        error, ws = self.call(18, 1, cache, 10)
+        self.assertEqual(error, 0)
+        root, leaf, overflow, scratch = (self.buffer() for _ in range(4))
+        envelope = self.buffer(HEADER)
+        for root_id, leaf_id, overflow_id in ((2, 5, 9), (4, 8, 10)):
+            self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
+            self.assertEqual(self.call(18, 5, ws, root_id, root), (0, 1))
+            self.assertEqual(self.call(13, 10, leaf), (0, 0))
+            self.assertEqual(self.call(23, 2, 3, overflow_id, envelope), (0, 0))
+            self.assertEqual(self.call(13, 5, leaf, 1, envelope, 0, HEADER, scratch), (0, 1))
+            self.assertEqual(self.call(18, 5, ws, leaf_id, leaf), (0, 1))
+            self.write(overflow, self.fragment(0, b"abc"))
+            self.assertEqual(self.call(18, 5, ws, overflow_id, overflow), (0, 1))
+        roots = self.buffer(16)
+        self.write(roots, (2).to_bytes(8, "little") + (4).to_bytes(8, "little"))
+        tree_args = [ws, roots, self.buffer(), self.buffer(), self.buffer(), self.buffer(12)]
+        sequence, descriptor, bitmaps = self.work(records)
+        verify_page, image, bitmap, target = (self.buffer() for _ in range(4))
+        indexes, images = self.buffer(16), self.buffer(2 * PAGE_SIZE)
+        common = [ws, sequence, descriptor, bitmaps, verify_page]
+
+        def verify(expected_count, expected_error=0):
+            self.assertEqual(self.call(67, 1, *tree_args), (0, expected_count))
+            inventory = self.vector([0] * expected_count)
+            self.assertEqual(self.call(67, 2, *tree_args, inventory), (0, expected_count))
+            result = self.call(66, 2, *common, inventory, self.vector([0] * (expected_count + 2)))
+            self.assertEqual(result[0], expected_error)
+            if not expected_error:
+                self.assertEqual(result[1], expected_count)
+
+        verify(6)
+        self.assertEqual(self.call(13, 10, image), (0, 0))
+        self.assertEqual(self.call(64, 1, *common, 6, image, bitmap, target, indexes, images), (0, 6))
+        verify(6, 17)
+        self.assertEqual(self.call(18, 4, ws, 2, root), (0, 1))
+        self.assertEqual(self.call(14, 6, root, 0, 1, 6), (0, 0))
+        self.assertEqual(self.call(18, 5, ws, 2, root), (0, 0))
+        verify(7)
+        self.assertEqual(self.call(14, 7, root, 0), (0, 6))
+        self.assertEqual(self.call(18, 5, ws, 2, root), (0, 0))
+        self.assertEqual(self.call(18, 6, ws, 6), (0, 1))
+        self.assertEqual(self.call(64, 3, *common, 6, bitmap, target, self.buffer(8), self.buffer()), (0, 0))
+        verify(6)
+        self.assertEqual(self.read_locked(file_id), before)
 
     def test_alias_sizes_roots_and_stale_binding(self):
         _, before, file_id, cache, args = self.fixture()
