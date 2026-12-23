@@ -616,6 +616,49 @@ class SignedEdgesTests(unittest.TestCase):
             managed_export = self.root / "byte-managed-export.sqlite"
             export_native_catalog_sqlite(runtime, cache, 1, managed_export, table_count=10)
             self.assertEqual(export_json(managed_export), export_json(sqlite_path))
+            with NativeCatalogJournal(runtime, str(self.root / "byte-invalid-temp")) as journal:
+                with self.assertRaises((ValueError, NativeCatalogError)):
+                    apply_structured_native_catalog_edits(
+                        runtime, [{"op": "delete", "table": "raw_nodes", "key": 2}], cache,
+                        journal.handle, 6013, 16, directory_path=directory_path, database_name="byte-managed",
+                        temporary_name="byte-invalid-temp", journal_name="byte-invalid-journal", table_count=10)
+            self.assertEqual((self.root / "byte-invalid-temp").stat().st_size, 0)
+            self.close_chain(database, cache)
+            database = runtime.open_recovered(
+                str(self.root / "byte-managed"), scratch, 124, directory_path=directory_path,
+                database_name="byte-managed", journal_name="byte-invalid-journal")
+            error, cache = self.call(11, 1, database, 1, 124, scratch)
+            self.assertEqual(error, 0)
+            self.assertEqual(get_native_catalog_row(
+                runtime, cache, 1, 2, "bytes_constants", 2, table_count=10),
+                {"node_id": 2, "value": b"\x00\xff" * 2500})
+            edits = [{"op": "delete", "table": "bytes_constants", "key": 1},
+                     {"op": "delete", "table": "raw_nodes", "key": 1},
+                     {"op": "put", "table": "raw_nodes",
+                      "row": {"id": 3, "kind": int(NodeKind.BYTES_CONSTANT), "intention": "", "activated": 1}},
+                     {"op": "put", "table": "bytes_constants", "row": {"node_id": 3, "value": b"\x00Z"}}]
+            with NativeCatalogJournal(runtime, str(self.root / "byte-edit-temp")) as journal:
+                summary = apply_structured_native_catalog_edits(
+                    runtime, edits, cache, journal.handle, 6014, 16, directory_path=directory_path,
+                    database_name="byte-managed", temporary_name="byte-edit-temp", journal_name="byte-edit-journal",
+                    table_count=10)
+                self.assertEqual((summary["puts"], summary["deleted"], summary["missing"]), (2, 2, 0))
+            self.close_chain(database, cache)
+            database = runtime.open_recovered(
+                str(self.root / "byte-managed"), scratch, 124, directory_path=directory_path,
+                database_name="byte-managed", journal_name="byte-edit-journal")
+            error, cache = self.call(11, 1, database, 1, 124, scratch)
+            self.assertEqual(error, 0)
+            self.assertEqual(count_native_catalog_nodes(runtime, cache, 1, table_count=10), 2)
+            self.assertEqual(list(iter_native_catalog_rows(runtime, cache, 1, 2, "bytes_constants",
+                                                           table_count=10)),
+                             [{"node_id": 2, "value": b"\x00\xff" * 2500}, {"node_id": 3, "value": b"\x00Z"}])
+            with NativeCatalogJournal(runtime, str(self.root / "byte-noop-temp")) as journal:
+                self.assertEqual(apply_native_catalog_edits(
+                    runtime, [], cache, journal.handle, 6015, 16, 2, directory_path=directory_path,
+                    database_name="byte-managed", temporary_name="byte-noop-temp", journal_name="byte-noop-journal",
+                    table_count=10), {"puts": 0, "deleted": 0, "missing": 0, "staged_pages": 0})
+            self.assertEqual((self.root / "byte-noop-temp").stat().st_size, 0)
             self.close_chain(database, cache)
             plan = plan_native_migration(snapshot, directory_path=directory_path, destination_name="byte-published",
                                          identity=125, first_transaction=6020, capacity=16, growth_steps=2)

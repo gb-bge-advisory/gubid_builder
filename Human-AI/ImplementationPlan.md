@@ -22,7 +22,7 @@
   managed snapshot import, verification and export exist. Python migration
   planning and publication support explicit ten-table snapshots; the CLI
   accepts `--table-count 10`. Node and graph reads and compiler-subset validation
-  accept explicit ten-table views; structured edits remain nine-table. Opt-in SQLite preflight and pinned snapshots
+  and structured edits accept explicit ten-table views. Opt-in SQLite preflight and pinned snapshots
   now include byte records; explicit ten-table record interchange round-trips
   bytes to new SQLite files.
 - A provisional int64/Add subset supports user functions with int64 arguments and

@@ -1088,7 +1088,7 @@ def validate_native_catalog_semantics(call, cache, capacity, *, profile, node_co
 
 def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capacity, node_count, *,
                                directory_path, database_name, temporary_name, journal_name,
-                               max_record_bytes=None, semantic_profile=None):
+                               max_record_bytes=None, semantic_profile=None, table_count=9):
     """Validate and journal physical catalog edits in a bounded write set.
 
     Each edit is a dict with op, table, key and, for put, data bytes. The
@@ -1097,6 +1097,7 @@ def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capa
     partial results on failure; after any error close, reopen and recover.
     """
     _limit(max_record_bytes)
+    options = _layout_options(table_count)
     if semantic_profile not in (None, "executable", "library"):
         raise ValueError("Semantic profile must be executable, library or None")
     if type(capacity) is not int or not 1 <= capacity < 2**63:
@@ -1104,7 +1105,7 @@ def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capa
     if type(transaction) is not int or not 1 <= transaction < 2**63:
         raise ValueError("Transaction must be a positive int64")
     _texts((directory_path, database_name, temporary_name, journal_name))
-    with NativeCatalogWorkspace(runtime, cache, node_count) as work, ExitStack() as stack:
+    with NativeCatalogWorkspace(runtime, cache, node_count, **options) as work, ExitStack() as stack:
         write_set = _invoke(runtime, 18, 1, cache, capacity)
         stack.callback(_invoke, runtime, 18, 2, write_set)
         common = (write_set, work.directory, work.roots)
@@ -1117,7 +1118,7 @@ def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capa
             if set(edit) != expected:
                 raise ValueError("Invalid native catalog edit fields")
             table, key = edit["table"], edit["key"]
-            edge = _catalog_key(table, key)
+            edge = _catalog_key(table, key, **options)
             if edit["op"] == "put":
                 data = edit["data"]
                 if not isinstance(data, bytes):
@@ -1127,7 +1128,7 @@ def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capa
                 _stage_catalog_put(
                     runtime, table, key, data, common, buffers, work.left, work.right,
                     work.scratch, work.bitmap, work.page, work.indexes, work.images,
-                    runtime.write_buffer,
+                    runtime.write_buffer, **options,
                 )
                 summary["puts"] += 1
             else:
@@ -1146,12 +1147,13 @@ def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capa
             records = iter_native_catalog(
                 runtime, write_set, work.directory, work.roots, work.root, work.leaf,
                 work.overflow, work.ownership, work.bitmap, work.cycle_workspace,
-                max_record_bytes=max_record_bytes, read_buffer=getattr(runtime, "read_buffer", None),
+                max_record_bytes=max_record_bytes, read_buffer=getattr(runtime, "read_buffer", None), **options,
             )
-            _validate_catalog_semantics(records, semantic_profile)
+            _validate_catalog_semantics(records, semantic_profile, **options)
         if not staged:
             if (semantic_profile is None and
-                    _invoke(runtime, 49, 1, *common, *buffers, work.bitmap, work.cycle_workspace) < 0):
+                    _invoke(runtime, 57 if table_count == 10 else 49, 1, *common, *buffers,
+                            work.bitmap, work.cycle_workspace) < 0):
                 raise ValueError("Invalid native catalog record count")
             return summary
         indexes = _invoke(runtime, 6, 10, staged * 8)
@@ -1161,7 +1163,7 @@ def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capa
         committed = runtime.commit_catalog(
             write_set, journal, transaction, work.scratch, indexes, images, *common[1:], *buffers,
             work.bitmap, work.cycle_workspace, directory_path=directory_path,
-            database_name=database_name, temporary_name=temporary_name, journal_name=journal_name,
+            database_name=database_name, temporary_name=temporary_name, journal_name=journal_name, **options,
         )
         if committed != staged:
             raise ValueError("Native catalog committed-page count does not match staged pages")
@@ -1171,7 +1173,7 @@ def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capa
 def apply_structured_native_catalog_edits(runtime, edits, cache, journal, transaction, capacity,
                                           node_count=None, *, directory_path, database_name,
                                           temporary_name, journal_name, max_record_bytes=None,
-                                          max_edits=None, semantic_profile=None):
+                                          max_edits=None, semantic_profile=None, table_count=9):
     """Encode structured row puts and logical-key deletes, then validate and journal them.
 
     Without node_count, materialize the edits, validate the original graph and
@@ -1180,6 +1182,7 @@ def apply_structured_native_catalog_edits(runtime, edits, cache, journal, transa
     """
     from .migration import encode_catalog_key, encode_catalog_row
 
+    options = _layout_options(table_count)
     if semantic_profile not in (None, "executable", "library"):
         raise ValueError("Semantic profile must be executable, library or None")
     if max_edits is not None and (type(max_edits) is not int or max_edits < 0):
@@ -1192,10 +1195,10 @@ def apply_structured_native_catalog_edits(runtime, edits, cache, journal, transa
             if not isinstance(edit, dict) or edit.get("op") not in ("put", "delete"):
                 raise ValueError("Invalid structured native catalog edit")
             if edit["op"] == "put" and set(edit) == {"op", "table", "row"}:
-                table, key, data = encode_catalog_row(edit["table"], edit["row"])
+                table, key, data = encode_catalog_row(edit["table"], edit["row"], **options)
                 yield {"op": "put", "table": table, "key": key, "data": data}
             elif edit["op"] == "delete" and set(edit) == {"op", "table", "key"}:
-                table, key = encode_catalog_key(edit["table"], edit["key"])
+                table, key = encode_catalog_key(edit["table"], edit["key"], **options)
                 yield {"op": "delete", "table": table, "key": key}
             else:
                 raise ValueError("Invalid structured native catalog edit fields")
@@ -1204,7 +1207,7 @@ def apply_structured_native_catalog_edits(runtime, edits, cache, journal, transa
     if node_count is None:
         records = list(records)
         targets = {record["key"] for record in records if record["table"] == 2}
-        node_count, found = _count_native_catalog_nodes(runtime, cache, capacity, targets)
+        node_count, found = _count_native_catalog_nodes(runtime, cache, capacity, targets, **options)
         for record in records:
             if record["table"] != 2:
                 continue
@@ -1219,7 +1222,7 @@ def apply_structured_native_catalog_edits(runtime, edits, cache, journal, transa
         runtime, records, cache, journal, transaction, capacity, node_count,
         directory_path=directory_path, database_name=database_name,
         temporary_name=temporary_name, journal_name=journal_name, max_record_bytes=max_record_bytes,
-        semantic_profile=semantic_profile,
+        semantic_profile=semantic_profile, **options,
     )
 
 
