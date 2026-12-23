@@ -151,21 +151,49 @@ class SignedEdgesTests(unittest.TestCase):
         self.assertEqual(records[7, 3], self.contents(binding, 40))
 
         directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
-        self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
-        self.assertEqual(self.call(25, 1, bitmap, 2, 22), (0, 0))
-        pages = [None] * 23
-        for page_id in (21, 22, 23):
-            self.assertEqual(self.call(25, 4, bitmap, page_id), (0, 0))
-            pages[page_id - 1] = bytes(PAGE_SIZE)
-        pages[1] = self.contents(bitmap)
-        for table in range(1, 10):
-            root_id, leaf_id = 2 * table + 1, 2 * table + 2
-            self.assertEqual(self.call(44, 3, directory, table, root_id), (0, 0))
-            self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
-            self.assertEqual(self.call(13, 10, leaf), (0, 0))
-            pages[root_id - 1], pages[leaf_id - 1] = self.contents(root), self.contents(leaf)
-        pages[0] = self.contents(directory)
-        database, cache = self.open_chain("snapshot-import", pages)
+        if os.name == "nt":
+            self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+            self.assertEqual(self.call(25, 1, bitmap, 2, 22), (0, 0))
+            pages = [None] * 23
+            for page_id in (21, 22, 23):
+                self.assertEqual(self.call(25, 4, bitmap, page_id), (0, 0))
+                pages[page_id - 1] = bytes(PAGE_SIZE)
+            pages[1] = self.contents(bitmap)
+            for table in range(1, 10):
+                root_id, leaf_id = 2 * table + 1, 2 * table + 2
+                self.assertEqual(self.call(44, 3, directory, table, root_id), (0, 0))
+                self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
+                self.assertEqual(self.call(13, 10, leaf), (0, 0))
+                pages[root_id - 1], pages[leaf_id - 1] = self.contents(root), self.contents(leaf)
+            pages[0] = self.contents(directory)
+            database, cache = self.open_chain("snapshot-import", pages)
+        else:
+            database, cache = self.open_chain("snapshot-import", [])
+            _, bootstrap_set = self.call(18, 1, cache, 16)
+            bootstrap_journal = self.open_journal("snapshot-bootstrap-temp")
+            table_ids = self.buffer(72)
+            for table in range(1, 10):
+                self.assertEqual(self.call(9, 15, table_ids, (table - 1) * 8, table), (0, 0))
+            bootstrap = self.loaded[45].gubid_lib_45_fn_5
+            bootstrap.argtypes = [ctypes.c_int64] * 12 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+            bootstrap.restype = ctypes.c_int64
+            outcome = ctypes.c_int64(-1)
+            self.assertEqual(bootstrap(
+                bootstrap_set, bootstrap_journal, 5303, table_ids, 3, scratch, self.buffer(8),
+                self.buffer(24 * PAGE_SIZE), directory, root, leaf, bitmap,
+                value(str(self.root).encode()), value(b"snapshot-import"), value(b"snapshot-bootstrap-temp"),
+                value(b"snapshot-bootstrap-journal"), ctypes.byref(outcome)), 0)
+            self.assertEqual(outcome.value, 3)
+            self.assertEqual(self.call(18, 2, bootstrap_set), (0, 0))
+            self.assertEqual(self.call(6, 2, bootstrap_journal)[0], 0)
+            self.close_chain(database, cache)
+            handle = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(self.root / "snapshot-import").encode()), 1, ctypes.byref(handle)), 0)
+            database = handle.value
+            self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+            error, cache = self.call(11, 1, database, 1, 123, scratch)
+            self.assertEqual(error, 0)
         _, write_set = self.call(18, 1, cache, 16)
         roots, root, leaf, overflow, ownership, work = (
             self.buffer(72), self.buffer(), self.buffer(), self.buffer(), self.buffer(24), self.buffer())

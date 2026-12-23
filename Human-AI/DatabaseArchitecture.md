@@ -467,8 +467,9 @@ can occur after earlier records have been yielded; consumers must discard or
 roll back partial results. Exhaust or explicitly close the iterator to release
 its read transaction. `catalog_snapshot(path)` provides the same records as
 an in-memory tuple. Tests compare the bytes
-to the GUBID codecs and exercise staging, graph validation, journal commit
-and reopen on Linux. It does not create or import a native database, stream
+to the GUBID codecs and exercise GUBID bootstrap from a header-only file,
+staging, graph validation, journal commit and reopen on Linux. It does not
+create or import a native database, stream
 all validation, prove catalog capacity, or guarantee a stable interchange format.
 Windows journal publication remains unsupported.
 
