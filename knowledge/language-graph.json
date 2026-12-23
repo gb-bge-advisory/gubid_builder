@@ -154,7 +154,7 @@
     {"id": "validated-growth", "label": "Validated signed-edge graph resize commits", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-tree-file-growth"},
     {"id": "shared-overflow", "label": "Shared overflow insertion, reclamation and replacement", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-shared-tree-overflow-values"},
     {"id": "utf8-buffers", "label": "Checked UTF-8 scalar operations over byte buffers", "status": "prototype", "source": "Human-AI/BinaryData.md#experimental-utf-8-buffer-library"},
-    {"id": "scalar-text", "label": "Unicode scalar text operations with borrowed slices", "status": "prototype", "source": "Human-AI/BinaryData.md#experimental-scalar-text-library"},
+    {"id": "scalar-text", "label": "Unicode scalar text operations and search with borrowed slices", "status": "prototype", "source": "Human-AI/BinaryData.md#experimental-scalar-text-library"},
     {"id": "node-store", "label": "Restricted bitmap-backed node record store", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-node-store"},
     {"id": "edge-store", "label": "Restricted positive-ID bitmap-backed edge record store", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-edge-store"},
     {"id": "graph-validation", "label": "Cross-store graph record, endpoint and containment-cycle validation", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-graph-endpoint-validation"},

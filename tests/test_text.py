@@ -74,7 +74,7 @@ class TextTests(unittest.TestCase):
         document = json.loads((ROOT / "gubid/data/stdlib/text.json").read_text(encoding="utf-8"))
         self.assertEqual(document, generate())
         manifest = json.loads(self.manifests["shared"].read_text(encoding="utf-8"))
-        self.assertEqual(manifest["exports"], list(range(1, 8)))
+        self.assertEqual(manifest["exports"], list(range(1, 13)))
 
     def test_scalar_count_index_and_slice(self):
         randomizer = random.Random(1901)
@@ -131,6 +131,37 @@ class TextTests(unittest.TestCase):
         self.assertEqual(contents(part), b"x")
         self.assertEqual(contents(combined), b"abcd")
 
+    def test_search_and_boundaries_use_scalar_indices(self):
+        strings = ("", "\0", "a", "é", "e\u0301", "€", "🦊", "aé🦊aé\0", "\U0010ffff")
+        for text in strings:
+            for needle in strings:
+                source, search = value(text.encode()), value(needle.encode())
+                args = [(ByteValue, source), (ByteValue, search)]
+                with self.subTest(text=text, needle=needle):
+                    for operation, expected in ((8, text.startswith(needle)), (9, text.endswith(needle)),
+                                                (10, needle in text), (11, text.find(needle))):
+                        code, result = self.call(operation, args, ctypes.c_int64())
+                        self.assertEqual((code, result.value), (0, int(expected)))
+                    for start in range(len(text) + 1):
+                        code, result = self.call(12, args + [(ctypes.c_int64, start)], ctypes.c_int64())
+                        self.assertEqual((code, result.value), (0, text.find(needle, start)))
+                    for start in (-1, len(text) + 1, (1 << 63) - 1):
+                        self.assertEqual(self.call(12, args + [(ctypes.c_int64, start)],
+                                                   ctypes.c_int64())[0], 16)
+
+        randomizer = random.Random(1902)
+        alphabet = "aaé🦊\0\u0301"
+        for _ in range(150):
+            text = "".join(randomizer.choice(alphabet) for _ in range(randomizer.randrange(25)))
+            start = randomizer.randrange(len(text) + 1)
+            begin = randomizer.randrange(len(text) + 1)
+            end = randomizer.randrange(begin, len(text) + 1)
+            needle = text[begin:end] if randomizer.randrange(2) else "é🦊a"
+            args = [(ByteValue, value(text.encode())), (ByteValue, value(needle.encode())),
+                    (ctypes.c_int64, start)]
+            code, result = self.call(12, args, ctypes.c_int64())
+            self.assertEqual((code, result.value), (0, text.find(needle, start)), (text, needle, start))
+
     def test_rejects_malformed_utf8_at_abi_boundary(self):
         valid = value(b"ok")
         invalid = (b"\x80", b"\xc0\x80", b"\xc2", b"\xc2A", b"\xe0\x80\x80",
@@ -144,7 +175,11 @@ class TextTests(unittest.TestCase):
                 (3, [(ByteValue, bad), (ctypes.c_int64, 0)], ctypes.c_int64()),
                 (4, [(ByteValue, bad), (ctypes.c_int64, 0), (ctypes.c_int64, 0)], ByteValue()),
                 *((op, [(ByteValue, x), (ByteValue, y)], result_type())
-                  for op, result_type in ((5, ByteValue), (6, ctypes.c_int64), (7, ctypes.c_int64))
+                  for op, result_type in ((5, ByteValue), (6, ctypes.c_int64), (7, ctypes.c_int64),
+                                          (8, ctypes.c_int64), (9, ctypes.c_int64),
+                                          (10, ctypes.c_int64), (11, ctypes.c_int64))
+                  for x, y in ((bad, valid), (valid, bad))),
+                *((12, [(ByteValue, x), (ByteValue, y), (ctypes.c_int64, 0)], ctypes.c_int64())
                   for x, y in ((bad, valid), (valid, bad))),
             ):
                 with self.subTest(data=data, operation=operation, arguments=arguments):
@@ -160,6 +195,16 @@ class TextTests(unittest.TestCase):
                                   output_root=self.root / "build", libraries=[manifest], linkage=linkage)
             result = subprocess.run([str(executable)], capture_output=True, text=True, check=False)
             self.assertEqual((result.returncode, result.stdout.strip()), (0, "2"), result.stderr)
+            path = self.root / f"search-consumer-{linkage}.sqlite"
+            graph = GraphBuilder(path)
+            source = graph.new(NodeKind.TEXT_CONSTANT, "é🦊é🦊")
+            needle = graph.new(NodeKind.TEXT_CONSTANT, "🦊")
+            start = graph.new(NodeKind.INTEGER_CONSTANT, 2)
+            graph.entry(graph.call(12, [source, needle, start], library_id=59, manifest=manifest))
+            _, executable = build(path, f"search-consumer-{linkage}", cc=CC, ar=AR,
+                                  output_root=self.root / "build", libraries=[manifest], linkage=linkage)
+            result = subprocess.run([str(executable)], capture_output=True, text=True, check=False)
+            self.assertEqual((result.returncode, result.stdout.strip()), (0, "3"), result.stderr)
 
     @unittest.skipUnless(MINGW and MINGW_AR, "Windows cross-compiler required")
     def test_cross_compiles_for_windows(self):

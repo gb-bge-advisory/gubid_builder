@@ -97,12 +97,20 @@ including embedded NUL, at its typed ABI boundary.
 | 5 | `concat(text, text) -> text` | Concatenate texts. |
 | 6 | `equal(text, text) -> int64` | Return 1 if identical, otherwise 0. |
 | 7 | `compare(text, text) -> int64` | Return -1, 0 or 1 in Unicode scalar order. |
+| 8 | `starts_with(text, text) -> int64` | Return 1 when the first text starts with the second, otherwise 0. |
+| 9 | `ends_with(text, text) -> int64` | Return 1 when the first text ends with the second, otherwise 0. |
+| 10 | `contains(text, text) -> int64` | Return 1 when the first text contains the second, otherwise 0. |
+| 11 | `find(text, text) -> int64` | Return the first matching scalar index, or -1. |
+| 12 | `find_from(text, text, int64 start) -> int64` | Find from a scalar index, including the end, or return -1. |
 
 Negative or out-of-range indices and ranges raise bounds exception 16.
 Malformed UTF-8 raises exception 9; negative index/range checks can raise
 bounds first. Slice results borrow the input's storage; concatenations use
 bytes-library allocation and remain valid until its runtime cleanup. Callers
 must preserve borrowed storage. Counts and ranges are Unicode scalars, not
-grapheme clusters. There is no normalization or locale collation. Indexing and
-slicing repeatedly scan UTF-8 and are not performance-qualified; native
-Windows and macOS execution still require validation.
+grapheme clusters. An empty search text matches at the requested start, and
+empty prefixes and suffixes match. There is no normalization or locale
+collation. Indexing and slicing repeatedly scan UTF-8; search uses a naive
+candidate scan with worst-case quadratic behavior. Neither is
+performance-qualified; native Windows and macOS execution still require
+validation.

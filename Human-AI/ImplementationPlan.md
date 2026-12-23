@@ -151,8 +151,8 @@
   transactions, indexes and migration remain open.
 - Experimental source library 28 validates UTF-8 buffers and decodes and
   encodes individual Unicode scalar values.
-- Experimental source library 59 provides scalar-counted text operations,
-  including borrowed slices and allocated concatenation. It repeatedly scans
+- Experimental source library 59 provides scalar-counted text operations and
+  naive searching, including borrowed slices and allocated concatenation. It repeatedly scans
   UTF-8, does not normalize or segment graphemes, and still needs native
   Windows/macOS and performance qualification.
 - Experimental source library 29 stores checked node records by positive ID

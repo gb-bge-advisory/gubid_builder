@@ -168,6 +168,72 @@ def build():
     g.function(5, ("text", "text"), "text", "Concatenate two UTF-8 texts.", binary_text(6))
     g.function(6, ("text", "text"), "int64", "Compare two texts for scalar equality.", binary_text(8))
     g.function(7, ("text", "text"), "int64", "Compare two texts by Unicode scalar order.", binary_text(9))
+
+    def find_from(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the starting scalar boundary.")
+        s.require(op("equal", op("less", a(args, 2), c(0)), c(0)), state)
+        data = s.declare(valid_bytes(a(args, 0)), "Validate the searched text.", "bytes")
+        needle = s.declare(valid_bytes(a(args, 1)), "Validate the search text.", "bytes")
+        length = s.declare(g.native_call(3, 3, v(data)), "Measure searched bytes.")
+        needle_length = s.declare(g.native_call(3, 3, v(needle)), "Measure search bytes.")
+        cursor = s.declare(g.call(measure_fn, measure_args, (a(args, 0), a(args, 2))),
+                           "Find the starting byte boundary.")
+        scalar = s.declare(a(args, 2), "Track the scalar index.")
+        result = s.declare(c(-1), "Record the first matching scalar index.")
+        last = s.declare(op("subtract", v(length), v(needle_length)), "Limit candidate byte offsets.")
+        loop = s.loop(op("multiply", op("less", v(result), c(0)),
+                         op("equal", op("less", v(last), v(cursor)), c(0))))
+        candidate = g.native_call(3, 5, v(data), v(cursor), v(needle_length))
+        matches = g.native_call(3, 8, candidate, v(needle))
+        found, advance = loop.branch(matches)
+        found.edge(g.assign(result, v(scalar)))
+        first = advance.declare(g.native_call(3, 4, v(data), v(cursor)), "Read the leading byte.")
+        width = advance.declare(c(1), "Determine the next scalar width.")
+        multi, _ = advance.branch(op("equal", op("less", v(first), c(128)), c(0)))
+        two, other = multi.branch(op("less", v(first), c(224)))
+        two.edge(g.assign(width, c(2)))
+        three, four = other.branch(op("less", v(first), c(240)))
+        three.edge(g.assign(width, c(3)))
+        four.edge(g.assign(width, c(4)))
+        advance.edge(g.assign(cursor, op("add", v(cursor), v(width))))
+        advance.edge(g.assign(scalar, op("add", v(scalar), c(1))))
+        return v(result), s.position
+
+    find_fn, find_args = g.function(
+        12, ("text", "text", "int64"), "int64",
+        "Find the first occurrence at or after a scalar boundary.", find_from)
+
+    def find(block, args):
+        return g.call(find_fn, find_args, (a(args, 0), a(args, 1), c(0))), 0
+
+    g.function(11, ("text", "text"), "int64", "Find the first occurrence by scalar index.", find)
+
+    def contains(block, args):
+        return op("equal", op("less", g.call(find_fn, find_args, (a(args, 0), a(args, 1), c(0))),
+                              c(0)), c(0)), 0
+
+    g.function(10, ("text", "text"), "int64", "Check whether text contains another text.", contains)
+
+    def boundary_match(suffix):
+        def body(block, args):
+            s = Steps(block)
+            data = s.declare(valid_bytes(a(args, 0)), "Validate the searched text.", "bytes")
+            needle = s.declare(valid_bytes(a(args, 1)), "Validate the boundary text.", "bytes")
+            length = s.declare(g.native_call(3, 3, v(data)), "Measure searched bytes.")
+            needle_length = s.declare(g.native_call(3, 3, v(needle)), "Measure boundary bytes.")
+            result = s.declare(c(0), "Record whether the boundary matches.")
+            fits, _ = s.branch(op("equal", op("less", v(length), v(needle_length)), c(0)))
+            start = op("subtract", v(length), v(needle_length)) if suffix else c(0)
+            part = g.native_call(3, 5, v(data), start, v(needle_length))
+            fits.edge(g.assign(result, g.native_call(3, 8, part, v(needle))))
+            return v(result), s.position
+        return body
+
+    g.function(8, ("text", "text"), "int64", "Check whether text starts with another text.",
+               boundary_match(False))
+    g.function(9, ("text", "text"), "int64", "Check whether text ends with another text.",
+               boundary_match(True))
     document = g.document()
     document["metadata"][0]["library_id"] = 59
     return document
