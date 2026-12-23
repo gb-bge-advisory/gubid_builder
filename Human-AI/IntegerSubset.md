@@ -59,10 +59,14 @@ return exits the function rather than yielding. User-defined functions can take
 int64/text/bytes arguments and return one int64/text/bytes; their argument values refer only to their
 own definitions. The entry takes no arguments and returns int64. User library
 exports and imports support int64, text and bytes signatures; see `Libraries.md`.
-Recursive calls, for loops, multiple returns/yields, and other types are not
-implemented.
-Expression and function-call nesting are
-each limited to 100 levels.
+Direct and mutual calls to local functions may be recursive, including inside
+libraries. Arguments, results, errors and scoped cleanup follow the ordinary
+call rules on each invocation. Runtime recursion uses the native C stack;
+there is no depth check, guaranteed tail-call optimization, or catchable
+stack-exhaustion error. Unbounded recursion can terminate or crash the process.
+Expression nesting and compile-time traversal of distinct active functions are
+each limited to 100 levels; these are not runtime recursion limits.
+For loops, multiple returns/yields, and other types are not implemented.
 
 ## Checked arithmetic (version 7)
 

@@ -2350,8 +2350,9 @@ cross-compilation or a successful rename as proof of durability.
 2. **Language and standard libraries (started).** Extend loops/branching and
    typed user-library arguments and interim numeric buffers with scoped
    lifetime/resource cleanup, records, error propagation, and sufficient collections, text, integer and
-   serialization functions for an actual GUBID engine. The current immutable
-   process-lifetime bytes and non-recursive functions are not sufficient.
+   serialization functions for an actual GUBID engine. Recursive local calls
+   are supported, but use an unchecked native stack; process-lifetime bytes
+   and the remaining language and resource limitations are not sufficient.
 3. **Pager and recovery.** Write and test an explicit versioned page format,
    page cache, allocation/free list, bounded positioned I/O and checks; then
    journal, locking and recovery. Inject crashes and short/failed I/O at every

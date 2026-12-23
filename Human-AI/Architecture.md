@@ -33,6 +33,8 @@ implemented; automatic merge/conflict management is deliberately deferred.
 A narrow C99 backend now handles the first integer program; the eventual full
 backend and language semantics still need work. Review dependencies and
 distribution licenses. Target major desktop systems, then WebAssembly.
+The current backend supports direct and mutual recursion through local calls;
+native stack exhaustion is unchecked and is not a catchable GUBID error.
 
 The approved direction uses typed edges for shared references; the user also
 proposed placing ordering on edges and possibly removing parent columns.

@@ -497,17 +497,6 @@ class CompilerTests(unittest.TestCase):
             if expected_code:
                 self.assertIn("int64 overflow", result.stderr)
 
-    def test_recursive_user_functions_are_rejected(self):
-        create_example(self.database)
-        function, return_arg, caller_call = add_user_function(self.database)
-        with closing(sqlite3.connect(self.database)) as connection, connection:
-            connection.execute(
-                "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
-                (caller_call, return_arg),
-            )
-        with self.assertRaisesRegex(CompileError, f"Recursive function call involving node {function}"):
-            compile_c(self.database)
-
     @unittest.skipUnless(CC, "C compiler required")
     def test_user_function_can_be_called_twice_inside_add(self):
         create_example(self.database)

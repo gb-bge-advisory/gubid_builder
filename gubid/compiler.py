@@ -707,10 +707,8 @@ class _Compiler:
         self.locals = outer_locals
 
     def function(self, function_id):
-        if function_id in self.functions:
+        if function_id in self.functions or function_id in self.compiling:
             return
-        if function_id in self.compiling:
-            raise CompileError(f"Recursive function call involving node {function_id} is unsupported")
         if len(self.compiling) >= 100:
             raise CompileError("Function call nesting exceeds the prototype limit of 100")
         self.node(function_id, K.FUNCTION_DEFINITION)

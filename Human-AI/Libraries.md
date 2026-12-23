@@ -1,11 +1,13 @@
 # GUBID libraries: initial implementation
 
 This describes the user-built library prototype for the currently supported subset:
-non-recursive functions taking int64, text or bytes arguments and returning one
+functions taking int64, text or bytes arguments and returning one
 int64, text or bytes value. Library-to-library dependencies and propagation of
 built-in typed exceptions are supported. Explicit runtime dynamic loading,
 package management, external ABI integration, and user-defined exception
 identities across library boundaries are not implemented.
+Local functions may call themselves or each other recursively; native stack
+exhaustion is not checked or converted to a GUBID exception.
 
 ## Identity and bindings
 

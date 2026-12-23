@@ -6,14 +6,15 @@ import subprocess
 import tempfile
 import unittest
 
-from gubid.compiler import CompileError, compile_c
-from gubid.build import build
-from gubid.example import create_control_example, create_example
+from gubid.compiler import CompileError, compile_c, compile_library
+from gubid.build import build, build_library
+from gubid.example import create_consumer_example, create_control_example, create_example
 from gubid.spec import BUILTINS, NodeKind as K, RESERVED_NODE_ID_MAX
 from test_bytes import GraphBuilder
 
 
 CC = shutil.which("cc") or shutil.which("gcc")
+AR = shutil.which("ar")
 
 
 class ControlFlowTests(unittest.TestCase):
@@ -144,6 +145,195 @@ class ControlFlowTests(unittest.TestCase):
         subprocess.run([CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
                         str(source), "-o", str(binary)], capture_output=True, text=True, check=True)
         return subprocess.run([str(binary)], capture_output=True, text=True, check=True).stdout
+
+    def recursive_program(self, mutual=False):
+        functions = []
+        for _ in range(2 if mutual else 1):
+            function, prototype = self.node(K.FUNCTION_DEFINITION), self.node(K.FUNCTION_PROTOTYPE)
+            returns, result = self.node(K.RETURN_DEFINITIONS_LIST), self.node(K.RETURN_DEFINITION)
+            arguments, parameter = self.node(K.ARGUMENT_DEFINITIONS_LIST), self.node(K.ARGUMENT_DEFINITION)
+            body, ghost = self.node(K.BLOCK), self.node(K.GHOST_FUNCTION)
+            ghost_proto = self.node(K.FUNCTION_PROTOTYPE)
+            ghost_returns = self.node(K.RETURN_DEFINITIONS_LIST)
+            ghost_arguments, ghost_arg = self.node(K.ARGUMENT_DEFINITIONS_LIST), self.node(K.ARGUMENT_DEFINITION)
+            for source, target, kind, position in (
+                (function, prototype, 1, 0), (function, body, 1, 1), (function, ghost, 1, 2),
+                (prototype, returns, 1, 0), (prototype, arguments, 1, 1),
+                (returns, result, 1, 0), (result, BUILTINS["int64_type"], 2, 0),
+                (arguments, parameter, 1, 0), (parameter, BUILTINS["int64_type"], 2, 0),
+                (ghost, ghost_proto, 1, 0), (ghost_proto, ghost_returns, 1, 0),
+                (ghost_proto, ghost_arguments, 1, 1), (ghost_arguments, ghost_arg, 1, 0),
+                (ghost_arg, BUILTINS["int64_type"], 2, 0),
+            ):
+                self.edge(source, target, kind, position)
+            functions.append((function, parameter, body, ghost, ghost_arg))
+
+        def argument_value(parameter):
+            value = self.node(K.ARGUMENT_VALUE)
+            self.edge(value, parameter, 2, 0)
+            return value
+
+        def invoke(target, definition, value):
+            call, arguments, argument = (self.node(K.FUNCTION_CALL), self.node(K.ARGUMENT_LIST),
+                                         self.node(K.ARGUMENT))
+            for source, dest, kind, position in (
+                (call, target, 2, 0), (call, arguments, 1, 1),
+                (arguments, argument, 1, 0), (argument, definition, 2, 0),
+                (argument, value, 1, 1),
+            ):
+                self.edge(source, dest, kind, position)
+            return call, argument
+
+        base_arguments = []
+        for index, (_, parameter, body, ghost, ghost_arg) in enumerate(functions):
+            target, target_parameter, *_ = functions[(index + 1) % len(functions)]
+            condition = self.call("equal_int64", ("equal_left_argument", "equal_right_argument"),
+                                  (argument_value(parameter), self.constant(0)))
+            then, otherwise = self.node(K.BLOCK), self.node(K.BLOCK)
+            base_return, base_argument = invoke(ghost, ghost_arg, self.constant(0))
+            base_arguments.append(base_argument)
+            self.edge(then, base_return, 1, 0)
+            branch = self.call("if_then_else",
+                               ("if_condition_argument", "if_then_argument", "if_else_argument"),
+                               (condition, then, otherwise), control=True)
+            decrement = self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                                  (argument_value(parameter), self.constant(-1)))
+            recursive_call, recursive_argument = invoke(target, target_parameter, decrement)
+            increment = self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                                  (self.constant(1), recursive_call))
+            final_return, _ = invoke(ghost, ghost_arg, increment)
+            self.edge(body, branch, 1, 0)
+            self.edge(body, final_return, 1, 1)
+
+        initial = self.constant(5)
+        entry_call, entry_argument = invoke(functions[0][0], functions[0][1], initial)
+        self.persist()
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                         (entry_call, self.base + 13))
+        return functions, initial, base_arguments, recursive_argument, entry_argument
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_direct_and_mutual_recursion_execute_and_propagate_errors(self):
+        for mutual in (False, True):
+            with self.subTest(mutual=mutual):
+                if mutual:
+                    self.path = self.root / "mutual.sqlite"
+                    create_example(self.path)
+                    self.next_id = self.base + 100
+                    self.nodes, self.edges, self.constants, self.builtins = [], [], [], set()
+                _, initial, base_arguments, _, _ = self.recursive_program(mutual)
+                self.assertEqual(self.run_program(), "5\n")
+                with closing(sqlite3.connect(self.path)) as conn, conn:
+                    conn.execute("UPDATE integer_constants SET value = 0 WHERE node_id = ?", (initial,))
+                self.assertEqual(self.run_program(), "0\n")
+                self.nodes, self.edges, self.constants, self.builtins = [], [], [], set()
+                overflow = self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                                     (self.constant(2**63 - 1), self.constant(1)))
+                self.persist()
+                with closing(sqlite3.connect(self.path)) as conn, conn:
+                    conn.execute("UPDATE integer_constants SET value = 5 WHERE node_id = ?", (initial,))
+                    conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                                 (overflow, base_arguments[1 if mutual else 0]))
+                source, binary = self.root / "overflow.c", self.root / "overflow"
+                source.write_text(compile_c(self.path), encoding="utf-8")
+                subprocess.run([CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                                str(source), "-o", str(binary)], capture_output=True, text=True, check=True)
+                result = subprocess.run([str(binary)], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("int64 overflow", result.stderr)
+                self.nodes, self.edges, self.constants, self.builtins = [], [], [], set()
+                attempt, catches, clause = (self.node(K.TRY_CATCH_FINALLY),
+                                            self.node(K.CATCH_LIST), self.node(K.CATCH))
+                self.builtins.add((BUILTINS["overflow_exception"], K.EXCEPTION_TYPE))
+                with closing(sqlite3.connect(self.path)) as conn:
+                    entry_call = conn.execute(
+                        "SELECT target_id FROM edges WHERE source_id = ? AND kind = 1",
+                        (self.base + 13,),
+                    ).fetchone()[0]
+                for source_id, target_id, kind, position in (
+                    (attempt, entry_call, 1, 0), (attempt, catches, 1, 1),
+                    (attempt, self.constant(0), 1, 2), (catches, clause, 1, 0),
+                    (clause, BUILTINS["overflow_exception"], 2, 0),
+                    (clause, self.constant(42), 1, 1),
+                ):
+                    self.edge(source_id, target_id, kind, position)
+                self.persist()
+                with closing(sqlite3.connect(self.path)) as conn, conn:
+                    conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                                 (attempt, self.base + 13))
+                self.assertEqual(self.run_program(), "42\n")
+
+    def test_recursive_call_still_checks_arguments(self):
+        functions, _, _, argument, _ = self.recursive_program(mutual=True)
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 2",
+                         (functions[1][1], argument))
+        with self.assertRaisesRegex(CompileError, "wrong definition"):
+            compile_c(self.path)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_recursive_text_result_and_typed_arguments(self):
+        functions, _, base_arguments, recursive_argument, _ = self.recursive_program()
+        function, parameter, body, _, ghost_arg = functions[0]
+        text = self.next_id
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", (text, K.TEXT_CONSTANT))
+            conn.execute("INSERT INTO text_constants VALUES (?, ?)", (text, "recursive"))
+            return_def = conn.execute(
+                "SELECT d.target_id FROM edges f JOIN edges p ON p.source_id = f.target_id "
+                "JOIN edges d ON d.source_id = p.target_id WHERE f.source_id = ? "
+                "AND f.position = 0 AND p.position = 0", (function,)
+            ).fetchone()[0]
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id IN (?, ?) AND kind = 2",
+                         (BUILTINS["text_type"], return_def, ghost_arg))
+            conn.execute("INSERT OR IGNORE INTO raw_nodes (id, kind) VALUES (?, ?)",
+                         (BUILTINS["text_type"], K.BUILTIN_TYPE))
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                         (text, base_arguments[0]))
+            recursive_call = conn.execute(
+                "SELECT c.source_id FROM edges a JOIN edges c ON c.target_id = a.source_id "
+                "WHERE a.target_id = ? AND c.kind = 1", (recursive_argument,)
+            ).fetchone()[0]
+            final_argument = conn.execute(
+                "SELECT a.target_id FROM edges b JOIN edges c ON c.source_id = b.target_id "
+                "JOIN edges a ON a.source_id = c.target_id "
+                "WHERE b.source_id = ? AND b.position = 1 AND c.kind = 1", (body,)
+            ).fetchone()[0]
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                         (recursive_call, final_argument))
+            conn.execute("UPDATE metadata SET library_id = 1234")
+            conn.execute("INSERT INTO public_functions (node_id, external_id) VALUES (?, 77)",
+                         (function,))
+        source, binary = self.root / "text.c", self.root / "text"
+        source.write_text(
+            compile_library(self.path)[0]
+            + '\nint main(void) { gubid_text result; '
+              'return gubid_lib_1234_fn_77(5, &result) || result.length != 9 '
+              '|| result.data[0] != \'r\' || result.data[8] != \'e\'; }\n',
+            encoding="utf-8",
+        )
+        subprocess.run([CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                        str(source), "-o", str(binary)], capture_output=True, text=True, check=True)
+        subprocess.run([str(binary)], capture_output=True, text=True, check=True)
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_recursive_function_in_static_and_shared_libraries(self):
+        self.recursive_program(mutual=True)
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE metadata SET library_id = 1234")
+            conn.execute("INSERT INTO public_functions (node_id, external_id) VALUES (?, 77)",
+                         (self.base,))
+        consumer = self.root / "consumer.sqlite"
+        create_consumer_example(consumer, library_id=1234, external_id=77)
+        for linkage in ("static", "shared"):
+            with self.subTest(linkage=linkage):
+                _, _, _, manifest = build_library(self.path, f"recursive-{linkage}", cc=CC, ar=AR,
+                                                   output_root=self.root / "build", linkage=linkage)
+                _, executable = build(consumer, f"recursive-consumer-{linkage}", cc=CC,
+                                      output_root=self.root / "build", libraries=[manifest])
+                result = subprocess.run([str(executable)], capture_output=True, text=True, check=True)
+                self.assertEqual(result.stdout, "5\n")
 
     @unittest.skipUnless(CC, "C compiler required")
     def test_control_example(self):

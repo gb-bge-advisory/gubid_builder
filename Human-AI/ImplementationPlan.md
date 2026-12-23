@@ -25,6 +25,8 @@
   nonlocal control transfer, with explicit limitations in `IntegerSubset.md`.
 - Registry version 7 adds checked int64 subtraction, multiplication, division,
   remainder, negation and absolute value, including typed zero-division errors.
+- Local user functions, including library exports, support direct and mutual
+  recursion. Native stack exhaustion remains unchecked and is not catchable.
 - Bundle 5 adds native checked mutable int64 buffers with explicit release and
   exit cleanup. The full numeric/object memory model remains open.
 - Bundle 5 also provides checked file handles, positioned I/O, file sync,

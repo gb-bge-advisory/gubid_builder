@@ -127,9 +127,11 @@ open.
 
 The Python/SQLite prototype supports schema-6 edges and registry-7 arithmetic, int64/text constants,
 structural profiles, migration, JSON interchange, and C99 generation for a
-narrow int64/text/bytes subset with non-recursive user calls, scoped initialized
+narrow int64/text/bytes subset with direct and mutual recursive user calls, scoped initialized
 locals, if/while, loop ghosts, typed catches, finally expressions and scoped
 cleanup on exits and errors. Cleanup blocks cannot initiate control transfer.
+Recursion uses the native stack without a checked depth limit or catchable
+stack-exhaustion error; compile-time active-function nesting remains bounded.
 Bundled text-file operations support UTF-8, create-only
 and atomic replacement; bundled byte and binary-file operations are described
 in `Human-AI/BinaryData.md`. Bundle 5 adds interim checked mutable int64
