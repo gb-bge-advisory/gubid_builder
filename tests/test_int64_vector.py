@@ -79,7 +79,7 @@ class VectorTests(unittest.TestCase):
     def test_source_is_reproducible_and_publishes_intentions(self):
         self.assertEqual(json.loads(SOURCE.read_text()), generate())
         document = json.loads(self.manifests["shared"].read_text())
-        self.assertEqual(document["exports"], list(range(1, 26)))
+        self.assertEqual(document["exports"], list(range(1, 27)))
         self.assertEqual(document["requirements"][0]["library_id"], 5)
         intentions = read_library(self.shared_artifact)
         self.assertEqual(intentions["library_id"], 7)
@@ -231,6 +231,22 @@ class VectorTests(unittest.TestCase):
             self.assertEqual([self.call(3, handle, index)[1] for index in range(len(model))], model)
         self.assertEqual(self.call(10, handle), (0, 0))
         self.assertEqual(self.call(23, handle)[0], 16)
+
+    def test_sort_matches_signed_order_and_handles_boundaries(self):
+        rng = random.Random(2613)
+        _, handle = self.call(1, 0)
+        cases = [[], [0], [1, 0], [2**63 - 1, -(2**63), 0, -(2**63)],
+                 list(range(30)), list(range(29, -1, -1)), [7] * 30]
+        cases.extend([rng.randrange(-15, 16) for _ in range(rng.randrange(80))] for _ in range(100))
+        for model in cases:
+            self.assertEqual(self.call(7, handle, len(model)), (0, 0))
+            for index, value in enumerate(model):
+                self.assertEqual(self.call(4, handle, index, value), (0, 0))
+            self.assertEqual(self.call(26, handle), (0, 0))
+            self.assertEqual([self.call(3, handle, index)[1] for index in range(len(model))], sorted(model))
+            self.assertEqual(self.call(23, handle), (0, 1))
+        self.assertEqual(self.call(10, handle), (0, 0))
+        self.assertEqual(self.call(26, handle)[0], 16)
 
     def test_gubid_consumer_links_transitive_dependency(self):
         database = self.root / "consumer.sqlite"

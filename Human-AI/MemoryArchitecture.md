@@ -86,6 +86,7 @@ numeric-buffer dependency are both deployed beside the built executable.
 | 23 | is_sorted | handle | 1 if nondecreasing, otherwise 0 |
 | 24 | sorted_count | handle, value | matching element count using binary search |
 | 25 | sorted_index_of | handle, value | first matching index using binary search, or -1 |
+| 26 | sort | handle | 0; sorts in nondecreasing signed order in place |
 
 Empty pop, minimum and maximum, and invalid indexes raise bounds exception 16;
 sum raises overflow 7 if any intermediate addition overflows, even if a
@@ -97,7 +98,9 @@ vector sorted in nondecreasing signed-int64 order; `sorted_count` and
 `sorted_index_of` have the same precondition. None checks ordering
 and their result is unspecified for unsorted input. `is_sorted` checks this
 precondition in linear time and stops at the first inversion. These operations
-do not mutate the vector. Handles are the same untyped numeric handles as
+do not mutate the vector. `sort` uses in-place heapsort with O(n log n)
+worst-case comparisons and O(1) auxiliary values; it is not stable. Errors
+during sorting can leave elements partially rearranged. Handles are the same untyped numeric handles as
 library 5: use only valid handles, do not mix ownership abstractions, and
 free once when finished. No operation is thread-safe. Each push and insert
 resizes the backing buffer. Removal shifts elements before shrinking; if its

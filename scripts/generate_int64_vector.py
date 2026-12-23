@@ -174,7 +174,8 @@ class Graph:
         self.edge(ghost, ghost_proto, 1, 0)
         expression, position = body(block, arguments)
         self.edge(block, self.call(ghost, ghost_args, (expression,)), 1, position)
-        self.exports.append({"node_id": function, "external_id": external})
+        if external is not None:
+            self.exports.append({"node_id": function, "external_id": external})
         return function, arguments
 
     def document(self):
@@ -413,6 +414,65 @@ def build():
 
     graph.function(24, 2, "Count a value in a nondecreasing vector using binary search.", sorted_count)
     graph.function(25, 2, "Find the first matching index in a nondecreasing vector, or minus one.", sorted_index)
+
+    def sift_down(block, args):
+        root = graph.declare(block, 0, value(args, 1), "Start at the root of the affected heap.")
+        body = graph.node(K.BLOCK, "Restore the max-heap property along one branch.")
+        left = graph.declare(body, 0, graph.add(graph.add(graph.local_value(root), graph.local_value(root)),
+                                                graph.constant(1)), "Locate the left child.")
+        child = graph.declare(body, 1, graph.local_value(left), "Select the larger child.")
+        right = graph.declare(body, 2, graph.add(graph.local_value(left), graph.constant(1)),
+                              "Locate the possible right child.")
+        right_exists, choose_right = graph.node(K.BLOCK), graph.node(K.BLOCK)
+        graph.edge(choose_right, graph.assign(child, graph.local_value(right)), 1, 0)
+        left_value = graph.buffer_call(3, value(args, 0), graph.local_value(left))
+        right_value = graph.buffer_call(3, value(args, 0), graph.local_value(right))
+        graph.edge(right_exists, graph.branch(graph.less(left_value, right_value), choose_right), 1, 0)
+        graph.edge(body, graph.branch(graph.less(graph.local_value(right), value(args, 2)), right_exists), 1, 3)
+        parent_value = graph.declare(body, 4, graph.buffer_call(3, value(args, 0), graph.local_value(root)),
+                                     "Retain the parent value for comparison and swapping.")
+        child_value = graph.declare(body, 5, graph.buffer_call(3, value(args, 0), graph.local_value(child)),
+                                    "Retain the larger child value.")
+        swap, done = graph.node(K.BLOCK), graph.node(K.BLOCK)
+        graph.edge(swap, graph.buffer_call(4, value(args, 0), graph.local_value(root),
+                                          graph.local_value(child_value)), 1, 0)
+        graph.edge(swap, graph.buffer_call(4, value(args, 0), graph.local_value(child),
+                                          graph.local_value(parent_value)), 1, 1)
+        graph.edge(swap, graph.assign(root, graph.local_value(child)), 1, 2)
+        graph.edge(done, graph.assign(root, value(args, 2)), 1, 0)
+        graph.edge(body, graph.branch(graph.less(graph.local_value(parent_value), graph.local_value(child_value)),
+                                      swap, done), 1, 6)
+        half = graph.binary("divide", value(args, 2), graph.constant(2))
+        graph.edge(block, graph.loop(graph.less(graph.local_value(root), half), body), 1, 1)
+        return graph.constant(0), 2
+
+    sift_function, sift_args = graph.function(None, 3, "Restore one max-heap branch.", sift_down)
+
+    def sort(block, args):
+        length = graph.declare(block, 0, graph.buffer_call(2, value(args, 0)), "Capture the vector length.")
+        start = graph.declare(block, 1, graph.binary("divide", graph.local_value(length), graph.constant(2)),
+                              "Walk backwards over the heap's internal nodes.")
+        heap_body = graph.node(K.BLOCK, "Build the max heap from the leaves upwards.")
+        graph.edge(heap_body, graph.assign(start, graph.add(graph.local_value(start), graph.constant(-1))), 1, 0)
+        graph.edge(heap_body, graph.call(sift_function, sift_args,
+                                        (value(args, 0), graph.local_value(start), graph.local_value(length))), 1, 1)
+        graph.edge(block, graph.loop(graph.less(graph.constant(0), graph.local_value(start)), heap_body), 1, 2)
+        end = graph.declare(block, 3, graph.local_value(length), "Shrink the unsorted heap from the end.")
+        sort_body = graph.node(K.BLOCK, "Move the current maximum to the end and restore the heap.")
+        graph.edge(sort_body, graph.assign(end, graph.add(graph.local_value(end), graph.constant(-1))), 1, 0)
+        maximum = graph.declare(sort_body, 1, graph.buffer_call(3, value(args, 0), graph.constant(0)),
+                                "Retain the maximum while replacing the root.")
+        last = graph.declare(sort_body, 2, graph.buffer_call(3, value(args, 0), graph.local_value(end)),
+                             "Retain the last unsorted value.")
+        graph.edge(sort_body, graph.buffer_call(4, value(args, 0), graph.constant(0), graph.local_value(last)), 1, 3)
+        graph.edge(sort_body, graph.buffer_call(4, value(args, 0), graph.local_value(end),
+                                               graph.local_value(maximum)), 1, 4)
+        graph.edge(sort_body, graph.call(sift_function, sift_args,
+                                        (value(args, 0), graph.constant(0), graph.local_value(end))), 1, 5)
+        graph.edge(block, graph.loop(graph.less(graph.constant(1), graph.local_value(end)), sort_body), 1, 4)
+        return graph.constant(0), 5
+
+    graph.function(26, 1, "Sort a vector in nondecreasing signed order in place.", sort)
     return graph.document()
 
 

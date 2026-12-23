@@ -53,7 +53,8 @@ not approved decisions.
   Graph batches can build checked unary `negate` and `absolute` calls using
   existing built-in function and argument-definition nodes.
   Int64 vector library 7 offers binary-search bounds, counts and first matches
-  for nondecreasing vectors; callers must check sortedness when needed.
+  for nondecreasing vectors; callers must check sortedness when needed. It
+  also provides an in-place, non-stable heapsort.
   `native-edit-preview` stages and validates structured native edits without
   publishing them. It requires current capacity; recovery can still write.
   The Python `apply_native_graph_batch_with_growth` retries free-page
