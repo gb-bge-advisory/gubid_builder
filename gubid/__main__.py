@@ -165,6 +165,7 @@ def main(argv=None):
             command.add_argument("batch", help="Graph-batch JSON path, or - for standard input")
         elif name == "function-inspect":
             command.add_argument("node_id", type=int, help="Function definition node ID")
+            command.add_argument("--max-nodes", type=int, help="Maximum distinct nodes visited")
             command.epilog = ("Call argument_lists contain ordered argument nodes, their containment "
                               "edge IDs and positions, and definition_ids/value_ids arrays. Arrays "
                               "preserve missing or multiple bindings in draft graphs. "
@@ -214,6 +215,7 @@ def main(argv=None):
                 command.add_argument("--max-edges", type=int, help="Maximum incoming and outgoing edges per node")
             elif name == "native-function-inspect":
                 command.add_argument("node_id", type=int, help="Function definition node ID")
+                command.add_argument("--max-nodes", type=int, help="Maximum distinct nodes visited")
             elif name in ("native-compile-c", "native-validate"):
                 command.add_argument("--profile", choices=("executable", "library"), default="executable")
             command.add_argument("--journal", required=True, help="Exact native catalog journal filename")
@@ -303,7 +305,8 @@ def main(argv=None):
             print(json.dumps(apply_batch(args.path, document), indent=2))
             return 0
         if args.command == "function-inspect":
-            print(json.dumps(inspect_function(args.path, args.node_id), indent=2, ensure_ascii=False))
+            print(json.dumps(inspect_function(args.path, args.node_id, max_nodes=args.max_nodes),
+                             indent=2, ensure_ascii=False))
             return 0
         if args.command == "node-inspect":
             print(json.dumps(inspect_node(args.path, args.node_id, max_edges=args.max_edges),
@@ -451,6 +454,9 @@ def main(argv=None):
                 raise ValueError("Capacity must be a positive int64")
             if args.command == "native-function-inspect" and not 1 <= args.node_id < 2**63:
                 raise ValueError("Function node ID must be a positive int64")
+            if (args.command == "native-function-inspect" and args.max_nodes is not None
+                    and not 0 <= args.max_nodes < 2**63):
+                raise ValueError("Maximum nodes must be a nonnegative signed 64-bit integer")
             _require_posix_publication()
             runtime = _build_native_runtime(args)
             with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
@@ -458,6 +464,7 @@ def main(argv=None):
                                         journal_name=args.journal) as recovered:
                 if args.command == "native-function-inspect":
                     result = inspect_native_function(runtime, recovered.cache, args.capacity, args.node_id,
+                                                     max_nodes=args.max_nodes,
                                                      max_record_bytes=args.max_record_bytes,
                                                      table_count=args.table_count)
                 elif args.command == "native-validate":

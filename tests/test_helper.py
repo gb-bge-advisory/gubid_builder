@@ -274,6 +274,21 @@ class HelperTests(unittest.TestCase):
         self.assertTrue(by_id[self.base + 20]["intentions"])
         with self.assertRaisesRegex(ValueError, "not a function definition"):
             inspect_function(self.path, BUILTINS["int64_type"])
+        with sqlite3.connect(self.path) as connection:
+            total_nodes = connection.execute("SELECT COUNT(*) FROM raw_nodes").fetchone()[0]
+        self.assertEqual(inspect_function(self.path, self.base, max_nodes=total_nodes), result)
+        for limit in (0, 1):
+            with self.subTest(limit=limit), self.assertRaisesRegex(ValueError, "node count exceeds limit"):
+                inspect_function(self.path, self.base, max_nodes=limit)
+        for limit in (-1, True, 2**63):
+            with self.subTest(limit=limit), self.assertRaises(ValueError):
+                inspect_function(self.path, self.base, max_nodes=limit)
+        output = subprocess.run(
+            [sys.executable, "-m", "gubid", "function-inspect", str(self.path), str(self.base),
+             "--max-nodes", "1"], text=True, capture_output=True)
+        self.assertEqual(output.returncode, 2)
+        self.assertEqual(output.stdout, "")
+        self.assertIn("node count exceeds limit", output.stderr)
 
     def test_node_inspection_reports_bounded_immediate_references_and_bytes(self):
         created = apply_batch(self.path, self.batch([

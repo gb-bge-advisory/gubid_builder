@@ -828,21 +828,27 @@ def search_nodes(path, *, lower=None, upper=None, kind=None, activated=None, int
                                 max_results=max_results)
 
 
-def inspect_function(path, node_id):
+def inspect_function(path, node_id, *, max_nodes=None):
     """Describe reachable functions, calls and ordered argument bindings from one snapshot.
 
     Binding IDs are arrays so incomplete or ambiguous draft graphs remain inspectable.
     """
-    return _inspect_function_snapshot(node_id, lambda: sqlite3.connect(_uri(path, "ro"), uri=True), True)
+    return _inspect_function_snapshot(node_id, max_nodes, lambda: sqlite3.connect(_uri(path, "ro"), uri=True), True)
 
 
-def _inspect_function_connection(connection, node_id):
+def _inspect_function_connection(connection, node_id, *, max_nodes=None):
     """Inspect a function using an existing stable caller-owned connection."""
-    return _inspect_function_snapshot(node_id, lambda: connection, False)
+    return _inspect_function_snapshot(node_id, max_nodes, lambda: connection, False)
 
 
-def _inspect_function_snapshot(node_id, connect, owned):
+def _validate_function_inspection(node_id, max_nodes):
     _integer(node_id, "Function node ID", 1)
+    if max_nodes is not None:
+        _integer(max_nodes, "Maximum nodes")
+
+
+def _inspect_function_snapshot(node_id, max_nodes, connect, owned):
+    _validate_function_inspection(node_id, max_nodes)
     connection = connect()
     with closing(connection) if owned else nullcontext(connection):
         if owned:
@@ -852,6 +858,8 @@ def _inspect_function_snapshot(node_id, connect, owned):
 
         def node(identifier):
             if identifier not in nodes:
+                if max_nodes is not None and len(nodes) >= max_nodes:
+                    raise ValueError("Function inspection node count exceeds limit")
                 row = connection.execute(
                     "SELECT kind, intention, activated FROM raw_nodes WHERE id = ?", (identifier,)
                 ).fetchone()

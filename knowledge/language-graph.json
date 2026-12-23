@@ -103,7 +103,7 @@
     {"id": "native-scan-cli", "label": "Bounded logical-key native scan CLI", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "graph-node-removal", "label": "Atomic non-cascading graph node removal", "status": "prototype", "source": "Human-AI/Architecture.md"},
     {"id": "node-inspection", "label": "Snapshot-based bounded immediate node inspection", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},
-    {"id": "function-inspection", "label": "Static function and call graph inspection", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},
+    {"id": "function-inspection", "label": "Static function and call graph inspection with optional node limit", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},
     {"id": "node-batch", "label": "Single-snapshot batch node inspection", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},
     {"id": "node-search", "label": "Bounded SQLite and native node summary search", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},
     {"id": "native-node-inspection", "label": "Recovered native immediate node inspection", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
