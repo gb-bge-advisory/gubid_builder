@@ -297,7 +297,7 @@ class MigrationPreflightTests(unittest.TestCase):
 
         for path, profile in ((executable, "executable"), (library, "library")):
             with self.subTest(profile=profile), CatalogSnapshot(path) as snapshot, \
-                 patch("gubid.native_catalog.count_native_catalog_nodes", return_value=3), \
+                 patch("gubid.native_catalog._scan_native_node_count", return_value=(3, set())), \
                  patch("gubid.native_catalog.NativeCatalogWorkspace", Workspace), \
                  patch("gubid.native_catalog._invoke", side_effect=invoke), \
                  patch("gubid.native_catalog.iter_native_catalog", side_effect=lambda *a, **k: snapshot.records()):
@@ -316,6 +316,23 @@ class MigrationPreflightTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         compile_native_library(None, 1, 4)
                     self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
+                    calls.clear()
+
+                    def corrupt_records():
+                        try:
+                            raise ValueError("Invalid native catalog graph")
+                            yield
+                        finally:
+                            calls.append(("records-close",))
+
+                    with patch("gubid.native_catalog.iter_native_catalog",
+                               side_effect=lambda *a, **k: corrupt_records()), \
+                         patch("gubid.compiler._compile_executable_connection") as compile_staged:
+                        with self.assertRaisesRegex(ValueError, "Invalid native catalog graph"):
+                            compile_native_executable(None, 1, 4)
+                        compile_staged.assert_not_called()
+                    self.assertEqual(calls, [("workspace", 3), (18, 1), ("records-close",),
+                                             (18, 2), ("workspace-close",)])
 
     def test_structured_catalog_record_codec_round_trips_signed_rows(self):
         examples = [
@@ -1422,11 +1439,12 @@ class MigrationPreflightTests(unittest.TestCase):
     def test_native_scan_errors_release_buffers_and_reject_unstable_views(self):
         records = {(1, 1): b"meta", (2, 5): b"node", (9, 2): b"edge"}
         buffers, freed = {}, []
-        state = {"count": 3, "read_error": False, "short_read": False, "repeat_key": False}
+        state = {"count": 3, "read_error": False, "short_read": False, "repeat_key": False,
+                 "invalid": False}
 
         def call(library, operation, *args):
             if (library, operation) == (49, 1):
-                return 0, state["count"]
+                return (17, 0) if state["invalid"] else (0, state["count"])
             if (library, operation) == (45, 9):
                 table, previous = args[3:5]
                 if state["repeat_key"] and table == 1 and previous:
@@ -1485,6 +1503,11 @@ class MigrationPreflightTests(unittest.TestCase):
         state["count"] = 4
         with self.assertRaisesRegex(ValueError, "count changed"):
             list(scan())
+        self.assertFalse(buffers)
+        state["invalid"] = True
+        iterator = scan()
+        with self.assertRaises(NativeCatalogError):
+            next(iterator)
         self.assertFalse(buffers)
 
     def test_native_node_count_validates_view_and_releases_resources(self):

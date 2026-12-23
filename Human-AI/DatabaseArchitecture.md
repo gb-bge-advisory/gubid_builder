@@ -995,6 +995,8 @@ stable, exclusively locked native catalog into an in-memory SQLite staging
 database, then use the existing compiler and library intention metadata
 generation. They return the same source, imports, signatures and other
 requested metadata as the corresponding SQLite compiler APIs.
+Staging counts nodes to size its workspace, then validates the native graph
+once before copying any records; the lock must remain held throughout.
 `native-compile-c NATIVE --profile executable|library --identity ID --journal
 PRIOR --build-root DIR --build-name FRESH` outputs the generated C in a fresh
 POSIX process. It does not link, resolve dependencies, or produce a binary;

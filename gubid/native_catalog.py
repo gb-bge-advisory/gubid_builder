@@ -1093,7 +1093,7 @@ def _native_staging_connection(call, cache, capacity, *, max_record_bytes=None, 
 
     options = _layout_options(table_count)
     _limit(max_record_bytes)
-    count = count_native_catalog_nodes(call, cache, capacity, **options)
+    count, _ = _scan_native_node_count(call, cache, capacity, set(), **options)
     with closing(sqlite3.connect(":memory:")) as connection:
         connection.execute("PRAGMA temp_store=MEMORY")
         with NativeCatalogWorkspace(call, cache, count, **options) as work, ExitStack() as stack:
@@ -1320,7 +1320,7 @@ def apply_native_graph_batch(runtime, document, cache, journal, transaction, cap
     return {"graph": graph_result, "changes": len(edits), **summary}
 
 
-def _count_native_catalog_nodes(call, cache, capacity, targets, *, table_count=9):
+def _scan_native_node_count(call, cache, capacity, targets, *, table_count=9):
     options = _layout_options(table_count)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
@@ -1343,6 +1343,12 @@ def _count_native_catalog_nodes(call, cache, capacity, targets, *, table_count=9
             count += 1
             if count > (2**63 - 1) // 17:
                 raise ValueError("Node count must fit the native cycle workspace")
+    return count, found
+
+
+def _count_native_catalog_nodes(call, cache, capacity, targets, *, table_count=9):
+    options = _layout_options(table_count)
+    count, found = _scan_native_node_count(call, cache, capacity, targets, **options)
     with NativeCatalogWorkspace(call, cache, count, **options) as work, ExitStack() as stack:
         write_set = _invoke(call, 18, 1, cache, capacity)
         stack.callback(_invoke, call, 18, 2, write_set)
