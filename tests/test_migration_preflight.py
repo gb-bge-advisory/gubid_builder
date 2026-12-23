@@ -19,7 +19,8 @@ from gubid.migration import (
 from gubid.native_catalog import (
     NativeCatalogCache, NativeCatalogCapacityError, NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime,
     NativeCatalogWorkspace, RecoveredNativeCatalog,
-    bootstrap_native_catalog, export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot,
+    bootstrap_native_catalog, create_native_catalog, export_native_catalog_sqlite, grow_native_catalog,
+    import_catalog_snapshot,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
@@ -324,6 +325,72 @@ class MigrationPreflightTests(unittest.TestCase):
         allocated.clear()
         with self.assertRaisesRegex(ValueError, "Node count"):
             NativeCatalogWorkspace(call, 1, True)
+
+    def test_create_native_catalog_preserves_files_and_releases_handles(self):
+        state = {"calls": [], "failure": False, "buffers": set()}
+        handles = iter(range(10, 100))
+        directory = Path(self.temp.name)
+
+        class Runtime:
+            def create_header_file(self, path, identity):
+                Path(path).touch(exist_ok=False)
+                state["calls"].append(("database", path))
+                return 2
+
+            def create_locked_file(self, path):
+                Path(path).touch(exist_ok=False)
+                state["calls"].append(("journal", path))
+                return 3
+
+            def __call__(self, library, operation, *args):
+                state["calls"].append((library, operation, *args))
+                if (library, operation) == (6, 10):
+                    handle = next(handles)
+                    state["buffers"].add(handle)
+                    return 0, handle
+                if (library, operation) == (6, 17):
+                    state["buffers"].remove(args[0])
+                    return 0, 0
+                if (library, operation) == (11, 1):
+                    return 0, 4
+                if (library, operation) in ((11, 2), (6, 2)):
+                    return 0, 0
+                raise AssertionError((library, operation))
+
+        runtime = Runtime()
+        options = {"directory_path": str(directory), "database_name": "database",
+                   "temporary_name": "temporary", "journal_name": "journal",
+                   "identity": 123, "transaction": 1, "free_pages": 2}
+        for field, value in (("database_name", "../escape"), ("database_name", "temporary"),
+                             ("journal_name", "bad\\name"), ("identity", True),
+                             ("transaction", 0), ("free_pages", -1)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                create_native_catalog(runtime, **{**options, field: value})
+        self.assertFalse(state["calls"])
+
+        def bootstrap(runtime, cache, journal, transaction, free_pages, **paths):
+            self.assertEqual((cache, journal, transaction, free_pages), (4, 3, 1, 2))
+            if state["failure"]:
+                raise NativeCatalogError(45, 5, 12)
+            return free_pages
+
+        with patch("gubid.native_catalog.bootstrap_native_catalog", side_effect=bootstrap):
+            for failure in (True, False):
+                state["failure"], state["calls"] = failure, []
+                if failure:
+                    with self.assertRaises(NativeCatalogError):
+                        create_native_catalog(runtime, **options)
+                else:
+                    self.assertEqual(create_native_catalog(runtime, **options), 2)
+                self.assertTrue((directory / "database").exists())
+                self.assertTrue((directory / "temporary").exists())
+                self.assertLess(state["calls"].index((6, 2, 3)), state["calls"].index((11, 2, 4)))
+                self.assertLess(state["calls"].index((11, 2, 4)), state["calls"].index((6, 2, 2)))
+                self.assertFalse(state["buffers"])
+                with self.assertRaises(FileExistsError):
+                    create_native_catalog(runtime, **options)
+                (directory / "database").unlink()
+                (directory / "temporary").unlink()
 
     def test_native_bootstrap_owns_temporary_resources(self):
         state = {"buffers": {}, "sets": set(), "failure": None, "writes": []}

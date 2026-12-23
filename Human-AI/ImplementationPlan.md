@@ -235,6 +235,8 @@
   still own file handles, locking, write sets and recovery.
   `bootstrap_native_catalog` manages temporary resources and journals the
   nine empty tables into a caller-locked header-only file.
+  `create_native_catalog` creates and bootstraps a private destination without
+  replacing existing files; safe final publication remains open.
   `grow_native_catalog` manages graph-validated single-bitmap growth of a
   locked catalog; the caller must choose capacity and handle recovery.
   `import_catalog_snapshot` stages and commits a pinned snapshot to a

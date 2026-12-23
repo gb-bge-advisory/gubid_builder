@@ -608,6 +608,17 @@ failure can leave an uncertain outcome and invalidate the set or cache:
 discard them, close, reopen and recover the designated journal before access.
 The method does not open files, manage locks, create journals, retry, or
 guarantee crash durability. Windows publication remains unsupported.
+
+`create_native_catalog(runtime, ...)` composes create-only locked header
+creation, a cache, a private journal and nine-table bootstrap. It accepts a
+trusted directory and three distinct simple names, rejects invalid identity,
+transaction and size inputs before creation, and closes its handles on
+return. It does not replace existing database or temporary paths. Use a
+private destination name: this is not final no-replace publication, and
+other processes can observe the file before bootstrap finishes. Failures can
+leave partial files or a journal with an uncertain outcome; inspect and
+recover before access or cleanup. It does not independently sync the creation
+directory, prove durability or support Windows journal publication.
 Its `bootstrap_catalog` method adapts library 45 operation 5 for a locked
 header-only database and caller-supplied nine-table ID array, work buffers,
 private journal and trusted paths. It journals the empty trees and returns the

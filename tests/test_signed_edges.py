@@ -12,9 +12,8 @@ from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
-    NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
-    bootstrap_native_catalog,
-    export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot, iter_native_catalog,
+    NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
+    create_native_catalog, export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot, iter_native_catalog,
     verify_native_catalog,
 )
 from gubid.spec import NodeKind
@@ -182,20 +181,13 @@ class SignedEdgesTests(unittest.TestCase):
             database, cache = self.open_chain("snapshot-import", pages)
         else:
             path = str(self.root / "snapshot-import")
-            database = runtime.create_header_file(path, 123)
-            self.assertEqual(self.call(6, 21, database), (0, 2))
-            self.assertEqual(self.call(9, 13, database, scratch), (0, 1))
+            create_native_catalog(
+                runtime, directory_path=str(self.root), database_name="snapshot-import",
+                temporary_name="snapshot-bootstrap-temp", journal_name="snapshot-bootstrap-journal",
+                identity=123, transaction=5303, free_pages=3,
+            )
             with self.assertRaises(NativeCatalogError):
                 runtime.create_header_file(path, 123)
-            self.assertEqual(self.call(9, 13, database, scratch), (0, 1))
-            error, cache = self.call(11, 1, database, 1, 123, scratch)
-            self.assertEqual(error, 0)
-            with NativeCatalogJournal(runtime, str(self.root / "snapshot-bootstrap-temp")) as journal:
-                self.assertEqual(bootstrap_native_catalog(
-                    runtime, cache, journal.handle, 5303, 3,
-                    directory_path=str(self.root), database_name="snapshot-import",
-                    temporary_name="snapshot-bootstrap-temp", journal_name="snapshot-bootstrap-journal"), 3)
-            self.close_chain(database, cache)
             database = runtime.open_recovered(
                 str(self.root / "snapshot-import"), scratch, 123, directory_path=str(self.root),
                 database_name="snapshot-import", journal_name="snapshot-bootstrap-journal")

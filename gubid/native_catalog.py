@@ -1,6 +1,7 @@
 """Scan a caller-locked experimental native catalog through its GUBID libraries."""
 
 import ctypes
+import os
 from contextlib import ExitStack, closing
 
 
@@ -392,6 +393,42 @@ def bootstrap_native_catalog(runtime, cache, journal, transaction, free_pages, *
         if result != free_pages:
             raise ValueError("Native catalog bootstrap free-page count changed")
         return result
+
+
+def create_native_catalog(runtime, *, directory_path, database_name, temporary_name,
+                          journal_name, identity, transaction, free_pages, cache_capacity=1):
+    """Create and bootstrap a private catalog without replacing existing paths.
+
+    The directory must be trusted and names must be distinct simple components.
+    This does not publish a completed database or independently sync its
+    directory after creation. Failures may leave partial files or a journal
+    requiring recovery; never blindly remove or reuse them.
+    """
+    from .migration import BITMAP_CAPACITY
+
+    _texts((directory_path, database_name, temporary_name, journal_name))
+    names = (database_name, temporary_name, journal_name)
+    if (not directory_path or len(set(names)) != 3 or
+            any(not name or name in (".", "..") or any(c in name for c in "/\\:")
+                for name in names)):
+        raise ValueError("Native catalog paths require distinct simple names")
+    _cache_arguments(1, cache_capacity, identity)
+    if type(transaction) is not int or not 1 <= transaction < 2**63:
+        raise ValueError("Transaction must be a positive int64")
+    if type(free_pages) is not int or not 0 <= free_pages <= BITMAP_CAPACITY - 19:
+        raise ValueError("Invalid native catalog free-page count")
+    path = os.path.join(directory_path, database_name)
+    journal_path = os.path.join(directory_path, temporary_name)
+    with ExitStack() as stack:
+        database = runtime.create_header_file(path, identity)
+        stack.callback(_invoke, runtime, 6, 2, database)
+        cache = stack.enter_context(NativeCatalogCache(runtime, database, cache_capacity, identity))
+        journal = stack.enter_context(NativeCatalogJournal(runtime, journal_path))
+        return bootstrap_native_catalog(
+            runtime, cache.handle, journal.handle, transaction, free_pages,
+            directory_path=directory_path, database_name=database_name,
+            temporary_name=temporary_name, journal_name=journal_name,
+        )
 
 
 def grow_native_catalog(runtime, cache, journal, transaction, additional_pages, node_count, *,
