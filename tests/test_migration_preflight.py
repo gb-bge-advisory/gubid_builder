@@ -16,13 +16,14 @@ from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.migration import (
     BITMAP_CAPACITY, MAX_INLINE, OVERFLOW_CAPACITY, ROUTING_CAPACITY, CatalogSnapshot, catalog_snapshot,
-    encode_catalog_row,
+    encode_catalog_key, encode_catalog_row,
     iter_catalog_snapshot, migration_preflight, verify_catalog_snapshot,
 )
 from gubid.native_catalog import (
     NativeCatalogCache, NativeCatalogCapacityError, NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime,
     NativeCatalogWorkspace, RecoveredNativeCatalog,
-    apply_native_catalog_edits, bootstrap_native_catalog, create_native_catalog, export_native_catalog_sqlite, grow_native_catalog,
+    apply_native_catalog_edits, apply_structured_native_catalog_edits, bootstrap_native_catalog,
+    create_native_catalog, export_native_catalog_sqlite, grow_native_catalog,
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth,
     migrate_snapshot_to_native, plan_native_migration, publish_verified_native_catalog, _grow_native_catalog,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, verify_native_catalog,
@@ -85,6 +86,42 @@ class MigrationPreflightTests(unittest.TestCase):
             decode_catalog_record(9, 3, b"")
         with self.assertRaises(ValueError):
             decode_catalog_record(True, 1, b"")
+        for edge, expected in ((-(2**63), (9, 1)), (-1, (8, 1)), (0, (9, 2)), (1, (3, 1))):
+            self.assertEqual(encode_catalog_key("edges", edge), expected)
+        for table, key in (("edges", True), ("metadata", 2), ("raw_nodes", 0), ("unknown", 1)):
+            with self.assertRaises(ValueError):
+                encode_catalog_key(table, key)
+
+    def test_structured_edits_translate_rows_and_signed_keys(self):
+        edits = [
+            {"op": "put", "table": "raw_nodes",
+             "row": {"id": 3, "kind": 7, "intention": "updated", "activated": 1}},
+            {"op": "delete", "table": "edges", "key": -(2**63)},
+            {"op": "delete", "table": "edges", "key": 0},
+            {"op": "delete", "table": "edges", "key": -1},
+        ]
+        paths = {"directory_path": "/tmp", "database_name": "database",
+                 "temporary_name": "temporary", "journal_name": "journal"}
+
+        def apply(runtime, physical, *args, **kwargs):
+            records = list(physical)
+            self.assertEqual(decode_catalog_record(records[0]["table"], records[0]["key"],
+                                                    records[0]["data"]),
+                             ("raw_nodes", edits[0]["row"]))
+            self.assertEqual([(item["table"], item["key"]) for item in records[1:]],
+                             [(9, 1), (9, 2), (8, 1)])
+            return {"puts": 1}
+
+        with patch("gubid.native_catalog.apply_native_catalog_edits", side_effect=apply):
+            self.assertEqual(apply_structured_native_catalog_edits(
+                None, edits, 1, 2, 3, 4, 5, **paths), {"puts": 1})
+        with patch("gubid.native_catalog.apply_native_catalog_edits",
+                   side_effect=lambda runtime, physical, *args, **kwargs: list(physical)):
+            for bad in ({"op": "delete", "table": "edges", "key": True},
+                        {"op": "put", "table": "raw_nodes", "row": {"id": 3}},
+                        {"op": "delete", "table": "edges", "key": 0, "extra": 1}):
+                with self.assertRaises(ValueError):
+                    apply_structured_native_catalog_edits(None, [bad], 1, 2, 3, 4, 5, **paths)
 
     def test_native_commit_adapter_reports_journal_failures(self):
         class FailCommit:

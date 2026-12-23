@@ -1069,6 +1069,32 @@ def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capa
         return summary
 
 
+def apply_structured_native_catalog_edits(runtime, edits, cache, journal, transaction, capacity,
+                                          node_count, *, directory_path, database_name,
+                                          temporary_name, journal_name, max_record_bytes=None):
+    """Encode structured row puts and logical-key deletes, then validate and journal them."""
+    from .migration import encode_catalog_key, encode_catalog_row
+
+    def physical_edits():
+        for edit in edits:
+            if not isinstance(edit, dict) or edit.get("op") not in ("put", "delete"):
+                raise ValueError("Invalid structured native catalog edit")
+            if edit["op"] == "put" and set(edit) == {"op", "table", "row"}:
+                table, key, data = encode_catalog_row(edit["table"], edit["row"])
+                yield {"op": "put", "table": table, "key": key, "data": data}
+            elif edit["op"] == "delete" and set(edit) == {"op", "table", "key"}:
+                table, key = encode_catalog_key(edit["table"], edit["key"])
+                yield {"op": "delete", "table": table, "key": key}
+            else:
+                raise ValueError("Invalid structured native catalog edit fields")
+
+    return apply_native_catalog_edits(
+        runtime, physical_edits(), cache, journal, transaction, capacity, node_count,
+        directory_path=directory_path, database_name=database_name,
+        temporary_name=temporary_name, journal_name=journal_name, max_record_bytes=max_record_bytes,
+    )
+
+
 def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,
                          overflow, ownership, left, right, scratch, bitmap,
                          page, indexes, images, cycle_workspace, *, max_record_bytes=None,

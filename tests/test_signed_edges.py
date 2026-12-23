@@ -13,7 +13,8 @@ from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
     NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
-    apply_native_catalog_edits, create_native_catalog, export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot,
+    apply_native_catalog_edits, apply_structured_native_catalog_edits, create_native_catalog,
+    export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot,
     import_snapshot_to_new_native, iter_native_catalog, migrate_snapshot_to_native,
     plan_native_migration, publish_verified_native_catalog, verify_native_catalog,
 )
@@ -323,16 +324,16 @@ class SignedEdgesTests(unittest.TestCase):
             restored = self.root / "planned-restored.sqlite"
             export_native_catalog_sqlite(runtime, planned_view.cache, 16, restored)
             self.assertEqual(export_json(restored), original_json)
-            changed_text = b"updated"
-            changed_node = records[2, 3][:24] + len(changed_text).to_bytes(8, "little") + changed_text
             edits = [
-                {"op": "put", "table": 2, "key": 3, "data": changed_node},
-                {"op": "delete", "table": 9, "key": 2},
-                {"op": "put", "table": 9, "key": 2, "data": records[9, 2]},
-                {"op": "delete", "table": 2, "key": 9999},
+                {"op": "put", "table": "raw_nodes",
+                 "row": {"id": 3, "kind": MIN_ID, "intention": "updated", "activated": 1}},
+                {"op": "delete", "table": "edges", "key": 0},
+                {"op": "put", "table": "edges",
+                 "row": {"id": 0, "source_id": 0, "target_id": 3, "kind": 1, "position": MIN_ID}},
+                {"op": "delete", "table": "raw_nodes", "key": 9999},
             ]
             with NativeCatalogJournal(runtime, str(self.root / "planned-edit-temp")) as journal:
-                result = apply_native_catalog_edits(
+                result = apply_structured_native_catalog_edits(
                     runtime, edits, planned_view.cache, journal.handle, 5700, 16, 3,
                     directory_path=str(self.root), database_name="planned-published",
                     temporary_name="planned-edit-temp", journal_name="planned-edit-journal",
@@ -358,8 +359,8 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertEqual(result, {"puts": 0, "deleted": 0, "missing": 1, "staged_pages": 0})
             with NativeCatalogJournal(runtime, str(self.root / "planned-invalid-temp")) as journal:
                 with self.assertRaises(NativeCatalogError):
-                    apply_native_catalog_edits(
-                        runtime, [{"op": "delete", "table": 2, "key": 3}],
+                    apply_structured_native_catalog_edits(
+                        runtime, [{"op": "delete", "table": "raw_nodes", "key": 3}],
                         edited.cache, journal.handle, 5701, 16, 2, directory_path=str(self.root),
                         database_name="planned-published", temporary_name="planned-invalid-temp",
                         journal_name="planned-invalid-journal",

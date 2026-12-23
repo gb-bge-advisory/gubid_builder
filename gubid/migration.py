@@ -111,6 +111,21 @@ def _signed(value):
     return (1, _number(-value - 1)) if value < 0 else (0, _number(value))
 
 
+def encode_catalog_key(table, key):
+    """Map a logical interchange-table key to a provisional physical key."""
+    if not isinstance(table, str) or table not in TABLES:
+        raise ValueError("Invalid catalog table")
+    if table == "edges":
+        _signed(key)
+        return ((9, 1) if key == MIN_EDGE_ID else (9, 2) if key == 0 else
+                (8, -key) if key < 0 else (3, key))
+    _number(key, positive=True)
+    if table == "metadata" and key != 1:
+        raise ValueError("Invalid metadata key")
+    return {"metadata": 1, "raw_nodes": 2, "integer_constants": 4,
+            "text_constants": 5, "public_functions": 6, "library_imports": 7}[table], key
+
+
 def encode_catalog_row(table, row):
     """Encode one structured provisional catalog row as (physical table, key, bytes)."""
     if not isinstance(table, str) or table not in TABLES or not isinstance(row, dict) or set(row) != set(TABLES[table]):
@@ -137,8 +152,7 @@ def encode_catalog_row(table, row):
             raise ValueError("Invalid edge kind")
         payload = (b"GUBIDE01" + bytes((sign, position_sign)) + bytes(6) + magnitude +
                    _number(source) + _number(target, positive=True) + _number(kind) + position_magnitude)
-        physical, key = ((9, 1) if edge == MIN_EDGE_ID else (9, 2) if edge == 0 else
-                         (8, -edge) if edge < 0 else (3, edge))
+        physical, key = encode_catalog_key(table, edge)
         return physical, key, payload
     key = values[0]
     _number(key, positive=True)

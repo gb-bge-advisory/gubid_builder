@@ -822,6 +822,15 @@ rejects malformed or noncanonical records. Both operate on one record only:
 they do not check references, graph constraints, language semantics or a
 database transaction. The snapshot encoder uses the same row encoder.
 
+`apply_structured_native_catalog_edits` accepts ordered row puts
+`{"op":"put","table":...,"row":...}` and logical-key deletes
+`{"op":"delete","table":...,"key":...}` using interchange table names.
+It maps signed edge IDs through `encode_catalog_key`, encodes individual
+rows and delegates to the same private validated journal commit. Caller
+ownership, exact final node count, failure recovery and capacity limits are
+unchanged. This remains a provisional numeric-ID interface, not full
+language-semantic validation.
+
 ## Experimental shared-tree file growth
 
 Source library 52 operation 1 validates the current directory-backed shared
