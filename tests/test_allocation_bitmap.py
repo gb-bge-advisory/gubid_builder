@@ -165,6 +165,34 @@ class AllocationBitmapTests(unittest.TestCase):
         self.assertNotEqual(self.call(25, 8, page, 2)[0], 0)
         self.assertEqual(self.contents(page), before)
 
+    def test_shrink_checks_boundaries_before_writing(self):
+        page = self.buffer()
+        for old_count in (8, 9, 16, 17, 31, 32, 33, 65):
+            for new_count in (1, 7, 8, 9, 15, 16, 17, 32):
+                if new_count >= old_count:
+                    continue
+                removed = range(new_count, old_count)
+                for allocated in {new_count, min(new_count + 8, old_count - 1), old_count - 1}:
+                    self.assertEqual(self.call(25, 1, page, 100, old_count), (0, 0))
+                    retained_free = set(range(0, new_count, 3))
+                    for index in (*retained_free, *(index for index in removed if index != allocated)):
+                        self.assertEqual(self.call(25, 4, page, 100 + index), (0, 0))
+                    before = self.contents(page)
+                    self.assertEqual(self.call(25, 8, page, new_count)[0], 16)
+                    self.assertEqual(self.contents(page), before)
+                    self.assertEqual(self.call(25, 4, page, 100 + allocated), (0, 0))
+                    self.assertEqual(self.call(25, 8, page, new_count), (0, 0))
+                    self.assertEqual(self.call(25, 2, page), (0, len(retained_free)))
+                    for index in range(new_count):
+                        self.assertEqual(self.call(25, 5, page, 100 + index),
+                                         (0, int(index in retained_free)))
+        self.assertEqual(self.call(25, 1, page, 2, 1), (0, 0))
+        self.assertEqual(self.call(25, 9, page, CAPACITY), (0, 0))
+        self.assertEqual(self.call(25, 8, page, 1), (0, 0))
+        self.assertEqual(self.call(25, 8, page, CAPACITY), (0, 0))
+        self.assertEqual(self.call(25, 2, page), (0, 0))
+        self.assertEqual(self.call(25, 5, page, CAPACITY + 1), (0, 0))
+
     def test_grow_range_with_free_pages(self):
         page = self.buffer()
         self.assertEqual(self.call(25, 1, page, 10, 7), (0, 0))

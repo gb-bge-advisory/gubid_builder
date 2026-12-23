@@ -536,8 +536,8 @@ Library 25 provides a standalone checked allocation bitmap, initially all
 allocated, with range growth, batched growth as free and free-only shrink.
 It requires registry 12. Validation checks the full bitmap bytewise, including
 padding and free counts, and uses bitwise counts for mixed bytes;
-lowest-free allocation skips fully allocated bytes, and free growth clears
-whole bytes in bulk.
+lowest-free allocation skips fully allocated bytes, free growth clears whole
+bytes in bulk, and shrink validates all removed pages before bulk writes.
 It is not a transactional allocator and does not verify ownership,
 or protect metadata pages; library 24 integrates it in a restricted tree.
 Library 26 can stage bitmap claims with page images and stage releases in a
