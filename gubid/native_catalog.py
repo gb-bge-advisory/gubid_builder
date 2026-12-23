@@ -1,5 +1,41 @@
 """Scan a caller-locked experimental native catalog through its GUBID libraries."""
 
+import ctypes
+
+
+class _Bytes(ctypes.Structure):
+    _fields_ = [("data", ctypes.c_void_p), ("length", ctypes.c_size_t)]
+
+
+class NativeCatalogRuntime:
+    """Dispatch calls to caller-loaded shared libraries using the GUBID C ABI."""
+
+    def __init__(self, libraries):
+        self.libraries = dict(libraries)
+
+    def __call__(self, library, operation, *arguments):
+        if any(type(value) is not int or not -(2**63) <= value < 2**63 for value in arguments):
+            raise ValueError("Native catalog arguments must be signed int64 integers")
+        function = getattr(self.libraries[library], f"gubid_lib_{library}_fn_{operation}")
+        function.argtypes = [ctypes.c_int64] * len(arguments) + [ctypes.POINTER(ctypes.c_int64)]
+        function.restype = ctypes.c_int64
+        result = ctypes.c_int64()
+        return function(*arguments, ctypes.byref(result)), result.value
+
+    def write_buffer(self, buffer, data):
+        """Copy bytes into a positioned buffer through its checked runtime API."""
+        if type(buffer) is not int or not 1 <= buffer < 2**63 or not isinstance(data, bytes):
+            raise ValueError("Invalid native buffer or data")
+        function = self.libraries[6].gubid_lib_6_fn_20
+        function.argtypes = [ctypes.c_int64, ctypes.c_int64, _Bytes, ctypes.POINTER(ctypes.c_int64)]
+        function.restype = ctypes.c_int64
+        storage = ctypes.c_char_p(data)
+        view = _Bytes(ctypes.cast(storage, ctypes.c_void_p), len(data))
+        result = ctypes.c_int64()
+        error = function(buffer, 0, view, ctypes.byref(result))
+        if error:
+            raise NativeCatalogError(6, 20, error)
+
 
 class NativeCatalogError(ValueError):
     """A native catalog operation returned a GUBID error."""
@@ -33,7 +69,8 @@ def _limit(max_record_bytes):
 
 def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,
                          overflow, ownership, left, right, scratch, bitmap,
-                         page, indexes, images, cycle_workspace, *, max_record_bytes=None):
+                         page, indexes, images, cycle_workspace, *, max_record_bytes=None,
+                         write_buffer=None):
     """Stage ordered records into an empty locked native view and validate it.
 
     The caller owns all handles and the record iterator. Keep the exclusive
@@ -69,8 +106,11 @@ def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,
         try:
             envelope = invoke(6, 10, 32 + len(data) if len(data) <= 4008 else 32)
             try:
-                for index, value in enumerate(data):
-                    invoke(6, 13, source, index, value)
+                if write_buffer is None:
+                    for index, value in enumerate(data):
+                        invoke(6, 13, source, index, value)
+                else:
+                    write_buffer(source, data)
                 tail = (*work, left, right, scratch, envelope, bitmap, page, indexes, images)
                 if table in (3, 8, 9):
                     edge = key if table == 3 else -key if table == 8 else -(2**63) if key == 1 else 0

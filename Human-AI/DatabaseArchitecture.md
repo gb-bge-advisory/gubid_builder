@@ -557,10 +557,21 @@ complete language semantics. **On any failure, discard the entire write
 set:** earlier records may have been staged, although temporary record buffers
 are released. Cleanup errors can replace the original error. Validation and
 the current byte-by-byte source copy are deliberately expensive; this is not
-a production import or a durability guarantee. The Linux round trip stages a
+a production import or a durability guarantee. A trusted `write_buffer`
+callback can replace byte-by-byte source copying; it must write the supplied
+bytes unchanged into the provided buffer and raise on failure. The Linux round trip stages a
 pinned SQLite snapshot, commits and reopens it using the existing experimental
 journal, then scans and verifies it. Windows successful publication and
 automatic recovery remain unsupported.
+
+`NativeCatalogRuntime(libraries)` adapts caller-loaded `ctypes.CDLL` objects
+keyed by numeric library ID to the integer-call interface used by both
+functions. Its `write_buffer` method uses the positioned runtime's checked
+bulk-copy operation and can be passed as the staging callback. Supply matching
+library implementations and the same loaded positioned runtime that owns the
+handles; this class does not build, load, authenticate or keep file handles
+safe. It changes ctypes function signatures and is not thread-safe. It does
+not reduce the scanner's per-byte read overhead.
 
 ## Experimental shared-tree file growth
 

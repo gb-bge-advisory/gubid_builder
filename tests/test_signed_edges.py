@@ -11,7 +11,7 @@ from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
 from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
-from gubid.native_catalog import iter_native_catalog, stage_native_catalog
+from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime, iter_native_catalog, stage_native_catalog
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
 from scripts.generate_graph_records import EDGE_SIZE, NODE_HEADER
@@ -208,9 +208,19 @@ class SignedEdgesTests(unittest.TestCase):
             self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
         common, work_buffers = (write_set, directory, roots), (root, leaf, overflow, ownership)
         workspace = self.buffer(3 * 17)
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        buffer = self.buffer(3)
+        runtime.write_buffer(buffer, b"\x00\xffA")
+        self.assertEqual(self.contents(buffer, 3), b"\x00\xffA")
+        with self.assertRaises(NativeCatalogError):
+            runtime.write_buffer(buffer, b"long")
+        self.assertEqual(self.contents(buffer, 3), b"\x00\xffA")
+        with self.assertRaises(ValueError):
+            runtime(6, 12, buffer, 2**63)
+        self.assertEqual(self.call(6, 17, buffer), (0, 0))
         self.assertEqual(stage_native_catalog(
-            self.call, pinned.records(), *common, *work_buffers, left, right, scratch,
-            work, page, indexes, images, workspace), len(snapshot))
+            runtime, pinned.records(), *common, *work_buffers, left, right, scratch,
+            work, page, indexes, images, workspace, write_buffer=runtime.write_buffer), len(snapshot))
         journal = self.open_journal("snapshot-import-temp")
         commit = self.loaded[49].gubid_lib_49_fn_2
         commit.argtypes = [ctypes.c_int64] * 14 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
@@ -240,10 +250,10 @@ class SignedEdgesTests(unittest.TestCase):
         common = (write_set, directory, roots)
         self.assertEqual(self.call(49, 1, *common, *work_buffers, work, workspace), (0, len(snapshot)))
         def scan():
-            return iter_native_catalog(self.call, *common, *work_buffers, work, workspace)
+            return iter_native_catalog(runtime, *common, *work_buffers, work, workspace)
 
         with self.assertRaisesRegex(ValueError, "size limit"):
-            list(iter_native_catalog(self.call, *common, *work_buffers, work, workspace,
+            list(iter_native_catalog(runtime, *common, *work_buffers, work, workspace,
                                      max_record_bytes=0))
         recovered = list(scan())
         self.assertEqual(recovered, list(snapshot))

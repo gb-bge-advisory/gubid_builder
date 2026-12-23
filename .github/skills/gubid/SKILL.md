@@ -91,6 +91,8 @@ not approved decisions.
   `stage_native_catalog` stages ordered records into an empty native view and
   validates the resulting graph. Discard its entire write set on any failure;
   it does not bootstrap, commit, grow files, or establish migration readiness.
+  `NativeCatalogRuntime` adapts caller-loaded shared libraries and supports
+  checked bulk buffer writes; the caller must use matching runtimes and handles.
 
 ## Described node shapes
 

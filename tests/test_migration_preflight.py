@@ -150,6 +150,11 @@ class MigrationPreflightTests(unittest.TestCase):
         self.assertFalse(state["buffers"])
         with self.assertRaisesRegex(ValueError, "special edge"):
             stage(iter([(9, 3, b"bad")]))
+        def failed_write(buffer, data):
+            raise RuntimeError("copy failed")
+        with self.assertRaisesRegex(RuntimeError, "copy failed"):
+            stage_native_catalog(call, iter(records), *range(1, 16), write_buffer=failed_write)
+        self.assertFalse(state["buffers"])
 
     def test_sizes_signed_edges_and_does_not_change_source(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:

@@ -223,7 +223,9 @@
   recover, lock and maintain the supplied native runtime and handles.
   `stage_native_catalog` stages ordered records into an empty locked native
   view and validates the graph; callers must discard the write set on failure
-  and separately bootstrap and commit. Automated native file opening and
+  and separately bootstrap and commit. `NativeCatalogRuntime` adapts
+  caller-loaded shared libraries and provides checked bulk staging copies.
+  Automated native file opening and
   transactional import orchestration remain open.
 - The helper can inspect node intention graphs and resolve explicitly supplied
   library metadata; GUBID-built libraries embed reachable public-function
