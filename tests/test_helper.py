@@ -922,6 +922,11 @@ class HelperTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 apply_batch(self.path, self.batch([{"op": "ensure_builtins", "ids": invalid}]))
             self.assertEqual(export_json(self.path), before)
+        with patch.dict(BUILTINS, {"future_control": 999, "future_int64": 998}):
+            for builtin in (998, 999):
+                with self.assertRaisesRegex(ValueError, "no supported argument shape"):
+                    apply_batch(self.path, self.batch([{"op": "ensure_builtins", "ids": [builtin]}]))
+            self.assertEqual(export_json(self.path), before)
         with closing(sqlite3.connect(self.path)) as conn, conn:
             conn.execute("UPDATE raw_nodes SET activated = 0 WHERE id = ?", (BUILTINS["bit_and_left_argument"],))
         before = export_json(self.path)

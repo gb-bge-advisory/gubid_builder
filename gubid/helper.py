@@ -65,6 +65,8 @@ def _ensure_builtins(connection, requested, created, created_edges):
                                  [f"{stem}_value_argument"]):
                 raise ValueError(f"Built-in {node_id} has no supported argument shape")
             needed.update(BUILTINS[argument] for argument in arguments)
+        elif _builtin_kind(node_id) == K.BUILTIN_FUNCTION:
+            raise ValueError(f"Built-in {node_id} has no supported argument shape")
     if any(_builtin_kind(node_id) == K.ARGUMENT_DEFINITION and names[node_id] not in _CONTROL_ARGUMENTS
            for node_id in needed):
         needed.add(BUILTINS["int64_type"])
