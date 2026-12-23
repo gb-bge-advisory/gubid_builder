@@ -579,7 +579,16 @@ bulk-copy operation and can be passed as the staging callback. Supply matching
 library implementations and the same loaded positioned runtime that owns the
 handles; this class does not build, load, authenticate or keep file handles
 safe. It changes ctypes function signatures and is not thread-safe. It does
-not reduce the scanner's per-byte read overhead.
+not reduce the scanner's per-byte read overhead. Its `commit_catalog` method
+adapts library 49 operation 2, taking its 14 integer arguments plus four
+named Unicode path arguments. It validates paths for NUL before encoding UTF-8;
+the library checks the graph and journals the staged pages. The caller must
+provide an exclusively locked database and private locked journal, correctly
+sized distinct buffers, and stable names in a trusted directory. A commit
+failure can leave an uncertain outcome and invalidate the set or cache:
+discard them, close, reopen and recover the designated journal before access.
+The method does not open files, manage locks, create journals, retry, or
+guarantee crash durability. Windows publication remains unsupported.
 
 ## Experimental shared-tree file growth
 

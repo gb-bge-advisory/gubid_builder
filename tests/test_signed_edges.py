@@ -225,18 +225,22 @@ class SignedEdgesTests(unittest.TestCase):
         self.assertEqual(count, len(snapshot))
         common = (write_set, directory, roots)
         journal = self.open_journal("snapshot-import-temp")
-        commit = self.loaded[49].gubid_lib_49_fn_2
-        commit.argtypes = [ctypes.c_int64] * 14 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
-        commit.restype = ctypes.c_int64
         staged = self.call(18, 3, write_set)[1]
-        result = ctypes.c_int64(-1)
-        error = commit(write_set, journal, 5304, scratch, self.buffer(staged * 8),
-                       self.buffer(staged * PAGE_SIZE), directory, roots, root, leaf, overflow, ownership,
-                       work, workspace, value(str(self.root).encode()), value(b"snapshot-import"),
-                       value(b"snapshot-import-temp"), value(b"snapshot-import-journal"), ctypes.byref(result))
+        arguments = (write_set, journal, 5304, scratch, self.buffer(staged * 8),
+                     self.buffer(staged * PAGE_SIZE), directory, roots, root, leaf, overflow, ownership,
+                     work, workspace)
+        paths = {"directory_path": str(self.root), "database_name": "snapshot-import",
+                 "temporary_name": "snapshot-import-temp", "journal_name": "snapshot-import-journal"}
+        with self.assertRaisesRegex(ValueError, "NUL-free"):
+            runtime.commit_catalog(*arguments, **{**paths, "journal_name": "invalid\0name"})
+        try:
+            result = runtime.commit_catalog(*arguments, **paths)
+            error = 0
+        except NativeCatalogError as failure:
+            error = failure.code
         self.assertEqual(error, 12 if os.name == "nt" else 0)
         if not error:
-            self.assertEqual(result.value, staged)
+            self.assertEqual(result, staged)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.assertEqual(self.call(6, 2, journal)[0], 0)
         self.close_chain(database, cache)

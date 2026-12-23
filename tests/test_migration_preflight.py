@@ -16,8 +16,8 @@ from gubid.migration import (
     iter_catalog_snapshot, migration_preflight, verify_catalog_snapshot,
 )
 from gubid.native_catalog import (
-    NativeCatalogCapacityError, NativeCatalogError, iter_native_catalog, stage_native_catalog,
-    stage_new_native_catalog,
+    NativeCatalogCapacityError, NativeCatalogError, NativeCatalogRuntime, iter_native_catalog,
+    stage_native_catalog, stage_new_native_catalog,
 )
 from gubid.spec import NodeKind
 from scripts.generate_allocation_bitmap import CAPACITY as GENERATED_BITMAP_CAPACITY
@@ -35,6 +35,22 @@ class MigrationPreflightTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "source.sqlite"
         initialize(self.path)
+
+    def test_native_commit_adapter_reports_journal_failures(self):
+        class FailCommit:
+            def __call__(self, *args):
+                return 12
+
+        class Library:
+            gubid_lib_49_fn_2 = FailCommit()
+
+        runtime = NativeCatalogRuntime({49: Library()})
+        paths = {"directory_path": "/tmp", "database_name": "database",
+                 "temporary_name": "temporary", "journal_name": "journal"}
+        with self.assertRaises(NativeCatalogError) as failure:
+            runtime.commit_catalog(*range(1, 15), **paths)
+        self.assertEqual((failure.exception.library, failure.exception.operation, failure.exception.code),
+                         (49, 2, 12))
 
     def test_native_scan_errors_release_buffers_and_reject_unstable_views(self):
         records = {(1, 1): b"meta", (2, 5): b"node", (9, 2): b"edge"}

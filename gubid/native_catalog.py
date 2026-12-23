@@ -36,6 +36,33 @@ class NativeCatalogRuntime:
         if error:
             raise NativeCatalogError(6, 20, error)
 
+    def commit_catalog(self, write_set, journal, transaction, scratch, indexes, images,
+                       directory, roots, root, leaf, overflow, ownership, bitmap,
+                       cycle_workspace, *, directory_path, database_name, temporary_name,
+                       journal_name):
+        """Validate and journal a staged catalog; failures require recovery."""
+        integers = (write_set, journal, transaction, scratch, indexes, images, directory,
+                    roots, root, leaf, overflow, ownership, bitmap, cycle_workspace)
+        if any(type(value) is not int or not -(2**63) <= value < 2**63 for value in integers):
+            raise ValueError("Native catalog arguments must be signed int64 integers")
+        paths = (directory_path, database_name, temporary_name, journal_name)
+        if any(not isinstance(path, str) or "\0" in path for path in paths):
+            raise ValueError("Native catalog paths must be NUL-free text")
+        encoded = [path.encode("utf-8") for path in paths]
+        storage = [ctypes.c_char_p(path) for path in encoded]
+        views = [_Bytes(ctypes.cast(data, ctypes.c_void_p), len(path))
+                 for data, path in zip(storage, encoded)]
+        function = self.libraries[49].gubid_lib_49_fn_2
+        function.argtypes = [ctypes.c_int64] * len(integers) + [_Bytes] * len(views) + [
+            ctypes.POINTER(ctypes.c_int64)
+        ]
+        function.restype = ctypes.c_int64
+        result = ctypes.c_int64()
+        error = function(*integers, *views, ctypes.byref(result))
+        if error:
+            raise NativeCatalogError(49, 2, error)
+        return result.value
+
 
 class NativeCatalogError(ValueError):
     """A native catalog operation returned a GUBID error."""
