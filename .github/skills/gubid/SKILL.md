@@ -388,6 +388,10 @@ byte-oriented operations do not. Graph indexes, transactions and migration
 are not implemented.
 Library 28 validates UTF-8 byte-buffer ranges and encodes or decodes Unicode
 scalars; it does not normalize or perform grapheme segmentation.
+Source library 59 counts, indexes, slices, concatenates and compares UTF-8 text
+by Unicode scalar. Slices borrow input storage; concatenations use bytes
+runtime allocations. It repeatedly scans, does not normalize or collate by
+locale, and is not performance-qualified; see `Human-AI/BinaryData.md`.
 Library 29 inserts, reads, deletes, atomically replaces and scans IDs of node
 records in a dedicated bitmap-backed tree; it is not a graph database.
 Library 30 provides analogous positive-ID edge operations in a separate

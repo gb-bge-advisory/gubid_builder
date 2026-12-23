@@ -80,3 +80,29 @@ Validation accepts an empty range; decoding requires a nonempty sequence and
 validates only the first scalar. Encoding checks the scalar and complete
 destination range before writing. Bounds, malformed UTF-8 and invalid scalar
 inputs raise the corresponding checked exceptions. Buffers remain caller-owned.
+
+## Experimental scalar text library
+
+Source library 59 is GUBID-authored and can be imported with
+`gubid stdlib-source DB 59`, built as a static or shared library, and bound
+through its manifest. It uses standard bytes library 3 and validates UTF-8,
+including embedded NUL, at its typed ABI boundary.
+
+| ID | Signature | Behavior |
+| --- | --- | --- |
+| 1 | `scalar_count(text) -> int64` | Count Unicode scalar values. |
+| 2 | `byte_count(text) -> int64` | Count UTF-8 bytes. |
+| 3 | `scalar_at(text, int64 index) -> int64` | Return the Unicode scalar at a zero-based index. |
+| 4 | `slice(text, int64 start, int64 count) -> text` | Return a scalar range; an empty range at the end is allowed. |
+| 5 | `concat(text, text) -> text` | Concatenate texts. |
+| 6 | `equal(text, text) -> int64` | Return 1 if identical, otherwise 0. |
+| 7 | `compare(text, text) -> int64` | Return -1, 0 or 1 in Unicode scalar order. |
+
+Negative or out-of-range indices and ranges raise bounds exception 16.
+Malformed UTF-8 raises exception 9; negative index/range checks can raise
+bounds first. Slice results borrow the input's storage; concatenations use
+bytes-library allocation and remain valid until its runtime cleanup. Callers
+must preserve borrowed storage. Counts and ranges are Unicode scalars, not
+grapheme clusters. There is no normalization or locale collation. Indexing and
+slicing repeatedly scan UTF-8 and are not performance-qualified; native
+Windows and macOS execution still require validation.

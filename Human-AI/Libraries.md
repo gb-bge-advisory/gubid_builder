@@ -114,6 +114,11 @@ process-lifetime rules; there is no new ownership-transfer or resource ABI.
 The manifest is not a security or authenticity mechanism. Only link and run
 libraries and generated programs from trusted sources.
 
+Experimental GUBID-authored source library 59 provides Unicode-scalar text
+counting, indexing, slicing, concatenation and comparison. Its slice borrows
+the input while concatenation allocates; see [BinaryData.md](BinaryData.md#experimental-scalar-text-library)
+for the ABI, complexity and Unicode limitations.
+
 Newly built GUBID libraries also publish their reachable intention graphs.
 Inspect them without loading the binary using `gubid library-intentions`.
 This includes reachable private helper intentions, so review them before
