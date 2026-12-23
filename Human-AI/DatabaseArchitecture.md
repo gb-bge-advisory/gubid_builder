@@ -1034,7 +1034,9 @@ must remain trusted and stable. The validated original graph and batch are
 staged once under the lock; retries reuse the resulting physical edits and
 original node count, while each attempted commit still validates the graph.
 The single bitmap and bounded write set still limit capacity. POSIX
-publication is required.
+publication is required. A Linux integration test checks that another process
+cannot take the database lock before, during or after growth and before retry;
+it can acquire the lock after the operation returns.
 
 `native-graph-apply NATIVE BATCH.json` wraps this in a fresh POSIX process
 with the same identity, journal, transaction, build, capacity and layout

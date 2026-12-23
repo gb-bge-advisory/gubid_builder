@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import sys
 import unittest
 from contextlib import closing, redirect_stderr, redirect_stdout
 from unittest.mock import patch
@@ -184,8 +185,28 @@ class SignedEdgesTests(unittest.TestCase):
                     batch = self.root / f"{prefix}-batch.json"
                     batch.write_text(json.dumps(graph), encoding="utf-8")
                     output, errors = io.StringIO(), io.StringIO()
+                    probes = []
+
+                    def probe():
+                        command = ("import fcntl,sys; f=open(sys.argv[1],'rb'); "
+                                   "fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)")
+                        return subprocess.run([sys.executable, "-c", command, str(self.root / prefix)],
+                                              capture_output=True).returncode
+
+                    def checked_growth(*args, **kwargs):
+                        probes.append(("before-growth", probe()))
+                        result = grow_native_catalog(*args, **kwargs)
+                        probes.append(("after-growth", probe()))
+                        return result
+
+                    def checked_edit(*args, **kwargs):
+                        probes.append(("edit", probe()))
+                        return apply_native_catalog_edits(*args, **kwargs)
+
                     with redirect_stdout(output), redirect_stderr(errors), \
-                         patch("gubid.__main__._build_native_runtime", return_value=runtime):
+                         patch("gubid.__main__._build_native_runtime", return_value=runtime), \
+                         patch("gubid.native_catalog.grow_native_catalog", side_effect=checked_growth), \
+                         patch("gubid.native_catalog.apply_native_catalog_edits", side_effect=checked_edit):
                         status = main([
                             "native-graph-apply", str(self.root / prefix), str(batch), "--identity", "123",
                             "--recovery-journal", options["recovery_journal_name"], "--temporary", f"{prefix}-cli-temp",
@@ -194,6 +215,9 @@ class SignedEdgesTests(unittest.TestCase):
                             "--build-name", "unused",
                         ])
                     self.assertEqual(status, 0, errors.getvalue())
+                    self.assertEqual([phase for phase, _ in probes], ["edit", "before-growth", "after-growth", "edit"])
+                    self.assertTrue(all(code != 0 for _, code in probes))
+                    self.assertEqual(probe(), 0)
                     result = json.loads(output.getvalue())
                 else:
                     result = apply_native_graph_batch_with_growth(
