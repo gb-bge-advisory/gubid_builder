@@ -26,9 +26,11 @@ from gubid.migration import (
     iter_catalog_snapshot, migration_preflight, verify_catalog_snapshot,
 )
 from gubid.native_catalog import (
-    NativeCatalogCache, NativeCatalogCapacityError, NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime,
+    NativeCatalogCache, NativeCatalogCapacityError, NativeCatalogError, NativeCatalogGraphRetryError,
+    NativeCatalogJournal, NativeCatalogRuntime,
     NativeCatalogWorkspace, RecoveredNativeCatalog,
-    apply_native_catalog_edits, apply_structured_native_catalog_edits, bootstrap_native_catalog,
+    apply_native_catalog_edits, apply_native_graph_batch_with_growth, apply_structured_native_catalog_edits,
+    bootstrap_native_catalog,
     compile_native_executable, compile_native_library, count_native_catalog_nodes, create_native_catalog,
     export_native_catalog_sqlite, get_native_catalog_row,
     get_native_catalog_rows, grow_native_catalog,
@@ -57,6 +59,96 @@ class MigrationPreflightTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "source.sqlite"
         initialize(self.path)
+
+    @unittest.skipIf(os.name == "nt", "POSIX publication only")
+    def test_graph_growth_retries_under_one_lock_and_reports_recovery_phase(self):
+        events = []
+        state = {"mode": "capacity"}
+        attempts = [
+            {"temporary_name": "e1", "journal_name": "ej1", "transaction": 1,
+             "growth": {"temporary_name": "g1", "journal_name": "gj1", "transaction": 2, "pages": 3}},
+            {"temporary_name": "e2", "journal_name": "ej2", "transaction": 3, "growth": None},
+        ]
+        document = {"format": "gubid-graph-batch", "version": 1, "operations": []}
+        options = dict(directory_path=str(self.path.parent), database_name="db",
+                       recovery_journal_name="initial", identity=1, attempts=attempts, capacity=16)
+
+        class View:
+            cache = 11
+
+            def __init__(self, runtime, path, capacity, identity, **kwargs):
+                pass
+
+            def __enter__(self):
+                events.append("open")
+                return self
+
+            def __exit__(self, *args):
+                events.append("close")
+
+        class Journal:
+            handle = 12
+
+            def __init__(self, runtime, path):
+                self.name = Path(path).name
+
+            def __enter__(self):
+                events.append(self.name)
+                return self
+
+            def __exit__(self, *args):
+                events.append("close-" + self.name)
+
+        def edit(*args, **kwargs):
+            events.append("edit-" + kwargs["temporary_name"])
+            if state["mode"] == "edit_error":
+                raise NativeCatalogError(49, 2, 12)
+            if state["mode"] == "exhaust" or kwargs["temporary_name"] == "e1":
+                raise NativeCatalogCapacityError("full")
+            return {"graph": {}, "changes": 1}
+
+        def grow(*args, **kwargs):
+            events.append(("grow", args[4], args[5]))
+            if state["mode"] == "growth_error":
+                raise NativeCatalogError(53, 1, 12)
+            return args[4]
+
+        with patch("gubid.native_catalog.RecoveredNativeCatalog", View), \
+             patch("gubid.native_catalog.NativeCatalogJournal", Journal), \
+             patch("gubid.native_catalog.apply_native_graph_batch", side_effect=edit), \
+             patch("gubid.native_catalog.grow_native_catalog", side_effect=grow), \
+             patch("gubid.native_catalog.count_native_catalog_nodes", return_value=7):
+            invalid = deepcopy(attempts)
+            invalid[1]["transaction"] = 2
+            with self.assertRaises(ValueError):
+                apply_native_graph_batch_with_growth(None, document, **{**options, "attempts": invalid})
+            self.assertEqual(events, [])
+            (self.path.parent / "gj1").touch()
+            with self.assertRaisesRegex(ValueError, "exact recovery journal"):
+                apply_native_graph_batch_with_growth(None, document, **options)
+            self.assertEqual(events, [])
+            (self.path.parent / "gj1").unlink()
+            for mode, phase, journal, steps in (
+                ("edit_error", "edit", "ej1", 0),
+                ("growth_error", "growth", "gj1", 0),
+                ("exhaust", "edit", "ej2", 1),
+            ):
+                state["mode"] = mode
+                events.clear()
+                with self.subTest(mode=mode), self.assertRaises(NativeCatalogGraphRetryError) as failure:
+                    apply_native_graph_batch_with_growth(None, document, **options)
+                self.assertEqual((failure.exception.phase, failure.exception.journal_name,
+                                  failure.exception.growth_steps), (phase, journal, steps))
+                self.assertEqual(events[0], "open")
+                self.assertEqual(events[-1], "close")
+                if mode == "edit_error":
+                    self.assertNotIn("g1", events)
+            state["mode"] = "capacity"
+            events.clear()
+            result = apply_native_graph_batch_with_growth(None, document, **options)
+            self.assertEqual((result["growth_steps"], result["growth_pages"], result["journal_name"]), (1, 3, "ej2"))
+            self.assertEqual(events, ["open", "e1", "edit-e1", "close-e1", "g1", ("grow", 3, 7),
+                                      "close-g1", "e2", "edit-e2", "close-e2", "close"])
 
     def test_native_node_edge_collection_sorts_and_counts_self_references_twice(self):
         closed = []

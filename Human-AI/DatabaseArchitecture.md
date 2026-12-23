@@ -1014,6 +1014,26 @@ catalog is not edited if staging, validation or the change limit fails. As
 with other native commits, close and recover after errors because failures
 during publication or commit have uncertain outcomes.
 
+`apply_native_graph_batch_with_growth` provides bounded retries for a
+caller-supplied list of edit and growth attempts, using the same attempt
+format as `import_snapshot_with_growth`. Names and transactions must be
+distinct, and every planned attempt path must initially be absent. It recovers
+the exact supplied prior journal and holds one exclusive lock across all
+attempts. Only a staged free-page exhaustion is retried: the write set is
+discarded, the original graph is validated, and a separate journaled growth
+transaction is committed before retrying. Growth may remain committed even if
+the graph edit ultimately fails; the graph edit itself is one transaction.
+Write-set exhaustion and all other failures are not retried. The result includes
+the final journal name and completed growth counts. `NativeCatalogGraphRetryError`
+reports the active phase, recovery journal when known, and completed growth
+steps; an uncertain commit or cleanup failure requires closing and recovering
+the exact named journal. If paths conflict or a process is interrupted, inspect
+all planned names to determine the exact pending journal before opening the
+catalog; never recover a guessed name or remove files blindly. The directory
+and input document must remain trusted and stable. The single bitmap and
+bounded write set still limit capacity, and the complete graph is staged
+again on every attempt. POSIX publication is required.
+
 `native-graph-apply NATIVE BATCH.json` wraps this in a fresh POSIX process
 with the same identity, journal, transaction, build, capacity and layout
 options as `native-apply`; `-` reads the batch from stdin. `--max-changes`

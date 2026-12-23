@@ -16,8 +16,10 @@ from gubid.helper import apply_batch, inspect_node, search_nodes
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
-    NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
-    apply_native_catalog_edits, apply_native_graph_batch, apply_structured_native_catalog_edits,
+    NativeCatalogError, NativeCatalogGraphRetryError, NativeCatalogJournal, NativeCatalogRuntime,
+    NativeCatalogWorkspace, RecoveredNativeCatalog,
+    apply_native_catalog_edits, apply_native_graph_batch, apply_native_graph_batch_with_growth,
+    apply_structured_native_catalog_edits,
     compile_native_executable, compile_native_library, count_native_catalog_nodes, create_native_catalog,
     export_native_catalog_sqlite, get_native_catalog_row, get_native_catalog_rows, grow_native_catalog, import_catalog_snapshot,
     import_snapshot_to_new_native, inspect_native_node, inspect_native_nodes, iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
@@ -130,6 +132,61 @@ class SignedEdgesTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         base.TwoLevelTests.tearDownClass.__func__(cls)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX journal publication required")
+    def test_graph_batch_growth_keeps_failed_edits_atomic(self):
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        for table_count in (9, 10):
+            with self.subTest(table_count=table_count):
+                prefix = f"graph-growth-{table_count}"
+                source = self.root / f"{prefix}.sqlite"
+                initialize(source)
+                with CatalogSnapshot(source, table_count=table_count) as snapshot:
+                    import_snapshot_to_new_native(
+                        runtime, snapshot, directory_path=str(self.root), database_name=prefix,
+                        bootstrap_temporary_name=f"{prefix}-bootstrap-temp",
+                        bootstrap_journal_name=f"{prefix}-bootstrap-journal",
+                        import_temporary_name=f"{prefix}-import-temp", import_journal_name=f"{prefix}-import-journal",
+                        identity=123, bootstrap_transaction=7001, import_transaction=7002, free_pages=0, capacity=32)
+                graph = {"format": "gubid-graph-batch", "version": 1, "operations": [
+                    {"op": "node", "as": "value", "kind": int(NodeKind.TEXT_CONSTANT), "value": "x" * 9000}]}
+
+                def attempts(label, pages):
+                    return [
+                        {"temporary_name": f"{prefix}-{label}-e1", "journal_name": f"{prefix}-{label}-ej1",
+                         "transaction": 7010, "growth": {"temporary_name": f"{prefix}-{label}-g1",
+                         "journal_name": f"{prefix}-{label}-gj1", "transaction": 7011, "pages": pages}},
+                        {"temporary_name": f"{prefix}-{label}-e2", "journal_name": f"{prefix}-{label}-ej2",
+                         "transaction": 7012, "growth": None},
+                    ]
+
+                options = dict(directory_path=str(self.root), database_name=prefix,
+                               recovery_journal_name=f"{prefix}-import-journal", identity=123,
+                               capacity=32, table_count=table_count)
+                original_size = (self.root / prefix).stat().st_size
+                with self.assertRaises(NativeCatalogGraphRetryError) as failure:
+                    apply_native_graph_batch_with_growth(runtime, graph, attempts=attempts("failed", 1), **options)
+                self.assertEqual((failure.exception.phase, failure.exception.growth_steps), ("edit", 1))
+                self.assertGreater((self.root / prefix).stat().st_size, original_size)
+                with RecoveredNativeCatalog(
+                    runtime, str(self.root / prefix), 1, 123, directory_path=str(self.root),
+                    database_name=prefix, journal_name=failure.exception.journal_name,
+                ) as view:
+                    unchanged = self.root / f"{prefix}-unchanged.sqlite"
+                    export_native_catalog_sqlite(runtime, view.cache, 32, unchanged, table_count=table_count)
+                self.assertEqual(export_json(unchanged), export_json(source))
+                expected = apply_batch(source, graph)
+                options["recovery_journal_name"] = failure.exception.journal_name
+                result = apply_native_graph_batch_with_growth(runtime, graph, attempts=attempts("success", 4), **options)
+                self.assertEqual((result["growth_steps"], result["growth_pages"]), (1, 4))
+                self.assertEqual(result["graph"], expected)
+                with RecoveredNativeCatalog(
+                    runtime, str(self.root / prefix), 1, 123, directory_path=str(self.root),
+                    database_name=prefix, journal_name=result["journal_name"],
+                ) as view:
+                    actual = self.root / f"{prefix}-actual.sqlite"
+                    export_native_catalog_sqlite(runtime, view.cache, 32, actual, table_count=table_count)
+                self.assertEqual(export_json(actual), export_json(source))
 
     @unittest.skipUnless(os.name == "posix", "POSIX journal publication required")
     def test_native_executable_and_library_compile_match_sqlite(self):

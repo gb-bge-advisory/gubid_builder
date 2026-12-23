@@ -223,6 +223,19 @@ class NativeCatalogCapacityError(ValueError):
     """The staged catalog needs free pages that are not available."""
 
 
+class NativeCatalogGraphRetryError(ValueError):
+    """A graph batch or growth attempt failed; the named journal may need recovery."""
+
+    def __init__(self, phase, journal_name, growth_steps, cause):
+        self.phase = phase
+        self.journal_name = journal_name
+        self.growth_steps = growth_steps
+        recovery = (f"recover journal {journal_name!r}" if journal_name is not None
+                    else "inspect the conflicting files and determine the exact recovery journal")
+        super().__init__(f"Native graph {phase} failed; {recovery} before access "
+                         f"({growth_steps} completed growth steps): {cause}")
+
+
 def _invoke(call, library, operation, *arguments):
     error, result = call(library, operation, *arguments)
     if error:
@@ -1343,6 +1356,82 @@ def apply_native_graph_batch(runtime, document, cache, journal, transaction, cap
         semantic_profile=profile, **options,
     )
     return {"graph": graph_result, "changes": len(edits), **summary}
+
+
+def apply_native_graph_batch_with_growth(runtime, document, *, directory_path, database_name,
+                                         recovery_journal_name, identity, attempts, capacity,
+                                         cache_capacity=1, max_record_bytes=None, max_changes=None,
+                                         table_count=9):
+    """Retry a graph batch after free-page exhaustion while retaining the exclusive lock.
+
+    Growth is a separate committed transaction, not part of the graph edit.
+    Each attempt and growth step must use distinct, initially absent paths and
+    transactions, in the same format as import_snapshot_with_growth. The
+    directory and input document must remain trusted and stable. On failure,
+    discard the view and recover the journal named by
+    NativeCatalogGraphRetryError. After process interruption inspect all
+    planned journal names before reopening.
+    """
+    from .helper import _validate_batch_document
+
+    options = _layout_options(table_count)
+    _validate_batch_document(document)
+    _validate_import_attempts(directory_path, database_name, recovery_journal_name, attempts)
+    _cache_arguments(1, cache_capacity, identity)
+    _limit(max_record_bytes)
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    if max_changes is not None and (type(max_changes) is not int or not 0 <= max_changes < 2**63):
+        raise ValueError("Maximum changes must be a nonnegative signed 64-bit integer")
+    _require_posix_publication()
+
+    def check_attempt_paths():
+        for attempt in attempts:
+            for step in (attempt, attempt["growth"]):
+                if step is not None:
+                    for name in (step["temporary_name"], step["journal_name"]):
+                        if os.path.lexists(os.path.join(directory_path, name)):
+                            raise ValueError(f"Native graph attempt path already exists: {name!r}; "
+                                             "inspect all planned files and determine the exact recovery journal")
+
+    check_attempt_paths()
+    current_journal, phase, growth_steps, growth_pages = recovery_journal_name, "recovery", 0, 0
+    try:
+        with RecoveredNativeCatalog(
+            runtime, os.path.join(directory_path, database_name), cache_capacity, identity,
+            directory_path=directory_path, database_name=database_name, journal_name=recovery_journal_name,
+        ) as view:
+            current_journal, phase = None, "preflight"
+            check_attempt_paths()
+            for attempt in attempts:
+                current_journal, phase = attempt["journal_name"], "edit"
+                try:
+                    with NativeCatalogJournal(runtime, os.path.join(directory_path, attempt["temporary_name"])) as journal:
+                        result = apply_native_graph_batch(
+                            runtime, document, view.cache, journal.handle, attempt["transaction"], capacity,
+                            directory_path=directory_path, database_name=database_name,
+                            temporary_name=attempt["temporary_name"], journal_name=current_journal,
+                            max_record_bytes=max_record_bytes, max_changes=max_changes, **options,
+                        )
+                except NativeCatalogCapacityError:
+                    growth = attempt["growth"]
+                    if growth is None:
+                        raise
+                    current_journal, phase = growth["journal_name"], "growth"
+                    nodes = count_native_catalog_nodes(runtime, view.cache, capacity, **options)
+                    with NativeCatalogJournal(runtime, os.path.join(directory_path, growth["temporary_name"])) as journal:
+                        grow_native_catalog(
+                            runtime, view.cache, journal.handle, growth["transaction"], growth["pages"], nodes,
+                            directory_path=directory_path, database_name=database_name,
+                            temporary_name=growth["temporary_name"], journal_name=current_journal, **options,
+                        )
+                    growth_steps += 1
+                    growth_pages += growth["pages"]
+                    continue
+                return {**result, "growth_steps": growth_steps, "growth_pages": growth_pages,
+                        "journal_name": current_journal}
+    except Exception as error:
+        raise NativeCatalogGraphRetryError(phase, current_journal, growth_steps, error) from error
 
 
 def _scan_native_node_count(call, cache, capacity, targets, *, table_count=9):

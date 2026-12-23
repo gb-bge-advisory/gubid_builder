@@ -38,6 +38,9 @@ not approved decisions.
   `native-graph-apply` accepts graph-helper batches through an in-memory
   SQLite staging copy and one bounded native commit. It materializes the
   complete catalog and is not a native compiler backend.
+  The Python `apply_native_graph_batch_with_growth` retries free-page
+  exhaustion with separate journaled growth while retaining the lock. Growth
+  can persist if the edit fails, and exact-journal recovery remains mandatory.
   `native-compile-c` generates executable or library C through the same
   staging approach; it does not resolve or link dependencies.
   `native-validate` checks the executable or library compiler subset and

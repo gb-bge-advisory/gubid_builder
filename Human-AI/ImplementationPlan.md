@@ -288,6 +288,10 @@
   builders through an in-memory SQLite staging copy and one bounded native
   commit; this is an expensive compatibility bridge, not a native compiler
   backend or a replacement for SQLite.
+  `apply_native_graph_batch_with_growth` retries staged free-page exhaustion
+  under one lock with separately journaled growth, explicit attempt names and
+  transactions, and phase-specific recovery reporting. This does not retry
+  write-set capacity failures or make growth atomic with the graph edit.
   `native-compile-c` generates executable or library C from the same
   full-catalog in-memory staging path; dependency resolution and linking
   remain separate.
