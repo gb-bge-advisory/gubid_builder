@@ -500,8 +500,9 @@ destination. A cleanup error after linking may be reported even though the
 destination exists; inspect it before retrying. A process interruption can
 leave a temporary directory, and directory synchronization and crash
 durability are not promised. It does
-not scan or validate native storage itself and currently materializes the
-interchange in memory.
+not scan or validate native storage itself. Records are loaded individually
+into the temporary SQLite database, though graph preflight can use memory
+proportional to the graph.
 
 ## Experimental shared-tree file growth
 

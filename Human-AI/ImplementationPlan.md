@@ -214,7 +214,8 @@
   materializes it and `verify_catalog_snapshot` compares an ordered record
   stream against a fresh snapshot. `catalog_records_json` validates supplied
   records and converts them back to canonical SQLite interchange;
-  `write_catalog_sqlite` publishes a new SQLite file without replacement.
+  `write_catalog_sqlite` loads them into a temporary database and publishes a
+  new SQLite file without replacement.
   Native file import and native scanning for export remain open.
 - The helper can inspect node intention graphs and resolve explicitly supplied
   library metadata; GUBID-built libraries embed reachable public-function

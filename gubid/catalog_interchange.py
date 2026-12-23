@@ -8,7 +8,7 @@ import sqlite3
 import tempfile
 
 from .database import SCHEMA, SCHEMA_VERSION
-from .interchange import FORMAT, FORMAT_VERSION, ORDER, TABLES, import_json
+from .interchange import FORMAT, FORMAT_VERSION, ORDER, TABLES
 from .migration import MIN_EDGE_ID, TABLE_NAMES, _preflight
 
 
@@ -88,6 +88,27 @@ def _decode(table, key, data):
     return "library_imports", (key, library, external, source, version if source else None)
 
 
+def _load_records(connection, records):
+    connection.executescript(SCHEMA)
+    connection.execute("DELETE FROM metadata")
+    try:
+        for table, key, data in records:
+            if type(table) is not int or table not in TABLE_NAMES or type(key) is not int or not 1 <= key < 2**63:
+                raise ValueError("Invalid catalog table or key")
+            if not isinstance(data, bytes):
+                raise ValueError("Catalog record must be bytes")
+            name, row = _decode(table, key, data)
+            columns = TABLES[name]
+            placeholders = ", ".join("?" for _ in columns)
+            connection.execute(f"INSERT INTO {name} ({', '.join(columns)}) VALUES ({placeholders})", row)
+        report = _preflight(connection)
+        if report["issues"]:
+            raise ValueError("; ".join(report["issues"]))
+        connection.commit()
+    except sqlite3.IntegrityError as error:
+        raise ValueError(f"Invalid catalog records: {error}") from error
+
+
 def catalog_records_json(records):
     """Validate provisional records and return canonical SQLite interchange JSON.
 
@@ -95,23 +116,7 @@ def catalog_records_json(records):
     not a native database reader and materializes the result in memory.
     """
     with closing(sqlite3.connect(":memory:")) as connection:
-        connection.executescript(SCHEMA)
-        connection.execute("DELETE FROM metadata")
-        try:
-            for table, key, data in records:
-                if type(table) is not int or table not in TABLE_NAMES or type(key) is not int or not 1 <= key < 2**63:
-                    raise ValueError("Invalid catalog table or key")
-                if not isinstance(data, bytes):
-                    raise ValueError("Catalog record must be bytes")
-                name, row = _decode(table, key, data)
-                columns = TABLES[name]
-                placeholders = ", ".join("?" for _ in columns)
-                connection.execute(f"INSERT INTO {name} ({', '.join(columns)}) VALUES ({placeholders})", row)
-            report = _preflight(connection)
-            if report["issues"]:
-                raise ValueError("; ".join(report["issues"]))
-        except sqlite3.IntegrityError as error:
-            raise ValueError(f"Invalid catalog records: {error}") from error
+        _load_records(connection, records)
         document = {"format": FORMAT, "format_version": FORMAT_VERSION, "schema_version": SCHEMA_VERSION}
         for name, columns in TABLES.items():
             rows = connection.execute(f"SELECT {', '.join(columns)} FROM {name} ORDER BY {ORDER[name]}")
@@ -125,9 +130,9 @@ def write_catalog_sqlite(records, path):
     The parent directory must be trusted and support same-filesystem hard
     links. This does not read a native catalog or promise crash durability.
     """
-    document = catalog_records_json(records)
     destination = Path(path)
     with tempfile.TemporaryDirectory(prefix=".gubid-catalog-", dir=destination.parent) as temp:
         candidate = Path(temp) / "database.sqlite"
-        import_json(candidate, document)
+        with closing(sqlite3.connect(candidate)) as connection:
+            _load_records(connection, records)
         os.link(candidate, destination)

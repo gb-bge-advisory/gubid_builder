@@ -233,6 +233,14 @@ class MigrationPreflightTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             write_catalog_sqlite(records[1:], invalid)
         self.assertFalse(invalid.exists())
+
+        def interrupted():
+            yield records[0]
+            raise RuntimeError("record source failed")
+
+        with self.assertRaisesRegex(RuntimeError, "record source failed"):
+            write_catalog_sqlite(interrupted(), invalid)
+        self.assertFalse(invalid.exists())
         with patch("gubid.catalog_interchange.os.link", side_effect=OSError("publication failed")):
             with self.assertRaisesRegex(OSError, "publication failed"):
                 write_catalog_sqlite(records, invalid)
