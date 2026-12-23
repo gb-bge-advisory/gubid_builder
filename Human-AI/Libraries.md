@@ -118,6 +118,8 @@ Experimental GUBID-authored source library 59 provides Unicode-scalar text
 counting, indexing, slicing, concatenation, comparison and search. Its slice borrows
 the input while concatenation allocates; see [BinaryData.md](BinaryData.md#experimental-scalar-text-library)
 for the ABI, complexity and Unicode limitations.
+Source library 63 supplies int64 bit-pattern counts, searches, reversal and
+range extraction/insertion; see [IntegerSubset.md](IntegerSubset.md#experimental-int64-bit-utilities).
 
 Newly built GUBID libraries also publish their reachable intention graphs.
 Inspect them without loading the binary using `gubid library-intentions`.

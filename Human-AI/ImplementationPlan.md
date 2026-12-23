@@ -57,6 +57,8 @@
   including graph builders; their rules remain provisional.
 - Registry version 13 adds statement try/catch/finally and a graph helper builder,
   with cleanup on errors and outgoing transfers.
+- Experimental source library 63 provides int64 bit counts, searches, reversal
+  and checked range extraction/insertion without requiring CPU intrinsics.
 - Local user functions, including library exports, support direct and mutual
   recursion. Native stack exhaustion remains unchecked and is not catchable.
 - Bundle 5 adds native checked mutable int64 buffers with explicit release and

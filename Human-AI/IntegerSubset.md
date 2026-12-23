@@ -111,6 +111,28 @@ rotations wrap bits around. A count of zero preserves the input. The output
 pattern is interpreted as signed int64. These are bit-pattern operations,
 not checked multiplication or division; bits shifted out do not raise overflow.
 
+## Experimental int64 bit utilities
+
+Source library 63 requires registry 12 and is imported with
+`gubid stdlib-source DB 63`; build it explicitly and bind through its manifest.
+All inputs and results are int64; values are treated as 64-bit patterns.
+
+| ID | Operation |
+| --- | --- |
+| 1 | Count set bits. |
+| 2, 3 | Count leading or trailing zero bits; zero returns 64. |
+| 4 | Reverse all 64 bits. |
+| 5 | Extract `(value, start, length)` as a low-aligned pattern. |
+| 6 | Replace `(destination, source, start, length)` with the source's low bits. |
+| 7 | Return 1 when exactly one bit is set, otherwise 0. |
+| 8, 9 | Return the highest or lowest set-bit index, or -1 for zero. |
+
+Ranges require `0 <= start <= 64` and `0 <= length <= 64 - start`;
+invalid ranges raise numeric-range exception 18. An empty extraction is zero;
+an empty insertion preserves the destination. A 64-bit range preserves the
+complete signed bit pattern. Counts use portable loops and bytewise population
+counting; they are not performance-qualified and do not require CPU intrinsics.
+
 ## Variables and control flow (version 5)
 
 The following are provisional executable rules, not a complete specification
