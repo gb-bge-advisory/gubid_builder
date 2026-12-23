@@ -14,7 +14,7 @@ from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
     NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
     apply_native_catalog_edits, apply_structured_native_catalog_edits, create_native_catalog,
-    export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot,
+    export_native_catalog_sqlite, get_native_catalog_row, grow_native_catalog, import_catalog_snapshot,
     import_snapshot_to_new_native, iter_native_catalog, migrate_snapshot_to_native,
     plan_native_migration, publish_verified_native_catalog, verify_native_catalog,
 )
@@ -344,6 +344,16 @@ class SignedEdgesTests(unittest.TestCase):
             runtime, str(self.root / "planned-published"), 1, 126, directory_path=str(self.root),
             database_name="planned-published", journal_name="planned-edit-journal",
         ) as edited:
+            self.assertEqual(get_native_catalog_row(runtime, edited.cache, 16, 3, "raw_nodes", 3),
+                             {"id": 3, "kind": MIN_ID, "intention": "updated", "activated": 1})
+            for edge in (MIN_ID, -1, 0, 1, 2**63 - 1):
+                self.assertEqual(get_native_catalog_row(runtime, edited.cache, 16, 3, "edges", edge),
+                                 {"id": edge, "source_id": 0, "target_id": 3,
+                                  "kind": 1, "position": MIN_ID})
+            self.assertIsNone(get_native_catalog_row(runtime, edited.cache, 16, 3, "edges", -100))
+            with self.assertRaisesRegex(ValueError, "size limit"):
+                get_native_catalog_row(runtime, edited.cache, 16, 3, "raw_nodes", 3,
+                                       max_record_bytes=0)
             restored = self.root / "edited-restored.sqlite"
             export_native_catalog_sqlite(runtime, edited.cache, 16, restored)
             with closing(sqlite3.connect(restored)) as connection:

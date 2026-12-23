@@ -23,7 +23,7 @@ from gubid.native_catalog import (
     NativeCatalogCache, NativeCatalogCapacityError, NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime,
     NativeCatalogWorkspace, RecoveredNativeCatalog,
     apply_native_catalog_edits, apply_structured_native_catalog_edits, bootstrap_native_catalog,
-    create_native_catalog, export_native_catalog_sqlite, grow_native_catalog,
+    create_native_catalog, export_native_catalog_sqlite, get_native_catalog_row, grow_native_catalog,
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth,
     migrate_snapshot_to_native, plan_native_migration, publish_verified_native_catalog, _grow_native_catalog,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, verify_native_catalog,
@@ -1166,6 +1166,64 @@ class MigrationPreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "count changed"):
             list(scan())
         self.assertFalse(buffers)
+
+    def test_native_row_lookup_validates_and_releases_resources(self):
+        row = {"id": 3, "kind": 7, "intention": "updated", "activated": 1}
+        record = encode_catalog_row("raw_nodes", row)[2]
+        state = {"buffers": {}, "sets": set(), "presence": 1, "short": False,
+                 "bad_read": False, "seen": []}
+        handles = iter(range(10, 1000))
+
+        class Runtime:
+            def __call__(self, library, operation, *args):
+                if (library, operation) == (11, 6):
+                    return 0, 24
+                if (library, operation) == (18, 1):
+                    state["sets"].add(9)
+                    return 0, 9
+                if (library, operation) == (18, 2):
+                    state["sets"].remove(args[0])
+                    return 0, 0
+                if (library, operation) == (6, 10):
+                    handle = next(handles)
+                    state["buffers"][handle] = args[0]
+                    return 0, handle
+                if (library, operation) == (6, 17):
+                    del state["buffers"][args[0]]
+                    return 0, 0
+                if (library, operation) == (49, 1):
+                    state["seen"].append("validate")
+                    return 0, 7
+                if (library, operation) == (45, 6):
+                    state["seen"].append(("presence", args[3:5]))
+                    return 0, state["presence"]
+                if (library, operation) == (45, 7):
+                    return 0, len(record)
+                if (library, operation) == (45, 8):
+                    return 0, len(record) - int(state["short"])
+                raise AssertionError((library, operation))
+
+            def read_buffer(self, buffer, size):
+                return b"" if state["bad_read"] else record
+
+        runtime = Runtime()
+        self.assertEqual(get_native_catalog_row(runtime, 1, 4, 3, "raw_nodes", 3), row)
+        self.assertEqual(state["seen"][:2], ["validate", ("presence", (2, 3))])
+        state.update(presence=0, seen=[])
+        self.assertIsNone(get_native_catalog_row(runtime, 1, 4, 3, "edges", -(2**63)))
+        self.assertEqual(state["seen"][-1], ("presence", (9, 1)))
+        for flag, value in (("presence", 2), ("short", True), ("bad_read", True)):
+            state.update(presence=1, short=False, bad_read=False)
+            state[flag] = value
+            with self.subTest(flag=flag), self.assertRaises(ValueError):
+                get_native_catalog_row(runtime, 1, 4, 3, "raw_nodes", 3)
+            self.assertFalse(state["buffers"])
+            self.assertFalse(state["sets"])
+        state.update(presence=1, short=False, bad_read=False)
+        with self.assertRaisesRegex(ValueError, "size limit"):
+            get_native_catalog_row(runtime, 1, 4, 3, "raw_nodes", 3, max_record_bytes=0)
+        self.assertFalse(state["buffers"])
+        self.assertFalse(state["sets"])
 
     def test_native_edits_are_atomic_and_handle_signed_edge_keys(self):
         state = {"buffers": {}, "sets": set(), "staged": 0, "calls": [], "failure": None,

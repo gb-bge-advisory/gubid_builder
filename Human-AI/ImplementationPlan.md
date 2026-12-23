@@ -259,6 +259,8 @@
   structured rows and provisional physical records.
   `apply_structured_native_catalog_edits` accepts logical rows and signed
   edge IDs, then uses the same validated private commit.
+  `get_native_catalog_row` validates the graph and reads a logical key from
+  an exclusively locked stable view, returning a structured row or absence.
   Production-ready creation, publication, transactional import and recovery
   remain open.
 - The helper can inspect node intention graphs and resolve explicitly supplied

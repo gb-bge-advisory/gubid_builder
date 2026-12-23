@@ -146,6 +146,8 @@ not approved decisions.
   and provisional physical records; neither validates the surrounding graph.
   `apply_structured_native_catalog_edits` accepts logical row puts and
   logical-key deletes, including signed edge IDs, with the same commit rules.
+  `get_native_catalog_row` validates the graph then returns a structured row
+  or `None`; hold the lock and supply the exact node count.
 
 ## Described node shapes
 

@@ -831,6 +831,14 @@ ownership, exact final node count, failure recovery and capacity limits are
 unchanged. This remains a provisional numeric-ID interface, not full
 language-semantic validation.
 
+`get_native_catalog_row(call, cache, capacity, node_count, table, key)`
+validates a stable locked nine-table view, maps the logical key, reads and
+decodes one canonical record, and returns its structured row or `None`.
+The caller supplies the exact node count and must hold the exclusive lock
+and keep the view unchanged. An optional maximum record size bounds the
+allocation. Each lookup currently validates the entire graph and is not
+performance-qualified; it does not prove complete semantics or durability.
+
 ## Experimental shared-tree file growth
 
 Source library 52 operation 1 validates the current directory-backed shared

@@ -1095,6 +1095,55 @@ def apply_structured_native_catalog_edits(runtime, edits, cache, journal, transa
     )
 
 
+def _read_catalog_buffer(call, buffer, size, read_buffer):
+    if read_buffer is None:
+        return bytes(_invoke(call, 6, 12, buffer, index) for index in range(size))
+    data = read_buffer(buffer, size)
+    if not isinstance(data, bytes) or len(data) != size:
+        raise ValueError("Invalid native catalog buffer read")
+    return data
+
+
+def get_native_catalog_row(call, cache, capacity, node_count, table, key, *, max_record_bytes=None):
+    """Read one logical row from a stable, exclusively locked recovered catalog.
+
+    Validate the graph first. The exact node count and stable locked cache are
+    caller responsibilities. Return None if the logical key does not exist.
+    """
+    from .catalog_interchange import decode_catalog_record
+    from .migration import encode_catalog_key
+
+    _limit(max_record_bytes)
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    physical, physical_key = encode_catalog_key(table, key)
+    with NativeCatalogWorkspace(call, cache, node_count) as work, ExitStack() as stack:
+        write_set = _invoke(call, 18, 1, cache, capacity)
+        stack.callback(_invoke, call, 18, 2, write_set)
+        common = (write_set, work.directory, work.roots)
+        buffers = (work.root, work.leaf, work.overflow, work.ownership, work.bitmap)
+        if _invoke(call, 49, 1, *common, *buffers, work.cycle_workspace) < 0:
+            raise ValueError("Invalid native catalog record count")
+        query = (*common, physical, physical_key, *buffers)
+        present = _invoke(call, 45, 6, *query)
+        if present == 0:
+            return None
+        if present != 1:
+            raise ValueError("Invalid native catalog presence result")
+        size = _invoke(call, 45, 7, *query)
+        if size < 0 or (max_record_bytes is not None and size > max_record_bytes):
+            raise ValueError("Native catalog record exceeds size limit")
+        output = _invoke(call, 6, 10, size)
+        stack.callback(_invoke, call, 6, 17, output)
+        if _invoke(call, 45, 8, *query, output, 0) != size:
+            raise ValueError("Native catalog record size changed during read")
+        data = _read_catalog_buffer(call, output, size, getattr(call, "read_buffer", None))
+        name, row = decode_catalog_record(physical, physical_key, data)
+        if name != table:
+            raise ValueError("Native catalog record table changed during read")
+        return row
+
+
 def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,
                          overflow, ownership, left, right, scratch, bitmap,
                          page, indexes, images, cycle_workspace, *, max_record_bytes=None,
@@ -1181,12 +1230,7 @@ def iter_native_catalog(call, write_set, directory, roots, root, leaf, overflow,
             try:
                 if invoke(45, 8, *query, output, 0) != size:
                     raise ValueError("Native catalog record size changed during scan")
-                if read_buffer is None:
-                    data = bytes(invoke(6, 12, output, index) for index in range(size))
-                else:
-                    data = read_buffer(output, size)
-                    if not isinstance(data, bytes) or len(data) != size:
-                        raise ValueError("Invalid native catalog buffer read")
+                data = _read_catalog_buffer(call, output, size, read_buffer)
             finally:
                 invoke(6, 17, output)
             count += 1
