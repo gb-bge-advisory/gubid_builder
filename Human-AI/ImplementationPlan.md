@@ -186,6 +186,9 @@
   ownership validation with an optional fixed-size journal commit. Complete
   root and reservation discovery, graph semantics, persistent bitmap routing,
   resizing and platform durability qualification remain open.
+- Experimental source library 69 encodes individual checksummed bitmap
+  directory pages with next-page IDs. Chain traversal, global validation,
+  allocation, transactional persistence and catalog integration remain open.
 - Experimental source library 26 atomically stages a bitmap claim with its
   reused page image, or stages a bitmap release, through library 18. Callers
   still own reference updates, ownership validation and the journal commit.

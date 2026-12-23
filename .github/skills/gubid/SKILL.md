@@ -600,6 +600,9 @@ validation with an optional fixed-size journal commit. Callers must establish
 complete roots and other reservations, validate graph semantics and observe
 library 18's recovery and uncertain-commit rules; Windows publication fails
 closed. It does not implement resizing or persistent bitmap routing.
+Source library 69 encodes individual checksummed bitmap-directory pages with
+locally validated descriptors and a next-page ID. It does not traverse chains,
+validate cross-page ordering or ownership, or integrate with the catalog.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full

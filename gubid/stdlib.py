@@ -35,7 +35,7 @@ SOURCE_LIBRARIES = {7: "int64-vector.json", 9: "page-io.json", 10: "journal.json
                     61: "bitmap-range-sequence.json", 62: "bitmap-range-verifier.json",
                     63: "int64-bits.json", 64: "multi-bitmap-staging.json", 65: "int64-math.json",
                     66: "bitmap-ownership.json", 67: "tree-inventory.json",
-                    68: "multi-bitmap-transaction.json"}
+                    68: "multi-bitmap-transaction.json", 69: "bitmap-directory-page.json"}
 
 
 def import_source(library_id, path):

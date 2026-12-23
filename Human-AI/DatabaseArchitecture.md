@@ -2258,6 +2258,41 @@ transaction commit or an integrated native catalog. Its marker space is one
 byte per physical page and each count or fill repeats the traversal; it is not
 performance-qualified.
 
+## Experimental bitmap-directory page codec
+
+Source library 69 encodes a provisional, checksummed page of bitmap range
+descriptors. Import with `gubid stdlib-source DB 69` and provide library 61
+and its transitive dependencies when building. The 4096-byte page contains
+magic `GUBIDBD1`, an unsigned little-endian descriptor count at byte 8, an
+optional next-page ID at byte 16, a zero reserved field at byte 24, up to 126
+32-byte library 60 descriptors from byte 32, zero padding and the library 9
+checksum in the last four bytes. A next-page ID is zero or between 2 and
+`MAX_PAGES - 1`. The checksum detects some accidental corruption; it is not
+authentication. The representation is provisional and is not yet a catalog
+format or compatibility promise.
+
+| ID | Parameters | Result |
+| --- | --- | --- |
+| 1 | page, sequence, descriptor scratch, bitmap-ID vector, next page | descriptor count |
+| 2 | page, sequence output, descriptor scratch, bitmap-ID vector | next page ID |
+| 3 | page | descriptor count for sizing; validates the envelope, not descriptors |
+
+The sequence buffer has exactly 32 bytes per descriptor, scratch is exactly
+32 bytes and the vector has one element per descriptor. The three byte handles
+must be distinct; numeric handles use a separate registry. Encoding validates
+the whole local sequence before modifying the page; scratch and vector may
+change on failure. Decoding validates the envelope and then the local
+sequence; discard output and scratch after any failure. Operation 3 checks the
+checksum, magic, count, next ID, reserved field and padding but does not
+validate descriptor contents.
+
+This codec neither traverses nor writes a chain. A caller must check page
+bounds, cycles and ownership, concatenate and globally validate all sequences,
+establish full coverage and bitmap allocation, and atomically stage any
+updates. Locally valid pages can have overlapping ranges or repeated bitmap
+IDs across pages. No catalog, resize, graph or crash-durability guarantee is
+provided; SQLite remains authoritative.
+
 ## Experimental multi-bitmap transaction validation
 
 Source library 68 combines staged restricted-tree inventory, multi-bitmap
