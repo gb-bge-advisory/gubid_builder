@@ -101,6 +101,8 @@ not approved decisions.
   Native edit APIs optionally check the staged graph with the current compiler
   via in-memory SQLite before commit; this is not full or native semantics and
   can consume memory proportional to the entire catalog.
+  `get_native_catalog_rows` batches logical key reads under one graph
+  validation; callers keep the view exclusively locked and can bound requests.
   `NativeCatalogRuntime` adapts caller-loaded shared libraries and supports
   checked bulk buffer reads and writes, create-only locked file and header initialization,
   restricted bootstrap, recovered open and the restricted validated journal

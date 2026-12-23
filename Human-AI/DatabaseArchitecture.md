@@ -899,6 +899,14 @@ and keep the view unchanged. An optional maximum record size bounds the
 allocation. Each lookup currently validates the entire graph and is not
 performance-qualified; it does not prove complete semantics or durability.
 
+`get_native_catalog_rows(call, cache, capacity, node_count, keys)` performs
+ordered logical-key lookups after validating the locked graph once. It returns
+a row or `None` per `(table, key)`, preserving duplicate requests. The request
+iterable and results are materialized; `max_requests` bounds request count and
+`max_record_bytes` bounds each record, not total memory. As with individual
+lookups, callers must hold a stable exclusive lock and supply the exact node
+count. It is not a secondary graph index.
+
 `iter_native_catalog_rows(call, cache, capacity, node_count, table, ...)`
 validates a stable locked view and yields structured rows in logical key
 order, with optional inclusive `lower` and exclusive `upper` bounds.

@@ -61,7 +61,7 @@
     {"id": "catalog-interchange", "label": "Validated provisional catalog records to interchange or new SQLite", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "catalog-verification", "label": "Ordered catalog records compared with SQLite snapshot", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "pinned-catalog-snapshot", "label": "Pinned SQLite snapshot for repeated catalog scans and verification", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
-    {"id": "native-catalog-scan", "label": "Validated caller-locked native catalog record scan", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
+    {"id": "native-catalog-scan", "label": "Validated caller-locked native catalog scans and batched key lookups", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-catalog-build", "label": "Bundled native catalog shared-library dependency build", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-catalog-staging", "label": "Bounded native catalog staging and graph validation", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-catalog-import", "label": "Pinned snapshot import into a caller-locked empty native catalog", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},

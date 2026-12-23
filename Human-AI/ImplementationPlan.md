@@ -264,6 +264,8 @@
   SQLite before commit; it is not native semantic validation.
   `get_native_catalog_row` validates the graph and reads a logical key from
   an exclusively locked stable view, returning a structured row or absence.
+  `get_native_catalog_rows` reads a bounded batch of logical keys after one
+  graph validation and preserves request order and missing rows.
   `iter_native_catalog_rows` scans logical key ranges, including signed edges
   across their physical trees, while holding the caller's locked view.
   `native_outgoing_edges` and `native_incoming_edges` provide ordered,

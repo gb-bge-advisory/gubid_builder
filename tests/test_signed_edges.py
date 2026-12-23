@@ -14,7 +14,7 @@ from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
     NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
     apply_native_catalog_edits, apply_structured_native_catalog_edits, count_native_catalog_nodes, create_native_catalog,
-    export_native_catalog_sqlite, get_native_catalog_row, grow_native_catalog, import_catalog_snapshot,
+    export_native_catalog_sqlite, get_native_catalog_row, get_native_catalog_rows, grow_native_catalog, import_catalog_snapshot,
     import_snapshot_to_new_native, iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
     native_incoming_edges, native_outgoing_edges, plan_native_migration,
     publish_verified_native_catalog, verify_native_catalog,
@@ -356,6 +356,12 @@ class SignedEdgesTests(unittest.TestCase):
                                  {"id": edge, "source_id": 0, "target_id": 3,
                                   "kind": 1, "position": MIN_ID})
             self.assertIsNone(get_native_catalog_row(runtime, edited.cache, 16, 4, "edges", -100))
+            self.assertEqual(get_native_catalog_rows(runtime, edited.cache, 16, 4, [
+                ("raw_nodes", 3), ("edges", MIN_ID), ("edges", -100), ("raw_nodes", 3)],
+                max_requests=4), [
+                    {"id": 3, "kind": MIN_ID, "intention": "updated", "activated": 1},
+                    {"id": MIN_ID, "source_id": 0, "target_id": 3, "kind": 1, "position": MIN_ID},
+                    None, {"id": 3, "kind": MIN_ID, "intention": "updated", "activated": 1}])
             scan = lambda **bounds: iter_native_catalog_rows(
                 runtime, edited.cache, 16, 4, "edges", **bounds)
             self.assertEqual([row["id"] for row in scan()], [MIN_ID, -1, 0, 1, 2**63 - 1])

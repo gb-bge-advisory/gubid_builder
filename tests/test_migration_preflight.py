@@ -24,7 +24,8 @@ from gubid.native_catalog import (
     NativeCatalogCache, NativeCatalogCapacityError, NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime,
     NativeCatalogWorkspace, RecoveredNativeCatalog,
     apply_native_catalog_edits, apply_structured_native_catalog_edits, bootstrap_native_catalog,
-    count_native_catalog_nodes, create_native_catalog, export_native_catalog_sqlite, get_native_catalog_row, grow_native_catalog,
+    count_native_catalog_nodes, create_native_catalog, export_native_catalog_sqlite, get_native_catalog_row,
+    get_native_catalog_rows, grow_native_catalog,
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
     migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
     plan_native_migration, publish_verified_native_catalog, _grow_native_catalog, _validate_catalog_semantics,
@@ -1298,6 +1299,30 @@ class MigrationPreflightTests(unittest.TestCase):
         runtime = Runtime()
         self.assertEqual(get_native_catalog_row(runtime, 1, 4, 3, "raw_nodes", 3), row)
         self.assertEqual(state["seen"][:2], ["validate", ("presence", (2, 3))])
+        state["seen"] = []
+        self.assertEqual(get_native_catalog_rows(runtime, 1, 4, 3, [
+            ("raw_nodes", 3), ("raw_nodes", 3)], max_requests=2), [row, row])
+        self.assertEqual(state["seen"], ["validate", ("presence", (2, 3)), ("presence", (2, 3))])
+        for keys, bound in (([("raw_nodes", 3)], 0), ([("raw_nodes", 3)] * 2, 1)):
+            with self.assertRaisesRegex(ValueError, "exceeds limit"):
+                get_native_catalog_rows(runtime, 1, 4, 3, keys, max_requests=bound)
+        for keys in ([("raw_nodes",)], [("raw_nodes", True)], ["bad"]):
+            with self.assertRaises(ValueError):
+                get_native_catalog_rows(runtime, 1, 4, 3, keys)
+        with self.assertRaises(ValueError):
+            get_native_catalog_rows(runtime, 1, 4, 3, [], max_requests=True)
+
+        class ShortSecondRead(Runtime):
+            reads = 0
+
+            def read_buffer(self, buffer, size):
+                self.reads += 1
+                return record if self.reads == 1 else b""
+
+        with self.assertRaisesRegex(ValueError, "buffer read"):
+            get_native_catalog_rows(ShortSecondRead(), 1, 4, 3, [("raw_nodes", 3)] * 2)
+        self.assertFalse(state["buffers"])
+        self.assertFalse(state["sets"])
         state.update(presence=0, seen=[])
         self.assertIsNone(get_native_catalog_row(runtime, 1, 4, 3, "edges", -(2**63)))
         self.assertEqual(state["seen"][-1], ("presence", (9, 1)))
