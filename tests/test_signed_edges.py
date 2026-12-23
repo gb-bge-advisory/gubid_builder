@@ -1777,14 +1777,14 @@ class SignedEdgesTests(unittest.TestCase):
         for table_count in (9, 10):
             with self.subTest(table_count=table_count):
                 directory, bitmap, root, leaf = (self.buffer() for _ in range(4))
-                pages_count = 2 * table_count + 4
+                pages_count = 2 * table_count + 8
                 self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
                 self.assertEqual(self.call(25, 1, bitmap, 2, pages_count - 1), (0, 0))
-                for page_id in (pages_count - 1, pages_count):
+                for page_id in range(pages_count - 5, pages_count + 1):
                     self.assertEqual(self.call(25, 4, bitmap, page_id), (0, 0))
                 pages = [None] * pages_count
                 pages[1] = self.contents(bitmap)
-                pages[-2:] = [bytes(PAGE_SIZE), bytes(PAGE_SIZE)]
+                pages[-6:] = [bytes(PAGE_SIZE) for _ in range(6)]
                 for table in range(1, table_count + 1):
                     root_id, leaf_id = 2 * table + 1, 2 * table + 2
                     self.assertEqual(self.call(44, 3, directory, table, root_id), (0, 0))
@@ -1830,6 +1830,23 @@ class SignedEdgesTests(unittest.TestCase):
                         for handle in range(first + 1, last):
                             self.assertNotEqual(self.call(6, 11, handle)[0], 0)
                         self.assertEqual(self.contents(write_set, len(before)), before)
+                edge, edge_envelope = self.buffer(EDGE_SIZE), self.buffer(VALUE_HEADER + EDGE_SIZE)
+
+                def put_edge(edge_id, source, target, kind):
+                    self.assertEqual(self.call(27, 6, edge_id, source, target, kind, 0, edge), (0, 0))
+                    error, result = self.call(51, 2, *common, edge_id, edge, *buffers, left, right, scratch,
+                                              edge_envelope, work, page, indexes, images)
+                    self.assertEqual(error, 0)
+                    self.assertGreaterEqual(result, 0)
+
+                for edge_id in range(1, 53):
+                    put_edge(edge_id, 1, 2, 2)
+                    if edge_id in (51, 52):
+                        self.assertEqual(self.call(validator, 1, *common, *buffers, work, workspace),
+                                         (0, 66 + edge_id))
+                for edge_id, source, kind in ((MIN_ID, 1, 2), (-1, 1, 2), (0, 0, 1)):
+                    put_edge(edge_id, source, 2, kind)
+                self.assertEqual(self.call(validator, 1, *common, *buffers, work, workspace), (0, 121))
                 self.assertEqual(self.call(18, 2, write_set), (0, 0))
                 self.close_chain(database, cache)
 

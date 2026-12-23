@@ -426,11 +426,14 @@ buffer on success or failure. Each batch still validates the shared tree and
 measures value lengths. Edge endpoint membership is checked with binary
 searches over the listed node IDs, including virtual-root handling, rather
 than separate tree lookups for each endpoint.
-The cycle check makes two logical passes over signed edges,
-then uses an in-memory adjacency index and zero-degree queue. Besides the
+The cycle check makes two physical-table passes over signed edges using
+checked 4096-byte batches of up to 51 records, then uses an in-memory
+adjacency index and zero-degree queue. Physical order does not determine
+language execution order. Besides the
 caller's 17-byte-per-node workspace, it allocates a temporary buffer of
-16 bytes per node and per non-root containment edge; allocation and size
-overflow can fail validation. Underlying tree operations still perform
+16 bytes per node and per non-root containment edge, plus the fixed node and
+edge scan buffers; allocation and size overflow can fail validation.
+Underlying tree operations still perform
 expensive validation and scans, and the complete path is not yet
 performance-qualified. Operation 2 has library 47 operation
 3's arguments and performs that validation before the fixed-size journal

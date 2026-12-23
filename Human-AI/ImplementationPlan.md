@@ -205,8 +205,8 @@
   three trees and offers checked bounded batches in physical-key order.
   Library 49 validates all nine tables, including cycles across
   those trees, and offers a restricted validated commit. It uses binary
-  node lookup for edge endpoints, shared-tree node counting and batched node listing, plus a
-  temporary adjacency queue for cycle checks; underlying
+  node lookup for edge endpoints, shared-tree node counting, batched node and
+  physical edge listing, plus a temporary adjacency queue for cycle checks; underlying
   tree validation and scanning remain expensive and unqualified.
   Allocation, splitting,
   migration, native Windows journal publication and production readiness

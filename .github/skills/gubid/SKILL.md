@@ -106,7 +106,8 @@ not approved decisions.
   validation and an in-memory adjacency queue for cycle checks. Node counting
   uses a shared-tree operation; listing uses a 1024-byte key/length batch.
   Edge endpoint membership uses the listed node IDs. Each batch still validates
-  the tree and measures value lengths. Its temporary
+  the tree and measures value lengths. Both edge passes use checked 4096-byte
+  physical batches, not logical execution order. Its temporary
   buffer uses 16 bytes per node and per non-root containment edge; underlying
   tree operations remain expensive and not performance-qualified. Library 43
   skips irrelevant leaf ranges for next/floor queries, but still validates the
