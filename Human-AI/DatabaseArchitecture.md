@@ -621,6 +621,14 @@ cannot protect an untrusted directory. These methods do not orchestrate a
 complete import or prove crash durability. On Windows the no-journal path can
 open, but bootstrap publication and recovery of an existing journal fail closed.
 
+`NativeCatalogCache(call, database, capacity, identity)` is a context manager
+that allocates a temporary header scratch buffer, creates a page cache and
+releases it on close. Its `handle` is valid only until close. It borrows the
+caller-owned exclusively locked, recovered database file, which must remain
+open and locked throughout. Release all dependent write sets and workspaces
+before closing the cache. Construction and cleanup failures may replace an
+earlier error; the class does not recover the file or manage its lock.
+
 `NativeCatalogWorkspace(call, cache, node_count)` owns distinct positioned
 buffers for a nine-table staged or scanned view. It obtains the page count from
 the caller's active cache and sizes the root list, ownership bytes, cycle

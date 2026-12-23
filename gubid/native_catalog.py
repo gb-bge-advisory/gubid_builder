@@ -211,6 +211,38 @@ def _limit(max_record_bytes):
         raise ValueError("Maximum record size must be a nonnegative integer")
 
 
+class NativeCatalogCache:
+    """Own a page cache borrowing an exclusively locked, recovered file."""
+
+    def __init__(self, call, database, capacity, identity):
+        max_slots = (2**63 - 1 - 64) // 4104
+        if (type(database) is not int or not 1 <= database < 2**63 or
+                type(capacity) is not int or not 1 <= capacity <= max_slots or
+                type(identity) is not int or not 1 <= identity < 2**63):
+            raise ValueError("Invalid native catalog cache arguments")
+        self._call, self._closed = call, False
+        with ExitStack() as cache_cleanup:
+            with ExitStack() as scratch_cleanup:
+                scratch = _invoke(call, 6, 10, 4096)
+                scratch_cleanup.callback(_invoke, call, 6, 17, scratch)
+                self.handle = _invoke(call, 11, 1, database, capacity, identity, scratch)
+                cache_cleanup.callback(_invoke, call, 11, 2, self.handle)
+            cache_cleanup.pop_all()
+
+    def __enter__(self):
+        if self._closed:
+            raise RuntimeError("Native catalog cache is closed")
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+
+    def close(self):
+        if not self._closed:
+            self._closed = True
+            _invoke(self._call, 11, 2, self.handle)
+
+
 class NativeCatalogWorkspace:
     """Own distinct work buffers for one stable nine-table catalog view."""
 

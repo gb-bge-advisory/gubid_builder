@@ -17,7 +17,8 @@ from gubid.migration import (
     iter_catalog_snapshot, migration_preflight, verify_catalog_snapshot,
 )
 from gubid.native_catalog import (
-    NativeCatalogCapacityError, NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace,
+    NativeCatalogCache, NativeCatalogCapacityError, NativeCatalogError, NativeCatalogRuntime,
+    NativeCatalogWorkspace,
     bootstrap_native_catalog, export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, verify_native_catalog,
 )
@@ -140,6 +141,57 @@ class MigrationPreflightTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), b"")
         with self.assertRaises(NativeCatalogError):
             runtime.create_locked_file(str(path))
+
+    def test_native_cache_owns_cache_but_not_file(self):
+        state = {"scratch": set(), "caches": set(), "failure": None, "calls": []}
+
+        def call(library, operation, *args):
+            state["calls"].append((library, operation, *args))
+            if (library, operation) == (6, 10):
+                if state["failure"] == "allocate":
+                    return 13, 0
+                state["scratch"].add(10)
+                return 0, 10
+            if (library, operation) == (6, 17):
+                if state["failure"] == "free":
+                    return 16, 0
+                state["scratch"].remove(args[0])
+                return 0, 0
+            if (library, operation) == (11, 1):
+                if state["failure"] == "create":
+                    return 12, 0
+                state["caches"].add(11)
+                return 0, 11
+            if (library, operation) == (11, 2):
+                state["caches"].remove(args[0])
+                return 0, 0
+            self.fail(f"unexpected operation {library}:{operation}")
+
+        for args in ((0, 1, 123), (1, 0, 123), (1, True, 123), (1, 1, 0),
+                     (1, (2**63 - 1 - 64) // 4104 + 1, 123)):
+            with self.assertRaises(ValueError):
+                NativeCatalogCache(call, *args)
+        self.assertFalse(state["calls"])
+        for failure in ("allocate", "create", "free"):
+            state["failure"] = failure
+            with self.subTest(failure=failure), self.assertRaises(NativeCatalogError):
+                NativeCatalogCache(call, 1, 2, 123)
+            self.assertFalse(state["caches"])
+            if failure == "free":
+                self.assertEqual(state["scratch"], {10})
+                state["scratch"].clear()
+            else:
+                self.assertFalse(state["scratch"])
+        state["failure"] = None
+        with NativeCatalogCache(call, 1, 2, 123) as cache:
+            self.assertEqual(cache.handle, 11)
+            self.assertEqual(state["caches"], {11})
+            self.assertFalse(state["scratch"])
+        cache.close()
+        with self.assertRaises(RuntimeError):
+            cache.__enter__()
+        self.assertFalse(state["caches"])
+        self.assertNotIn((6, 2, 1), state["calls"])
 
     def test_native_workspace_sizes_and_releases_partial_allocations(self):
         allocated, sizes = {}, []

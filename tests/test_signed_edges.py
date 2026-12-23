@@ -12,7 +12,8 @@ from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
-    NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace, bootstrap_native_catalog,
+    NativeCatalogCache, NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace,
+    bootstrap_native_catalog,
     export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot, iter_native_catalog,
     verify_native_catalog,
 )
@@ -265,14 +266,14 @@ class SignedEdgesTests(unittest.TestCase):
         database = runtime.open_recovered(
             str(self.root / "snapshot-import"), scratch, 123, directory_path=str(self.root),
             database_name="snapshot-import", journal_name="snapshot-growth-journal")
-        error, cache = self.call(11, 1, database, 1, 123, scratch)
-        self.assertEqual(error, 0)
-        self.assertEqual(self.call(11, 6, cache), (0, old_pages + 2))
-        self.assertEqual(verify_native_catalog(runtime, pinned, cache, 16), len(recovered))
-        restored = self.root / "catalog-restored.sqlite"
-        export_native_catalog_sqlite(runtime, cache, 16, restored)
-        self.assertEqual(export_json(restored), original_json)
-        self.close_chain(database, cache)
+        with NativeCatalogCache(runtime, database, 1, 123) as managed_cache:
+            cache = managed_cache.handle
+            self.assertEqual(self.call(11, 6, cache), (0, old_pages + 2))
+            self.assertEqual(verify_native_catalog(runtime, pinned, cache, 16), len(recovered))
+            restored = self.root / "catalog-restored.sqlite"
+            export_native_catalog_sqlite(runtime, cache, 16, restored)
+            self.assertEqual(export_json(restored), original_json)
+        self.assertEqual(self.call(6, 2, database)[0], 0)
 
     def test_signed_edges_and_ordered_scans(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/signed-edges.json").read_text(encoding="utf-8"))
