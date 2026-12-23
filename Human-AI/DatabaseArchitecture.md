@@ -256,11 +256,18 @@ arguments are `(write set, directory, roots, table ID, key or bound, root,
 leaf, overflow, ownership, bitmap work)`. Return values and bounds follow
 library 45. Only put and read validate record contents.
 
-Table 10's record codec accepts arbitrary bytes. This is only low-level access:
-library 47's seven-table full validator rejects additional tables, while its
-base-only operation 4 ignores them; library 49 requires exactly nine tables.
-Neither validator checks table 10 references or permits a validated ten-table
-commit. Native bootstrap, migration and structured edits still reject bytes.
+Table 10's record codec accepts arbitrary bytes. Source library 56 operation 1
+accepts library 47's eight validation arguments, validates the shared tree
+view, then validates every table-10 record and its reference to a node of kind
+`BYTES_CONSTANT`. It returns the byte-constant count. It allocates full records,
+does not modify the write set, and requires a locked, stable view. Missing
+values on draft nodes are allowed. Its dependencies are libraries 27, 45 and 46.
+
+This is not a full graph validator: library 47's seven-table full validator
+rejects additional tables, while its base-only operation 4 ignores them;
+library 49 requires exactly nine tables. Neither checks table 10 or permits a
+validated ten-table commit. Native bootstrap, migration and structured edits
+still reject bytes.
 
 The catalog inherits fixed-leaf inline mutation and journal restrictions
 from library 45. A POSIX test stages records in all seven tables, commits

@@ -7,6 +7,7 @@ from gubid.build import build_library
 from gubid.stdlib import import_source
 from gubid.spec import NodeKind as K
 from scripts.generate_binding_records import EXPORT_SIZE, IMPORT_SIZE
+from scripts.generate_byte_catalog_validation import build as generate_byte_validation
 from scripts.generate_catalog_validation import build as generate_validation
 from scripts.generate_constant_records import INTEGER_SIZE, TEXT_HEADER
 from scripts.generate_graph_catalog import build as generate
@@ -34,7 +35,7 @@ class GraphCatalogTests(unittest.TestCase):
         multi.MultiTreeTests.setUpClass.__func__(cls)
         for library, name in ((27, "graph-records"), (28, "utf8"), (32, "constant-records"),
                               (36, "metadata-records"), (39, "binding-records"), (46, "graph-catalog"),
-                              (47, "catalog-validation")):
+                              (47, "catalog-validation"), (56, "byte-catalog-validation")):
             import_source(library, cls.root / f"{name}.sqlite")
         cls.graph_manifests = {}
         cls.catalog_manifests = {}
@@ -66,10 +67,15 @@ class GraphCatalogTests(unittest.TestCase):
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[page, cls.write_manifests[linkage], manifests[27], manifests[36], manifests[39],
                            cls.root_directory_manifests[linkage], cls.directory_tree_manifests[linkage], catalog])
+            _, _, byte_validation_artifact, _ = build_library(
+                cls.root / "byte-catalog-validation.sqlite", f"byte-catalog-validation-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[manifests[27], cls.directory_tree_manifests[linkage], catalog])
             cls.validation_manifests[linkage] = validation
             if linkage == "shared":
                 cls.loaded[46] = ctypes.CDLL(str(artifact))
                 cls.loaded[47] = ctypes.CDLL(str(validation_artifact))
+                cls.loaded[56] = ctypes.CDLL(str(byte_validation_artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -166,6 +172,9 @@ class GraphCatalogTests(unittest.TestCase):
         self.close_chain(database, cache)
 
     def test_byte_table_checked_access_is_not_full_graph_validation(self):
+        source_document = json.loads((base.ROOT / "gubid/data/stdlib/byte-catalog-validation.json")
+                                     .read_text(encoding="utf-8"))
+        self.assertEqual(source_document, generate_byte_validation())
         directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
         self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
         self.assertEqual(self.call(25, 1, bitmap, 2, 17), (0, 0))
@@ -188,8 +197,25 @@ class GraphCatalogTests(unittest.TestCase):
         self.write(source, b"\x00\xff")
         self.assertEqual(self.call(36, 1, 0, 0, 0, 0, 0, 0, metadata), (0, 0))
         self.assertNotEqual(self.call(46, 1, *common, 1, 1, metadata, *buffers, scratch)[1], 0)
+        self.assertEqual(self.call(56, 1, *common, *buffers), (0, 0))
         self.assertEqual(self.call(32, 7, source, 0, 2, record), (0, 0))
         self.assertNotEqual(self.call(46, 1, *common, 10, 4, record, *buffers, scratch)[1], 0)
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        self.assertNotEqual(self.call(56, 1, *common, *buffers)[0], 0)
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        self.write(source, b"ok")
+        node = self.buffer(NODE_HEADER + 2)
+        self.assertEqual(self.call(27, 14, K.TEXT_CONSTANT, 1, source, 0, 2, node), (0, 0))
+        self.assertNotEqual(self.call(46, 1, *common, 2, 4, node, *buffers, scratch)[1], 0)
+        self.assertNotEqual(self.call(56, 1, *common, *buffers)[0], 0)
+        self.assertEqual(self.call(27, 14, K.BYTES_CONSTANT, 1, source, 0, 2, node), (0, 0))
+        self.assertNotEqual(self.call(46, 1, *common, 2, 4, node, *buffers, scratch)[1], 0)
+        self.assertEqual(self.call(56, 1, *common, *buffers), (0, 1))
+        self.assertNotEqual(self.call(45, 2, *common, 10, 4, metadata, 0, METADATA_SIZE,
+                                      *buffers, scratch)[1], 0)
+        self.assertNotEqual(self.call(56, 1, *common, *buffers)[0], 0)
+        self.assertNotEqual(self.call(46, 1, *common, 10, 4, record, *buffers, scratch)[1], 0)
+        self.assertEqual(self.call(56, 1, *common, *buffers), (0, 1))
         output = self.buffer(TEXT_HEADER + 2)
         self.assertEqual(self.call(46, 2, *common, 10, 4, output, *buffers), (0, TEXT_HEADER + 2))
         self.assertEqual(self.contents(output, TEXT_HEADER + 2), self.contents(record, TEXT_HEADER + 2))
@@ -201,7 +227,7 @@ class GraphCatalogTests(unittest.TestCase):
         for table in (0, 8, 9, 11):
             self.assertNotEqual(self.call(46, 5, *common, table, 0, *buffers)[0], 0)
         self.assertEqual(self.contents(write_set, len(before)), before)
-        self.assertEqual(self.call(47, 4, *common, *buffers), (0, 1))
+        self.assertEqual(self.call(47, 4, *common, *buffers), (0, 2))
         self.assertNotEqual(self.call(47, 1, *common, *buffers)[0], 0)
         self.assertNotEqual(self.call(46, 4, *common, 10, 4, *buffers)[1], 0)
         self.assertEqual(self.call(46, 3, *common, 10, 4, *buffers), (0, 0))

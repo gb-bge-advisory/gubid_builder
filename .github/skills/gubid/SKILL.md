@@ -53,8 +53,9 @@ not approved decisions.
   Library 32 operations 7-9 and Python codecs support the provisional native
   byte-record format; library 55 stores it in an independent tree, and library
   35 operation 3 checks node references and kinds. Library 46 offers checked
-  low-level access to a caller-created byte table 10, but no current shared
-  graph validator validates or commits it.
+  low-level access to a caller-created byte table 10; library 56 checks that
+  table's records and node references, but no current shared graph validator
+  validates or commits the whole ten-table graph.
 - Built-in types and functions have toolchain-known IDs and protected ranges.
   `gubid/data/node-kinds.json` assigns provisional node-kind and built-in IDs;
   long-term identity and registry evolution remain open.
