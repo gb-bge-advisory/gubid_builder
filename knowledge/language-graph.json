@@ -113,7 +113,7 @@
     {"id": "node-search", "label": "Bounded SQLite and native node summary search", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},
     {"id": "native-node-inspection", "label": "Recovered native immediate node inspection", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-node-batch", "label": "Locked native batch node inspection with one validation and edge scan", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
-    {"id": "native-graph-batch", "label": "SQLite-staged graph batches with streamed final-record diff and bounded native commit", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
+    {"id": "native-graph-batch", "label": "SQLite-staged graph batches with touched-row diffs and bounded native commit", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "graph-operation-limit", "label": "Optional top-level batch operation limit, not a memory bound", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},
     {"id": "native-graph-preview", "label": "SQLite graph batch preview with optional private native write-set validation", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-edit-preview", "label": "Structured native edit preview with native staged graph validation", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},

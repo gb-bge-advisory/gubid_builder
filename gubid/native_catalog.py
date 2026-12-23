@@ -1424,17 +1424,70 @@ def preview_structured_native_catalog_edits(runtime, edits, cache, capacity, *, 
     return {"original_nodes": original, "final_nodes": final, **summary}
 
 
-def _diff_native_graph_records(before, after, max_changes):
-    """Consume the original record map while comparing a stream of final records."""
-    puts = []
-    for table, key, data in after:
-        if before.pop((table, key), None) != data:
-            puts.append({"op": "put", "table": table, "key": key, "data": data})
-            if max_changes is not None and len(puts) > max_changes:
+def _track_native_graph_changes(connection):
+    """Capture each touched row's original value in the private SQLite staging view."""
+    from .interchange import TABLES
+
+    for table, columns in TABLES.items():
+        key = columns[0]
+        touched = f"_gubid_touched_{table}"
+        original = f"_gubid_original_{table}"
+        fields = ", ".join(columns)
+        old_fields = ", ".join(f"OLD.{column}" for column in columns)
+        connection.execute(f"CREATE TEMP TABLE {touched} (key INTEGER PRIMARY KEY, existed INTEGER NOT NULL)")
+        connection.execute(f"CREATE TEMP TABLE {original} AS SELECT {fields} FROM main.{table} WHERE 0")
+        connection.execute(f"CREATE UNIQUE INDEX temp.{original}_key ON {original} ({key})")
+        capture = (
+            f"INSERT INTO {original} ({fields}) SELECT {old_fields} "
+            f"WHERE NOT EXISTS (SELECT 1 FROM {touched} WHERE key = OLD.{key}); "
+            f"INSERT INTO {touched} SELECT OLD.{key}, 1 "
+            f"WHERE NOT EXISTS (SELECT 1 FROM {touched} WHERE key = OLD.{key}); "
+        )
+        inserted = (
+            f"INSERT INTO {touched} SELECT NEW.{key}, 0 "
+            f"WHERE NOT EXISTS (SELECT 1 FROM {touched} WHERE key = NEW.{key}); "
+        )
+        for event, body in (("INSERT", inserted), ("DELETE", capture), ("UPDATE", capture + inserted)):
+            connection.execute(
+                f"CREATE TEMP TRIGGER _gubid_track_{table}_{event.lower()} "
+                f"AFTER {event} ON main.{table} BEGIN {body} END")
+
+
+def _tracked_native_graph_edits(connection, max_changes, *, table_count=9):
+    """Encode only touched SQLite rows and return deterministic physical edits."""
+    from .interchange import TABLES
+    from .migration import encode_catalog_row
+
+    deletes, puts = [], []
+    for table, columns in TABLES.items():
+        key = columns[0]
+        touched = f"_gubid_touched_{table}"
+        original = f"_gubid_original_{table}"
+        old_fields = ", ".join(f"old.{column}" for column in columns)
+        new_fields = ", ".join(f"new.{column}" for column in columns)
+        query = (f"SELECT touched.key, touched.existed, {old_fields}, {new_fields} "
+                 f"FROM temp.{touched} AS touched "
+                 f"LEFT JOIN temp.{original} AS old ON old.{key} = touched.key "
+                 f"LEFT JOIN main.{table} AS new ON new.{key} = touched.key")
+        size = len(columns)
+        for row in connection.execute(query):
+            _, existed = row[:2]
+            old_values, new_values = row[2:2 + size], row[2 + size:]
+            if existed and old_values[0] is None:
+                raise ValueError("Missing original tracked graph row")
+            before = (encode_catalog_row(table, dict(zip(columns, old_values)), table_count=table_count)
+                      if existed else None)
+            after = (encode_catalog_row(table, dict(zip(columns, new_values)), table_count=table_count)
+                     if new_values[0] is not None else None)
+            if before == after:
+                continue
+            if before is not None and (after is None or before[:2] != after[:2]):
+                deletes.append({"op": "delete", "table": before[0], "key": before[1]})
+            if after is not None:
+                puts.append({"op": "put", "table": after[0], "key": after[1], "data": after[2]})
+            if max_changes is not None and len(deletes) + len(puts) > max_changes:
                 raise ValueError("Native graph change count exceeds limit")
-    if max_changes is not None and len(before) + len(puts) > max_changes:
-        raise ValueError("Native graph change count exceeds limit")
-    deletes = [{"op": "delete", "table": table, "key": key} for table, key in sorted(before)]
+    deletes.sort(key=lambda record: (record["table"], record["key"]))
     puts.sort(key=lambda record: (record["table"], record["key"]))
     return deletes + puts
 
@@ -1442,19 +1495,18 @@ def _diff_native_graph_records(before, after, max_changes):
 def _prepare_native_graph_batch(runtime, document, cache, capacity, *, max_record_bytes=None,
                                 max_changes=None, table_count=9):
     from .helper import _apply_batch_connection
-    from .migration import _encode_catalog_records, _preflight
+    from .migration import _preflight
 
     options = _layout_options(table_count)
     with _native_staging_connection(runtime, cache, capacity, max_record_bytes=max_record_bytes,
                                     **options) as connection:
-        before = {(table, key): data for table, key, data in _encode_catalog_records(connection, **options)}
-        original_nodes = sum(1 for table, _ in before if table == 2)
+        original_nodes = connection.execute("SELECT COUNT(*) FROM raw_nodes").fetchone()[0]
+        _track_native_graph_changes(connection)
         graph_result = _apply_batch_connection(connection, document)
         report = _preflight(connection, **options)
         if report["issues"]:
             raise ValueError("; ".join(report["issues"]))
-        with closing(_encode_catalog_records(connection, **options)) as after:
-            edits = _diff_native_graph_records(before, after, max_changes)
+        edits = _tracked_native_graph_edits(connection, max_changes, table_count=table_count)
         node_count = connection.execute("SELECT COUNT(*) FROM raw_nodes").fetchone()[0]
 
     profile = document.get("profile", "draft") if document.get("semantic", False) else None

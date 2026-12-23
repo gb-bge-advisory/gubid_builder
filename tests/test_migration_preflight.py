@@ -18,7 +18,7 @@ from gubid.catalog_interchange import (
 from gubid.compiler import compile_executable, compile_library
 from gubid.database import initialize
 from gubid.example import create_example, create_library_example
-from gubid.helper import inspect_function
+from gubid.helper import _apply_batch_connection, inspect_function
 from gubid.intention import describe_node
 from gubid.interchange import export_json
 from gubid.migration import (
@@ -40,8 +40,8 @@ from gubid.native_catalog import (
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
     migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
     preview_native_graph_batch, preview_structured_native_catalog_edits,
-    plan_native_migration, publish_verified_native_catalog, _diff_native_graph_records, _grow_native_catalog,
-    _native_node_edges, _native_nodes_edges,
+    plan_native_migration, publish_verified_native_catalog, _grow_native_catalog, _native_node_edges,
+    _native_nodes_edges, _track_native_graph_changes, _tracked_native_graph_edits,
     inspect_native_capacity, inspect_native_function, inspect_native_intention_graph, inspect_native_nodes,
     search_native_nodes,
     shrink_native_catalog,
@@ -58,6 +58,14 @@ from scripts.generate_routing_page import MAX_ENTRIES
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def expected_graph_diff(before, after):
+    final = {(table, key): data for table, key, data in after}
+    deletes = [{"op": "delete", "table": table, "key": key} for table, key in sorted(before.keys() - final.keys())]
+    puts = [{"op": "put", "table": table, "key": key, "data": final[table, key]}
+            for table, key in sorted(key for key, data in final.items() if before.get(key) != data)]
+    return deletes + puts
 
 
 class MigrationPreflightTests(unittest.TestCase):
@@ -87,34 +95,152 @@ class MigrationPreflightTests(unittest.TestCase):
             prepare.assert_not_called()
             recover.assert_not_called()
 
-    def test_native_graph_record_diff_matches_reference_and_bounds_changes(self):
+    def test_tracked_native_graph_edits_match_full_record_diff(self):
+        from gubid.migration import _encode_catalog_records
+
+        for table_count in (9, 10):
+            with self.subTest(table_count=table_count):
+                path = Path(self.temp.name) / f"tracked-{table_count}.sqlite"
+                initialize(path)
+                with closing(sqlite3.connect(path)) as connection:
+                    with connection:
+                        connection.executemany("INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)", [
+                            (1000001, int(NodeKind.INTEGER_CONSTANT), "integer"),
+                            (1000002, int(NodeKind.TEXT_CONSTANT), "text"),
+                            (1000003, int(NodeKind.FUNCTION_DEFINITION), "function"),
+                            (1000004, int(NodeKind.EXTERNAL_FUNCTION), "external"),
+                        ])
+                        if table_count == 10:
+                            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                                               (1000005, int(NodeKind.BYTES_CONSTANT)))
+                            connection.execute("INSERT INTO bytes_constants VALUES (?, ?)", (1000005, b"\x00\xff"))
+                        connection.executemany("INSERT INTO edges VALUES (?, ?, ?, ?, ?)", [
+                            (-(2**63), 0, 1000001, 1, -3),
+                            (0, 0, 1000002, 1, -2),
+                            (5, 0, 1000003, 1, -1),
+                        ])
+                        connection.execute("INSERT INTO integer_constants VALUES (?, ?)", (1000001, -3))
+                        connection.execute("INSERT INTO text_constants VALUES (?, ?)", (1000002, "old"))
+                        connection.execute("INSERT INTO public_functions VALUES (?, ?)", (1000003, 8))
+                        connection.execute("INSERT INTO library_imports VALUES (?, ?, ?, ?, ?)",
+                                           (1000004, 3, 5, 0, None))
+                    before = {(table, key): data for table, key, data
+                              in _encode_catalog_records(connection, table_count=table_count)}
+                    _track_native_graph_changes(connection)
+                    self.assertFalse(connection.in_transaction)
+                    connection.execute("BEGIN")
+                    connection.execute("UPDATE metadata SET library_id = 9")
+                    connection.rollback()
+                    self.assertEqual(_tracked_native_graph_edits(connection, None, table_count=table_count), [])
+                    with connection:
+                        connection.execute("UPDATE metadata SET library_id = 11")
+                        connection.execute("UPDATE raw_nodes SET intention = 'temporary' WHERE id = 1000001")
+                        connection.execute("UPDATE raw_nodes SET intention = 'integer' WHERE id = 1000001")
+                        connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                                           (1000006, int(NodeKind.INTEGER_CONSTANT)))
+                        connection.execute("DELETE FROM raw_nodes WHERE id = 1000006")
+                        connection.execute("UPDATE edges SET id = -7 WHERE id = ?", (-(2**63),))
+                        connection.execute("DELETE FROM edges WHERE id = 0")
+                        connection.execute("INSERT INTO edges VALUES (?, ?, ?, ?, ?)", (0, 0, 1000002, 1, 7))
+                        connection.execute("DELETE FROM edges WHERE id = 5")
+                        connection.execute("INSERT INTO edges VALUES (?, ?, ?, ?, ?)", (8, 0, 1000003, 1, 4))
+                        connection.execute("INSERT INTO integer_constants VALUES (?, ?) "
+                                           "ON CONFLICT(node_id) DO UPDATE SET value = excluded.value",
+                                           (1000001, 12))
+                        connection.execute("DELETE FROM text_constants WHERE node_id = 1000002")
+                        connection.execute("INSERT INTO text_constants VALUES (?, ?)", (1000002, "new"))
+                        connection.execute("UPDATE public_functions SET external_id = NULL WHERE node_id = 1000003")
+                        connection.execute("DELETE FROM library_imports WHERE local_node_id = 1000004")
+                        if table_count == 10:
+                            connection.execute("UPDATE bytes_constants SET value = ? WHERE node_id = 1000005",
+                                               (b"\x00changed",))
+                    after = list(_encode_catalog_records(connection, table_count=table_count))
+                    expected = expected_graph_diff(before, after)
+                    self.assertEqual(_tracked_native_graph_edits(connection, len(expected), table_count=table_count),
+                                     expected)
+                    with self.assertRaisesRegex(ValueError, "change count"):
+                        _tracked_native_graph_edits(connection, len(expected) - 1, table_count=table_count)
+
+    def test_graph_change_tracking_preserves_helper_results_and_rollback(self):
+        from gubid.migration import _encode_catalog_records
+
+        path = Path(self.temp.name) / "tracked-graph.sqlite"
+        create_example(path, user_function=True)
+        with closing(sqlite3.connect(path)) as connection:
+            before = {(table, key): data for table, key, data in _encode_catalog_records(connection)}
+            node = connection.execute("SELECT MIN(node_id) FROM integer_constants").fetchone()[0]
+            _track_native_graph_changes(connection)
+            invalid = {"format": "gubid-graph-batch", "version": 1, "operations": [
+                {"op": "node", "as": "transient", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 7},
+                {"op": "intention", "node": "missing", "value": "invalid"},
+            ]}
+            with self.assertRaisesRegex(ValueError, "Unknown node alias"):
+                _apply_batch_connection(connection, invalid)
+            self.assertEqual(_tracked_native_graph_edits(connection, None), [])
+            original_intention = connection.execute(
+                "SELECT intention FROM raw_nodes WHERE id = ?", (node,)).fetchone()[0]
+            noop = {"format": "gubid-graph-batch", "version": 1, "operations": [
+                {"op": "node", "as": "transient", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 7},
+                {"op": "remove_node", "node": "transient"},
+                {"op": "intention", "node": node, "value": "temporary"},
+                {"op": "intention", "node": node, "value": original_intention},
+            ]}
+            _apply_batch_connection(connection, noop)
+            self.assertEqual(_tracked_native_graph_edits(connection, 0), [])
+            document = {"format": "gubid-graph-batch", "version": 1, "operations": [
+                {"op": "node", "as": "transient", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 7},
+                {"op": "constant", "node": "transient", "value": 8},
+                {"op": "remove_node", "node": "transient"},
+                {"op": "intention", "node": node, "value": "first"},
+                {"op": "intention", "node": node, "value": "final"},
+                {"op": "constant", "node": node, "value": 30},
+                {"op": "node", "as": "new", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 9},
+                {"op": "edge", "source": 0, "target": "new", "kind": 1, "position": 1000},
+            ]}
+            result = _apply_batch_connection(connection, document)
+            self.assertIn("new", result["aliases"])
+            after = list(_encode_catalog_records(connection))
+            expected = expected_graph_diff(before, after)
+            self.assertEqual(_tracked_native_graph_edits(connection, None), expected)
+
+    def test_graph_change_tracking_matches_randomized_row_mutations(self):
+        from gubid.migration import _encode_catalog_records
+
         rng = random.Random(123457)
-        keys = [(table, key) for table in range(1, 11) for key in range(1, 12)]
-        for _ in range(100):
-            before = {key: bytes([rng.randrange(4)]) for key in keys if rng.randrange(3)}
-            after = {key: bytes([rng.randrange(4)]) for key in keys if rng.randrange(3)}
-            deleted = sorted(before.keys() - after.keys())
-            changed = sorted(key for key, data in after.items() if before.get(key) != data)
-            expected = ([{"op": "delete", "table": table, "key": key} for table, key in deleted] +
-                        [{"op": "put", "table": table, "key": key, "data": after[table, key]}
-                         for table, key in changed])
-            records = [(table, key, data) for (table, key), data in sorted(after.items())]
-            self.assertEqual(_diff_native_graph_records(before.copy(), iter(records), None), expected)
-            self.assertEqual(_diff_native_graph_records(before.copy(), iter(records), len(expected)), expected)
-            if expected:
-                with self.assertRaisesRegex(ValueError, "change count"):
-                    _diff_native_graph_records(before.copy(), iter(records), len(expected) - 1)
-
-        seen = []
-
-        def records():
-            for key in range(3):
-                seen.append(key)
-                yield 2, key, b"changed"
-
-        with self.assertRaisesRegex(ValueError, "change count"):
-            _diff_native_graph_records({}, records(), 0)
-        self.assertEqual(seen, [0])
+        for iteration in range(30):
+            path = Path(self.temp.name) / f"random-tracked-{iteration}.sqlite"
+            initialize(path)
+            with closing(sqlite3.connect(path)) as connection:
+                with connection:
+                    for number in range(8):
+                        if rng.randrange(2):
+                            node = 1000001 + number
+                            connection.execute("INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)",
+                                               (node, int(NodeKind.INTEGER_CONSTANT), f"old-{number}"))
+                            connection.execute("INSERT INTO integer_constants VALUES (?, ?)", (node, number))
+                before = {(table, key): data for table, key, data in _encode_catalog_records(connection)}
+                _track_native_graph_changes(connection)
+                with connection:
+                    for _ in range(60):
+                        node = 1000001 + rng.randrange(12)
+                        if rng.randrange(3):
+                            connection.execute(
+                                "INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?) "
+                                "ON CONFLICT(id) DO UPDATE SET intention = excluded.intention",
+                                (node, int(NodeKind.INTEGER_CONSTANT), f"value-{rng.randrange(4)}"))
+                            connection.execute(
+                                "INSERT INTO integer_constants VALUES (?, ?) "
+                                "ON CONFLICT(node_id) DO UPDATE SET value = excluded.value",
+                                (node, rng.randrange(-4, 5)))
+                        else:
+                            connection.execute("DELETE FROM integer_constants WHERE node_id = ?", (node,))
+                            connection.execute("DELETE FROM raw_nodes WHERE id = ?", (node,))
+                expected = expected_graph_diff(before, _encode_catalog_records(connection))
+                self.assertEqual(_tracked_native_graph_edits(connection, None), expected)
+                self.assertEqual(_tracked_native_graph_edits(connection, len(expected)), expected)
+                if expected:
+                    with self.assertRaisesRegex(ValueError, "change count"):
+                        _tracked_native_graph_edits(connection, len(expected) - 1)
 
     def test_native_capacity_distinguishes_free_holes_from_free_tail(self):
         data = bytearray(4096)

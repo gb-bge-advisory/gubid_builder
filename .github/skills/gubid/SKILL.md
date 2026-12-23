@@ -40,9 +40,9 @@ not approved decisions.
   activation and literal intention substring. Pages are independent snapshots,
   and native search performs full validation and unindexed scanning.
   `native-graph-apply` accepts graph-helper batches through an in-memory
-  SQLite staging copy and one bounded native commit. It streams final encoded
-  records against an original record map, but still materializes the complete
-  catalog and is not a native compiler backend.
+  SQLite staging copy and one bounded native commit. Private temporary triggers
+  track touched original rows for the diff, but it still materializes the
+  complete catalog and is not a native compiler backend.
   `native-graph-preview` reports that staged result; `--stage-native` also
   validates a private native write set. Recovery can still write the catalog,
   and IDs and commit feasibility are not guaranteed.

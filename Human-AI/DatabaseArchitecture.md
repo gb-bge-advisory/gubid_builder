@@ -1068,11 +1068,11 @@ records, staging copies or total memory. `--max-operations` on graph apply
 and preview limits top-level batch operations before native recovery or
 staging; the Python graph APIs expose `max_operations` as well. This does not
 bound input bytes, nested arguments, generated records, scanned records or
-staging memory, and JSON parsing precedes the CLI check. The native graph,
-original encoded records and changed records are materialized in memory; the
-final encoded records are streamed while consuming the original map. This
-avoids retaining a second full encoded snapshot, but memory is still not
-bounded by the change limit. This is a compatibility bridge, not a
+staging memory, and JSON parsing precedes the CLI check. The native graph is
+materialized in SQLite; private temporary triggers capture the original value
+of each touched row, and only touched rows are encoded and compared afterward.
+The change limit bounds net physical edits, not touched rows, input, the SQLite
+copy or total memory. This is a compatibility bridge, not a
 native graph editor or a performance-qualified compiler backend. Large edits
 may exceed the bounded write set or available free pages. `--table-count 10`
 is required for byte literals.
