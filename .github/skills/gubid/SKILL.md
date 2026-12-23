@@ -72,6 +72,8 @@ not approved decisions.
   from a single SQLite read transaction; close it if not exhausted and discard
   partial results on failure. `catalog_snapshot` materializes those records.
   Neither writes a native database or establishes migration readiness.
+  `verify_catalog_snapshot` compares an ordered stream but does not validate
+  its source storage or durability.
   `gubid.catalog_interchange.catalog_records_json` validates supplied
   provisional records and produces canonical interchange, not native-file export.
 

@@ -10,7 +10,7 @@ from gubid.build import build_library
 from gubid.catalog_interchange import catalog_records_json
 from gubid.database import initialize
 from gubid.interchange import export_json
-from gubid.migration import catalog_snapshot
+from gubid.migration import catalog_snapshot, verify_catalog_snapshot
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
 from scripts.generate_graph_records import EDGE_SIZE, NODE_HEADER
@@ -230,6 +230,7 @@ class SignedEdgesTests(unittest.TestCase):
                 self.assertEqual(self.call(45, 8, *query, output, 0), (0, size))
                 recovered.append((table, key, self.contents(output, size)))
         self.assertEqual(recovered, list(snapshot))
+        self.assertEqual(verify_catalog_snapshot(source, iter(recovered)), len(recovered))
         self.assertEqual(catalog_records_json(recovered), export_json(source))
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)

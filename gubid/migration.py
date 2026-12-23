@@ -115,6 +115,34 @@ def catalog_snapshot(path):
     return tuple(iter_catalog_snapshot(path))
 
 
+def verify_catalog_snapshot(path, records):
+    """Compare ordered supplied records with one SQLite snapshot, returning their count.
+
+    The caller owns the supplied iterator. This checks encoded content, not
+    the integrity or durability of the storage from which it was read.
+    """
+    missing = object()
+    supplied = iter(records)
+    count = 0
+    with closing(iter_catalog_snapshot(path)) as expected:
+        for record in expected:
+            actual = next(supplied, missing)
+            if actual is missing:
+                raise ValueError(f"Missing catalog record {record[:2]}")
+            if (not isinstance(actual, tuple) or len(actual) != 3 or
+                    type(actual[0]) is not int or type(actual[1]) is not int or
+                    not isinstance(actual[2], bytes)):
+                raise ValueError("Invalid supplied catalog record")
+            if actual[:2] != record[:2]:
+                raise ValueError(f"Expected catalog key {record[:2]}, got {actual[:2]}")
+            if actual[2] != record[2]:
+                raise ValueError(f"Catalog record differs at {record[:2]}")
+            count += 1
+        if next(supplied, missing) is not missing:
+            raise ValueError("Unexpected extra catalog record")
+    return count
+
+
 def _edge_records(connection, table):
     conditions = {
         3: ("id > 0", "ASC"),

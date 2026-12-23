@@ -13,7 +13,7 @@ from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.migration import (
     BITMAP_CAPACITY, MAX_INLINE, OVERFLOW_CAPACITY, ROUTING_CAPACITY, catalog_snapshot,
-    iter_catalog_snapshot, migration_preflight,
+    iter_catalog_snapshot, migration_preflight, verify_catalog_snapshot,
 )
 from gubid.spec import NodeKind
 from scripts.generate_allocation_bitmap import CAPACITY as GENERATED_BITMAP_CAPACITY
@@ -154,6 +154,24 @@ class MigrationPreflightTests(unittest.TestCase):
             iterator.close()
             writer.execute("UPDATE metadata SET language_version = 1")
             writer.commit()
+
+    def test_verify_ordered_records_checks_content_and_closes_on_failure(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (1, 100)")
+        records = catalog_snapshot(self.path)
+        self.assertEqual(verify_catalog_snapshot(self.path, iter(records)), len(records))
+        invalid = [
+            (records[:-1], "Missing catalog record"),
+            (records + (records[-1],), "Unexpected extra"),
+            (tuple(reversed(records)), "Expected catalog key"),
+            ((records[0], (2, 1, b"wrong")), "record differs"),
+            ((records[0], (True, 1, b"wrong")), "Invalid supplied"),
+        ]
+        for supplied, message in invalid:
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                verify_catalog_snapshot(self.path, supplied)
+        with closing(sqlite3.connect(self.path, timeout=0)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 1")
 
     def test_nullable_fields_and_signed_boundaries(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:

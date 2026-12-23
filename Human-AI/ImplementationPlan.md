@@ -211,7 +211,8 @@
   not a migration or readiness test.
 - `iter_catalog_snapshot` encodes sorted provisional records from one SQLite
   snapshot without accumulating the encoded collection; `catalog_snapshot`
-  materializes it. `catalog_records_json` validates supplied records
+  materializes it and `verify_catalog_snapshot` compares an ordered record
+  stream against a fresh snapshot. `catalog_records_json` validates supplied records
   and converts them back to canonical SQLite interchange; actual native file
   import and export remain open.
 - The helper can inspect node intention graphs and resolve explicitly supplied

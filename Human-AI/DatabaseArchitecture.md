@@ -472,6 +472,14 @@ and reopen on Linux. It does not create or import a native database, stream
 all validation, prove catalog capacity, or guarantee a stable interchange format.
 Windows journal publication remains unsupported.
 
+`verify_catalog_snapshot(path, records)` compares an ordered record iterator
+against a fresh SQLite snapshot, reports the first mismatch and returns the
+matching count. It closes its SQLite transaction on success or error but does
+not own the supplied iterator. It avoids accumulating encoded records, subject
+to the preflight memory limits above. Matching bytes alone do not validate the
+source of those records, native storage integrity, or crash durability; the
+caller must separately validate and consistently scan the destination.
+
 `gubid.catalog_interchange.catalog_records_json(records)` performs the reverse
 conversion from supplied provisional record bytes to canonical SQLite JSON
 interchange. It checks record headers, canonical fields, physical key
