@@ -2,7 +2,7 @@
 
 This is the currently implemented subset, not the complete GUBID language.
 The user approved a signed 64-bit first program, overflow errors, return-ghost
-semantics, provisional IDs, and direct C generation. Registry versions 1 to 9
+semantics, provisional IDs, and direct C generation. Registry versions 1 to 10
 and their IDs are **provisional**. The schema records the registry version in metadata;
 the compiler rejects unknown or mismatched versions. Schema 1/2 migrations are
 marked unknown until reviewed; schema 3 retains its language version.
@@ -27,6 +27,7 @@ the source of node-kind and built-in IDs used by the prototype.
 - Registry version 7 adds checked subtraction, multiplication, division,
   remainder, negation, absolute value and a division-by-zero exception.
 - Registry version 9 adds statement-form `for` calls and their argument IDs.
+- Registry version 10 adds short-circuit int64 Boolean operations.
 - Node IDs 1-999999 are provisionally reserved. Built-in node 1 is the int64
   type, 2 is int64 Add, and 3 and 4 are the left and right Add argument
   definitions. All four must be present in a database that calls Add. The
@@ -145,6 +146,18 @@ are in scope only in its body; as with while, an inner loop body hides outer
 loop ghosts. The before and after blocks do not expose this loop's ghosts.
 These are provisional subset rules, not a complete language specification.
 Exceptions and scoped cleanup follow the existing control-transfer rules.
+
+## Boolean operations (version 10)
+
+`and_int64`, `or_int64`, `not_int64` and `evaluate_bool_int64` are expression calls. Zero is false
+and every nonzero int64 is true; results are normalized to 0 or 1. Arguments
+have typed int64 definition nodes. `and_int64` evaluates its left argument
+first and evaluates its right only if the left is nonzero; `or_int64` evaluates
+its right only if the left is zero. `not_int64` evaluates and negates its one
+argument; `evaluate_bool_int64` evaluates and normalizes its one argument.
+Errors propagate only from evaluated expressions. Both operands must pass
+semantic and type checking even when runtime short-circuiting skips one.
+These evaluation and Boolean rules are provisional.
 
 ## Scoped cleanup (version 6)
 

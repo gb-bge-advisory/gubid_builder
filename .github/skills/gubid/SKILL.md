@@ -175,8 +175,9 @@ not approved decisions.
   `graph-apply --preview` validates a SQLite batch then rolls it back; returned
   IDs are provisional, and the preview does not reserve a later edit.
   The `binary` graph operation constructs supported arithmetic/comparison
-  calls with forward operand aliases, including all six int64 comparisons;
-  built-in nodes must already exist.
+  calls with forward operand aliases, including all six int64 comparisons
+  and short-circuit Boolean and/or; unary `not` and `evaluate_bool` are also available.
+  Built-in nodes must already exist.
   `graph-apply` builds single-result typed functions with argument definitions,
   body and return ghost, statement-form `if`, `while`, `for` and `cleanup` calls,
   and typed exception hierarchies, `throw` and ordered `try`/catch/finally expressions;
@@ -382,13 +383,14 @@ open.
 
 ## Current implementation
 
-The Python/SQLite prototype supports schema-7 edges and registry-9 control flow, int64/text/bytes constants,
+The Python/SQLite prototype supports schema-7 edges and registry-10 Boolean operations, int64/text/bytes constants,
 structural profiles, migration, JSON interchange, and C99 generation for a
 narrow int64/text/bytes subset with direct and mutual recursive user calls, scoped initialized
 locals, if/while/for, loop ghosts, typed catches, finally expressions and scoped
 cleanup on exits and errors. Cleanup blocks cannot initiate control transfer.
 For-loop before-block locals are scoped to the loop; its own break/continue
 ghosts are available only in the body, and continue executes the after block.
+Boolean values are int64 zero/nonzero; and/or short-circuit and return 0 or 1.
 Recursion uses the native stack without a checked depth limit or catchable
 stack-exhaustion error; compile-time active-function nesting remains bounded.
 Bundled text-file operations support UTF-8, create-only

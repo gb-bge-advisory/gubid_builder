@@ -12,6 +12,12 @@ COMPARISONS = {
     "less": "<", "equal": "==", "not_equal": "!=", "less_equal": "<=",
     "greater": ">", "greater_equal": ">=",
 }
+BOOLEAN = {
+    "and": ("and_left_argument", "and_right_argument"),
+    "or": ("or_left_argument", "or_right_argument"),
+    "not": ("not_value_argument",),
+    "evaluate_bool": ("evaluate_bool_value_argument",),
+}
 ARITHMETIC = {
     "subtract": ("subtract_left_argument", "subtract_right_argument"),
     "multiply": ("multiply_left_argument", "multiply_right_argument"),
@@ -165,6 +171,7 @@ class _Compiler:
         }
         for name in ("if_then_else", "while_loop", "for_loop", "scoped_cleanup",
                      *(f"{name}_int64" for name in COMPARISONS),
+                     *(f"{name}_int64" for name in BOOLEAN),
                      *(f"{name}_int64" for name in ARITHMETIC)):
             builtin_kinds[BUILTINS[name]] = K.BUILTIN_FUNCTION
         for name in ("if_condition_argument", "if_then_argument", "if_else_argument",
@@ -174,6 +181,7 @@ class _Compiler:
                      "for_body_argument", "for_break_argument", "for_continue_argument",
                      "scoped_body_argument", "scoped_finally_argument",
                      *(argument for arguments in ARITHMETIC.values() for argument in arguments),
+                     *(argument for arguments in BOOLEAN.values() for argument in arguments),
                      *(f"{name}_{side}_argument" for name in COMPARISONS
                        for side in ("left", "right"))):
             builtin_kinds[BUILTINS[name]] = K.ARGUMENT_DEFINITION
@@ -203,6 +211,11 @@ class _Compiler:
                 "for_body_argument", "for_break_argument", "for_continue_argument")
         }:
             raise CompileError("For loops require language registry version 9")
+        if self.language_version < 10 and node_id in {
+            *(BUILTINS[f"{name}_int64"] for name in BOOLEAN),
+            *(BUILTINS[argument] for arguments in BOOLEAN.values() for argument in arguments),
+        }:
+            raise CompileError("Boolean operations require language registry version 10")
         builtin_kinds.update({node_id: K.EXCEPTION_TYPE for node_id in self.exception_parents
                               if node_id <= RESERVED_NODE_ID_MAX})
         if node_id <= RESERVED_NODE_ID_MAX and builtin_kinds.get(node_id) != expected:
@@ -374,6 +387,44 @@ class _Compiler:
             temporary = f"v{self.next_temp}"
             self.next_temp += 1
             self.lines.append(f"    int64_t {temporary} = ({left} {operator} {right});")
+            return temporary, BUILTINS["int64_type"]
+        elif function_id in {BUILTINS[f"{name}_int64"] for name in BOOLEAN}:
+            self.leaf(function_id, K.BUILTIN_FUNCTION)
+            name, argument_names = next((name, arguments) for name, arguments in BOOLEAN.items()
+                                        if function_id == BUILTINS[f"{name}_int64"])
+            definitions = [BUILTINS[argument] for argument in argument_names]
+            for definition in definitions:
+                self.typed_definition(definition, K.ARGUMENT_DEFINITION)
+                if self.definition_types[definition] != BUILTINS["int64_type"]:
+                    raise CompileError("Boolean arguments must be int64")
+            self.node(argument_list, K.ARGUMENT_LIST)
+            args = self.children(argument_list)
+            self.children(argument_list, (CONTAINMENT,) * len(args))
+            if len(args) != len(definitions):
+                raise CompileError(f"Argument list {argument_list} has an incorrect argument count")
+            expressions = []
+            for argument, definition in zip(args, definitions):
+                self.node(argument, K.ARGUMENT)
+                definition_id, expression_id = self.children(argument, (REFERENCE, CONTAINMENT))
+                if definition_id != definition:
+                    raise CompileError(f"Argument {argument} references the wrong definition")
+                expressions.append((argument, expression_id))
+            argument, expression_id = expressions[0]
+            left, actual_type = self.expression(expression_id, depth + 1)
+            if actual_type != BUILTINS["int64_type"]:
+                raise CompileError(f"Argument {argument} has an incompatible type")
+            temporary = f"v{self.next_temp}"
+            self.next_temp += 1
+            comparison = "==" if name == "not" else "!="
+            self.lines.append(f"    int64_t {temporary} = ({left} {comparison} 0);")
+            if len(expressions) == 2:
+                self.lines.append(f"    if ({'!' if name == 'or' else ''}{temporary}) {{")
+                argument, expression_id = expressions[1]
+                right, actual_type = self.expression(expression_id, depth + 1)
+                if actual_type != BUILTINS["int64_type"]:
+                    raise CompileError(f"Argument {argument} has an incompatible type")
+                self.lines.append(f"    {temporary} = ({right} != 0);")
+                self.lines.append("    }")
             return temporary, BUILTINS["int64_type"]
         elif self.nodes[function_id][0] == K.EXTERNAL_FUNCTION:
             if self.language_version < 2:

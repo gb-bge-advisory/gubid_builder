@@ -78,7 +78,7 @@ def _validate_batch_document(document, *, max_operations=None):
         if isinstance(operation, dict) and operation.get("op") == "unary":
             _fields(operation, ("op", "as", "operator", "value"), ("intention",))
             operator = operation["operator"]
-            if not isinstance(operator, str) or operator not in ("negate", "absolute"):
+            if not isinstance(operator, str) or operator not in ("negate", "absolute", "not", "evaluate_bool"):
                 raise ValueError("Unsupported unary operator")
             call = {
                 "op": "call", "as": operation["as"], "function": BUILTINS[f"{operator}_int64"],
@@ -95,7 +95,7 @@ def _validate_batch_document(document, *, max_operations=None):
         operator = operation["operator"]
         if not isinstance(operator, str) or operator not in (
             "add", "subtract", "multiply", "divide", "remainder",
-            "less", "less_equal", "equal", "not_equal", "greater", "greater_equal"
+            "less", "less_equal", "equal", "not_equal", "greater", "greater_equal", "and", "or"
         ):
             raise ValueError("Unsupported binary operator")
         call = {

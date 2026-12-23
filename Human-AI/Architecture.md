@@ -104,16 +104,17 @@ An external C compiler builds the executable;
 it prints the result or reports an unhandled error. See
 [IntegerSubset.md](IntegerSubset.md) for precise semantics and limitations.
 Node-kind and built-in IDs in `gubid/data/node-kinds.json` are provisional;
-new databases record registry version 9. Schema 1/2 migrations and version-2 JSON
+new databases record registry version 10. Schema 1/2 migrations and version-2 JSON
 imports have an unknown (`NULL`) registry version and cannot compile until
 their node IDs and meanings are reviewed and the version is explicitly set.
 Version-3 migration retains its recorded language version. Language versions
-1 to 9 are supported; imported library functions require version 2,
+1 to 10 are supported; imported library functions require version 2,
 user-function arguments require version 3, and byte values and their errors
 require version 4. Scoped initialized locals, comparisons and statement-form
 if/while require version 5; scoped cleanup requires version 6; checked
 arithmetic beyond addition requires version 7; byte literals require version 8;
-statement-form for loops require version 9; see
+statement-form for loops require version 9; short-circuit Boolean operations
+require version 10; see
 [IntegerSubset.md](IntegerSubset.md).
 Full semantic rules, program graph indexes and editing APIs remain future work.
 
@@ -354,14 +355,16 @@ operations; all generated node and edge IDs appear in the result.
 `{"op":"binary", "as":"sum", "operator":"add", "left":"a", "right":"b"}`
 builds the corresponding two-argument built-in call as an expression. Supported
 operators are `add`, `subtract`, `multiply`, `divide`, `remainder`, `less`,
-`less_equal`, `equal`, `not_equal`, `greater` and `greater_equal`. Operands
+`less_equal`, `equal`, `not_equal`, `greater`, `greater_equal`, `and` and
+`or`. Boolean operations use the short-circuit rules in `IntegerSubset.md`. Operands
 accept forward node aliases and `intention` is optional.
 The relevant built-in function and argument-definition nodes must already exist
 or be created in the batch; this builder neither creates them nor changes their
 semantics. Request compiler-subset checking to validate types and language version.
 
 `{"op":"unary", "as":"negative", "operator":"negate", "value":"operand"}`
-similarly builds a checked built-in call for `negate` or `absolute`. It accepts
+similarly builds a built-in call for `negate`, `absolute`, Boolean `not` or
+`evaluate_bool`. It accepts
 forward operand aliases and optional `intention`; the corresponding built-in
 function and argument-definition nodes must already exist or be created in the
 batch. Use compiler-subset checking to validate types and language version.

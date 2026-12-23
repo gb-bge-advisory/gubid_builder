@@ -53,6 +53,8 @@
 - Registry version 9 adds statement-form for loops, scoped initialization,
   break/continue ghosts and a graph helper builder. See `IntegerSubset.md` for
   their provisional scope and cleanup rules.
+- Registry version 10 adds int64 Boolean normalization, not and short-circuit and/or,
+  including graph builders; their rules remain provisional.
 - Local user functions, including library exports, support direct and mutual
   recursion. Native stack exhaustion remains unchecked and is not catchable.
 - Bundle 5 adds native checked mutable int64 buffers with explicit release and
@@ -387,7 +389,7 @@
 - `function-inspect` summarizes reachable local call graphs, potential
   recursive groups and ordered argument bindings, and `graph-apply`
   applies structurally checked edits atomically, including call, return, binary
-  arithmetic and all six comparison builders, unary expression, initialized
+  arithmetic, Boolean and all six comparison builders, unary expression, initialized
   local, typed function, variable-reference, argument-reference, assignment,
   if, while, for, cleanup, exception-type, throw and try/catch/finally builders,
   optional call-statement attachment, bidirectional edge shifts and activation

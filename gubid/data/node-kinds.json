@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "language_version": 9,
+  "language_version": 10,
   "status": "provisional",
   "reserved_node_id_max": 999999,
   "builtins": {
@@ -75,7 +75,17 @@
     "for_condition_argument": 69,
     "for_body_argument": 70,
     "for_break_argument": 71,
-    "for_continue_argument": 72
+    "for_continue_argument": 72,
+    "and_int64": 73,
+    "and_left_argument": 74,
+    "and_right_argument": 75,
+    "or_int64": 76,
+    "or_left_argument": 77,
+    "or_right_argument": 78,
+    "not_int64": 79,
+    "not_value_argument": 80,
+    "evaluate_bool_int64": 81,
+    "evaluate_bool_value_argument": 82
   },
   "exception_parents": {
     "exception": null,

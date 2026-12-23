@@ -651,13 +651,20 @@ class SignedEdgesTests(unittest.TestCase):
                          "semantic": True, "operations": [
                     {"op": "shift_edges", "source": RESERVED_NODE_ID_MAX + 6, "start": 0, "delta": 1},
                     {"op": "for", "as": "loop", "before": "before", "after": "after",
-                     "condition": "zero", "body": "body", "break_as": "stop", "continue_as": "again",
+                     "condition": "condition", "body": "body", "break_as": "stop", "continue_as": "again",
                      "block": RESERVED_NODE_ID_MAX + 6, "position": 0},
+                    {"op": "binary", "as": "condition", "operator": "and", "left": "zero", "right": "one"},
                     {"op": "call", "as": "break_call", "function": "stop", "arguments": [],
                      "block": "body", "position": 0},
                     *({"op": "node", "as": name, "kind": int(NodeKind.BLOCK)}
                       for name in ("before", "after", "body")),
                     {"op": "node", "as": "zero", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 0},
+                    {"op": "node", "as": "one", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 1},
+                    {"op": "node", "id": BUILTINS["and_int64"], "kind": int(NodeKind.BUILTIN_FUNCTION)},
+                    *({"op": "node", "id": BUILTINS[name], "kind": int(NodeKind.ARGUMENT_DEFINITION)}
+                      for name in ("and_left_argument", "and_right_argument")),
+                    *({"op": "edge", "source": BUILTINS[name], "target": BUILTINS["int64_type"],
+                       "kind": 2, "position": 0} for name in ("and_left_argument", "and_right_argument")),
                     {"op": "node", "id": BUILTINS["for_loop"], "kind": int(NodeKind.BUILTIN_FUNCTION)},
                     *({"op": "node", "id": BUILTINS[name], "kind": int(NodeKind.ARGUMENT_DEFINITION)}
                       for name in definitions),

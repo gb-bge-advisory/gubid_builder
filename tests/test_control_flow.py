@@ -148,6 +148,139 @@ class ControlFlowTests(unittest.TestCase):
                         str(source), "-o", str(binary)], capture_output=True, text=True, check=True)
         return subprocess.run([str(binary)], capture_output=True, text=True, check=True).stdout
 
+    def boolean_program(self, operator, throwing=False):
+        left = self.constant(0)
+        if throwing:
+            right = self.node(K.THROW)
+            self.builtins.add((BUILTINS["exception"], K.EXCEPTION_TYPE))
+            self.edge(right, BUILTINS["exception"], 2, 0)
+            self.edge(right, BUILTINS["int64_type"], 2, 1)
+        else:
+            right = self.constant(0)
+        if operator in ("not", "evaluate_bool"):
+            expression = self.call(f"{operator}_int64", (f"{operator}_value_argument",), (left,))
+        else:
+            expression = self.call(f"{operator}_int64",
+                                   (f"{operator}_left_argument", f"{operator}_right_argument"),
+                                   (left, right))
+        self.persist()
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                         (expression, self.base + 13))
+        return left, right
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_boolean_operations_normalize_values_and_check_version(self):
+        cases = {
+            "and": ((0, -3, 0), (-2, 0, 0), (-2, -3, 1)),
+            "or": ((0, 0, 0), (0, -3, 1), (-2, 0, 1)),
+            "not": ((0, 0, 1), (-2, 0, 0)),
+            "evaluate_bool": ((0, 0, 0), (-2, 0, 1)),
+        }
+        for operator, values in cases.items():
+            with self.subTest(operator=operator):
+                self.path = self.root / f"{operator}.sqlite"
+                create_example(self.path)
+                self.next_id = self.base + 100
+                self.nodes, self.edges, self.constants, self.builtins = [], [], [], set()
+                left, right = self.boolean_program(operator)
+                for a, b, expected in values:
+                    with closing(sqlite3.connect(self.path)) as conn, conn:
+                        conn.executemany("UPDATE integer_constants SET value = ? WHERE node_id = ?",
+                                         ((a, left), (b, right)))
+                    self.assertEqual(self.run_program(), f"{expected}\n")
+                with closing(sqlite3.connect(self.path)) as conn, conn:
+                    conn.execute("UPDATE metadata SET language_version = 9")
+                with self.assertRaisesRegex(CompileError, "registry version 10"):
+                    compile_c(self.path)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_boolean_short_circuit_skips_or_propagates_errors(self):
+        for operator, skip in (("and", 0), ("or", 1)):
+            with self.subTest(operator=operator):
+                self.path = self.root / f"throw-{operator}.sqlite"
+                create_example(self.path)
+                self.next_id = self.base + 100
+                self.nodes, self.edges, self.constants, self.builtins = [], [], [], set()
+                left, _ = self.boolean_program(operator, throwing=True)
+                with closing(sqlite3.connect(self.path)) as conn, conn:
+                    conn.execute("UPDATE integer_constants SET value = ? WHERE node_id = ?", (skip, left))
+                self.assertEqual(self.run_program(), f"{skip}\n")
+                with closing(sqlite3.connect(self.path)) as conn, conn:
+                    conn.execute("UPDATE integer_constants SET value = ? WHERE node_id = ?", (1 - skip, left))
+                source, binary = self.root / f"{operator}-error.c", self.root / f"{operator}-error"
+                source.write_text(compile_c(self.path), encoding="utf-8")
+                subprocess.run([CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                                str(source), "-o", str(binary)], capture_output=True, text=True, check=True)
+                result = subprocess.run([str(binary)], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("exception 6", result.stderr)
+
+    def test_boolean_short_circuit_still_validates_the_skipped_operand(self):
+        _, right = self.boolean_program("and")
+        text = self.next_id
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", (text, int(K.TEXT_CONSTANT)))
+            conn.execute("INSERT INTO text_constants VALUES (?, ?)", (text, "not an integer"))
+            conn.execute("UPDATE edges SET target_id = ? WHERE target_id = ? AND kind = 1", (text, right))
+        with self.assertRaisesRegex(CompileError, "incompatible type"):
+            compile_c(self.path)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_boolean_short_circuit_skips_nested_try_finally(self):
+        left, throwing = self.boolean_program("and", throwing=True)
+        attempt, catches, clause, fallback, final = range(self.next_id, self.next_id + 5)
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+                (attempt, K.TRY_CATCH_FINALLY), (catches, K.CATCH_LIST), (clause, K.CATCH),
+                (fallback, K.INTEGER_CONSTANT), (final, K.THROW),
+            ])
+            conn.execute("INSERT INTO integer_constants VALUES (?, ?)", (fallback, 7))
+            conn.execute("UPDATE edges SET target_id = ? WHERE target_id = ? AND kind = 1",
+                         (attempt, throwing))
+            conn.executemany(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)",
+                [(attempt, throwing, 1, 0), (attempt, catches, 1, 1), (attempt, final, 1, 2),
+                 (catches, clause, 1, 0), (clause, BUILTINS["exception"], 2, 0),
+                 (clause, fallback, 1, 1), (final, BUILTINS["exception"], 2, 0),
+                 (final, BUILTINS["int64_type"], 2, 1)],
+            )
+        self.assertEqual(self.run_program(), "0\n")
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE integer_constants SET value = 1 WHERE node_id = ?", (left,))
+        source, binary = self.root / "boolean-finally.c", self.root / "boolean-finally"
+        source.write_text(compile_c(self.path), encoding="utf-8")
+        subprocess.run([CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                        str(source), "-o", str(binary)], capture_output=True, text=True, check=True)
+        result = subprocess.run([str(binary)], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("exception 6", result.stderr)
+
+    @unittest.skipUnless(MINGW, "Windows cross-compiler required")
+    def test_boolean_windows_cross_build(self):
+        self.boolean_program("and")
+        _, executable = build(self.path, "boolean-windows", cc=MINGW, windows=True,
+                              output_root=self.root / "build")
+        self.assertEqual(executable.read_bytes()[:2], b"MZ")
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_boolean_expression_through_static_and_shared_libraries(self):
+        _, right = self.boolean_program("or")
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE integer_constants SET value = -2 WHERE node_id = ?", (right,))
+        set_library_id(self.path, 100)
+        export_function(self.path, self.base, 7)
+        consumer = self.root / "boolean-consumer.sqlite"
+        create_consumer_example(consumer)
+        for linkage in ("static", "shared"):
+            with self.subTest(linkage=linkage):
+                _, _, _, manifest = build_library(self.path, f"boolean-{linkage}", cc=CC, ar=AR,
+                                                   output_root=self.root / "build", linkage=linkage)
+                _, executable = build(consumer, f"boolean-consumer-{linkage}", cc=CC, ar=AR,
+                                      output_root=self.root / "build", libraries=[manifest], linkage=linkage)
+                result = subprocess.run([str(executable)], capture_output=True, text=True, check=True, timeout=10)
+                self.assertEqual(result.stdout, "1\n")
+
     def recursive_program(self, mutual=False):
         functions = []
         for _ in range(2 if mutual else 1):
