@@ -1868,6 +1868,47 @@ runtime.gubid_positioned_file_cleanup()
                         self.assertEqual(self.call(6, 2, handle)[0], 0)
                 self.assertEqual(db_path.read_bytes(), final)
                 self.assertFalse(published.exists())
+        for write_number in range(1, 33):
+            with self.subTest(fixed_commit_crash_write=write_number):
+                db_path.write_bytes(original)
+                journal_path.write_bytes(b"")
+                result = subprocess.run(
+                    [sys.executable, "-c", child, str(fault_dir), runtime_name,
+                     Path(self.runtimes[3]._name).name, Path(self.page._name).name,
+                     Path(self.library._name).name, str(db_path), str(journal_path),
+                     f"commit-crash-{write_number}"],
+                    capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 92, result.stderr)
+                self.assertEqual(published.exists(), write_number > 24)
+                if published.exists():
+                    self.assertEqual(published.read_bytes(), journal_bytes)
+                    database = ctypes.c_int64(-1)
+                    self.assertEqual(open_recover(value(str(db_path).encode()), buffer, 123,
+                                                  value(str(self.root).encode()), value(db_path.name.encode()),
+                                                  value(published.name.encode()), ctypes.byref(database)), 0)
+                    self.assertEqual(self.call(6, 2, database.value)[0], 0)
+                self.assertEqual(db_path.read_bytes(), original)
+                self.assertFalse(published.exists())
+        db_path.write_bytes(original)
+        journal_path.write_bytes(b"")
+        for stage in ("commit-crash-29", "openrecover-crash-1", "openrecover-crash-5",
+                      "openrecover-synccrash-1", "openrecover-unlinkcrash"):
+            source = journal_path if stage.startswith("commit") else published
+            result = subprocess.run(
+                [sys.executable, "-c", child, str(fault_dir), runtime_name,
+                 Path(self.runtimes[3]._name).name, Path(self.page._name).name,
+                 Path(self.library._name).name, str(db_path), str(source), stage],
+                capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 92, result.stderr)
+            if stage != "openrecover-unlinkcrash":
+                self.assertEqual(published.read_bytes(), journal_bytes)
+        database = ctypes.c_int64(-1)
+        self.assertEqual(open_recover(value(str(db_path).encode()), buffer, 123,
+                                      value(str(self.root).encode()), value(db_path.name.encode()),
+                                      value(published.name.encode()), ctypes.byref(database)), 0)
+        self.assertEqual(self.call(6, 2, database.value)[0], 0)
+        self.assertEqual(db_path.read_bytes(), original)
+        self.assertFalse(published.exists())
         self.assertEqual(self.call(6, 17, buffer)[0], 0)
 
     def test_complete_journal_rejects_corruption_and_incomplete_data(self):

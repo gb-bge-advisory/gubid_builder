@@ -2848,9 +2848,10 @@ shrinking a very large tail in one operation.
 
 Linux tests compare randomized growth and shrink commits with reference images and inject
 partial writes, link/unlink, sync and truncation failures and process exits,
-including every short-write boundary in representative growth and shrink
-commits and repeated interruption during automatic recovery of a truncated
-file. They do not model power loss
+including every short-write boundary in representative fixed-size, growth and
+shrink commits, repeated interruption during automatic recovery of a truncated
+file, and repeated interruption during recovery-on-open of a fixed-size
+commit. They do not model power loss
 or establish durability. Earlier native Windows tests cover header validation
 and direct resize replay, as well as fail-closed publication and discovery.
 Native Windows tests also cover the no-journal discovery path.
