@@ -232,6 +232,8 @@
   `import_catalog_snapshot` stages and commits a pinned snapshot to a
   pre-bootstrapped empty locked view; after reopen,
   `verify_native_catalog` compares it with the same pinned snapshot.
+  `export_native_catalog_sqlite` scans a stable native view into a new SQLite
+  file without requiring the original snapshot or replacing an existing path.
   Automated native file opening and
   transactional import orchestration remain open.
 - The helper can inspect node intention graphs and resolve explicitly supplied

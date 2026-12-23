@@ -17,8 +17,8 @@ from gubid.migration import (
 )
 from gubid.native_catalog import (
     NativeCatalogCapacityError, NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace,
-    import_catalog_snapshot, iter_native_catalog, stage_native_catalog, stage_new_native_catalog,
-    verify_native_catalog,
+    export_native_catalog_sqlite, import_catalog_snapshot, iter_native_catalog, stage_native_catalog,
+    stage_new_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
 from scripts.generate_allocation_bitmap import CAPACITY as GENERATED_BITMAP_CAPACITY
@@ -214,6 +214,62 @@ class MigrationPreflightTests(unittest.TestCase):
         self.assertTrue(state["released"])
         self.assertTrue(state["closed"])
         self.assertFalse(state["buffers"])
+
+    def test_native_export_counts_nodes_and_never_replaces_destination(self):
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, 100)", [(1,), (2,)])
+        records = catalog_snapshot(self.path)
+        state = {"buffers": {}, "sets": set(), "sizes": [], "closed": False, "fail": False}
+        handles = iter(range(100, 1000))
+
+        def call(library, operation, *args):
+            if (library, operation) == (11, 6):
+                return 0, 24
+            if (library, operation) == (18, 1):
+                handle = next(handles)
+                state["sets"].add(handle)
+                return 0, handle
+            if (library, operation) == (18, 2):
+                state["sets"].remove(args[0])
+                return 0, 0
+            if (library, operation) == (6, 10):
+                handle = next(handles)
+                state["buffers"][handle] = args[0]
+                state["sizes"].append(args[0])
+                return 0, handle
+            if (library, operation) == (6, 17):
+                del state["buffers"][args[0]]
+                return 0, 0
+            if (library, operation) == (45, 9):
+                self.assertEqual(args[3], 2)
+                return 0, next((key for key in (1, 2) if key > args[4]), 0)
+            self.fail(f"unexpected operation {library}:{operation}")
+
+        def scan(*args, **kwargs):
+            try:
+                for record in records:
+                    yield record
+                    if state["fail"]:
+                        raise ValueError("scan failed")
+            finally:
+                state["closed"] = True
+
+        destination = self.path.parent / "export.sqlite"
+        with patch("gubid.native_catalog.iter_native_catalog", side_effect=scan):
+            export_native_catalog_sqlite(call, 1, 16, destination)
+            self.assertEqual(export_json(destination), export_json(self.path))
+            self.assertIn(34, state["sizes"])
+            with self.assertRaises(FileExistsError):
+                export_native_catalog_sqlite(call, 1, 16, destination)
+            self.assertEqual(export_json(destination), export_json(self.path))
+            state["fail"] = True
+            failed = self.path.parent / "failed.sqlite"
+            with self.assertRaisesRegex(ValueError, "scan failed"):
+                export_native_catalog_sqlite(call, 1, 16, failed)
+            self.assertFalse(failed.exists())
+        self.assertTrue(state["closed"])
+        self.assertFalse(state["buffers"])
+        self.assertFalse(state["sets"])
 
     def test_native_scan_errors_release_buffers_and_reject_unstable_views(self):
         records = {(1, 1): b"meta", (2, 5): b"node", (9, 2): b"edge"}

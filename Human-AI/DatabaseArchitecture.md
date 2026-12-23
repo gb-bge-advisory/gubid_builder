@@ -646,6 +646,19 @@ record size bounds individual scan allocations. This checks encoded content
 and selected graph/storage invariants, not complete semantics, durability or
 safety of subsequent mutations.
 
+`export_native_catalog_sqlite(call, cache, capacity, path)` counts native
+nodes, then allocates a correctly sized cycle workspace, validates and scans
+the nine-table view, and passes the records to `write_catalog_sqlite`. It
+publishes a new SQLite file without replacing an existing path and does not
+need a source SQLite snapshot. The caller must exclusively lock the recovered
+native database and keep it unchanged throughout both passes. The destination
+directory must be trusted and support hard links. The scan is expensive and
+an optional maximum record size bounds individual allocations. Errors before
+publication do not create a destination; a cleanup error or interruption after
+publication can leave the destination present, so inspect it before retrying.
+This does not prove complete language semantics or crash durability, and does
+not authorize replacing the compiler's SQLite backend.
+
 ## Experimental shared-tree file growth
 
 Source library 52 operation 1 validates the current directory-backed shared

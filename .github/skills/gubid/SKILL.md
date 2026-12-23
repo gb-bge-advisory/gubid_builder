@@ -105,6 +105,8 @@ not approved decisions.
   must reopen and verify, and must not treat it as no-overwrite publication.
   `verify_native_catalog` checks a recovered locked view against the pinned
   snapshot without asserting durability or complete language semantics.
+  `export_native_catalog_sqlite` scans a stable recovered locked view to a
+  new no-replace SQLite file; it requires a trusted hard-link-capable directory.
 
 ## Described node shapes
 

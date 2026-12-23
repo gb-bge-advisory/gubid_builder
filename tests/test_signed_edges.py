@@ -7,13 +7,13 @@ import unittest
 from contextlib import closing
 
 from gubid.build import build_library
-from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
+from gubid.catalog_interchange import catalog_records_json
 from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
-    NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace, import_catalog_snapshot,
-    iter_native_catalog, verify_native_catalog,
+    NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace, export_native_catalog_sqlite,
+    import_catalog_snapshot, iter_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
@@ -249,7 +249,7 @@ class SignedEdgesTests(unittest.TestCase):
             verify_catalog_snapshot(source, scan())
         self.assertEqual(catalog_records_json(scan()), original_json)
         restored = self.root / "catalog-restored.sqlite"
-        write_catalog_sqlite(scan(), restored)
+        export_native_catalog_sqlite(runtime, cache, 16, restored)
         self.assertEqual(export_json(restored), original_json)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
