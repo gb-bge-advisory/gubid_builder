@@ -725,7 +725,9 @@ after growth, retries with the same pinned snapshot, and after success reopens
 and verifies the result. Non-capacity errors and exhausted attempts are not
 retried; journal or cleanup failures may have uncertain outcomes. Failed
 attempts can leave private temporary journals and are never deleted
-automatically. All names, locks, recovery and trusted-directory rules remain
+automatically. It returns `(verified_record_count, successful_journal_name)`
+so the caller can reopen using the correct recovery name. All names, locks,
+recovery and trusted-directory rules remain
 the caller's responsibility. The retry plan is bounded and caller-selected;
 it does not overcome write-set or single-bitmap limits, choose sizes, publish
 the result, establish durability, or support Windows journal publication.
@@ -744,6 +746,19 @@ names. Other clients must not mutate the file through another name, and the
 directory must not be modified by untrusted parties. These sync requests are
 not a validated power-loss guarantee and do not authorize a backend switch.
 The destination needs its own correctly named journal for future operations.
+
+`migrate_snapshot_to_native(runtime, snapshot, ...)` composes private
+bootstrap, the bounded import/growth plan, recovered verification and
+no-replace verified publication. It validates all supplied names and
+transaction IDs and checks POSIX directory sync support before creating a
+file. The snapshot stays pinned throughout. The caller must provide a
+trusted directory, a private name, a final destination name, bootstrap
+journal names, page sizes, write-set capacity and the complete retry plan.
+The operation does not replace an existing destination, but any failure can
+leave private files, journals or an already-published destination. Inspect
+and recover before retrying or cleanup. It is an experimental Python API,
+not a backend switch, complete semantic check or crash-durability guarantee;
+Windows publication remains unsupported.
 
 `verify_native_catalog(call, snapshot, cache, capacity)` allocates its own
 workspace and read-only write-set view, validates and scans a caller-locked,

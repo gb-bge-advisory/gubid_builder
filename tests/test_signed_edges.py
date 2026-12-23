@@ -14,7 +14,7 @@ from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
     NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
     create_native_catalog, export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot,
-    import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog,
+    import_snapshot_to_new_native, iter_native_catalog, migrate_snapshot_to_native,
     publish_verified_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
@@ -286,11 +286,6 @@ class SignedEdgesTests(unittest.TestCase):
             restored = self.root / "composed-restored.sqlite"
             export_native_catalog_sqlite(runtime, composed.cache, 16, restored)
             self.assertEqual(export_json(restored), original_json)
-        create_native_catalog(
-            runtime, directory_path=str(self.root), database_name="retry-import",
-            temporary_name="retry-bootstrap-temp", journal_name="retry-bootstrap-journal",
-            identity=125, transaction=5500, free_pages=0,
-        )
         attempts = [
             {"temporary_name": "retry-import-1-temp", "journal_name": "retry-import-1-journal",
              "transaction": 5501, "growth": {"temporary_name": "retry-growth-1-temp",
@@ -301,15 +296,17 @@ class SignedEdgesTests(unittest.TestCase):
             {"temporary_name": "retry-import-3-temp", "journal_name": "retry-import-3-journal",
              "transaction": 5505, "growth": None},
         ]
-        self.assertEqual(import_snapshot_with_growth(
-            runtime, pinned, directory_path=str(self.root), database_name="retry-import",
-            recovery_journal_name="retry-bootstrap-journal", identity=125,
-            attempts=attempts, capacity=16), len(snapshot))
+        self.assertEqual(migrate_snapshot_to_native(
+            runtime, pinned, directory_path=str(self.root), private_name="retry-import",
+            destination_name="retry-published", bootstrap_temporary_name="retry-bootstrap-temp",
+            bootstrap_journal_name="retry-bootstrap-journal", bootstrap_transaction=5500,
+            identity=125, free_pages=0, attempts=attempts, capacity=16), len(snapshot))
         self.assertTrue((self.root / "retry-import-1-temp").exists())
         self.assertTrue((self.root / "retry-import-2-temp").exists())
+        self.assertFalse((self.root / "retry-import").exists())
         with RecoveredNativeCatalog(
-            runtime, str(self.root / "retry-import"), 1, 125, directory_path=str(self.root),
-            database_name="retry-import", journal_name="retry-import-3-journal",
+            runtime, str(self.root / "retry-published"), 1, 125, directory_path=str(self.root),
+            database_name="retry-published", journal_name="retry-published-journal",
         ) as retried:
             restored = self.root / "retry-restored.sqlite"
             export_native_catalog_sqlite(runtime, retried.cache, 16, restored)

@@ -123,10 +123,14 @@ not approved decisions.
   after reopen against the pinned snapshot; it does not publish or retry.
   `import_snapshot_with_growth` retries staging capacity failures into an
   empty private catalog using a bounded explicit growth plan. It retains
-  failed temporary journals and does not retry uncertain commit failures.
+  failed temporary journals, returns the successful journal name, and does
+  not retry uncertain commit failures.
   `publish_verified_native_catalog` re-verifies and no-replace publishes under
   lock on supported POSIX filesystems. Errors or crashes can leave either or
   both names; use a trusted directory and inspect before retrying or cleanup.
+  `migrate_snapshot_to_native` composes these steps with caller-supplied names
+  and growth plan. It remains experimental and does not authorize switching
+  the compiler backend.
   `verify_native_catalog` checks a recovered locked view against the pinned
   snapshot without asserting durability or complete language semantics.
   `export_native_catalog_sqlite` scans a stable recovered locked view to a

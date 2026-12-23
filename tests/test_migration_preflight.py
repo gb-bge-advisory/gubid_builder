@@ -23,7 +23,7 @@ from gubid.native_catalog import (
     NativeCatalogWorkspace, RecoveredNativeCatalog,
     bootstrap_native_catalog, create_native_catalog, export_native_catalog_sqlite, grow_native_catalog,
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth,
-    publish_verified_native_catalog, _grow_native_catalog,
+    migrate_snapshot_to_native, publish_verified_native_catalog, _grow_native_catalog,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
@@ -650,10 +650,66 @@ class MigrationPreflightTests(unittest.TestCase):
                     self.assertNotIn(("open", "gj1"), events)
             state["mode"] = "capacity"
             events.clear()
-            self.assertEqual(import_snapshot_with_growth(None, snapshot, **options), 5)
+            self.assertEqual(import_snapshot_with_growth(None, snapshot, **options), (5, "ij2"))
             self.assertIn(("growth", "g1", 2, 0, True), events)
             self.assertLess(events.index(("close", "initial-journal")), events.index(("open", "gj1")))
             self.assertEqual(events[-2:], [("verify", "attempt"), ("close", "ij2")])
+
+    @unittest.skipIf(os.name == "nt", "POSIX publication only")
+    def test_end_to_end_migration_validates_plan_and_preserves_phase_boundaries(self):
+        events = []
+        state = {"phase": None}
+        attempts = [{"temporary_name": "import-temp", "journal_name": "import-journal",
+                     "transaction": 2, "growth": None}]
+        options = {
+            "directory_path": str(self.path.parent), "private_name": "private",
+            "destination_name": "destination", "bootstrap_temporary_name": "bootstrap-temp",
+            "bootstrap_journal_name": "bootstrap-journal", "bootstrap_transaction": 1,
+            "identity": 123, "free_pages": 2, "attempts": attempts, "capacity": 4,
+        }
+
+        def create(*args, **kwargs):
+            events.append(("create", kwargs["database_name"]))
+            if state["phase"] == "create":
+                raise ValueError("create failed")
+
+        def do_import(*args, **kwargs):
+            events.append(("import", kwargs["database_name"]))
+            if state["phase"] == "import":
+                raise ValueError("import failed")
+            return 5, "import-journal"
+
+        def publish(*args, **kwargs):
+            events.append(("publish", kwargs["journal_name"]))
+            if state["phase"] == "publish":
+                raise ValueError("publish failed")
+            return 4 if state["phase"] == "count" else 5
+
+        with CatalogSnapshot(self.path) as snapshot, \
+             patch("gubid.native_catalog.create_native_catalog", side_effect=create), \
+             patch("gubid.native_catalog.import_snapshot_with_growth", side_effect=do_import), \
+             patch("gubid.native_catalog.publish_verified_native_catalog", side_effect=publish):
+            for field, value in (("destination_name", "import-temp"), ("bootstrap_transaction", 2),
+                                 ("capacity", 0), ("free_pages", -1), ("max_record_bytes", True)):
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    migrate_snapshot_to_native(None, snapshot, **{**options, field: value})
+            self.assertFalse(events)
+            for phase in ("create", "import", "publish", "count", None):
+                state["phase"] = phase
+                events.clear()
+                if phase:
+                    with self.subTest(phase=phase), self.assertRaises(ValueError):
+                        migrate_snapshot_to_native(None, snapshot, **options)
+                else:
+                    self.assertEqual(migrate_snapshot_to_native(None, snapshot, **options), 5)
+                expected = [("create", "private"), ("import", "private"),
+                            ("publish", "import-journal")]
+                self.assertEqual(events, expected[:1 if phase == "create" else
+                                                  2 if phase == "import" else 3])
+        events.clear()
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            migrate_snapshot_to_native(None, snapshot, **options)
+        self.assertFalse(events)
 
     def test_native_bootstrap_owns_temporary_resources(self):
         state = {"buffers": {}, "sets": set(), "failure": None, "writes": []}

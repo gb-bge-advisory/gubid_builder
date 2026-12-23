@@ -625,21 +625,14 @@ def import_snapshot_to_new_native(runtime, snapshot, *, directory_path, database
     return count
 
 
-def import_snapshot_with_growth(runtime, snapshot, *, directory_path, database_name,
-                                recovery_journal_name, identity, attempts, capacity,
-                                cache_capacity=1, max_record_bytes=None):
-    """Import into an empty recovered private catalog, retrying after staged capacity failures.
-
-    Every attempt has distinct import names and transaction; all but the last
-    also supply a distinct growth journal, transaction and positive page count.
-    Files from failed attempts are deliberately retained for inspection.
-    """
+def _validate_import_attempts(directory_path, database_name, recovery_journal_name, attempts, *,
+                              extra_names=(), extra_transactions=()):
     from .migration import BITMAP_CAPACITY
 
     if not isinstance(attempts, (list, tuple)) or not attempts:
         raise ValueError("At least one native import attempt is required")
-    names = [database_name, recovery_journal_name]
-    transactions = []
+    names = [database_name, recovery_journal_name, *extra_names]
+    transactions = list(extra_transactions)
     for index, attempt in enumerate(attempts):
         if not isinstance(attempt, dict) or set(attempt) != {
             "temporary_name", "journal_name", "transaction", "growth"
@@ -664,6 +657,19 @@ def import_snapshot_with_growth(runtime, snapshot, *, directory_path, database_n
     if (any(type(value) is not int or not 1 <= value < 2**63 for value in transactions) or
             len(set(transactions)) != len(transactions)):
         raise ValueError("Transactions must be distinct positive int64 values")
+
+
+def import_snapshot_with_growth(runtime, snapshot, *, directory_path, database_name,
+                                recovery_journal_name, identity, attempts, capacity,
+                                cache_capacity=1, max_record_bytes=None):
+    """Import into an empty recovered private catalog, retrying after staged capacity failures.
+
+    Every attempt has distinct import names and transaction; all but the last
+    also supply a distinct growth journal, transaction and positive page count.
+    Files from failed attempts are deliberately retained for inspection.
+    Returns the verified record count and the successful import journal name.
+    """
+    _validate_import_attempts(directory_path, database_name, recovery_journal_name, attempts)
     _cache_arguments(1, cache_capacity, identity)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
@@ -709,7 +715,12 @@ def import_snapshot_with_growth(runtime, snapshot, *, directory_path, database_n
             )
         if count != verified:
             raise ValueError("Native catalog imported and verified record counts differ")
-        return count
+        return count, attempt["journal_name"]
+
+
+def _require_posix_publication():
+    if os.name == "nt" or os.link not in os.supports_dir_fd or os.unlink not in os.supports_dir_fd:
+        raise NotImplementedError("Native catalog publication requires POSIX directory operations")
 
 
 def publish_verified_native_catalog(runtime, snapshot, *, directory_path, private_name,
@@ -728,8 +739,7 @@ def publish_verified_native_catalog(runtime, snapshot, *, directory_path, privat
     _limit(max_record_bytes)
     with closing(snapshot.records()):
         pass
-    if os.name == "nt" or os.link not in os.supports_dir_fd or os.unlink not in os.supports_dir_fd:
-        raise NotImplementedError("Native catalog publication requires POSIX directory operations")
+    _require_posix_publication()
     directory = os.open(directory_path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
     try:
         if not stat.S_ISDIR(os.fstat(directory).st_mode):
@@ -754,6 +764,63 @@ def publish_verified_native_catalog(runtime, snapshot, *, directory_path, privat
             return count
     finally:
         os.close(directory)
+
+
+def migrate_snapshot_to_native(runtime, snapshot, *, directory_path, private_name,
+                               destination_name, bootstrap_temporary_name, bootstrap_journal_name,
+                               bootstrap_transaction, identity, free_pages, attempts, capacity,
+                               cache_capacity=1, max_record_bytes=None):
+    """Create, import, verify and no-replace publish a native catalog on POSIX.
+
+    The snapshot must remain pinned, the directory trusted, and the explicit
+    names and bounded retry plan reserved for this operation. Errors may
+    leave private files or a published destination; inspect before retrying.
+    """
+    from .migration import BITMAP_CAPACITY
+
+    _validate_import_attempts(
+        directory_path, private_name, bootstrap_journal_name, attempts,
+        extra_names=(destination_name, bootstrap_temporary_name),
+        extra_transactions=(bootstrap_transaction,),
+    )
+    _cache_arguments(1, cache_capacity, identity)
+    if type(free_pages) is not int or not 0 <= free_pages <= BITMAP_CAPACITY - 19:
+        raise ValueError("Invalid native catalog free-page count")
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    _limit(max_record_bytes)
+    node_count = snapshot.report["tables"][2]["records"]
+    if type(node_count) is not int or not 0 <= node_count <= (2**63 - 1) // 17:
+        raise ValueError("Node count must fit the native cycle workspace")
+    with closing(snapshot.records()):
+        pass
+    _require_posix_publication()
+    directory = os.open(directory_path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        if not stat.S_ISDIR(os.fstat(directory).st_mode):
+            raise ValueError("Native catalog publication requires a directory")
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+    create_native_catalog(
+        runtime, directory_path=directory_path, database_name=private_name,
+        temporary_name=bootstrap_temporary_name, journal_name=bootstrap_journal_name,
+        identity=identity, transaction=bootstrap_transaction, free_pages=free_pages,
+        cache_capacity=cache_capacity,
+    )
+    count, journal_name = import_snapshot_with_growth(
+        runtime, snapshot, directory_path=directory_path, database_name=private_name,
+        recovery_journal_name=bootstrap_journal_name, identity=identity, attempts=attempts,
+        capacity=capacity, cache_capacity=cache_capacity, max_record_bytes=max_record_bytes,
+    )
+    published = publish_verified_native_catalog(
+        runtime, snapshot, directory_path=directory_path, private_name=private_name,
+        destination_name=destination_name, journal_name=journal_name, identity=identity,
+        capacity=capacity, cache_capacity=cache_capacity, max_record_bytes=max_record_bytes,
+    )
+    if count != published:
+        raise ValueError("Native catalog imported and published record counts differ")
+    return count
 
 
 def export_native_catalog_sqlite(call, cache, capacity, path, *, max_record_bytes=None):
