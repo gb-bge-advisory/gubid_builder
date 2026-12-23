@@ -601,6 +601,13 @@ class SignedEdgesTests(unittest.TestCase):
                     inspected = inspect_native_nodes(runtime, view.cache, 32, [node, node],
                                                      max_scanned_edges=2, table_count=table_count)
                     self.assertEqual(inspected[0], inspected[1])
+                    with self.assertRaisesRegex(ValueError, "scanned node count"):
+                        search_native_nodes(runtime, view.cache, 32, max_results=1,
+                                            max_scanned_nodes=1, table_count=table_count)
+                    rows, next_lower = search_native_nodes(runtime, view.cache, 32, max_results=1,
+                                                           max_scanned_nodes=2, table_count=table_count)
+                    self.assertEqual(([row["id"] for row in rows], next_lower),
+                                     ([node], created["aliases"]["second"]))
                     preview = preview_native_graph_batch(
                         runtime, graph, view.cache, 32, table_count=table_count,
                         max_touched_rows=2, stage_native=True)

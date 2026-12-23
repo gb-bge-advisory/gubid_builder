@@ -43,7 +43,9 @@ not approved decisions.
   and return independent row dictionaries.
   `nodes-search` and `native-nodes-search` page node summaries by kind,
   activation and literal intention substring. Pages are independent snapshots,
-  and native search performs full validation and unindexed scanning.
+  and native search performs full validation and unindexed scanning. Its
+  optional `--max-scanned-nodes` limits consumed matches and nonmatches, not
+  validation, packed prefetch, recovery, time or total memory.
   `native-graph-apply` accepts graph-helper batches through an in-memory
   SQLite staging copy and one bounded native commit. Private temporary triggers
   track touched original rows for the diff, but it still materializes the

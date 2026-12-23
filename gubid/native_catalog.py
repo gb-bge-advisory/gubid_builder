@@ -2105,16 +2105,16 @@ def _iter_validated_native_rows(call, common, buffers, table, physical, lower, u
                     yield row
 
 
-def _validate_scanned_edge_limit(limit):
+def _validate_scanned_limit(limit, label):
     if limit is not None and (type(limit) is not int or not 0 <= limit < 2**63):
-        raise ValueError("Maximum scanned edges must be a nonnegative signed 64-bit integer")
+        raise ValueError(f"Maximum scanned {label} must be a nonnegative signed 64-bit integer")
 
 
-def _bounded_edge_scan(records, limit):
+def _bounded_scan(records, limit, error):
     with closing(records):
         for count, row in enumerate(records):
             if limit is not None and count >= limit:
-                raise ValueError("Native graph scanned edge count exceeds limit")
+                raise ValueError(error)
             yield row
 
 
@@ -2128,7 +2128,7 @@ def _native_graph_edges(call, cache, capacity, node_count, node_id, incoming, ki
             (max_edges is not None and (type(max_edges) is not int or max_edges < 0))):
         raise ValueError("Invalid native graph edge query")
     _limit(max_record_bytes)
-    _validate_scanned_edge_limit(max_scanned_edges)
+    _validate_scanned_limit(max_scanned_edges, "edges")
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
     selected = []
@@ -2138,9 +2138,10 @@ def _native_graph_edges(call, cache, capacity, node_count, node_id, incoming, ki
             if _read_validated_native_rows(call, common, buffers, [request], max_record_bytes, **options)[0] is None:
                 raise ValueError(f"Node {node_id} does not exist")
         physical, _ = encode_catalog_key("edges", 0, **options)
-        records = _bounded_edge_scan(
+        records = _bounded_scan(
             _iter_validated_native_rows(call, common, buffers, "edges", physical, None, None,
-                                        max_record_bytes, **options), max_scanned_edges)
+                                        max_record_bytes, **options), max_scanned_edges,
+            "Native graph scanned edge count exceeds limit")
         with closing(records):
             for row in records:
                 if row["target_id" if incoming else "source_id"] != node_id:
@@ -2220,7 +2221,7 @@ def inspect_native_nodes(call, cache, capacity, node_ids, *, max_nodes=None, max
         raise ValueError("Maximum nodes must be a nonnegative signed 64-bit integer")
     if max_edges is not None and (type(max_edges) is not int or not 0 <= max_edges < 2**63):
         raise ValueError("Maximum edges must be a nonnegative signed 64-bit integer")
-    _validate_scanned_edge_limit(max_scanned_edges)
+    _validate_scanned_limit(max_scanned_edges, "edges")
     _limit(max_record_bytes)
     requested = []
     for node_id in node_ids:
@@ -2251,9 +2252,10 @@ def inspect_native_nodes(call, cache, capacity, node_ids, *, max_nodes=None, max
             records_by_node[node_id] = records
         physical, _ = encode_catalog_key("edges", 0, **options)
         edges = _native_nodes_edges(
-            _bounded_edge_scan(
+            _bounded_scan(
                 _iter_validated_native_rows(call, common, buffers, "edges", physical, None, None,
-                                            max_record_bytes, **options), max_scanned_edges),
+                                            max_record_bytes, **options), max_scanned_edges,
+                "Native graph scanned edge count exceeds limit"),
             unique, max_edges,
         )
     results = {}
@@ -2279,7 +2281,7 @@ def inspect_native_nodes(call, cache, capacity, node_ids, *, max_nodes=None, max
 
 
 def search_native_nodes(call, cache, capacity, *, lower=None, upper=None, kind=None, activated=None,
-                        intention=None, max_results, max_record_bytes=None, table_count=9):
+                        intention=None, max_results, max_scanned_nodes=None, max_record_bytes=None, table_count=9):
     """Search a stable exclusively locked catalog, returning a continuation ID."""
     from .node_search import node_search_page, validate_node_search
 
@@ -2287,9 +2289,11 @@ def search_native_nodes(call, cache, capacity, *, lower=None, upper=None, kind=N
                          intention=intention, max_results=max_results)
     options = _layout_options(table_count)
     _limit(max_record_bytes)
+    _validate_scanned_limit(max_scanned_nodes, "nodes")
     count, _ = _scan_native_node_count(call, cache, capacity, set(), **options)
     records = iter_native_catalog_rows(call, cache, capacity, count, "raw_nodes", lower=lower, upper=upper,
                                        max_record_bytes=max_record_bytes, **options)
+    records = _bounded_scan(records, max_scanned_nodes, "Native node search scanned node count exceeds limit")
     return node_search_page(records, kind=kind, activated=activated, intention=intention,
                             max_results=max_results)
 

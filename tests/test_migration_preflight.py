@@ -40,7 +40,7 @@ from gubid.native_catalog import (
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
     migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
     preview_native_graph_batch, preview_structured_native_catalog_edits,
-    plan_native_migration, publish_verified_native_catalog, _bounded_edge_scan, _grow_native_catalog, _native_node_edges,
+    plan_native_migration, publish_verified_native_catalog, _bounded_scan, _grow_native_catalog, _native_node_edges,
     _native_nodes_edges, _scan_native_node_count, _track_native_graph_changes, _tracked_native_graph_edits,
     inspect_native_capacity, inspect_native_function, inspect_native_intention_graph, inspect_native_nodes,
     search_native_nodes,
@@ -279,10 +279,17 @@ class MigrationPreflightTests(unittest.TestCase):
                 closed.append(True)
 
         with self.assertRaisesRegex(ValueError, "scanned edge count"):
-            list(_bounded_edge_scan(records(), 2))
+            list(_bounded_scan(records(), 2, "scanned edge count"))
         self.assertEqual(closed, [True])
-        self.assertEqual(list(_bounded_edge_scan((item for item in ()), 0)), [])
-        self.assertEqual(list(_bounded_edge_scan((item for item in (1, 2)), 2)), [1, 2])
+        self.assertEqual(list(_bounded_scan((item for item in ()), 0, "excess")), [])
+        self.assertEqual(list(_bounded_scan((item for item in (1, 2)), 2, "excess")), [1, 2])
+
+    def test_native_node_search_rejects_invalid_scan_limit_before_reading(self):
+        for limit in (-1, True, 2**63):
+            with self.subTest(limit=limit), patch("gubid.native_catalog._scan_native_node_count") as count:
+                with self.assertRaisesRegex(ValueError, "Maximum scanned nodes"):
+                    search_native_nodes(None, None, 4, max_results=1, max_scanned_nodes=limit)
+                count.assert_not_called()
 
     def test_graph_touch_budget_counts_old_and_new_keys(self):
         with closing(sqlite3.connect(self.path)) as connection:
@@ -2589,6 +2596,22 @@ class MigrationPreflightTests(unittest.TestCase):
                 self.assertEqual([row["id"] for row in rows], [2])
                 self.assertEqual(next_lower, 5)
                 self.assertEqual(state["validations"], 1)
+                with self.assertRaisesRegex(ValueError, "scanned node count"):
+                    search_native_nodes(runtime, 1, 4, max_results=1, max_scanned_nodes=1,
+                                        table_count=table_count)
+                rows, next_lower = search_native_nodes(runtime, 1, 4, max_results=1,
+                                                       max_scanned_nodes=2, table_count=table_count)
+                self.assertEqual(([row["id"] for row in rows], next_lower), ([2], 5))
+                with self.assertRaisesRegex(ValueError, "scanned node count"):
+                    search_native_nodes(runtime, 1, 4, max_results=1, intention="10",
+                                        max_scanned_nodes=2, table_count=table_count)
+                rows, next_lower = search_native_nodes(runtime, 1, 4, max_results=1, intention="10",
+                                                       max_scanned_nodes=3, table_count=table_count)
+                self.assertEqual(([row["id"] for row in rows], next_lower), ([10], None))
+                self.assertEqual(search_native_nodes(runtime, 1, 4, max_results=1, lower=5, upper=5,
+                                                     max_scanned_nodes=0, table_count=table_count), ([], None))
+                self.assertFalse(state["buffers"])
+                self.assertFalse(state["sets"])
                 state["validations"] = 0
                 metadata = {"entry_function_id": 2}
                 node = {"id": 2, "kind": 7, "intention": "2", "activated": 1}

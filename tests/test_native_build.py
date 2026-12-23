@@ -450,6 +450,29 @@ class NativeBuildTests(unittest.TestCase):
                                                "--max-scanned-edges", bad_limit]), 2)
                     build.assert_not_called()
 
+    def test_native_node_search_cli_forwards_scanned_node_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "catalog")
+            options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
+                       "--capacity", "4", "--max-results", "1", "--max-scanned-nodes", "9",
+                       "--build-root", directory, "--build-name", "native-test"]
+            output, errors = io.StringIO(), io.StringIO()
+            with redirect_stdout(output), redirect_stderr(errors), \
+                 patch("gubid.__main__._build_native_runtime", return_value=1), \
+                 patch("gubid.native_catalog._require_posix_publication"), \
+                 patch("gubid.native_catalog.RecoveredNativeCatalog",
+                       return_value=nullcontext(SimpleNamespace(cache=2))), \
+                 patch("gubid.native_catalog.search_native_nodes", return_value=([{"id": 3}], 4)) as search:
+                self.assertEqual(main(["native-nodes-search", path, *options]), 0, errors.getvalue())
+            self.assertEqual(search.call_args.kwargs["max_scanned_nodes"], 9)
+            self.assertEqual(json.loads(output.getvalue())["next_lower"], 4)
+            for bad_limit in ("-1", str(2**63)):
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                     patch("gubid.__main__._build_native_runtime") as build:
+                    self.assertEqual(main(["native-nodes-search", path, *options,
+                                           "--max-scanned-nodes", bad_limit]), 2)
+                build.assert_not_called()
+
     def test_native_intention_graph_cli_forwards_options_and_rejects_errors(self):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "catalog")

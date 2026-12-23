@@ -255,6 +255,8 @@ def main(argv=None):
                 command.add_argument("--profile", choices=("executable", "library"), default="executable")
             if name in ("native-edges", "native-node-inspect", "native-nodes-inspect"):
                 command.add_argument("--max-scanned-edges", type=int, help="Maximum edge records scanned")
+            if name == "native-nodes-search":
+                command.add_argument("--max-scanned-nodes", type=int, help="Maximum node records scanned")
             command.add_argument("--journal", required=True, help="Exact native catalog journal filename")
             command.add_argument("--identity", type=int, required=True, help="Native database identity")
             command.add_argument("--capacity", type=int, default=16, help="Write-set page capacity")
@@ -632,14 +634,14 @@ def main(argv=None):
         if args.command == "native-edges":
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
                                          _limit, _require_posix_publication, _scan_native_node_count,
-                                         _validate_scanned_edge_limit, native_incoming_edges, native_outgoing_edges)
+                                         _validate_scanned_limit, native_incoming_edges, native_outgoing_edges)
 
             path = os.path.abspath(args.path)
             directory, name = os.path.split(path)
             _catalog_names(directory, (name, args.journal))
             _cache_arguments(1, args.cache_capacity, args.identity)
             _limit(args.max_record_bytes)
-            _validate_scanned_edge_limit(args.max_scanned_edges)
+            _validate_scanned_limit(args.max_scanned_edges, "edges")
             if not 1 <= args.capacity < 2**63:
                 raise ValueError("Capacity must be a positive int64")
             if not (1 if args.direction == "incoming" else 0) <= args.node_id < 2**63:
@@ -664,7 +666,7 @@ def main(argv=None):
             return 0
         if args.command in ("native-node-inspect", "native-nodes-inspect"):
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
-                                         _limit, _require_posix_publication, _validate_scanned_edge_limit,
+                                         _limit, _require_posix_publication, _validate_scanned_limit,
                                          inspect_native_nodes)
 
             path = os.path.abspath(args.path)
@@ -672,7 +674,7 @@ def main(argv=None):
             _catalog_names(directory, (name, args.journal))
             _cache_arguments(1, args.cache_capacity, args.identity)
             _limit(args.max_record_bytes)
-            _validate_scanned_edge_limit(args.max_scanned_edges)
+            _validate_scanned_limit(args.max_scanned_edges, "edges")
             nodes = [args.node_id] if args.command == "native-node-inspect" else args.node_ids
             max_nodes = None if args.command == "native-node-inspect" else args.max_nodes
             if not 1 <= args.capacity < 2**63 or any(not 1 <= node_id < 2**63 for node_id in nodes):
@@ -698,7 +700,8 @@ def main(argv=None):
             return 0
         if args.command == "native-nodes-search":
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
-                                         _limit, _require_posix_publication, search_native_nodes)
+                                         _limit, _require_posix_publication, _validate_scanned_limit,
+                                         search_native_nodes)
             from .node_search import validate_node_search
 
             path = os.path.abspath(args.path)
@@ -706,6 +709,7 @@ def main(argv=None):
             _catalog_names(directory, (name, args.journal))
             _cache_arguments(1, args.cache_capacity, args.identity)
             _limit(args.max_record_bytes)
+            _validate_scanned_limit(args.max_scanned_nodes, "nodes")
             if not 1 <= args.capacity < 2**63:
                 raise ValueError("Capacity must be a positive int64")
             options = {"lower": args.lower, "upper": args.upper, "kind": args.kind,
@@ -718,7 +722,8 @@ def main(argv=None):
                                         directory_path=directory, database_name=name,
                                         journal_name=args.journal) as recovered:
                 rows, next_lower = search_native_nodes(runtime, recovered.cache, args.capacity,
-                                                       **options, max_record_bytes=args.max_record_bytes,
+                                                       **options, max_scanned_nodes=args.max_scanned_nodes,
+                                                       max_record_bytes=args.max_record_bytes,
                                                        table_count=args.table_count)
             print(json.dumps({"format": "gubid-native-nodes-search", "version": 1, "nodes": rows,
                               "next_lower": next_lower}, indent=2, ensure_ascii=False))

@@ -1333,9 +1333,16 @@ intention substring, with a positive result limit and an inclusive continuation
 ID. The caller must keep the recovered file locked. Search validates the graph
 and scans unindexed native node records, including nonmatches; the record-size
 limit applies to each scanned record. Neither result limits nor pagination
-bound total scan work or memory. Separate CLI pages reopen and recover
-independently, so they are not a pinned snapshot. Use the exact pending journal
-name; recovery may change the database. SQLite remains authoritative.
+bound total scan work or memory. The optional `max_scanned_nodes` /
+`--max-scanned-nodes` counts consumed node records in the requested key range,
+including nonmatches, and rejects on the first excess decoded record rather
+than returning a partial page. The search must inspect the first unread match
+to produce a continuation, so a small budget can reject an otherwise full page.
+The limit does not bound initial graph validation, packed-buffer prefetch, the
+extra record needed to detect excess, or total time or memory. Separate CLI
+pages reopen and recover independently, so they are not a pinned snapshot.
+Use the exact pending journal name; recovery may change the database. SQLite
+remains authoritative.
 
 `count_native_catalog_nodes(call, cache, capacity)` counts nodes in a stable
 locked view and validates the graph with a correctly sized workspace. It

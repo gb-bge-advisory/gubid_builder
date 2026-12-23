@@ -146,8 +146,9 @@ rather than scan work or bytes, and never silently truncates. Each page uses
 one SQLite snapshot, but separate pages are not a pinned snapshot and may
 change under concurrent edits. Matching is literal, without normalization.
 `native-nodes-search` provides the same filtering and pagination in a locked
-native view with the recovery and performance limits described in
-`DatabaseArchitecture.md`.
+native view. Its optional `--max-scanned-nodes` limits consumed matches and
+nonmatches, not validation work or total memory; see `DatabaseArchitecture.md`
+for recovery and performance limits.
 
 The experimental `native-graph-apply` command accepts the same graph batch
 format as `graph-apply`, staging it through an in-memory SQLite copy and
