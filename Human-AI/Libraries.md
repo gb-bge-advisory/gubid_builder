@@ -79,8 +79,10 @@ text-file functions support typed arguments and returns; binding them also
 creates their local prototypes. See `FileIO.md`.
 `library-info` shows a database's imports and exports. `graph-apply` supports
 setting `library_id`, creating or updating an `export`, and explicitly
-removing export and import bindings in an atomic graph batch. Removal does not
-cascade to nodes or calls. See `Architecture.md`.
+adding or removing import and export bindings in an atomic graph batch.
+Graph-batch `import` pins standard bundles but does not generate prototypes
+or check user-library manifests. Removal does not cascade to nodes or calls.
+See `Architecture.md`.
 
 ## End-to-end example
 

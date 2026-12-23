@@ -13,6 +13,7 @@ from gubid.example import create_consumer_example, create_example
 from gubid.helper import _recursive_groups, apply_batch, inspect_function
 from gubid.interchange import export_json
 from gubid.spec import BUILTINS, NodeKind as K, RESERVED_NODE_ID_MAX
+from gubid.stdlib import catalog
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -201,6 +202,36 @@ class HelperTests(unittest.TestCase):
                 "SELECT external_id FROM public_functions WHERE node_id = ?", (function,)).fetchone(), (9,))
             self.assertEqual(connection.execute(
                 "SELECT external_id FROM public_functions ORDER BY external_id").fetchall(), [(8,), (9,)])
+
+    def test_graph_batch_imports_are_atomic_and_pin_standard_bundle(self):
+        operations = [
+            {"op": "import", "node": "bundled", "library_id": 6, "external_id": 1, "standard": True},
+            {"op": "import", "node": "external", "library_id": 123, "external_id": 9},
+            {"op": "node", "as": "bundled", "kind": int(K.EXTERNAL_FUNCTION)},
+            {"op": "node", "as": "external", "kind": int(K.EXTERNAL_FUNCTION)},
+        ]
+        before = export_json(self.path)
+        for invalid in (
+            operations + [{"op": "import", "node": "bundled", "library_id": 6, "external_id": 1}],
+            [{**operations[0], "external_id": 2**62}, *operations[1:]],
+            [{**operations[0], "standard": 1}, *operations[1:]],
+            [{**operations[0], "library_id": 0}, *operations[1:]],
+            [{**operations[0], "node": self.base}, *operations[1:]],
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                apply_batch(self.path, self.batch(invalid))
+            self.assertEqual(export_json(self.path), before)
+        aliases = apply_batch(self.path, self.batch(operations))["aliases"]
+        with closing(sqlite3.connect(self.path)) as connection:
+            self.assertEqual(connection.execute(
+                "SELECT library_id, external_id, source, bundle_version FROM library_imports WHERE local_node_id = ?",
+                (aliases["bundled"],)).fetchone(), (6, 1, 1, catalog()["bundle_version"]))
+            self.assertEqual(connection.execute(
+                "SELECT library_id, external_id, source, bundle_version FROM library_imports WHERE local_node_id = ?",
+                (aliases["external"],)).fetchone(), (123, 9, 0, None))
+            self.assertEqual(connection.execute(
+                "SELECT COUNT(*) FROM edges WHERE source_id IN (?, ?)",
+                (aliases["bundled"], aliases["external"])).fetchone(), (0,))
 
     def test_function_inspection_separates_direct_and_transitive_calls(self):
         result = inspect_function(self.path, self.base)

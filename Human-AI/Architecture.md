@@ -188,6 +188,14 @@ for an active function definition. The library ID must already be set earlier
 in the batch or database, and external IDs must be positive and unique.
 Function nodes can use forward aliases. These operations do not establish
 complete function semantics; use the optional compiler-subset check.
+`{"op":"import","node":ID,"library_id":123,"external_id":7}` binds an
+existing non-reserved external-function node, including a forward alias.
+`"standard":true` validates the bundled function and pins the current bundle;
+otherwise this is an unresolved user-library binding. It rejects existing
+bindings, requires a known language version and updates that version to the
+current registry. Unlike `library-bind --standard` or `--manifest`, this
+low-level operation does not generate a prototype or validate a user-library
+manifest. Author the prototype separately and validate/link before use.
 
 `{"op":"activation","node":1000001,"value":0}` deactivates an existing
 node; value 1 reactivates it. The node may also be a batch-local alias,

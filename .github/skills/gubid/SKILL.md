@@ -47,7 +47,9 @@ not approved decisions.
   `remove_export` and `remove_import` explicitly remove bindings without
   deleting nodes or edges and can be batched with node removal.
   `library_id` and `export` can set library identity and declare active
-  function exports in the same graph batch.
+  function exports in the same graph batch. `import` binds an existing
+  external-function node, pins standard bundles and does not create a
+  prototype or validate user-library manifests.
   `update_edge` changes edge fields without replacing its signed ID, checks
   for position collisions and participates in the same atomic validation.
   `graph-apply` builds single-result typed functions with argument definitions,

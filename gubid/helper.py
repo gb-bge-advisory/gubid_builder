@@ -578,6 +578,44 @@ def apply_batch(path, document):
                         "INSERT INTO public_functions (node_id, external_id) VALUES (?, ?) "
                         "ON CONFLICT(node_id) DO UPDATE SET external_id = excluded.external_id",
                         (node, external_id))
+                elif name == "import":
+                    _fields(operation, ("op", "node", "library_id", "external_id"), ("standard",))
+                    node = typed_reference(operation["node"], K.EXTERNAL_FUNCTION, "an external-function node")
+                    if node <= RESERVED_NODE_ID_MAX:
+                        raise ValueError("Local node ID is in the reserved range")
+                    library_id = _integer(operation["library_id"], "Library ID", 1)
+                    external_id = _integer(operation["external_id"], "External function ID", 1)
+                    standard = operation.get("standard", False)
+                    if type(standard) is not bool:
+                        raise ValueError("Standard binding flag must be Boolean")
+                    metadata = connection.execute(
+                        "SELECT language_version FROM metadata WHERE singleton = 1"
+                    ).fetchone()
+                    if metadata is None or metadata[0] not in range(1, REGISTRY["language_version"] + 1):
+                        raise ValueError("Unknown language version; review the database before binding")
+                    bundle_version = None
+                    if standard:
+                        from .stdlib import catalog
+
+                        data = catalog()
+                        if not any(
+                            function["external_id"] == external_id
+                            for item in data["libraries"] if item["library_id"] == library_id
+                            for function in item["functions"]
+                        ):
+                            raise ValueError(f"Unknown standard library function {library_id}:{external_id}")
+                        bundle_version = data["bundle_version"]
+                    if connection.execute(
+                        "SELECT 1 FROM library_imports WHERE local_node_id = ?", (node,)
+                    ).fetchone():
+                        raise ValueError(f"Node {node} already has a library binding")
+                    connection.execute(
+                        "INSERT INTO library_imports "
+                        "(local_node_id, library_id, external_id, source, bundle_version) VALUES (?, ?, ?, ?, ?)",
+                        (node, library_id, external_id, int(standard), bundle_version))
+                    connection.execute(
+                        "UPDATE metadata SET language_version = ? WHERE singleton = 1",
+                        (REGISTRY["language_version"],))
                 elif name == "entry":
                     _fields(operation, ("op", "node"))
                     node = None if operation["node"] is None else reference(operation["node"])
