@@ -354,9 +354,13 @@ and validates exactly nine trees, all base records and references, every
 signed edge and endpoint, export uniqueness, the reserved special-key range
 and containment cycles across all three edge trees. It returns the total
 record count, counting each edge once. Node IDs are listed in sorted order
-and searched by binary search; selection of a removable node stops at the
-first match. The cycle algorithm still rescans edges for each removed node
-and is not scalable or performance-qualified. Operation 2 has library 47 operation
+and searched by binary search. The cycle check makes two logical passes over signed edges,
+then uses an in-memory adjacency index and zero-degree queue. Besides the
+caller's 17-byte-per-node workspace, it allocates a temporary buffer of
+16 bytes per node and per non-root containment edge; allocation and size
+overflow can fail validation. Underlying tree operations still perform
+expensive validation and scans, and the complete path is not yet
+performance-qualified. Operation 2 has library 47 operation
 3's arguments and performs that validation before the fixed-size journal
 commit. Library 47's full validation and commit reject nine-table catalogs;
 its operation 4 is deliberately partial and used only as a base check.

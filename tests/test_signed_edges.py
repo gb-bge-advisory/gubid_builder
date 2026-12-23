@@ -1135,24 +1135,32 @@ class SignedEdgesTests(unittest.TestCase):
 
         def check(valid, expected=None):
             before = self.contents(write_set, self.call(6, 11, write_set)[1])
+            first = self.buffer(0)
             error, count = self.call(49, 1, *common, *work_buffers, workspace)
+            last = self.buffer(0)
+            self.assertGreater(last, first + 1)
+            for handle in range(first + 1, last):
+                self.assertNotEqual(self.call(6, 11, handle)[0], 0)
             self.assertEqual(error == 0, valid)
             if expected is not None:
                 self.assertEqual(count, expected)
             self.assertEqual(self.contents(write_set, len(before)), before)
 
         check(True, 7)
-        for node_id in (10, 2**63 - 1):
+        for node_id in (10, 99, 2**63 - 1):
             self.assertEqual(self.call(46, 1, *common, 2, node_id, node, *work_buffers, scratch)[0], 0)
         put_edge(7, 2, 10)
         put_edge(8, 10, 2**63 - 1)
-        workspace = self.buffer(85)
-        check(True, 11)
+        put_edge(10, 1, 10)
+        put_edge(11, 2, 10)
+        put_edge(12, 2**63 - 1, 2, 2)
+        workspace = self.buffer(102)
+        check(True, 15)
         put_edge(9, 2**63 - 1, 1)
         check(False)
-        for edge_id in (7, 8, 9):
+        for edge_id in (7, 8, 9, 10, 11, 12):
             self.assertNotEqual(self.call(48, 4, *common, edge_id, *work_buffers)[1], 0)
-        for node_id in (10, 2**63 - 1):
+        for node_id in (10, 99, 2**63 - 1):
             self.assertNotEqual(self.call(45, 3, *common, 2, node_id, *work_buffers)[1], 0)
         workspace = self.buffer(51)
         check(True, 7)
@@ -1214,6 +1222,71 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertEqual(self.call(49, 1, write_set, directory, roots, *work_buffers, workspace), (0, 8))
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
             self.close_chain(database, cache)
+
+    def test_signed_graph_cycle_validation_matches_all_three_node_graphs(self):
+        directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
+        self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 19), (0, 0))
+        pages = [None] * 20
+        pages[1] = self.contents(bitmap)
+        for table in range(1, 10):
+            root_id, leaf_id = 2 * table + 1, 2 * table + 2
+            self.assertEqual(self.call(44, 3, directory, table, root_id), (0, 0))
+            self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
+            self.assertEqual(self.call(13, 10, leaf), (0, 0))
+            pages[root_id - 1], pages[leaf_id - 1] = self.contents(root), self.contents(leaf)
+        pages[0] = self.contents(directory)
+        database, cache = self.open_chain("cycle-exhaustive", pages)
+        _, write_set = self.call(18, 1, cache, 9)
+        roots, root, leaf, overflow, ownership, work = (
+            self.buffer(72), self.buffer(), self.buffer(), self.buffer(), self.buffer(21), self.buffer())
+        common, buffers = (write_set, directory, roots), (root, leaf, overflow, ownership, work)
+        metadata, text, node, edge, workspace = (
+            self.buffer(size) for size in (METADATA_SIZE, 1, NODE_HEADER + 1, EDGE_SIZE, 51))
+        self.write(text, b"x")
+        self.assertEqual(self.call(36, 1, 0, 0, 0, 0, 0, 0, metadata), (0, 0))
+        self.assertEqual(self.call(46, 1, *common, 1, 1, metadata, *buffers, scratch)[0], 0)
+        self.assertEqual(self.call(27, 14, 1, 1, text, 0, 1, node), (0, 0))
+        nodes = (1, 10, 2**63 - 1)
+        for node_id in nodes:
+            self.assertEqual(self.call(46, 1, *common, 2, node_id, node, *buffers, scratch)[0], 0)
+        edges = [(source, target) for source in nodes for target in nodes if source != target]
+
+        def acyclic(mask):
+            active, finished = set(), set()
+
+            def visit(source):
+                if source in active:
+                    return False
+                if source in finished:
+                    return True
+                active.add(source)
+                for index, (start, target) in enumerate(edges):
+                    if mask & (1 << index) and start == source and not visit(target):
+                        return False
+                active.remove(source)
+                finished.add(source)
+                return True
+
+            return all(visit(node_id) for node_id in nodes)
+
+        previous = 0
+        for mask in range(1 << len(edges)):
+            for index, (source, target) in enumerate(edges):
+                bit, edge_id = 1 << index, index - 3
+                if mask & bit and not previous & bit:
+                    self.assertEqual(self.call(27, 6, edge_id, source, target, 1, 0, edge), (0, 0))
+                    self.assertEqual(self.call(48, 1, *common, edge_id, edge, *buffers, scratch)[0], 0)
+                elif previous & bit and not mask & bit:
+                    self.assertNotEqual(self.call(48, 4, *common, edge_id, *buffers)[1], 0)
+            error, count = self.call(49, 1, *common, *buffers, workspace)
+            with self.subTest(mask=mask):
+                self.assertEqual(error == 0, acyclic(mask))
+                if not error:
+                    self.assertEqual(count, 4 + bin(mask).count("1"))
+            previous = mask
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
 
     def test_validated_shrink_rejects_invalid_graph_and_reopens(self):
         directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
