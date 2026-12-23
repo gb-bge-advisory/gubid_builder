@@ -127,6 +127,13 @@ class MigrationPreflightTests(unittest.TestCase):
         with self.assertRaises(NativeCatalogError) as error:
             runtime.create_header_file(str(path), 123)
         self.assertEqual((error.exception.library, error.exception.operation), (6, 1))
+        path.unlink()
+        state["calls"] = []
+        self.assertEqual(runtime.create_locked_file(str(path)), 71)
+        self.assertEqual(state["calls"], [(6, 1, 2), (6, 8, 71, 2)])
+        self.assertEqual(path.read_bytes(), b"")
+        with self.assertRaises(NativeCatalogError):
+            runtime.create_locked_file(str(path))
 
     def test_native_workspace_sizes_and_releases_partial_allocations(self):
         allocated, sizes = {}, []

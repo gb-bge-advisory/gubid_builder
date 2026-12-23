@@ -188,7 +188,7 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertEqual(self.call(9, 13, database, scratch), (0, 1))
             error, cache = self.call(11, 1, database, 1, 123, scratch)
             self.assertEqual(error, 0)
-            bootstrap_journal = self.open_journal("snapshot-bootstrap-temp")
+            bootstrap_journal = runtime.create_locked_file(str(self.root / "snapshot-bootstrap-temp"))
             self.assertEqual(bootstrap_native_catalog(
                 runtime, cache, bootstrap_journal, 5303, 3,
                 directory_path=str(self.root), database_name="snapshot-import",
@@ -209,7 +209,8 @@ class SignedEdgesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             runtime(6, 12, buffer, 2**63)
         self.assertEqual(self.call(6, 17, buffer), (0, 0))
-        journal = self.open_journal("snapshot-import-temp")
+        journal = (self.open_journal("snapshot-import-temp") if os.name == "nt" else
+                   runtime.create_locked_file(str(self.root / "snapshot-import-temp")))
         paths = {"directory_path": str(self.root), "database_name": "snapshot-import",
                  "temporary_name": "snapshot-import-temp", "journal_name": "snapshot-import-journal"}
         try:

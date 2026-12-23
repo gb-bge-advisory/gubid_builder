@@ -587,6 +587,10 @@ checks its returned type and length; without it, the scanner retains its
 per-byte fallback. Verification and export use the callback when provided by
 the dispatch object. The C helper takes a raw destination pointer; native
 callers must provide a writable, nonoverlapping region of the requested size.
+`create_locked_file(path)` exclusively creates an empty file and locks it,
+returning a caller-owned handle; it can prepare a private journal. It does
+not sync the file or directory, and a lock failure can leave the file in
+place. Paths must be trusted and names must match the journal protocol.
 `create_header_file(path,
 identity)` exclusively creates a file, locks it, initializes one header page
 and requests file sync, returning the locked handle to the caller. It rejects

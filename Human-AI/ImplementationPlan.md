@@ -226,7 +226,7 @@
   and separately bootstrap and commit. `stage_new_native_catalog` creates and
   releases a private write set on failure. `NativeCatalogRuntime` adapts
   caller-loaded shared libraries and provides checked bulk staging and scan copies,
-  create-only locked header initialization, and restricted bootstrap,
+  create-only locked file and header initialization, and restricted bootstrap,
   recovered open and validated journal commit bindings;
   `NativeCatalogWorkspace` sizes and releases catalog work buffers. Callers
   still own file handles, locking, write sets and recovery.
