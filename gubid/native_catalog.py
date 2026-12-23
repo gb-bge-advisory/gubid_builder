@@ -152,6 +152,28 @@ class NativeCatalogRuntime:
                      cycle_workspace, *, directory_path, database_name, temporary_name,
                      journal_name, table_count=9):
         """Validate and journal growth of a nine- or ten-table catalog."""
+        return self._resize_catalog(
+            1, write_set, journal, transaction, new_pages, scratch, indexes, images, directory, roots,
+            root, leaf, overflow, ownership, bitmap, cycle_workspace, directory_path=directory_path,
+            database_name=database_name, temporary_name=temporary_name, journal_name=journal_name,
+            table_count=table_count,
+        )
+
+    def shrink_catalog(self, write_set, journal, transaction, new_pages, scratch, indexes,
+                       images, directory, roots, root, leaf, overflow, ownership, bitmap,
+                       cycle_workspace, *, directory_path, database_name, temporary_name,
+                       journal_name, table_count=9):
+        """Validate and journal free-tail shrinkage of a nine- or ten-table catalog."""
+        return self._resize_catalog(
+            2, write_set, journal, transaction, new_pages, scratch, indexes, images, directory, roots,
+            root, leaf, overflow, ownership, bitmap, cycle_workspace, directory_path=directory_path,
+            database_name=database_name, temporary_name=temporary_name, journal_name=journal_name,
+            table_count=table_count,
+        )
+
+    def _resize_catalog(self, operation, write_set, journal, transaction, new_pages, scratch, indexes,
+                        images, directory, roots, root, leaf, overflow, ownership, bitmap, cycle_workspace, *,
+                        directory_path, database_name, temporary_name, journal_name, table_count):
         if type(table_count) is not int or table_count not in (9, 10):
             raise ValueError("Native catalog requires nine or ten tables")
         integers = (write_set, journal, transaction, new_pages, scratch, indexes, images,
@@ -160,7 +182,7 @@ class NativeCatalogRuntime:
             raise ValueError("Native catalog arguments must be signed int64 integers")
         storage, views = _texts((directory_path, database_name, temporary_name, journal_name))
         library = 58 if table_count == 10 else 53
-        function = getattr(self.libraries[library], f"gubid_lib_{library}_fn_1")
+        function = getattr(self.libraries[library], f"gubid_lib_{library}_fn_{operation}")
         function.argtypes = [ctypes.c_int64] * len(integers) + [_Bytes] * len(views) + [
             ctypes.POINTER(ctypes.c_int64)
         ]
@@ -168,7 +190,7 @@ class NativeCatalogRuntime:
         result = ctypes.c_int64()
         error = function(*integers, *views, ctypes.byref(result))
         if error:
-            raise NativeCatalogError(library, 1, error)
+            raise NativeCatalogError(library, operation, error)
         return result.value
 
     def grow_empty_catalog(self, write_set, journal, transaction, new_pages, scratch, indexes,
@@ -505,6 +527,44 @@ def grow_native_catalog(runtime, cache, journal, transaction, additional_pages, 
         directory_path=directory_path, database_name=database_name,
         temporary_name=temporary_name, journal_name=journal_name, table_count=table_count,
     )
+
+
+def shrink_native_catalog(runtime, cache, journal, transaction, removed_pages, node_count, *,
+                          directory_path, database_name, temporary_name, journal_name, table_count=9):
+    """Journal removal of a free, contiguous file tail from a locked, stable catalog.
+
+    The caller owns the cache, locked database and private journal. Any
+    failure can leave an uncertain outcome: close, reopen and recover before
+    access. Node count must be exact; allocated tail pages cannot be removed.
+    """
+    from .migration import BITMAP_CAPACITY
+
+    if type(removed_pages) is not int or not 1 <= removed_pages <= BITMAP_CAPACITY:
+        raise ValueError("Invalid native catalog shrink")
+    options = _layout_options(table_count)
+    if type(transaction) is not int or not 1 <= transaction < 2**63:
+        raise ValueError("Transaction must be a positive int64")
+    _texts((directory_path, database_name, temporary_name, journal_name))
+    with NativeCatalogWorkspace(runtime, cache, node_count, **options) as work, ExitStack() as stack:
+        current_pages = _invoke(runtime, 11, 6, cache)
+        new_pages = current_pages - removed_pages
+        if new_pages < 3:
+            raise ValueError("Native catalog shrink removes required pages")
+        write_set = _invoke(runtime, 18, 1, cache, 1)
+        stack.callback(_invoke, runtime, 18, 2, write_set)
+        indexes = _invoke(runtime, 6, 10, (2 + removed_pages) * 8)
+        stack.callback(_invoke, runtime, 6, 17, indexes)
+        images = _invoke(runtime, 6, 10, 2 * 4096)
+        stack.callback(_invoke, runtime, 6, 17, images)
+        result = runtime.shrink_catalog(
+            write_set, journal, transaction, new_pages, work.scratch, indexes, images,
+            work.directory, work.roots, work.root, work.leaf, work.overflow, work.ownership,
+            work.bitmap, work.cycle_workspace, directory_path=directory_path,
+            database_name=database_name, temporary_name=temporary_name, journal_name=journal_name, **options,
+        )
+        if result != removed_pages:
+            raise ValueError("Native catalog shrink count changed")
+        return result
 
 
 def _grow_native_catalog(runtime, cache, journal, transaction, additional_pages, node_count, empty, *,

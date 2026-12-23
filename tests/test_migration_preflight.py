@@ -39,6 +39,7 @@ from gubid.native_catalog import (
     migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
     plan_native_migration, publish_verified_native_catalog, _grow_native_catalog, _native_node_edges, _native_nodes_edges,
     inspect_native_function, inspect_native_intention_graph, inspect_native_nodes, search_native_nodes,
+    shrink_native_catalog,
     _validate_catalog_semantics,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, validate_native_catalog_semantics,
     verify_native_catalog,
@@ -60,6 +61,18 @@ class MigrationPreflightTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "source.sqlite"
         initialize(self.path)
+
+    def test_native_shrink_rejects_invalid_arguments_before_opening_workspace(self):
+        options = dict(directory_path=str(self.path.parent), database_name="db",
+                       temporary_name="temp", journal_name="journal")
+        with patch("gubid.native_catalog.NativeCatalogWorkspace") as workspace:
+            for pages in (0, -1, True, BITMAP_CAPACITY + 1):
+                with self.subTest(pages=pages), self.assertRaises(ValueError):
+                    shrink_native_catalog(None, 1, 2, 1, pages, 0, **options)
+            for transaction in (0, True, 2**63):
+                with self.subTest(transaction=transaction), self.assertRaises(ValueError):
+                    shrink_native_catalog(None, 1, 2, transaction, 1, 0, **options)
+            workspace.assert_not_called()
 
     @unittest.skipIf(os.name == "nt", "POSIX publication only")
     def test_structured_growth_reuses_encoded_edits_and_reports_failure(self):

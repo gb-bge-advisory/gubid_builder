@@ -28,6 +28,36 @@ CC, AR = shutil.which("cc"), shutil.which("ar")
 
 
 class NativeBuildTests(unittest.TestCase):
+    def test_native_resize_cli_forwards_options_and_rejects_invalid_sizes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "catalog")
+            options = ["--identity", "1", "--temporary", "temporary", "--journal", "journal",
+                       "--recovery-journal", "prior", "--transaction", "7", "--capacity", "4",
+                       "--table-count", "10", "--build-root", directory, "--build-name", "native-test"]
+            for flag, operation in (("--add-pages", "grow"), ("--remove-pages", "shrink")):
+                output, errors = io.StringIO(), io.StringIO()
+                with redirect_stdout(output), redirect_stderr(errors), \
+                     patch("gubid.__main__._build_native_runtime", return_value=1), \
+                     patch("gubid.native_catalog._require_posix_publication"), \
+                     patch("gubid.native_catalog.RecoveredNativeCatalog",
+                           return_value=nullcontext(SimpleNamespace(cache=2))) as recovered, \
+                     patch("gubid.native_catalog.NativeCatalogJournal",
+                           return_value=nullcontext(SimpleNamespace(handle=3))), \
+                     patch("gubid.native_catalog.count_native_catalog_nodes", return_value=5), \
+                     patch(f"gubid.native_catalog.{operation}_native_catalog", return_value=2) as resize:
+                    self.assertEqual(main(["native-resize", path, *options, flag, "2"]), 0)
+                self.assertEqual(json.loads(output.getvalue())["operation"], operation)
+                self.assertEqual(recovered.call_args.kwargs["journal_name"], "prior")
+                resize.assert_called_once_with(1, 2, 3, 7, 2, 5, directory_path=directory,
+                                               database_name="catalog", temporary_name="temporary",
+                                               journal_name="journal", table_count=10)
+                self.assertEqual(errors.getvalue(), "")
+                for bad in ("0", "-1", str(2**63)):
+                    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                         patch("gubid.__main__._build_native_runtime") as build:
+                        self.assertEqual(main(["native-resize", path, *options, flag, bad]), 2)
+                    build.assert_not_called()
+
     def test_graph_growth_plan_and_apply_cli(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

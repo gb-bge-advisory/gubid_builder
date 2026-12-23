@@ -1288,6 +1288,21 @@ Cleanup errors can replace the original exception. It does not choose a
 growth size, retry inserts, handle multiple bitmaps, or establish durability.
 Windows journal publication remains unsupported.
 
+`shrink_native_catalog` manages the same locked resources for library 53 or
+58 operation 2, allocating journal index space for every removed-page
+preimage. It removes only a caller-selected contiguous free tail; it does not
+relocate allocated pages or discover a safe size. It returns the number of
+pages removed and has the same exact-node-count, cache, failure and recovery
+requirements. `native-resize` exposes either `--add-pages N` or
+`--remove-pages N` in a fresh POSIX process. It validates the original graph,
+derives its node count, holds the exclusive lock through the resize and
+reports the journal name in JSON. The caller must supply a fresh temporary
+name, the exact prior recovery journal, a published journal name and a
+transaction ID; errors may leave an uncertain transaction requiring recovery
+with that exact published name. Linux tests exercise both layouts, reopen and
+compare their graphs, and reject removal of allocated tail pages. Windows
+publication and durability remain unqualified.
+
 ## Experimental shared-tree overflow values
 
 Source library 54 operation 1 stages a nonempty overflow value across one or

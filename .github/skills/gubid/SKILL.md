@@ -45,6 +45,8 @@ not approved decisions.
   `native-graph-apply --growth-pages` opts into the same retry behavior.
   Structured edits and `native-apply --growth-pages` use the same recovery
   rules; growth can persist before later structural or semantic rejection.
+  `native-resize` explicitly journals free-page growth or free-tail shrinkage;
+  it does not relocate allocated pages or establish durability.
   `native-compile-c` generates executable or library C through the same
   staging approach; it does not resolve or link dependencies.
   `native-validate` checks the executable or library compiler subset and

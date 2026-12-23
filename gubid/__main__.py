@@ -119,13 +119,13 @@ def main(argv=None):
                  "library-intentions", "stdlib-source", "graph-apply", "function-inspect", "node-inspect", "nodes-inspect", "nodes-search",
                  "migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply",
                  "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search",
-                 "native-graph-apply", "native-graph-plan", "native-compile-c", "native-validate", "native-function-inspect",
+                 "native-graph-apply", "native-graph-plan", "native-resize", "native-compile-c", "native-validate", "native-function-inspect",
                  "native-intention-graph"):
         command = commands.add_parser(name)
         command.add_argument("path", help=("Path to the compiled library" if name == "library-intentions"
-                                           else "Path to the native catalog" if name in ("native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-graph-plan", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph")
+                                           else "Path to the native catalog" if name in ("native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-graph-plan", "native-resize", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph")
                                            else "Path to the SQLite code database"))
-        if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph"):
+        if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-resize", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph"):
             command.add_argument("--table-count", type=int, choices=(9, 10), default=9,
                                  help="Native catalog layout (default: 9; use 10 for byte constants)")
         if name in ("nodes-search", "native-nodes-search"):
@@ -236,6 +236,21 @@ def main(argv=None):
             command.add_argument("--build-name", required=True, help="Fresh native library build name")
             command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
                                  help="C compiler executable")
+            command.add_argument("--ar", default="ar", help="Archiver executable")
+        elif name == "native-resize":
+            command.add_argument("--identity", type=int, required=True, help="Native database identity")
+            command.add_argument("--recovery-journal", help="Exact prior journal filename (default: --journal)")
+            command.add_argument("--temporary", required=True, help="New private journal filename")
+            command.add_argument("--journal", required=True, help="New published journal filename")
+            command.add_argument("--transaction", type=int, required=True, help="Positive transaction ID")
+            resize = command.add_mutually_exclusive_group(required=True)
+            resize.add_argument("--add-pages", type=int, help="Number of free pages to append")
+            resize.add_argument("--remove-pages", type=int, help="Number of free tail pages to remove")
+            command.add_argument("--capacity", type=int, default=16, help="Validation write-set page capacity")
+            command.add_argument("--cache-capacity", type=int, default=1, help="Page-cache slots")
+            command.add_argument("--build-root", required=True, help="Trusted build output directory")
+            command.add_argument("--build-name", required=True, help="Fresh native library build name")
+            command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc", help="C compiler executable")
             command.add_argument("--ar", default="ar", help="Archiver executable")
         elif name == "native-graph-plan":
             command.add_argument("--recovery-journal", required=True, help="Exact prior journal filename")
@@ -362,6 +377,38 @@ def main(argv=None):
             print(json.dumps({"format": "gubid-native-graph-growth-plan", "version": 1,
                               "source": path, "recovery_journal": args.recovery_journal,
                               "attempts": attempts}, indent=2, ensure_ascii=False))
+            return 0
+        if args.command == "native-resize":
+            from .migration import BITMAP_CAPACITY
+            from .native_catalog import (NativeCatalogJournal, RecoveredNativeCatalog, _cache_arguments,
+                                         _catalog_names, _require_posix_publication, count_native_catalog_nodes,
+                                         grow_native_catalog, shrink_native_catalog)
+
+            path = os.path.abspath(args.path)
+            directory, name = os.path.split(path)
+            recovery_journal = args.journal if args.recovery_journal is None else args.recovery_journal
+            _catalog_names(directory, (name, recovery_journal, args.temporary))
+            _catalog_names(directory, (name, args.temporary, args.journal))
+            _cache_arguments(1, args.cache_capacity, args.identity)
+            pages = args.add_pages if args.add_pages is not None else args.remove_pages
+            if not 1 <= pages <= BITMAP_CAPACITY:
+                raise ValueError("Resize pages must fit the native bitmap capacity")
+            if not 1 <= args.capacity < 2**63 or not 1 <= args.transaction < 2**63:
+                raise ValueError("Capacity and transaction must be positive int64 values")
+            _require_posix_publication()
+            runtime = _build_native_runtime(args)
+            with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
+                                        directory_path=directory, database_name=name,
+                                        journal_name=recovery_journal) as recovered:
+                nodes = count_native_catalog_nodes(runtime, recovered.cache, args.capacity, table_count=args.table_count)
+                with NativeCatalogJournal(runtime, os.path.join(directory, args.temporary)) as journal:
+                    operation = grow_native_catalog if args.add_pages is not None else shrink_native_catalog
+                    result = operation(runtime, recovered.cache, journal.handle, args.transaction, pages, nodes,
+                                       directory_path=directory, database_name=name, temporary_name=args.temporary,
+                                       journal_name=args.journal, table_count=args.table_count)
+            print(json.dumps({"format": "gubid-native-resize-result", "version": 1, "source": path,
+                              "operation": "grow" if args.add_pages is not None else "shrink",
+                              "pages": result, "journal_name": args.journal}, indent=2, ensure_ascii=False))
             return 0
         if args.command in ("native-apply", "native-graph-apply"):
             from .native_catalog import (NativeCatalogJournal, RecoveredNativeCatalog, _cache_arguments,

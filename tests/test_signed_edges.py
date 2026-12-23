@@ -28,7 +28,7 @@ from gubid.native_catalog import (
     export_native_catalog_sqlite, get_native_catalog_row, get_native_catalog_rows, grow_native_catalog, import_catalog_snapshot,
     import_snapshot_to_new_native, inspect_native_node, inspect_native_nodes, iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
     native_incoming_edges, native_outgoing_edges, plan_native_migration, search_native_nodes, stage_new_native_catalog,
-    publish_verified_native_catalog, validate_native_catalog_semantics, verify_native_catalog,
+    publish_verified_native_catalog, shrink_native_catalog, validate_native_catalog_semantics, verify_native_catalog,
 )
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
@@ -136,6 +136,71 @@ class SignedEdgesTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         base.TwoLevelTests.tearDownClass.__func__(cls)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX journal publication required")
+    def test_managed_shrink_preserves_graph_and_rejects_allocated_tail(self):
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        for table_count in (9, 10):
+            with self.subTest(table_count=table_count):
+                prefix = f"managed-shrink-{table_count}"
+                source = self.root / f"{prefix}.sqlite"
+                initialize(source)
+                with CatalogSnapshot(source, table_count=table_count) as snapshot:
+                    import_snapshot_to_new_native(
+                        runtime, snapshot, directory_path=str(self.root), database_name=prefix,
+                        bootstrap_temporary_name=f"{prefix}-bootstrap-temp",
+                        bootstrap_journal_name=f"{prefix}-bootstrap-journal",
+                        import_temporary_name=f"{prefix}-import-temp", import_journal_name=f"{prefix}-import-journal",
+                        identity=123, bootstrap_transaction=8001, import_transaction=8002, free_pages=3, capacity=16)
+                path = self.root / prefix
+                initial_size = path.stat().st_size
+                if table_count == 10:
+                    output, errors = io.StringIO(), io.StringIO()
+                    with redirect_stdout(output), redirect_stderr(errors), \
+                         patch("gubid.__main__._build_native_runtime", return_value=runtime):
+                        status = main([
+                            "native-resize", str(path), "--identity", "123", "--remove-pages", "2",
+                            "--recovery-journal", f"{prefix}-import-journal", "--temporary", f"{prefix}-shrink-temp",
+                            "--journal", f"{prefix}-shrink-journal", "--transaction", "8003", "--table-count", "10",
+                            "--build-root", str(self.root), "--build-name", "unused",
+                        ])
+                    self.assertEqual(status, 0, errors.getvalue())
+                    self.assertEqual((json.loads(output.getvalue())["operation"], json.loads(output.getvalue())["pages"]),
+                                     ("shrink", 2))
+                else:
+                    with RecoveredNativeCatalog(
+                        runtime, str(path), 1, 123, directory_path=str(self.root),
+                        database_name=prefix, journal_name=f"{prefix}-import-journal",
+                    ) as view, NativeCatalogJournal(runtime, str(self.root / f"{prefix}-shrink-temp")) as journal:
+                        self.assertEqual(shrink_native_catalog(
+                            runtime, view.cache, journal.handle, 8003, 2, 0,
+                            directory_path=str(self.root), database_name=prefix,
+                            temporary_name=f"{prefix}-shrink-temp", journal_name=f"{prefix}-shrink-journal",
+                            table_count=table_count), 2)
+                        self.assertEqual(self.call(11, 6, view.cache)[1], initial_size // PAGE_SIZE - 2)
+                self.assertEqual(path.stat().st_size, initial_size - 2 * PAGE_SIZE)
+                with RecoveredNativeCatalog(
+                    runtime, str(path), 1, 123, directory_path=str(self.root),
+                    database_name=prefix, journal_name=f"{prefix}-shrink-journal",
+                ) as view:
+                    restored = self.root / f"{prefix}-restored.sqlite"
+                    export_native_catalog_sqlite(runtime, view.cache, 16, restored, table_count=table_count)
+                    self.assertEqual(export_json(restored), export_json(source))
+                    with NativeCatalogJournal(runtime, str(self.root / f"{prefix}-invalid-temp")) as journal:
+                        with self.assertRaises((NativeCatalogError, ValueError)):
+                            shrink_native_catalog(
+                                runtime, view.cache, journal.handle, 8004, path.stat().st_size // PAGE_SIZE - 3, 0,
+                                directory_path=str(self.root), database_name=prefix,
+                                temporary_name=f"{prefix}-invalid-temp", journal_name=f"{prefix}-invalid-journal",
+                                table_count=table_count)
+                self.assertEqual(path.stat().st_size, initial_size - 2 * PAGE_SIZE)
+                with RecoveredNativeCatalog(
+                    runtime, str(path), 1, 123, directory_path=str(self.root),
+                    database_name=prefix, journal_name=f"{prefix}-invalid-journal",
+                ) as view:
+                    restored = self.root / f"{prefix}-unchanged.sqlite"
+                    export_native_catalog_sqlite(runtime, view.cache, 16, restored, table_count=table_count)
+                    self.assertEqual(export_json(restored), export_json(source))
 
     @unittest.skipUnless(os.name == "posix", "POSIX journal publication required")
     def test_graph_batch_growth_keeps_failed_edits_atomic(self):
