@@ -42,7 +42,8 @@ not approved decisions.
   `native-graph-apply` accepts graph-helper batches through an in-memory
   SQLite staging copy and one bounded native commit. Private temporary triggers
   track touched original rows for the diff, but it still materializes the
-  complete catalog and is not a native compiler backend.
+  complete catalog and is not a native compiler backend. An optional limit
+  counts distinct touched logical rows, not their bytes or staging memory.
   `native-graph-preview` reports that staged result; `--stage-native` also
   validates a private native write set. Recovery can still write the catalog,
   and IDs and commit feasibility are not guaranteed.

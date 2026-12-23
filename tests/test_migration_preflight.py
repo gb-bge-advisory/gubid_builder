@@ -95,6 +95,77 @@ class MigrationPreflightTests(unittest.TestCase):
             prepare.assert_not_called()
             recover.assert_not_called()
 
+    def test_native_graph_touch_limit_rejects_before_staging_or_recovery(self):
+        document = {"format": "gubid-graph-batch", "version": 1, "operations": []}
+        options = dict(directory_path=str(self.path.parent), database_name="db",
+                       temporary_name="temp", journal_name="journal")
+        growth_options = dict(directory_path=str(self.path.parent), database_name="db",
+                              recovery_journal_name="prior", identity=1, attempts=[], capacity=4)
+        with patch("gubid.native_catalog._prepare_native_graph_batch") as prepare, \
+             patch("gubid.native_catalog.RecoveredNativeCatalog") as recover:
+            for limit in (-1, True, 2**63):
+                with self.subTest(limit=limit):
+                    with self.assertRaises(ValueError):
+                        preview_native_graph_batch(None, document, None, 4, max_touched_rows=limit)
+                    with self.assertRaises(ValueError):
+                        apply_native_graph_batch(None, document, None, None, 1, 4,
+                                                 max_touched_rows=limit, **options)
+                    with self.assertRaises(ValueError):
+                        apply_native_graph_batch_with_growth(None, document, max_touched_rows=limit, **growth_options)
+            prepare.assert_not_called()
+            recover.assert_not_called()
+
+    def test_graph_touch_budget_counts_distinct_rows_and_rolls_back(self):
+        with closing(sqlite3.connect(self.path)) as connection:
+            _track_native_graph_changes(connection, max_touched_rows=2)
+            connection.execute("BEGIN")
+            connection.execute("UPDATE metadata SET library_id = 11")
+            connection.execute("UPDATE metadata SET library_id = 12")
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                               (1000001, int(NodeKind.INTEGER_CONSTANT)))
+            self.assertEqual(connection.execute("SELECT count FROM _gubid_touch_budget").fetchone()[0], 2)
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "touched-row count"):
+                connection.execute("INSERT INTO integer_constants VALUES (?, ?)", (1000001, 7))
+            connection.rollback()
+            self.assertEqual(connection.execute("SELECT count FROM _gubid_touch_budget").fetchone()[0], 0)
+            self.assertEqual(_tracked_native_graph_edits(connection, None), [])
+            self.assertIsNone(connection.execute("SELECT id FROM raw_nodes WHERE id = 1000001").fetchone())
+
+    def test_graph_preview_touch_budget_aborts_staging_without_native_changes(self):
+        path = Path(self.temp.name) / "touch-budget.sqlite"
+        create_example(path, user_function=True)
+        document = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "node", "as": "value", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 7},
+        ]}
+        for limit in (0, 1, 2):
+            with self.subTest(limit=limit), closing(sqlite3.connect(path)) as connection:
+                before = list(connection.iterdump())
+                with patch("gubid.native_catalog._native_staging_connection", return_value=nullcontext(connection)):
+                    if limit < 2:
+                        with self.assertRaisesRegex(ValueError, "touched-row count"):
+                            preview_native_graph_batch(None, document, None, 4, max_touched_rows=limit)
+                    else:
+                        result = preview_native_graph_batch(None, document, None, 4, max_touched_rows=limit)
+                        self.assertEqual(result["changes"], 2)
+                if limit < 2:
+                    self.assertEqual(list(connection.iterdump()), before)
+                self.assertFalse(connection.in_transaction)
+
+    def test_graph_touch_budget_counts_old_and_new_keys(self):
+        with closing(sqlite3.connect(self.path)) as connection:
+            with connection:
+                connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                                   (1000001, int(NodeKind.INTEGER_CONSTANT)))
+            _track_native_graph_changes(connection, max_touched_rows=2)
+            connection.execute("BEGIN")
+            connection.execute("UPDATE raw_nodes SET id = 1000002 WHERE id = 1000001")
+            connection.execute("UPDATE raw_nodes SET intention = 'again' WHERE id = 1000002")
+            self.assertEqual(connection.execute("SELECT count FROM _gubid_touch_budget").fetchone()[0], 2)
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "touched-row count"):
+                connection.execute("UPDATE raw_nodes SET id = 1000003 WHERE id = 1000002")
+            connection.rollback()
+            self.assertEqual(_tracked_native_graph_edits(connection, None), [])
+
     def test_tracked_native_graph_edits_match_full_record_diff(self):
         from gubid.migration import _encode_catalog_records
 

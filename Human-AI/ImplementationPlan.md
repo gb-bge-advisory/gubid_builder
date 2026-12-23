@@ -299,8 +299,9 @@
   `apply_native_graph_batch` and `native-graph-apply` reuse graph-helper
   builders through an in-memory SQLite staging copy and one bounded native
   commit. Private SQLite triggers capture original touched rows so the diff
-  encodes only those rows; the complete staging copy and touched-row log still
-  consume unbounded memory. This is an expensive compatibility bridge, not a native compiler
+  encodes only those rows; an optional distinct touched-row limit stops excess
+  batch work but does not bound row sizes or the complete staging copy.
+  This is an expensive compatibility bridge, not a native compiler
   backend or a replacement for SQLite.
   `native-graph-preview` reports the staged graph result and physical change
   counts; `--stage-native` also validates a private native write set. Recovery

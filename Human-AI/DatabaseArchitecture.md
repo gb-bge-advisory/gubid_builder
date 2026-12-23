@@ -1071,8 +1071,13 @@ bound input bytes, nested arguments, generated records, scanned records or
 staging memory, and JSON parsing precedes the CLI check. The native graph is
 materialized in SQLite; private temporary triggers capture the original value
 of each touched row, and only touched rows are encoded and compared afterward.
-The change limit bounds net physical edits, not touched rows, input, the SQLite
-copy or total memory. This is a compatibility bridge, not a
+`--max-touched-rows` optionally bounds distinct logical table/key pairs touched
+by the batch, including rows later reverted or deleted; a key change counts
+both keys. The batch rolls back in SQLite if the limit is exceeded. The
+corresponding Python graph APIs accept `max_touched_rows`. The limit does not
+bound row size, parsed input, the SQLite copy or total memory; journal recovery
+can still modify the catalog before the batch runs. `--max-changes` separately
+bounds net physical edits, not touched rows. This is a compatibility bridge, not a
 native graph editor or a performance-qualified compiler backend. Large edits
 may exceed the bounded write set or available free pages. `--table-count 10`
 is required for byte literals.

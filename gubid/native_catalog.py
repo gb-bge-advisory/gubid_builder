@@ -1424,10 +1424,20 @@ def preview_structured_native_catalog_edits(runtime, edits, cache, capacity, *, 
     return {"original_nodes": original, "final_nodes": final, **summary}
 
 
-def _track_native_graph_changes(connection):
+def _graph_touch_limit(max_touched_rows):
+    if max_touched_rows is not None and (
+        type(max_touched_rows) is not int or not 0 <= max_touched_rows < 2**63
+    ):
+        raise ValueError("Maximum touched rows must be a nonnegative signed 64-bit integer")
+
+
+def _track_native_graph_changes(connection, max_touched_rows=None):
     """Capture each touched row's original value in the private SQLite staging view."""
     from .interchange import TABLES
 
+    _graph_touch_limit(max_touched_rows)
+    if max_touched_rows is not None:
+        connection.execute("CREATE TEMP TABLE _gubid_touch_budget AS SELECT 0 AS count")
     for table, columns in TABLES.items():
         key = columns[0]
         touched = f"_gubid_touched_{table}"
@@ -1437,13 +1447,26 @@ def _track_native_graph_changes(connection):
         connection.execute(f"CREATE TEMP TABLE {touched} (key INTEGER PRIMARY KEY, existed INTEGER NOT NULL)")
         connection.execute(f"CREATE TEMP TABLE {original} AS SELECT {fields} FROM main.{table} WHERE 0")
         connection.execute(f"CREATE UNIQUE INDEX temp.{original}_key ON {original} ({key})")
+
+        def reserve(row):
+            if max_touched_rows is None:
+                return ""
+            absent = f"NOT EXISTS (SELECT 1 FROM {touched} WHERE key = {row}.{key})"
+            return (
+                f"SELECT CASE WHEN {absent} AND (SELECT count FROM _gubid_touch_budget) >= {max_touched_rows} "
+                "THEN RAISE(ABORT, 'Native graph touched-row count exceeds limit') END; "
+                f"UPDATE _gubid_touch_budget SET count = count + 1 WHERE {absent}; "
+            )
+
         capture = (
+            reserve("OLD") +
             f"INSERT INTO {original} ({fields}) SELECT {old_fields} "
             f"WHERE NOT EXISTS (SELECT 1 FROM {touched} WHERE key = OLD.{key}); "
             f"INSERT INTO {touched} SELECT OLD.{key}, 1 "
             f"WHERE NOT EXISTS (SELECT 1 FROM {touched} WHERE key = OLD.{key}); "
         )
         inserted = (
+            reserve("NEW") +
             f"INSERT INTO {touched} SELECT NEW.{key}, 0 "
             f"WHERE NOT EXISTS (SELECT 1 FROM {touched} WHERE key = NEW.{key}); "
         )
@@ -1493,7 +1516,8 @@ def _tracked_native_graph_edits(connection, max_changes, *, table_count=9):
 
 
 def _prepare_native_graph_batch(runtime, document, cache, capacity, *, max_record_bytes=None,
-                                max_changes=None, table_count=9):
+                                max_changes=None, max_touched_rows=None, table_count=9):
+    import sqlite3
     from .helper import _apply_batch_connection
     from .migration import _preflight
 
@@ -1501,8 +1525,13 @@ def _prepare_native_graph_batch(runtime, document, cache, capacity, *, max_recor
     with _native_staging_connection(runtime, cache, capacity, max_record_bytes=max_record_bytes,
                                     **options) as connection:
         original_nodes = connection.execute("SELECT COUNT(*) FROM raw_nodes").fetchone()[0]
-        _track_native_graph_changes(connection)
-        graph_result = _apply_batch_connection(connection, document)
+        _track_native_graph_changes(connection, max_touched_rows=max_touched_rows)
+        try:
+            graph_result = _apply_batch_connection(connection, document)
+        except sqlite3.IntegrityError as error:
+            if str(error) == "Native graph touched-row count exceeds limit":
+                raise ValueError(str(error)) from error
+            raise
         report = _preflight(connection, **options)
         if report["issues"]:
             raise ValueError("; ".join(report["issues"]))
@@ -1514,7 +1543,8 @@ def _prepare_native_graph_batch(runtime, document, cache, capacity, *, max_recor
 
 
 def preview_native_graph_batch(runtime, document, cache, capacity, *, max_record_bytes=None,
-                               max_changes=None, max_operations=None, stage_native=False, table_count=9):
+                               max_changes=None, max_operations=None, max_touched_rows=None,
+                               stage_native=False, table_count=9):
     """Preview graph edits in SQLite; the caller must keep the recovered view exclusively locked.
 
     Optional native staging validates the resulting private write set but does
@@ -1523,6 +1553,7 @@ def preview_native_graph_batch(runtime, document, cache, capacity, *, max_record
     from .helper import _validate_batch_document
 
     _validate_batch_document(document, max_operations=max_operations)
+    _graph_touch_limit(max_touched_rows)
     options = _layout_options(table_count)
     _limit(max_record_bytes)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
@@ -1533,7 +1564,7 @@ def preview_native_graph_batch(runtime, document, cache, capacity, *, max_record
         raise ValueError("Native staging option must be a boolean")
     graph, edits, node_count, original_nodes, profile = _prepare_native_graph_batch(
         runtime, document, cache, capacity, max_record_bytes=max_record_bytes,
-        max_changes=max_changes, **options)
+        max_changes=max_changes, max_touched_rows=max_touched_rows, **options)
     if max_record_bytes is not None and any(
         edit["op"] == "put" and len(edit["data"]) > max_record_bytes for edit in edits
     ):
@@ -1551,7 +1582,8 @@ def preview_native_graph_batch(runtime, document, cache, capacity, *, max_record
 
 def apply_native_graph_batch(runtime, document, cache, journal, transaction, capacity, *,
                              directory_path, database_name, temporary_name, journal_name,
-                             max_record_bytes=None, max_changes=None, max_operations=None, table_count=9):
+                             max_record_bytes=None, max_changes=None, max_operations=None,
+                             max_touched_rows=None, table_count=9):
     """Apply a graph-helper batch through an in-memory staging copy and one native commit.
 
     The caller must continuously hold the recovered native catalog's exclusive
@@ -1561,6 +1593,7 @@ def apply_native_graph_batch(runtime, document, cache, journal, transaction, cap
     from .helper import _validate_batch_document
 
     _validate_batch_document(document, max_operations=max_operations)
+    _graph_touch_limit(max_touched_rows)
     options = _layout_options(table_count)
     _limit(max_record_bytes)
     if max_changes is not None and (type(max_changes) is not int or not 0 <= max_changes < 2**63):
@@ -1573,7 +1606,7 @@ def apply_native_graph_batch(runtime, document, cache, journal, transaction, cap
 
     graph_result, edits, node_count, _, profile = _prepare_native_graph_batch(
         runtime, document, cache, capacity, max_record_bytes=max_record_bytes,
-        max_changes=max_changes, **options,
+        max_changes=max_changes, max_touched_rows=max_touched_rows, **options,
     )
     summary = apply_native_catalog_edits(
         runtime, edits, cache, journal, transaction, capacity, node_count,
@@ -1672,7 +1705,7 @@ def _apply_native_edits_with_growth(runtime, prepare, error_type, *, directory_p
 def apply_native_graph_batch_with_growth(runtime, document, *, directory_path, database_name,
                                          recovery_journal_name, identity, attempts, capacity,
                                          cache_capacity=1, max_record_bytes=None, max_changes=None,
-                                         max_operations=None, table_count=9):
+                                         max_operations=None, max_touched_rows=None, table_count=9):
     """Retry a graph batch after free-page exhaustion while retaining the exclusive lock.
 
     Growth is a separate committed transaction, not part of the graph edit.
@@ -1687,12 +1720,14 @@ def apply_native_graph_batch_with_growth(runtime, document, *, directory_path, d
 
     options = _layout_options(table_count)
     _validate_batch_document(document, max_operations=max_operations)
+    _graph_touch_limit(max_touched_rows)
     if max_changes is not None and (type(max_changes) is not int or not 0 <= max_changes < 2**63):
         raise ValueError("Maximum changes must be a nonnegative signed 64-bit integer")
 
     def prepare(cache):
         graph_result, edits, final_nodes, original_nodes, profile = _prepare_native_graph_batch(
-            runtime, document, cache, capacity, max_record_bytes=max_record_bytes, max_changes=max_changes, **options,
+            runtime, document, cache, capacity, max_record_bytes=max_record_bytes, max_changes=max_changes,
+            max_touched_rows=max_touched_rows, **options,
         )
         return {"graph": graph_result, "changes": len(edits)}, edits, final_nodes, original_nodes, profile
 

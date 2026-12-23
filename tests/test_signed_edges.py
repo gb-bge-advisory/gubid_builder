@@ -328,7 +328,8 @@ class SignedEdgesTests(unittest.TestCase):
                     unchanged = self.root / f"{prefix}-unchanged.sqlite"
                     export_native_catalog_sqlite(runtime, view.cache, 32, unchanged, table_count=table_count)
                     before_preview = (self.root / prefix).read_bytes()
-                    preview = preview_native_graph_batch(runtime, graph, view.cache, 32, table_count=table_count)
+                    preview = preview_native_graph_batch(runtime, graph, view.cache, 32,
+                                                         max_touched_rows=2, table_count=table_count)
                     self.assertEqual((preview["original_nodes"], preview["final_nodes"]), (0, 1))
                     self.assertEqual((preview["changes"], preview["puts"], preview["deletes"]), (2, 2, 0))
                     self.assertEqual((self.root / prefix).read_bytes(), before_preview)
@@ -340,6 +341,9 @@ class SignedEdgesTests(unittest.TestCase):
                                                    table_count=table_count)
                     with self.assertRaisesRegex(ValueError, "change count"):
                         preview_native_graph_batch(runtime, graph, view.cache, 32, max_changes=1,
+                                                   table_count=table_count)
+                    with self.assertRaisesRegex(ValueError, "touched-row count"):
+                        preview_native_graph_batch(runtime, graph, view.cache, 32, max_touched_rows=1,
                                                    table_count=table_count)
                     with self.assertRaisesRegex(ValueError, "size limit"):
                         preview_native_graph_batch(runtime, graph, view.cache, 32, max_record_bytes=100,
