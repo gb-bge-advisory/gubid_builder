@@ -385,26 +385,30 @@ Windows cross-compilation is not native runtime validation. Splitting full
 routing pages, overflow mutation, growth, merge and general transactional
 allocation remain open.
 
-## Experimental growing inline code-table puts
+## Experimental growing code-table puts
 
 Source library 51 operation 1 validates a record for tables 1–7 using the
 same checks as library 46, then stages an inline put using library 50
-operation 2. Its arguments are `(write set, directory, roots, table ID, key,
+operation 2 or a larger record using library 54 operation 1. Its arguments
+are `(write set, directory, roots, table ID, key,
 record, root, leaf, overflow, ownership, left, right, scratch, envelope,
 bitmap work, page work, indexes, images)`. The envelope size must be
-exactly 32 bytes plus the record size. Operation 2 omits the table ID,
+exactly 32 bytes plus the record size for records at most 4008 bytes, or
+exactly 32 bytes for larger records. Operation 2 omits the table ID,
 accepts any signed edge ID, checks that the edge record matches, and routes
 it to the appropriate physical tree in the nine-table layout.
 
 Both operations return 0 for an in-place put, the new leaf page ID for a
-split, or -1 without changing the write set when a split needs a free page
-and none exists. The same lock, buffer isolation, inline-size and
-overflow-replacement restrictions as library 50 apply. Individual puts do
-not check graph-wide references or cycles; validate and commit a nine-table
-graph with library 49. Linux tests exercise typed node splitting, free-page
-exhaustion, signed edge placement and subsequent graph validation. Windows
-has cross-compilation only. This is not file growth, overflow support or
-SQLite migration.
+split, the first overflow page ID for a larger record, or -1 without changing
+the write set when free pages run out. Larger records need enough space for
+an overflow reference in the existing leaf; overflow insertion does not
+split it. Both paths reject replacing existing overflow values. Locking
+and buffer isolation follow libraries 50 and 54. Individual puts do not
+check graph-wide references or cycles; validate and commit a nine-table graph
+with library 49. Linux tests exercise typed node splitting, multi-page node
+records, exhaustion, signed edge placement, validation and reopen. Windows
+has cross-compilation only. File growth requires library 52 or 53; SQLite
+migration remains unfinished.
 
 ## Experimental shared-tree file growth
 
@@ -475,7 +479,7 @@ Linux tests cover multi-page values, failed allocation, cross-tree ownership,
 delete and reuse, and journaled reopen. Windows has only cross-compilation.
 These operations do not split a full leaf, replace an existing overflow
 value, grow the file, validate typed records or enforce graph semantics.
-Typed catalog puts do not yet use them; higher-level integration, transactional
+Library 51 uses operation 1 for large checked records. Transactional
 replacement and migration remain open.
 
 ## Experimental binding record codecs

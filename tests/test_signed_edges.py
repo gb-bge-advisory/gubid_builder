@@ -36,7 +36,7 @@ class SignedEdgesTests(unittest.TestCase):
         import_source(48, cls.root / "signed-edges.sqlite")
         import_source(49, cls.root / "signed-graph-validation.sqlite")
         for library, name in ((26, "bitmap-staging"), (50, "shared-splits"), (51, "growing-catalog"),
-                              (52, "shared-growth"), (53, "validated-growth")):
+                              (52, "shared-growth"), (53, "validated-growth"), (54, "shared-overflow")):
             import_source(library, cls.root / f"{name}.sqlite")
         for linkage in ("static", "shared"):
             manifests = cls.all_manifests[linkage]
@@ -64,10 +64,18 @@ class SignedEdgesTests(unittest.TestCase):
                            cls.write_manifests[linkage], cls.envelope_manifests[linkage], staging,
                            cls.multi_tree_manifests[linkage], cls.root_directory_manifests[linkage],
                            cls.directory_tree_manifests[linkage]])
+            _, _, _, overflow_manifest = build_library(
+                cls.root / "shared-overflow.sqlite", f"signed-shared-overflow-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[manifests["map"], manifests["routing"], cls.write_manifests[linkage],
+                           cls.overflow_manifests[linkage], cls.envelope_manifests[linkage], staging,
+                           cls.multi_tree_manifests[linkage], cls.root_directory_manifests[linkage],
+                           cls.directory_tree_manifests[linkage]])
             _, _, growing_artifact, _ = build_library(
                 cls.root / "growing-catalog.sqlite", f"growing-catalog-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
-                libraries=[*cls.graph_manifests[linkage].values(), splits])
+                libraries=[cls.write_manifests[linkage], *cls.graph_manifests[linkage].values(), splits,
+                           overflow_manifest])
             _, _, _, growth = build_library(
                 cls.root / "shared-growth.sqlite", f"signed-shared-growth-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
@@ -356,8 +364,56 @@ class SignedEdgesTests(unittest.TestCase):
             error, cache = self.call(11, 1, database, 1, 123, scratch)
             self.assertEqual(error, 0)
             _, write_set = self.call(18, 1, cache, 9)
+            ownership = self.buffer(24)
             self.assertEqual(self.call(49, 1, write_set, directory, roots, root, leaf, overflow,
-                                       self.buffer(24), work, workspace), (0, 11))
+                                       ownership, work, workspace), (0, 11))
             self.assertEqual(self.call(25, 2, work), (0, 2))
+            large_text, large_node, overflow_envelope = (
+                self.buffer(5000), self.buffer(NODE_HEADER + 5000), self.buffer(VALUE_HEADER))
+            self.write(large_text, b"z" * 5000)
+            self.assertEqual(self.call(27, 14, 1, 1, large_text, 0, 5000, large_node), (0, 0))
+            before = self.contents(write_set, self.call(6, 11, write_set)[1])
+            self.assertNotEqual(self.call(51, 1, write_set, directory, roots, 2, 6, large_node,
+                                          root, leaf, overflow, ownership, root, right, scratch,
+                                          overflow_envelope, work, page, indexes, images)[0], 0)
+            self.assertEqual(self.contents(write_set, len(before)), before)
+            self.assertEqual(self.call(51, 1, write_set, directory, roots, 2, 6, large_node,
+                                       root, leaf, overflow, ownership, left, right, scratch,
+                                       overflow_envelope, work, page, indexes, images), (0, 23))
+            before = self.contents(write_set, self.call(6, 11, write_set)[1])
+            self.assertEqual(self.call(51, 1, write_set, directory, roots, 2, 7, large_node,
+                                       root, leaf, overflow, ownership, left, right, scratch,
+                                       overflow_envelope, work, page, indexes, images), (0, -1))
+            self.assertEqual(self.contents(write_set, len(before)), before)
+            graph_workspace = self.buffer(6 * 17)
+            self.assertEqual(self.call(49, 1, write_set, directory, roots, root, leaf, overflow,
+                                       ownership, work, graph_workspace), (0, 12))
+            journal = self.open_journal("growing-overflow-temp")
+            commit = self.loaded[49].gubid_lib_49_fn_2
+            commit.argtypes = [ctypes.c_int64] * 14 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+            commit.restype = ctypes.c_int64
+            self.assertEqual(commit(write_set, journal, 5302, scratch, self.buffer(32),
+                                    self.buffer(4 * PAGE_SIZE), directory, roots, root, leaf, overflow,
+                                    ownership, work, graph_workspace, value(str(self.root).encode()),
+                                    value(b"growing-catalog"), value(b"growing-overflow-temp"),
+                                    value(b"growing-overflow-journal"), ctypes.byref(result)), 0)
+            self.assertEqual(result.value, 4)
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+            self.assertEqual(self.call(6, 2, journal)[0], 0)
+            self.close_chain(database, cache)
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(self.root / "growing-catalog").encode()), 1, ctypes.byref(handle)), 0)
+            database = handle.value
+            self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+            error, cache = self.call(11, 1, database, 1, 123, scratch)
+            self.assertEqual(error, 0)
+            _, write_set = self.call(18, 1, cache, 9)
+            output = self.buffer(NODE_HEADER + 5000)
+            self.assertEqual(self.call(46, 2, write_set, directory, roots, 2, 6, output, root, leaf,
+                                       overflow, ownership, work), (0, NODE_HEADER + 5000))
+            self.assertEqual(self.contents(output, NODE_HEADER + 5000),
+                             self.contents(large_node, NODE_HEADER + 5000))
+            self.assertEqual(self.call(49, 1, write_set, directory, roots, root, leaf, overflow,
+                                       ownership, work, graph_workspace), (0, 12))
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
             self.close_chain(database, cache)

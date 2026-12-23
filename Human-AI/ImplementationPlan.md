@@ -177,9 +177,10 @@
   size-aware leaf splits using free bitmap pages, with atomic write-set
   updates and ownership checks. Higher-level catalog integration, larger
   trees, overflow mutations and growth remain unfinished.
-- Experimental source library 51 applies those puts to checked code-table
-  records and full signed-ID edges. It does not enforce graph-wide integrity
-  per edit; library 49 validates before its restricted commit.
+- Experimental source library 51 applies shared inline puts and overflow
+  insertion to checked code-table records and full signed-ID edges. It does
+  not enforce graph-wide integrity per edit; library 49 validates before its
+  restricted commit.
 - Experimental source library 52 journals bounded shared-tree file growth
   with zero-filled free pages, preserving staged edits. It does not enforce
   graph semantics, retry insertion automatically or support multiple bitmaps.
@@ -187,8 +188,8 @@
   before that restricted growth commit; automatic growth and full language
   semantic checks remain open.
 - Experimental source library 54 stages shared multi-page overflow values
-  and reclaims them on deletion. Typed integration, replacement and leaf
-  splitting for overflow remain open.
+  and reclaims them on deletion. Overflow replacement and leaf splitting for
+  overflow remain open.
 - Experimental source library 31 validates node and edge records and their
   staged endpoint references and containment cycles across two caller-locked
   stores; it does not provide a shared graph transaction.

@@ -1,6 +1,7 @@
 """Generate checked catalog puts with shared inline leaf splitting."""
 
 from gubid.spec import NodeKind as K
+from scripts.generate_node_store import MAX_INLINE
 from scripts.generate_page_io import Graph, print_document
 from scripts.generate_signed_edges import MIN_ID
 
@@ -9,8 +10,8 @@ def build():
     g = Graph()
     imports = {}
     for library, operations in (
-        (27, ((7, 1), (8, 1), (13, 1))), (32, ((2, 1), (4, 1))),
-        (36, ((2, 1),)), (39, ((2, 1), (6, 1))), (50, ((2, 20),)),
+        (18, ((9, 1),)), (27, ((7, 1), (8, 1), (13, 1))), (32, ((2, 1), (4, 1))),
+        (36, ((2, 1),)), (39, ((2, 1), (6, 1))), (50, ((2, 20),)), (54, ((1, 18),)),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -77,8 +78,20 @@ def build():
             if table == 3:
                 matched.require(eq(call(27, 8, a(args, 5)), a(args, 4)), state, "binary_format_exception")
         length = s.declare(g.native_call(6, 11, a(args, 5)), "Measure the checked record.")
-        return call(50, 2, *(a(args, i) for i in range(6)), c(0), v(length),
-                    *(a(args, i) for i in range(6, 18))), s.position
+        result = s.declare(c(0), "Return the inline or overflow allocation result.")
+        large, inline = s.branch(op("less", c(MAX_INLINE), v(length)))
+        cache = large.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        for index in (10, 11):
+            for other in (a(args, 0), v(cache), *(a(args, i) for i in (1, 2, 5, 6, 7, 8, 9, *range(12, 18)))):
+                large.require(eq(eq(a(args, index), other), c(0)), state, "bounds_exception")
+        large.require(eq(eq(a(args, 10), a(args, 11)), c(0)), state, "bounds_exception")
+        large.edge(g.assign(result, call(54, 1, *(a(args, i) for i in range(6)), c(0), v(length),
+                                         *(a(args, i) for i in (6, 7, 8, 9, 12, 13, 14, 15, 16, 17)))))
+        full, _ = large.branch(eq(v(result), c(0)))
+        full.edge(g.assign(result, c(-1)))
+        inline.edge(g.assign(result, call(50, 2, *(a(args, i) for i in range(6)), c(0), v(length),
+                                          *(a(args, i) for i in range(6, 18)))))
+        return v(result), s.position
 
     g.function(1, ("int64",) * 18, "int64", "Stage a checked code-table put with automatic splitting.", put)
 
