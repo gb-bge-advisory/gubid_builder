@@ -14,7 +14,7 @@ from gubid.__main__ import main
 from gubid.build import build_library
 from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
 from gubid.compiler import compile_executable, compile_library
-from gubid.database import DEFAULT_LANGUAGE_VERSION, initialize
+from gubid.database import DEFAULT_LANGUAGE_VERSION, incoming_edges, initialize, outgoing_edges
 from gubid.example import create_example, create_library_example
 from gubid.helper import apply_batch, inspect_node, search_nodes
 from gubid.interchange import export_json
@@ -722,6 +722,10 @@ class SignedEdgesTests(unittest.TestCase):
                                        max_record_bytes=0)
             restored = self.root / "edited-restored.sqlite"
             export_native_catalog_sqlite(runtime, edited.cache, 16, restored)
+            self.assertEqual(native_outgoing_edges(runtime, edited.cache, 16, 4, 0),
+                             outgoing_edges(restored, 0))
+            self.assertEqual(native_incoming_edges(runtime, edited.cache, 16, 4, 3, kind=1),
+                             incoming_edges(restored, 3, kind=1))
             expected_inspection = inspect_node(restored, 3)
             self.assertEqual(inspect_native_node(runtime, edited.cache, 16, 3), expected_inspection)
             batch = inspect_native_nodes(runtime, edited.cache, 16, [3, 4, 3], max_nodes=3)

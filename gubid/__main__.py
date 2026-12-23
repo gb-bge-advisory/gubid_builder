@@ -7,7 +7,7 @@ import os
 import sqlite3
 import sys
 
-from .database import PROFILES, SCHEMA_VERSION, initialize, migrate, outgoing_edges, validate
+from .database import PROFILES, SCHEMA_VERSION, incoming_edges, initialize, migrate, outgoing_edges, validate
 from .build import build, build_library
 from .compiler import compile_c
 from .example import (create_binary_example, create_consumer_example, create_control_example,
@@ -138,7 +138,10 @@ def main(argv=None):
         if name == "validate":
             command.add_argument("--profile", choices=PROFILES, default="draft")
         elif name == "edges":
-            command.add_argument("source_id", type=int, help="Node ID (0 for roots)")
+            command.add_argument("source_id", type=int, help="Node ID (0 for outgoing roots)")
+            command.add_argument("--direction", choices=("outgoing", "incoming"), default="outgoing")
+            command.add_argument("--kind", type=int, choices=(1, 2), help="Filter by containment (1) or reference (2)")
+            command.add_argument("--max-edges", type=int, help="Maximum matching edges; reject excess")
         elif name == "import":
             command.add_argument("json_path", help="Path to interchange JSON")
         elif name == "build":
@@ -866,7 +869,8 @@ def main(argv=None):
             print(f"Database {'migrated to' if changed else 'already at'} version {SCHEMA_VERSION}.")
             return 0
         if args.command == "edges":
-            print(json.dumps(outgoing_edges(args.path, args.source_id), indent=2))
+            query = incoming_edges if args.direction == "incoming" else outgoing_edges
+            print(json.dumps(query(args.path, args.source_id, kind=args.kind, max_edges=args.max_edges), indent=2))
             return 0
         if args.command == "export":
             print(export_json(args.path), end="")

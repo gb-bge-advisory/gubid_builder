@@ -199,23 +199,44 @@ def _check_version(connection):
         raise ValueError(f"Unsupported database schema version: {version}")
 
 
-def outgoing_edges(path, source_id):
-    """Return one node's ordered outgoing edges from a read-only snapshot."""
+def _graph_edges(path, node_id, incoming, kind, max_edges):
+    if (type(node_id) is not int or not (1 if incoming else 0) <= node_id < 2**63 or
+            (kind is not None and (type(kind) is not int or kind not in (1, 2))) or
+            (max_edges is not None and (type(max_edges) is not int or not 0 <= max_edges < 2**63))):
+        raise ValueError("Invalid graph edge query")
     with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
         connection.execute("BEGIN")
         _check_version(connection)
-        if source_id != 0 and not connection.execute(
-            "SELECT 1 FROM raw_nodes WHERE id = ?", (source_id,)
+        if node_id != 0 and not connection.execute(
+            "SELECT 1 FROM raw_nodes WHERE id = ?", (node_id,)
         ).fetchone():
-            raise ValueError(f"Node {source_id} does not exist")
-        return [
-            {"id": edge_id, "target_id": target, "kind": kind, "position": position}
-            for edge_id, target, kind, position in connection.execute(
-                "SELECT id, target_id, kind, position FROM edges "
-                "WHERE source_id = ? ORDER BY position, id",
-                (source_id,),
-            )
-        ]
+            raise ValueError(f"Node {node_id} does not exist")
+        endpoint = "source_id" if incoming else "target_id"
+        column = "target_id" if incoming else "source_id"
+        ordering = "source_id, position, id" if incoming else "position, id"
+        query = f"SELECT id, {endpoint}, kind, position FROM edges WHERE {column} = ?"
+        parameters = [node_id]
+        if kind is not None:
+            query += " AND kind = ?"
+            parameters.append(kind)
+        query += f" ORDER BY {ordering}"
+        if max_edges is not None:
+            query += " LIMIT ?"
+            parameters.append(min(max_edges + 1, 2**63 - 1))
+        rows = connection.execute(query, parameters).fetchall()
+        if max_edges is not None and len(rows) > max_edges:
+            raise ValueError("Graph edge result exceeds limit")
+        return [dict(zip(("id", endpoint, "kind", "position"), row)) for row in rows]
+
+
+def outgoing_edges(path, source_id, *, kind=None, max_edges=None):
+    """Return ordered outgoing edges from one read-only SQLite snapshot."""
+    return _graph_edges(path, source_id, False, kind, max_edges)
+
+
+def incoming_edges(path, target_id, *, kind=None, max_edges=None):
+    """Return ordered incoming edges from one read-only SQLite snapshot."""
+    return _graph_edges(path, target_id, True, kind, max_edges)
 
 
 def _validate_connection(connection, profile):

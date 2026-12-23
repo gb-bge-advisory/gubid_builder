@@ -190,6 +190,14 @@ unreachable-at-runtime calls; it does not follow external implementations,
 prove a cycle can execute, or validate the program. Function groups and IDs
 are deterministically ordered, and large call graphs are traversed iteratively.
 
+`python -m gubid edges DB NODE` returns outgoing edges in position and signed-ID
+order; `--direction incoming` returns incoming edges in source, position and
+signed-ID order. Node 0 is valid only for outgoing virtual-root edges. Optional
+`--kind 1|2` filters edge kind and `--max-edges N` rejects excess matches instead
+of truncating them. Queries use one SQLite read snapshot but do not validate the
+entire graph. The Python `outgoing_edges` and `incoming_edges` APIs offer the
+same filters and ordering.
+
 `python -m gubid graph-apply DB BATCH.json` applies a JSON batch atomically;
 use `-` instead of the filename to read standard input. Add `--preview` to
 execute the same structural and optional semantic checks, then roll back and

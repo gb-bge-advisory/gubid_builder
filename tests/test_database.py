@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gubid.database import SCHEMA_VERSION, initialize, migrate, outgoing_edges, validate
+from gubid.database import SCHEMA_VERSION, incoming_edges, initialize, migrate, outgoing_edges, validate
 from gubid.interchange import export_json, import_json
 from gubid.spec import NodeKind
 
@@ -74,6 +74,36 @@ class DatabaseTests(unittest.TestCase):
              "Containment cycle involving nodes: 1, 2",
              "Containment cycle involving nodes: 3"],
         )
+
+    def test_ordered_filtered_and_bounded_edge_queries(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, 1)", [(1,), (2,), (3,)])
+            connection.executemany(
+                "INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (?, ?, ?, ?, ?)",
+                [(-(2**63), 0, 3, 1, 2), (-1, 1, 3, 1, 1), (0, 1, 2, 2, 0),
+                 (2, 1, 3, 2, 1), (2**63 - 1, 2, 3, 1, -3)])
+        self.assertEqual([edge["id"] for edge in outgoing_edges(self.path, 1)], [0, -1, 2])
+        self.assertEqual([edge["id"] for edge in outgoing_edges(self.path, 1, kind=2)], [0, 2])
+        self.assertEqual([edge["id"] for edge in incoming_edges(self.path, 3)],
+                         [-(2**63), -1, 2, 2**63 - 1])
+        self.assertEqual([edge["id"] for edge in incoming_edges(self.path, 3, kind=1, max_edges=3)],
+                         [-(2**63), -1, 2**63 - 1])
+        self.assertEqual(outgoing_edges(self.path, 0, kind=2, max_edges=0), [])
+        for query, node, options in (
+            (incoming_edges, 3, {"max_edges": 3}), (outgoing_edges, 1, {"max_edges": 0}),
+            (incoming_edges, 0, {}), (incoming_edges, 99, {}), (outgoing_edges, True, {}),
+            (outgoing_edges, 1, {"kind": True}), (outgoing_edges, 1, {"max_edges": -1}),
+            (outgoing_edges, 1, {"max_edges": 2**63}),
+        ):
+            with self.subTest(query=query.__name__, node=node, options=options), self.assertRaises(ValueError):
+                query(self.path, node, **options)
+        command = [sys.executable, "-m", "gubid", "edges", str(self.path), "3",
+                   "--direction", "incoming", "--kind", "1", "--max-edges", "3"]
+        result = subprocess.run(command, capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(result.stdout), incoming_edges(self.path, 3, kind=1, max_edges=3))
+        result = subprocess.run(command[:-1] + ["2"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, "")
 
     def test_profiles_only_require_entry_for_executables(self):
         self.assertEqual(validate(self.path, "draft"), [])
