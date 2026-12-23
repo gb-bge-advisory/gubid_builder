@@ -15,7 +15,7 @@ from gubid.native_catalog import (
     NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
     create_native_catalog, export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot,
     import_snapshot_to_new_native, iter_native_catalog, migrate_snapshot_to_native,
-    publish_verified_native_catalog, verify_native_catalog,
+    plan_native_migration, publish_verified_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
@@ -310,6 +310,18 @@ class SignedEdgesTests(unittest.TestCase):
         ) as retried:
             restored = self.root / "retry-restored.sqlite"
             export_native_catalog_sqlite(runtime, retried.cache, 16, restored)
+            self.assertEqual(export_json(restored), original_json)
+        planned = plan_native_migration(
+            pinned, directory_path=str(self.root), destination_name="planned-published",
+            identity=126, first_transaction=5600, growth_steps=2,
+        )
+        self.assertEqual(migrate_snapshot_to_native(runtime, pinned, **planned["options"]), len(snapshot))
+        with RecoveredNativeCatalog(
+            runtime, str(self.root / "planned-published"), 1, 126, directory_path=str(self.root),
+            database_name="planned-published", journal_name="planned-published-journal",
+        ) as planned_view:
+            restored = self.root / "planned-restored.sqlite"
+            export_native_catalog_sqlite(runtime, planned_view.cache, 16, restored)
             self.assertEqual(export_json(restored), original_json)
 
     def test_signed_edges_and_ordered_scans(self):

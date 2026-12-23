@@ -132,6 +132,9 @@ not approved decisions.
   `migrate_snapshot_to_native` composes these steps with caller-supplied names
   and growth plan. It remains experimental and does not authorize switching
   the compiler backend.
+  `migration-plan` proposes deterministic names and a bounded growth budget;
+  its lower bound is not guaranteed sufficient and it reserves nothing.
+  The CLI closes its snapshot, so repin and replan as needed before execution.
   `verify_native_catalog` checks a recovered locked view against the pinned
   snapshot without asserting durability or complete language semantics.
   `export_native_catalog_sqlite` scans a stable recovered locked view to a

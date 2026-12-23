@@ -23,7 +23,7 @@ from gubid.native_catalog import (
     NativeCatalogWorkspace, RecoveredNativeCatalog,
     bootstrap_native_catalog, create_native_catalog, export_native_catalog_sqlite, grow_native_catalog,
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth,
-    migrate_snapshot_to_native, publish_verified_native_catalog, _grow_native_catalog,
+    migrate_snapshot_to_native, plan_native_migration, publish_verified_native_catalog, _grow_native_catalog,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
@@ -710,6 +710,39 @@ class MigrationPreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "closed"):
             migrate_snapshot_to_native(None, snapshot, **options)
         self.assertFalse(events)
+
+    def test_native_migration_plan_is_bounded_read_only_and_cli_matches(self):
+        options = {"directory_path": str(self.path.parent), "destination_name": "catalog",
+                   "identity": 123, "first_transaction": 20, "growth_steps": 3}
+        before = {item.name for item in self.path.parent.iterdir()}
+        with CatalogSnapshot(self.path) as snapshot:
+            plan = plan_native_migration(snapshot, **options)
+            self.assertEqual(plan["format"], "gubid-native-migration-plan")
+            self.assertFalse(plan["minimum_is_guaranteed_sufficient"])
+            self.assertEqual(plan["options"]["free_pages"], snapshot.report["minimum_pages"] - 21)
+            steps = plan["options"]["attempts"]
+            self.assertEqual(len(steps), 4)
+            self.assertTrue(all(step["growth"]["pages"] > 0 for step in steps[:-1]))
+            self.assertIsNone(steps[-1]["growth"])
+            self.assertEqual(plan, plan_native_migration(snapshot, **options))
+            for field, value in (("destination_name", "../escape"), ("identity", True),
+                                 ("first_transaction", 2**63 - 1), ("growth_steps", -1),
+                                 ("capacity", 0), ("growth_steps", True)):
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    plan_native_migration(snapshot, **{**options, field: value})
+            saved = snapshot.report["minimum_pages"]
+            snapshot.report["minimum_pages"] = BITMAP_CAPACITY + 2
+            bounded = plan_native_migration(snapshot, **options)
+            self.assertEqual(len(bounded["options"]["attempts"]), 1)
+            snapshot.report["minimum_pages"] = saved
+        command = [sys.executable, "-m", "gubid", "migration-plan", str(self.path),
+                   "--directory", str(self.path.parent), "--name", "catalog", "--identity", "123",
+                   "--first-transaction", "20", "--growth-steps", "3"]
+        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(result.stdout), plan)
+        self.assertEqual({item.name for item in self.path.parent.iterdir()}, before)
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            plan_native_migration(snapshot, **options)
 
     def test_native_bootstrap_owns_temporary_resources(self):
         state = {"buffers": {}, "sets": set(), "failure": None, "writes": []}

@@ -248,8 +248,9 @@
   `import_snapshot_with_growth` retries staged capacity failures using a
   bounded caller-supplied growth plan and returns the successful journal name.
   `migrate_snapshot_to_native` composes those operations through POSIX
-  publication. Crash durability, Windows support and automatic growth sizing
-  remain open.
+  publication. `migration-plan` proposes a bounded budget and deterministic
+  names from a preflight lower bound without reserving them. Crash durability,
+  Windows support and guaranteed sufficient automatic sizing remain open.
   `export_native_catalog_sqlite` scans a stable native view into a new SQLite
   file without requiring the original snapshot or replacing an existing path.
   Production-ready creation, publication, transactional import and recovery

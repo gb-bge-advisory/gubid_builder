@@ -723,6 +723,75 @@ def _require_posix_publication():
         raise NotImplementedError("Native catalog publication requires POSIX directory operations")
 
 
+def plan_native_migration(snapshot, *, directory_path, destination_name, identity,
+                          first_transaction, capacity=16, growth_steps=4,
+                          cache_capacity=1, max_record_bytes=None):
+    """Propose bounded migration names and page budgets without touching files."""
+    from .migration import BITMAP_CAPACITY
+
+    _catalog_names(directory_path, (destination_name,))
+    if len(destination_name.encode("utf-8")) > 160:
+        raise ValueError("Native catalog destination name is too long for generated names")
+    _cache_arguments(1, cache_capacity, identity)
+    if type(first_transaction) is not int or not 1 <= first_transaction < 2**63:
+        raise ValueError("Transaction must be a positive int64")
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    if type(growth_steps) is not int or not 0 <= growth_steps <= 32:
+        raise ValueError("Growth steps must be an integer between 0 and 32")
+    _limit(max_record_bytes)
+    with closing(snapshot.records()):
+        pass
+    minimum_pages = snapshot.report["minimum_pages"]
+    if type(minimum_pages) is not int or not 21 <= minimum_pages <= BITMAP_CAPACITY + 2:
+        raise ValueError("Invalid native catalog minimum page count")
+    node_count = snapshot.report["tables"][2]["records"]
+    if type(node_count) is not int or not 0 <= node_count <= (2**63 - 1) // 17:
+        raise ValueError("Node count must fit the native cycle workspace")
+    initial_free = minimum_pages - 21
+    remaining = BITMAP_CAPACITY - 19 - initial_free
+    increments = []
+    increment = max(1, initial_free)
+    for _ in range(growth_steps):
+        if not remaining:
+            break
+        pages = min(increment, remaining)
+        increments.append(pages)
+        remaining -= pages
+        increment *= 2
+    private = f".{destination_name}.private"
+    bootstrap_temp = f".{destination_name}.bootstrap.tmp"
+    bootstrap_journal = f".{destination_name}.bootstrap.journal"
+    transaction = first_transaction + 1
+    attempts = []
+    for index in range(len(increments) + 1):
+        name = f".{destination_name}.import-{index + 1}"
+        attempt = {"temporary_name": f"{name}.tmp", "journal_name": f"{name}.journal",
+                   "transaction": transaction, "growth": None}
+        transaction += 1
+        if index < len(increments):
+            name = f".{destination_name}.growth-{index + 1}"
+            attempt["growth"] = {"temporary_name": f"{name}.tmp", "journal_name": f"{name}.journal",
+                                 "transaction": transaction, "pages": increments[index]}
+            transaction += 1
+        attempts.append(attempt)
+    _validate_import_attempts(
+        directory_path, private, bootstrap_journal, attempts,
+        extra_names=(destination_name, bootstrap_temp), extra_transactions=(first_transaction,),
+    )
+    return {
+        "format": "gubid-native-migration-plan", "version": 1,
+        "minimum_pages": minimum_pages, "minimum_is_guaranteed_sufficient": False,
+        "options": {
+            "directory_path": directory_path, "private_name": private,
+            "destination_name": destination_name, "bootstrap_temporary_name": bootstrap_temp,
+            "bootstrap_journal_name": bootstrap_journal, "bootstrap_transaction": first_transaction,
+            "identity": identity, "free_pages": initial_free, "attempts": attempts,
+            "capacity": capacity, "cache_capacity": cache_capacity, "max_record_bytes": max_record_bytes,
+        },
+    }
+
+
 def publish_verified_native_catalog(runtime, snapshot, *, directory_path, private_name,
                                     destination_name, journal_name, identity, capacity,
                                     cache_capacity=1, max_record_bytes=None):

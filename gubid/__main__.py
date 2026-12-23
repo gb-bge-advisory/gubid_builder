@@ -15,7 +15,8 @@ from .interchange import export_json, import_json
 from .intention import describe_node, read_library, set_intention
 from .helper import apply_batch, inspect_function
 from .library import bind_function, export_function, library_info, set_library_id
-from .migration import migration_preflight
+from .migration import CatalogSnapshot, migration_preflight
+from .native_catalog import plan_native_migration
 from .stdlib import catalog, import_source
 
 
@@ -28,7 +29,7 @@ def main(argv=None):
                  "library-info", "library-build", "example-library", "example-consumer",
                  "example-io", "example-binary", "example-control", "intention-set", "intention-graph",
                  "library-intentions", "stdlib-source", "graph-apply", "function-inspect",
-                 "migration-preflight"):
+                 "migration-preflight", "migration-plan"):
         command = commands.add_parser(name)
         command.add_argument("path", help=("Path to the compiled library" if name == "library-intentions"
                                            else "Path to the SQLite code database"))
@@ -68,6 +69,16 @@ def main(argv=None):
                               "preserve missing or multiple bindings in draft graphs. "
                               "recursive_groups reports potential local call cycles, including "
                               "inactive calls; external implementations are not inspected.")
+        elif name == "migration-plan":
+            command.add_argument("--directory", required=True, help="Trusted destination directory")
+            command.add_argument("--name", required=True, help="New native database filename")
+            command.add_argument("--identity", type=int, required=True, help="Positive native database identity")
+            command.add_argument("--first-transaction", type=int, required=True,
+                                 help="First reserved positive transaction ID")
+            command.add_argument("--capacity", type=int, default=16, help="Write-set page capacity")
+            command.add_argument("--growth-steps", type=int, default=4, help="Maximum growth retries")
+            command.add_argument("--cache-capacity", type=int, default=1, help="Page-cache slots")
+            command.add_argument("--max-record-bytes", type=int, help="Maximum record allocation")
         elif name == "library-export":
             command.add_argument("node_id", type=int, help="Local function node ID")
             command.add_argument("external_id", type=int, help="Public function ID")
@@ -128,6 +139,16 @@ def main(argv=None):
             report = migration_preflight(args.path)
             print(json.dumps(report, indent=2, ensure_ascii=False))
             return 1 if report["issues"] else 0
+        if args.command == "migration-plan":
+            with CatalogSnapshot(args.path) as snapshot:
+                report = plan_native_migration(
+                    snapshot, directory_path=args.directory, destination_name=args.name,
+                    identity=args.identity, first_transaction=args.first_transaction,
+                    capacity=args.capacity, growth_steps=args.growth_steps,
+                    cache_capacity=args.cache_capacity, max_record_bytes=args.max_record_bytes,
+                )
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+            return 0
         if args.command == "init":
             initialize(args.path)
             print(f"Created experimental database: {args.path}")

@@ -760,6 +760,20 @@ and recover before retrying or cleanup. It is an experimental Python API,
 not a backend switch, complete semantic check or crash-durability guarantee;
 Windows publication remains unsupported.
 
+`plan_native_migration(snapshot, ...)` uses preflight's page lower bound to
+produce JSON-serializable options for `migrate_snapshot_to_native`: a private
+filename, distinct deterministic journal names and transaction IDs, an initial
+free-page budget, and a bounded geometric growth plan. It does not create,
+reserve or check any paths. The lower bound is not guaranteed sufficient,
+and explicit write-set capacity and the single-bitmap limit can still prevent
+migration. It does not reserve a database identity or transaction IDs; the
+caller must do so and choose a trusted directory and unused names.
+`python -m gubid migration-plan DB --directory DIR --name NAME --identity ID
+--first-transaction ID` prints the plan without writing a native file.
+The CLI closes its snapshot after planning; execution must open and keep a
+fresh pinned snapshot, and may need a new plan if the source changed. Planning
+does not check platform support, establish readiness or authorize a switch.
+
 `verify_native_catalog(call, snapshot, cache, capacity)` allocates its own
 workspace and read-only write-set view, validates and scans a caller-locked,
 recovered native catalog, and compares it with the supplied pinned snapshot.
