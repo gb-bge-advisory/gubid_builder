@@ -178,9 +178,11 @@ argument nodes, in the supplied order. For example:
 ```
 
 Function, definition and value references must already exist or be created
-in the batch. The operation does not infer a signature, create built-ins or
-attach the call to a parent. It supports aliases and semantic checking like
-other batch operations; all generated node and edge IDs appear in the result.
+in the batch. Optional `block` and `position` fields, supplied together,
+attach the call to a block at a free signed-int64 position. They accept a
+forward alias for the block. The operation does not infer a signature or
+create built-ins. It supports aliases and semantic checking like other batch
+operations; all generated node and edge IDs appear in the result.
 
 The `local` operation constructs a typed initialized variable, its declaration
 and a variable-value reference, and attaches the declaration to a block:

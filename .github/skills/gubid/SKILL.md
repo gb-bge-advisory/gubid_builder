@@ -287,6 +287,7 @@ pointer execution and a full editing helper
 are not implemented. The initial `graph-apply` command supports atomic
 ID-based graph batches with optional compiler-subset validation and builds
 initialized locals, additional variable and argument references, and assignments.
+The `call` builder can attach a call to a block using `block` and `position`.
 Its `activation` operation updates a node's stored 0/1 flag; inactive-node
 execution semantics remain unsupported.
 `function-inspect` summarizes local call graphs, argument bindings and

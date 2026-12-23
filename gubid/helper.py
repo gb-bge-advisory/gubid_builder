@@ -112,7 +112,10 @@ def apply_batch(path, document):
                     locals_[variable] = (declaration, value_node)
                     continue
                 if operation["op"] == "call":
-                    _fields(operation, ("op", "as", "function", "arguments"), ("intention",))
+                    _fields(operation, ("op", "as", "function", "arguments"),
+                            ("intention", "block", "position"))
+                    if ("block" in operation) != ("position" in operation):
+                        raise ValueError("Call attachment requires both block and position")
                     alias, arguments = operation["as"], operation["arguments"]
                     if not isinstance(alias, str) or not alias or alias in aliases:
                         raise ValueError("Node aliases must be unique nonempty strings")
@@ -230,6 +233,11 @@ def apply_batch(path, document):
                         add_edge(argument_list, node, CONTAINMENT, index)
                         add_edge(node, reference(argument["definition"]), REFERENCE, 0)
                         add_edge(node, reference(argument["value"]), CONTAINMENT, 1)
+                    if "block" in operation:
+                        position = operation["position"]
+                        if type(position) is not int or not -(2**63) <= position < 2**63:
+                            raise ValueError("Edge position must be a signed 64-bit integer")
+                        add_edge(reference(operation["block"]), call, CONTAINMENT, position)
                 elif name == "edge":
                     _fields(operation, ("op", "source", "target", "kind", "position"))
                     source = reference(operation["source"], allow_root=True)

@@ -200,6 +200,44 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(export_json(self.path), before)
 
     @unittest.skipUnless(CC, "C compiler required")
+    def test_call_builder_attaches_statements_and_rolls_back_invalid_batches(self):
+        call = {"op": "call", "as": "statement", "function": BUILTINS["add_int64"],
+                "arguments": [
+                    {"definition": BUILTINS["add_left_argument"], "value": self.base + 18},
+                    {"definition": BUILTINS["add_right_argument"], "value": self.base + 19}],
+                "block": self.base + 25, "position": 0}
+        before = export_json(self.path)
+        invalid_operations = [
+            {key: value for key, value in call.items() if key != "position"},
+            {**call, "position": True},
+            {**call, "position": 2**63},
+            call,
+        ]
+        for operation in invalid_operations:
+            with self.subTest(operation=operation):
+                with self.assertRaises(ValueError):
+                    apply_batch(self.path, self.batch([operation]))
+                self.assertEqual(export_json(self.path), before)
+        result = apply_batch(self.path, self.batch([
+            {"op": "shift_edges", "source": self.base + 25, "start": 0, "delta": 1}, call,
+        ], profile="executable", semantic=True))
+        with closing(sqlite3.connect(self.path)) as connection:
+            self.assertEqual(connection.execute(
+                "SELECT target_id FROM edges WHERE source_id = ? AND position = 0",
+                (self.base + 25,)).fetchone()[0], result["aliases"]["statement"])
+        _, executable = build(self.path, "attached-call", cc=CC, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "42\n")
+        result = apply_batch(self.path, self.batch([
+            {**call, "as": "draft_call", "block": "draft_block", "position": 0},
+            {"op": "node", "as": "draft_block", "kind": int(K.BLOCK)},
+        ]))
+        with closing(sqlite3.connect(self.path)) as connection:
+            self.assertEqual(connection.execute(
+                "SELECT target_id FROM edges WHERE source_id = ? AND position = 0",
+                (result["aliases"]["draft_block"],)).fetchone()[0], result["aliases"]["draft_call"])
+
+    @unittest.skipUnless(CC, "C compiler required")
     def test_argument_reference_builder_and_scope_validation(self):
         operations = [
             {"op": "remove_edge", "id": self.right_edge()},
