@@ -57,7 +57,28 @@ def _validate_batch_document(document):
         raise ValueError("Invalid graph batch options")
     if semantic and profile not in ("executable", "library"):
         raise ValueError("Semantic validation requires an executable or library profile")
-    return operations, profile, semantic
+    expanded = []
+    for operation in operations:
+        if not isinstance(operation, dict) or operation.get("op") != "binary":
+            expanded.append(operation)
+            continue
+        _fields(operation, ("op", "as", "operator", "left", "right"), ("intention",))
+        operator = operation["operator"]
+        if not isinstance(operator, str) or operator not in (
+            "add", "subtract", "multiply", "divide", "remainder", "less", "equal"
+        ):
+            raise ValueError("Unsupported binary operator")
+        call = {
+            "op": "call", "as": operation["as"], "function": BUILTINS[f"{operator}_int64"],
+            "arguments": [
+                {"definition": BUILTINS[f"{operator}_left_argument"], "value": operation["left"]},
+                {"definition": BUILTINS[f"{operator}_right_argument"], "value": operation["right"]},
+            ],
+        }
+        if "intention" in operation:
+            call["intention"] = operation["intention"]
+        expanded.append(call)
+    return expanded, profile, semantic
 
 
 def _apply_batch(document, connect, owned, *, preview=False):

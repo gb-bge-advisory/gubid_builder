@@ -724,6 +724,84 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True).stdout, "62\n")
 
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_binary_builder_uses_builtin_call_and_preserves_forward_aliases(self):
+        operations = [
+            {"op": "remove_edge", "id": self.right_edge()},
+            {"op": "edge", "source": self.base + 17, "target": "sum", "kind": 1, "position": 1},
+            {"op": "binary", "as": "sum", "operator": "add",
+             "left": self.base + 18, "right": "operand", "intention": "Compute the new second operand."},
+            {"op": "node", "as": "operand", "kind": int(K.INTEGER_CONSTANT), "value": 22},
+        ]
+        before = export_json(self.path)
+        for invalid in ("unknown", 1, []):
+            batch = [dict(item) for item in operations]
+            batch[2]["operator"] = invalid
+            with self.subTest(operator=invalid), self.assertRaisesRegex(ValueError, "binary operator"):
+                apply_batch(self.path, self.batch(batch))
+            self.assertEqual(export_json(self.path), before)
+        invalid = [dict(item) for item in operations]
+        invalid[2]["right"] = "missing"
+        with self.assertRaisesRegex(ValueError, "Unknown node alias"):
+            apply_batch(self.path, self.batch(invalid))
+        self.assertEqual(export_json(self.path), before)
+        result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        self.assertIn(result["aliases"]["sum"], result["nodes"])
+        self.assertEqual(len(result["edges"]), 9)
+        _, executable = build(self.path, "binary-builder", cc=CC, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "62\n")
+
+    def test_binary_builder_matches_each_explicit_builtin_call(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            for operator in ("add", "subtract", "multiply", "divide", "remainder", "less", "equal"):
+                for name, kind in ((f"{operator}_int64", K.BUILTIN_FUNCTION),
+                                   (f"{operator}_left_argument", K.ARGUMENT_DEFINITION),
+                                   (f"{operator}_right_argument", K.ARGUMENT_DEFINITION)):
+                    connection.execute("INSERT OR IGNORE INTO raw_nodes (id, kind) VALUES (?, ?)",
+                                       (BUILTINS[name], int(kind)))
+        before = export_json(self.path)
+        for operator in ("add", "subtract", "multiply", "divide", "remainder", "less", "equal"):
+            binary = {"op": "binary", "as": "result", "operator": operator,
+                      "left": "a", "right": "b"}
+            call = {"op": "call", "as": "result", "function": BUILTINS[f"{operator}_int64"],
+                    "arguments": [{"definition": BUILTINS[f"{operator}_left_argument"], "value": "a"},
+                                  {"definition": BUILTINS[f"{operator}_right_argument"], "value": "b"}]}
+            tail = [{"op": "node", "as": "a", "kind": int(K.INTEGER_CONSTANT), "value": 8},
+                    {"op": "node", "as": "b", "kind": int(K.INTEGER_CONSTANT), "value": 3}]
+            with self.subTest(operator=operator):
+                binary_path, call_path = (self.root / f"{operator}-{suffix}.sqlite"
+                                          for suffix in ("binary", "call"))
+                shutil.copyfile(self.path, binary_path)
+                shutil.copyfile(self.path, call_path)
+                self.assertEqual(apply_batch(binary_path, self.batch([binary, *tail])),
+                                 apply_batch(call_path, self.batch([call, *tail])))
+                self.assertEqual(export_json(binary_path), export_json(call_path))
+        self.assertEqual(export_json(self.path), before)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_binary_builder_preserves_noncommutative_operand_order(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                               (BUILTINS["subtract_int64"], int(K.BUILTIN_FUNCTION)))
+            for side in ("left", "right"):
+                node = BUILTINS[f"subtract_{side}_argument"]
+                connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                                   (node, int(K.ARGUMENT_DEFINITION)))
+                connection.execute("INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, 2, 0)",
+                                   (node, BUILTINS["int64_type"]))
+        operations = [
+            {"op": "remove_edge", "id": self.right_edge()},
+            {"op": "edge", "source": self.base + 17, "target": "difference", "kind": 1, "position": 1},
+            {"op": "binary", "as": "difference", "operator": "subtract",
+             "left": self.base + 18, "right": "operand"},
+            {"op": "node", "as": "operand", "kind": int(K.INTEGER_CONSTANT), "value": 22},
+        ]
+        apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        _, executable = build(self.path, "subtract-builder", cc=CC, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "18\n")
+
     def test_empty_call_reserves_explicit_ids_and_rolls_back_unknown_aliases(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:
             explicit = connection.execute("SELECT MAX(id) FROM raw_nodes").fetchone()[0] + 1

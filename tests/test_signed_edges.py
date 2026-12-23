@@ -445,6 +445,15 @@ class SignedEdgesTests(unittest.TestCase):
                 if profile == "executable":
                     result = compile_native_executable(runtime, view.cache, 32, include_signatures=True)
                     self.assertEqual(result, compile_executable(source, include_signatures=True))
+                    graph = {"format": "gubid-graph-batch", "version": 1, "operations": [
+                        {"op": "binary", "as": "sum", "operator": "add", "left": "a", "right": "b"},
+                        {"op": "node", "as": "a", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 2},
+                        {"op": "node", "as": "b", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 3}]}
+                    expected = apply_batch(source, graph, preview=True)
+                    expected.pop("preview")
+                    preview = preview_native_graph_batch(runtime, graph, view.cache, 32)
+                    self.assertEqual(preview["graph"], expected)
+                    self.assertGreater(preview["changes"], 0)
                 else:
                     result = compile_native_library(runtime, view.cache, 32, include_signatures=True,
                                                     include_dependencies=True, bundle_version=7)

@@ -111,6 +111,8 @@ not approved decisions.
   for position collisions and participates in the same atomic validation.
   `graph-apply --preview` validates a SQLite batch then rolls it back; returned
   IDs are provisional, and the preview does not reserve a later edit.
+  The `binary` graph operation constructs supported arithmetic/comparison
+  calls with forward operand aliases; built-in nodes must already exist.
   `graph-apply` builds single-result typed functions with argument definitions,
   body and return ghost, statement-form `if`, `while` and `cleanup` calls,
   and typed exception hierarchies, `throw` and ordered `try`/catch/finally expressions;
