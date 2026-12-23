@@ -134,3 +134,73 @@ class SharedGrowthTests(unittest.TestCase):
         self.assertEqual(self.call(25, 2, work), (0, 5))
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
+
+    def test_journal_shrink_rejects_nonfree_or_staged_tail(self):
+        directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
+        self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+        self.assertEqual(self.call(44, 3, directory, 1, 3), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 6), (0, 0))
+        for page_id in (5, 6, 7):
+            self.assertEqual(self.call(25, 4, bitmap, page_id), (0, 0))
+        self.assertEqual(self.call(14, 1, root, 4), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        database, cache = self.open_chain("shared-shrink", [
+            self.contents(directory), self.contents(bitmap), self.contents(root), self.contents(leaf),
+            bytes(PAGE_SIZE), bytes(PAGE_SIZE), bytes(PAGE_SIZE)])
+        _, write_set = self.call(18, 1, cache, 4)
+        roots, root, leaf, overflow, ownership, work = (
+            self.buffer(8), self.buffer(), self.buffer(), self.buffer(), self.buffer(8), self.buffer())
+        source = self.buffer(1)
+        self.write(source, b"x")
+        self.assertNotEqual(self.call(45, 2, write_set, directory, roots, 1, 1, source, 0, 1,
+                                      root, leaf, overflow, ownership, work, scratch)[1], 0)
+        journal = self.open_journal("shared-shrink-temp")
+        shrink = self.loaded[52].gubid_lib_52_fn_2
+        shrink.argtypes = [ctypes.c_int64] * 14 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        shrink.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        parameters = (write_set, journal, 5203, 6, scratch, self.buffer(40), self.buffer(3 * PAGE_SIZE),
+                      directory, roots, root, leaf, overflow, ownership, work,
+                      value(str(self.root).encode()), value(b"shared-shrink"),
+                      value(b"shared-shrink-temp"), value(b"shared-shrink-journal"))
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        allocated_tail = parameters[:3] + (4, scratch, self.buffer(56)) + parameters[6:]
+        self.assertNotEqual(shrink(*allocated_tail, ctypes.byref(result)), 0)
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        wrong_size = parameters[:5] + (self.buffer(32),) + parameters[6:]
+        self.assertNotEqual(shrink(*wrong_size, ctypes.byref(result)), 0)
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        _, staged = self.call(18, 1, cache, 4)
+        self.assertEqual(self.call(18, 5, staged, 7, self.buffer()), (0, 1))
+        staged_before = self.contents(staged, self.call(6, 11, staged)[1])
+        staged_parameters = (staged, *parameters[1:5], self.buffer(40), self.buffer(3 * PAGE_SIZE),
+                             *parameters[7:])
+        self.assertNotEqual(shrink(*staged_parameters, ctypes.byref(result)), 0)
+        self.assertEqual(self.contents(staged, len(staged_before)), staged_before)
+        self.assertEqual(self.call(18, 2, staged), (0, 0))
+        self.assertEqual((self.root / "shared-shrink-temp").stat().st_size, 0)
+        error = shrink(*parameters, ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        if not error:
+            self.assertEqual(result.value, 2)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.close_chain(database, cache)
+        if error:
+            return
+        handle = ctypes.c_int64()
+        self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+            value(str(self.root / "shared-shrink").encode()), 1, ctypes.byref(handle)), 0)
+        database = handle.value
+        self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+        error, cache = self.call(11, 1, database, 1, 123, scratch)
+        self.assertEqual(error, 0)
+        _, write_set = self.call(18, 1, cache, 4)
+        self.assertEqual(self.call(11, 6, cache), (0, 6))
+        self.assertEqual(self.call(45, 1, write_set, directory, roots, root, leaf, overflow,
+                                   self.buffer(6), work), (0, 1))
+        self.assertEqual(self.call(25, 2, work), (0, 1))
+        self.assertEqual(self.call(45, 6, write_set, directory, roots, 1, 1,
+                                   root, leaf, overflow, self.buffer(6), work), (0, 1))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)

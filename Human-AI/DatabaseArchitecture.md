@@ -446,12 +446,24 @@ graph and hold the lock and staged view stable throughout the operation.
 Linux tests cover staged records, already-staged bitmap pages, insufficient
 capacity and repeated growth with reopen. Windows has only
 cross-compilation; native journal publication remains unsupported. Automatic
-growth on insert, multiple bitmaps, shrinkage, overflow mutation, complete
+growth on insert, multiple bitmaps, general shrinkage, complete
 semantic validation and migration remain unfinished.
 
-Source library 53 operation 1 adds library 49's nine-table record, reference,
+Source library 52 operation 2 uses the same arguments to shrink a free,
+unstaged contiguous file tail. The bitmap must end at the old file end, and
+the new file must retain its bitmap and at least one covered page. Every
+removed page must be free, and no removed page may have a staged image.
+If `n` pages are staged, `b` is 1 when the bitmap is already staged and
+`d` pages are removed, indexes must be `(n + 2 - b + d) * 8` bytes and
+images `(n + 2 - b) * 4096` bytes. The operation returns `d`; it journals
+all removed-page preimages. Validation and staging errors leave the write
+set unchanged, while journal failures retain the same uncertain-outcome and
+cache invalidation rules as growth. It validates storage ownership, not graph
+semantics; caller locking and stable inputs remain mandatory.
+
+Source library 53 operations 1 and 2 add library 49's nine-table record, reference,
 export-uniqueness and containment-cycle checks immediately before library 52
-operation 1. Its arguments are library 52's 14 integer arguments, followed
+operations 1 and 2, respectively. Their arguments are library 52's 14 integer arguments, followed
 by the distinct cycle workspace, then its four text path/name arguments.
 The workspace is exactly 17 bytes per node and must also differ from the
 commit scratch, indexes and images. A validation failure does not alter the
@@ -459,8 +471,8 @@ write set or publish the journal. The caller must exclusively lock the
 database and keep the view and buffers unchanged throughout validation and
 commit; subsequent journal failures have the same uncertain-outcome rules
 as library 52. Linux tests reject a cross-tree cycle before publication and
-reopen a successfully grown signed-edge catalog. It inherits all library 52
-and 49 limitations and does not check complete language semantics.
+reopen successfully grown and shrunk signed-edge catalogs. They inherit all
+library 52 and 49 limitations and do not check complete language semantics.
 
 ## Experimental shared-tree overflow values
 

@@ -268,6 +268,69 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
             self.close_chain(database, cache)
 
+    def test_validated_shrink_rejects_invalid_graph_and_reopens(self):
+        directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
+        self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 20), (0, 0))
+        self.assertEqual(self.call(25, 4, bitmap, 21), (0, 0))
+        pages = [None] * 21
+        pages[1], pages[20] = self.contents(bitmap), bytes(PAGE_SIZE)
+        for table in range(1, 10):
+            root_id, leaf_id = 2 * table + 1, 2 * table + 2
+            self.assertEqual(self.call(44, 3, directory, table, root_id), (0, 0))
+            self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
+            self.assertEqual(self.call(13, 10, leaf), (0, 0))
+            pages[root_id - 1], pages[leaf_id - 1] = self.contents(root), self.contents(leaf)
+        pages[0] = self.contents(directory)
+        database, cache = self.open_chain("validated-shrink", pages)
+        _, write_set = self.call(18, 1, cache, 4)
+        roots, root, leaf, overflow, ownership, work = (
+            self.buffer(72), self.buffer(), self.buffer(), self.buffer(), self.buffer(22), self.buffer())
+        common, work_buffers = (write_set, directory, roots), (root, leaf, overflow, ownership, work)
+        metadata, edge = self.buffer(METADATA_SIZE), self.buffer(EDGE_SIZE)
+        self.assertEqual(self.call(36, 1, 0, 0, 0, 0, 0, 0, metadata), (0, 0))
+        self.assertNotEqual(self.call(46, 1, *common, 1, 1, metadata, *work_buffers, scratch)[1], 0)
+        self.assertEqual(self.call(27, 6, -1, 0, 1, 1, 0, edge), (0, 0))
+        self.assertNotEqual(self.call(48, 1, *common, -1, edge, *work_buffers, scratch)[1], 0)
+        journal = self.open_journal("validated-shrink-temp")
+        shrink = self.loaded[53].gubid_lib_53_fn_2
+        shrink.argtypes = [ctypes.c_int64] * 15 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        shrink.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        parameters = (write_set, journal, 5303, 21, scratch, self.buffer(40), self.buffer(4 * PAGE_SIZE),
+                      directory, roots, root, leaf, overflow, ownership, work, self.buffer(0),
+                      value(str(self.root).encode()), value(b"validated-shrink"),
+                      value(b"validated-shrink-temp"), value(b"validated-shrink-journal"))
+        self.assertNotEqual(self.call(49, 1, *common, *work_buffers, parameters[14])[0], 0)
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        self.assertNotEqual(shrink(*parameters, ctypes.byref(result)), 0)
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        self.assertEqual((self.root / "validated-shrink-temp").stat().st_size, 0)
+        self.assertNotEqual(self.call(48, 4, *common, -1, *work_buffers)[1], 0)
+        self.assertEqual(self.call(49, 1, *common, *work_buffers, parameters[14]), (0, 1))
+        error = shrink(*parameters, ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        if not error:
+            self.assertEqual(result.value, 1)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.close_chain(database, cache)
+        if error:
+            return
+        handle = ctypes.c_int64()
+        self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+            value(str(self.root / "validated-shrink").encode()), 1, ctypes.byref(handle)), 0)
+        database = handle.value
+        self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+        error, cache = self.call(11, 1, database, 1, 123, scratch)
+        self.assertEqual(error, 0)
+        _, write_set = self.call(18, 1, cache, 4)
+        self.assertEqual(self.call(11, 6, cache), (0, 21))
+        self.assertEqual(self.call(49, 1, write_set, directory, roots, root, leaf, overflow,
+                                   self.buffer(21), work, self.buffer(0)), (0, 1))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
     def test_large_catalog_put_splits_full_leaf_atomically(self):
         for free_pages in (0, 1, 2, 3):
             with self.subTest(free_pages=free_pages):

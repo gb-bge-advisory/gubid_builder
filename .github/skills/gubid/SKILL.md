@@ -271,8 +271,8 @@ Library 50 stages inline puts and automatic leaf splits using free shared
 bitmap pages. Library 51 checks typed catalog records and signed edges on
 put, can split a leaf for a new overflow record or inline replacement, and
 reclaims overflow pages on deletion. Library 52
-journals bounded shared-tree growth with free
-appended pages; library 53 validates the signed-edge graph before growth.
+journals bounded shared-tree growth and free, unstaged tail shrinkage;
+library 53 validates the signed-edge graph before either resize.
 Neither retries inserts. Routing-page splits and overflow mutations remain
 open except for library 54's shared overflow insertion, reclamation and
 replacement, which library 51 uses for checked records.

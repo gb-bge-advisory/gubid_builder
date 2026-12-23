@@ -11,6 +11,7 @@ def build():
     for library, operation, parameters in (
         (49, 1, ("int64",) * 9),
         (52, 1, ("int64",) * 14 + ("text",) * 4),
+        (52, 2, ("int64",) * 14 + ("text",) * 4),
     ):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
         prototype, definitions = g.prototype(parameters, "int64")
@@ -32,7 +33,7 @@ def build():
         function, definitions = imports[(library, operation)]
         return g.call(function, definitions, values)
 
-    def commit(block, args):
+    def commit(block, args, operation):
         state = g.declare(block, 0, c(0), "Isolate the graph-validation workspace.")
         position = 1
         for index in (4, 5, 6):
@@ -43,10 +44,14 @@ def build():
         g.edge(block, call(49, 1, a(args, 0), *(a(args, i) for i in range(7, 14)), a(args, 14)),
                1, position)
         position += 1
-        return call(52, 1, *(a(args, i) for i in range(14)), *(a(args, i) for i in range(15, 19))), position
+        return call(52, operation, *(a(args, i) for i in range(14)), *(a(args, i) for i in range(15, 19))), position
 
     g.function(1, ("int64",) * 15 + ("text",) * 4, "int64",
-               "Validate a signed-edge catalog and journal free-page growth.", commit)
+               "Validate a signed-edge catalog and journal free-page growth.",
+               lambda block, args: commit(block, args, 1))
+    g.function(2, ("int64",) * 15 + ("text",) * 4, "int64",
+               "Validate a signed-edge catalog and journal free-tail shrinkage.",
+               lambda block, args: commit(block, args, 2))
     document = g.document()
     document["metadata"][0]["library_id"] = 53
     return document

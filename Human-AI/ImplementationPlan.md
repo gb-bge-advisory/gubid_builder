@@ -185,10 +185,11 @@
   graph-wide integrity per edit; library 49 validates before its restricted
   commit.
 - Experimental source library 52 journals bounded shared-tree file growth
-  with zero-filled free pages, preserving staged edits. It does not enforce
-  graph semantics, retry insertion automatically or support multiple bitmaps.
+  with zero-filled free pages and shrinkage of a free, unstaged tail. It does
+  not enforce graph semantics, retry insertion automatically or support
+  multiple bitmaps.
 - Experimental source library 53 validates a nine-table signed-edge graph
-  before that restricted growth commit; automatic growth and full language
+  before those restricted resize commits; automatic growth and full language
   semantic checks remain open.
 - Experimental source library 54 stages shared multi-page overflow values
   and reclaims or atomically replaces them; library 51 uses those operations
