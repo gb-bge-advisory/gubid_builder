@@ -712,6 +712,21 @@ partial or complete database or journal; inspect and recover before use or
 cleanup. There is no automatic growth or retry, full semantic validation,
 durability guarantee, Windows journal support, or approval to replace SQLite.
 
+`publish_verified_native_catalog(runtime, snapshot, ...)` reopens and
+recovers a private native database under an exclusive lock, verifies it
+against the still-pinned snapshot, and keeps the lock while publishing it
+with a same-directory no-replace hard link. It requests directory sync before
+linking, after linking, and after unlinking the private name. It requires a
+trusted POSIX directory supporting directory-relative operations, hard links
+and directory sync; Windows fails closed. It rejects a non-regular private
+path. Existing destinations are not replaced. After a publication or cleanup
+error, either or both names may remain, including a complete destination:
+inspect them before retrying or cleanup. A crash can likewise leave both
+names. Other clients must not mutate the file through another name, and the
+directory must not be modified by untrusted parties. These sync requests are
+not a validated power-loss guarantee and do not authorize a backend switch.
+The destination needs its own correctly named journal for future operations.
+
 `verify_native_catalog(call, snapshot, cache, capacity)` allocates its own
 workspace and read-only write-set view, validates and scans a caller-locked,
 recovered native catalog, and compares it with the supplied pinned snapshot.

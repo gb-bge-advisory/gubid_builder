@@ -236,14 +236,16 @@
   `bootstrap_native_catalog` manages temporary resources and journals the
   nine empty tables into a caller-locked header-only file.
   `create_native_catalog` creates and bootstraps a private destination without
-  replacing existing files; safe final publication remains open.
+  replacing existing files; it does not itself publish the completed file.
   `grow_native_catalog` manages graph-validated single-bitmap growth of a
   locked catalog; the caller must choose capacity and handle recovery.
   `import_catalog_snapshot` stages and commits a pinned snapshot to a
   pre-bootstrapped empty locked view; after reopen,
   `verify_native_catalog` compares it with the same pinned snapshot.
   `import_snapshot_to_new_native` composes private creation, import, reopen
-  and verification; final publication and automatic growth remain open.
+  and verification. `publish_verified_native_catalog` re-verifies under lock
+  and requests no-replace POSIX hard-link publication with directory sync;
+  crash durability, Windows support and automatic growth remain open.
   `export_native_catalog_sqlite` scans a stable native view into a new SQLite
   file without requiring the original snapshot or replacing an existing path.
   Complete native file creation, safe publication and transactional import

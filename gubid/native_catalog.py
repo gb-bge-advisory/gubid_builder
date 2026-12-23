@@ -2,6 +2,7 @@
 
 import ctypes
 import os
+import stat
 from contextlib import ExitStack, closing
 
 
@@ -587,6 +588,50 @@ def import_snapshot_to_new_native(runtime, snapshot, *, directory_path, database
     if count != verified:
         raise ValueError("Native catalog imported and verified record counts differ")
     return count
+
+
+def publish_verified_native_catalog(runtime, snapshot, *, directory_path, private_name,
+                                    destination_name, journal_name, identity, capacity,
+                                    cache_capacity=1, max_record_bytes=None):
+    """Verify a recovered locked private catalog and publish it without replacement.
+
+    Requires a trusted POSIX directory supporting hard links and directory
+    sync. After an error the destination may exist, and either or both names
+    may remain; inspect them before retrying. This is not a durability proof.
+    """
+    _catalog_names(directory_path, (private_name, destination_name, journal_name))
+    _cache_arguments(1, cache_capacity, identity)
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    _limit(max_record_bytes)
+    with closing(snapshot.records()):
+        pass
+    if os.name == "nt" or os.link not in os.supports_dir_fd or os.unlink not in os.supports_dir_fd:
+        raise NotImplementedError("Native catalog publication requires POSIX directory operations")
+    directory = os.open(directory_path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        if not stat.S_ISDIR(os.fstat(directory).st_mode):
+            raise ValueError("Native catalog publication requires a directory")
+        os.fsync(directory)
+        path = os.path.join(directory_path, private_name)
+        with RecoveredNativeCatalog(
+            runtime, path, cache_capacity, identity, directory_path=directory_path,
+            database_name=private_name, journal_name=journal_name,
+        ) as view:
+            count = verify_native_catalog(
+                runtime, snapshot, view.cache, capacity, max_record_bytes=max_record_bytes,
+            )
+            source = os.stat(private_name, dir_fd=directory, follow_symlinks=False)
+            if not stat.S_ISREG(source.st_mode):
+                raise ValueError("Native catalog source must be a regular file")
+            os.link(private_name, destination_name, src_dir_fd=directory, dst_dir_fd=directory,
+                    follow_symlinks=False)
+            os.fsync(directory)
+            os.unlink(private_name, dir_fd=directory)
+            os.fsync(directory)
+            return count
+    finally:
+        os.close(directory)
 
 
 def export_native_catalog_sqlite(call, cache, capacity, path, *, max_record_bytes=None):

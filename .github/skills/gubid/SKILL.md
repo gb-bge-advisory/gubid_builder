@@ -121,6 +121,9 @@ not approved decisions.
   must reopen and verify, and must not treat it as no-overwrite publication.
   `import_snapshot_to_new_native` creates a private catalog and verifies it
   after reopen against the pinned snapshot; it does not publish or retry.
+  `publish_verified_native_catalog` re-verifies and no-replace publishes under
+  lock on supported POSIX filesystems. Errors or crashes can leave either or
+  both names; use a trusted directory and inspect before retrying or cleanup.
   `verify_native_catalog` checks a recovered locked view against the pinned
   snapshot without asserting durability or complete language semantics.
   `export_native_catalog_sqlite` scans a stable recovered locked view to a

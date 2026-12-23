@@ -1,5 +1,6 @@
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -20,7 +21,7 @@ from gubid.native_catalog import (
     NativeCatalogCache, NativeCatalogCapacityError, NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime,
     NativeCatalogWorkspace, RecoveredNativeCatalog,
     bootstrap_native_catalog, create_native_catalog, export_native_catalog_sqlite, grow_native_catalog,
-    import_catalog_snapshot, import_snapshot_to_new_native,
+    import_catalog_snapshot, import_snapshot_to_new_native, publish_verified_native_catalog,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
@@ -479,6 +480,86 @@ class MigrationPreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "closed"):
             import_snapshot_to_new_native(None, snapshot, **options)
         self.assertFalse(events)
+
+    @unittest.skipIf(os.name == "nt", "POSIX publication only")
+    def test_verified_publication_no_replace_and_sync_failures(self):
+        private = self.path.parent / "private"
+        destination = self.path.parent / "published"
+        options = {
+            "directory_path": str(self.path.parent), "private_name": "private",
+            "destination_name": "published", "journal_name": "journal",
+            "identity": 123, "capacity": 4,
+        }
+        state = {"locked": False, "verify_error": False}
+
+        class View:
+            cache = 42
+
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def __enter__(self):
+                state["locked"] = True
+                return self
+
+            def __exit__(self, *args):
+                state["locked"] = False
+
+        def verify(*args, **kwargs):
+            self.assertTrue(state["locked"])
+            if state["verify_error"]:
+                raise ValueError("verification failed")
+            return 7
+
+        with CatalogSnapshot(self.path) as snapshot, \
+             patch("gubid.native_catalog.RecoveredNativeCatalog", View), \
+             patch("gubid.native_catalog.verify_native_catalog", side_effect=verify):
+            private.write_bytes(b"private")
+            state["verify_error"] = True
+            with self.assertRaisesRegex(ValueError, "verification failed"):
+                publish_verified_native_catalog(None, snapshot, **options)
+            self.assertTrue(private.exists())
+            self.assertFalse(destination.exists())
+            state["verify_error"] = False
+            destination.write_bytes(b"existing")
+            with self.assertRaises(FileExistsError):
+                publish_verified_native_catalog(None, snapshot, **options)
+            self.assertEqual(destination.read_bytes(), b"existing")
+            self.assertEqual(private.read_bytes(), b"private")
+            destination.unlink()
+
+            real_sync = os.fsync
+            for fail_at in (1, 2, 3):
+                count = [0]
+
+                def sync(fd):
+                    count[0] += 1
+                    if count[0] == fail_at:
+                        raise OSError("sync failed")
+                    real_sync(fd)
+
+                with self.subTest(fail_at=fail_at), \
+                     patch("gubid.native_catalog.os.fsync", side_effect=sync), \
+                     self.assertRaisesRegex(OSError, "sync failed"):
+                    publish_verified_native_catalog(None, snapshot, **options)
+                self.assertEqual(destination.exists(), fail_at != 1)
+                self.assertEqual(private.exists(), fail_at != 3)
+                if destination.exists():
+                    self.assertEqual(destination.read_bytes(), b"private")
+                    destination.unlink()
+                if not private.exists():
+                    private.write_bytes(b"private")
+                self.assertFalse(state["locked"])
+
+            private.unlink()
+            private.symlink_to(self.path)
+            with self.assertRaisesRegex(ValueError, "regular file"):
+                publish_verified_native_catalog(None, snapshot, **options)
+            private.unlink()
+            private.write_bytes(b"private")
+            self.assertEqual(publish_verified_native_catalog(None, snapshot, **options), 7)
+            self.assertFalse(private.exists())
+            self.assertEqual(destination.read_bytes(), b"private")
 
     def test_native_bootstrap_owns_temporary_resources(self):
         state = {"buffers": {}, "sets": set(), "failure": None, "writes": []}

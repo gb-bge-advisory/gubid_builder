@@ -14,7 +14,7 @@ from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
     NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
     create_native_catalog, export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot,
-    import_snapshot_to_new_native, iter_native_catalog, verify_native_catalog,
+    import_snapshot_to_new_native, iter_native_catalog, publish_verified_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
@@ -272,9 +272,14 @@ class SignedEdgesTests(unittest.TestCase):
             import_temporary_name="composed-import-temp", import_journal_name="composed-import-journal",
             identity=124, bootstrap_transaction=5401, import_transaction=5402,
             free_pages=3, capacity=16), len(snapshot))
+        self.assertEqual(publish_verified_native_catalog(
+            runtime, pinned, directory_path=str(self.root), private_name="composed-import",
+            destination_name="composed-published", journal_name="composed-import-journal",
+            identity=124, capacity=16), len(snapshot))
+        self.assertFalse((self.root / "composed-import").exists())
         with RecoveredNativeCatalog(
-            runtime, str(self.root / "composed-import"), 1, 124, directory_path=str(self.root),
-            database_name="composed-import", journal_name="composed-import-journal"
+            runtime, str(self.root / "composed-published"), 1, 124, directory_path=str(self.root),
+            database_name="composed-published", journal_name="composed-published-journal"
         ) as composed:
             restored = self.root / "composed-restored.sqlite"
             export_native_catalog_sqlite(runtime, composed.cache, 16, restored)
