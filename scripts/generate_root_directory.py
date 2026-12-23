@@ -10,7 +10,7 @@ ENTRY = 16
 CAPACITY = (PAGE_SIZE - HEADER - 4) // ENTRY
 
 
-def build():
+def build(magic=MAGIC, library_id=44, head_name="bitmap", head_updates=False):
     g = Graph()
     function = g.node(K.EXTERNAL_FUNCTION, "Move bytes within a positioned buffer.")
     prototype, definitions = g.prototype(("int64",) * 5, "int64")
@@ -85,11 +85,11 @@ def build():
         state = s.declare(c(0), "Reject malformed root directories.")
         s.require(eq(g.native_call(6, 11, a(args, 0)), c(PAGE_SIZE)), state, "bounds_exception")
         s.edge(call(9, a(args, 0)))
-        for index, byte in enumerate(MAGIC):
+        for index, byte in enumerate(magic):
             s.require(eq(g.native_call(6, 12, a(args, 0), c(index)), c(byte)),
                       state, "binary_format_exception")
         count = s.declare(call(14, a(args, 0), c(8)), "Read the entry count.")
-        bitmap = s.declare(call(14, a(args, 0), c(16)), "Read the bitmap page ID.")
+        bitmap = s.declare(call(14, a(args, 0), c(16)), f"Read the {head_name} page ID.")
         s.require(le(v(count), c(CAPACITY)), state, "binary_format_exception")
         s.require(le(c(2), v(bitmap)), state, "binary_format_exception")
         s.require(op("less", v(bitmap), c(MAX_PAGES)), state, "binary_format_exception")
@@ -116,12 +116,12 @@ def build():
 
     def initialize(block, args):
         s = Steps(block)
-        state = s.declare(c(0), "Check the bitmap page ID and directory buffer.")
+        state = s.declare(c(0), f"Check the {head_name} page ID and directory buffer.")
         s.require(eq(g.native_call(6, 11, a(args, 0)), c(PAGE_SIZE)), state, "bounds_exception")
         s.require(le(c(2), a(args, 1)), state, "numeric_range_exception")
         s.require(op("less", a(args, 1), c(MAX_PAGES)), state, "numeric_range_exception")
         s.edge(g.native_call(6, 14, a(args, 0), c(0), c(PAGE_SIZE), c(0)))
-        for index, byte in enumerate(MAGIC):
+        for index, byte in enumerate(magic):
             s.edge(g.native_call(6, 13, a(args, 0), c(index), c(byte)))
         s.edge(call(15, a(args, 0), c(16), a(args, 1)))
         return call(8, a(args, 0)), s.position
@@ -217,9 +217,26 @@ def build():
         s.edge(g.call(valid_fn, valid_args, (a(args, 0),)))
         return call(14, a(args, 0), c(16)), s.position
 
-    g.function(8, ("int64",), "int64", "Read the bitmap page ID.", bitmap)
+    g.function(8, ("int64",), "int64", f"Read the {head_name} page ID.", bitmap)
+    if head_updates:
+        def set_head(block, args):
+            s = Steps(block)
+            count = s.declare(g.call(valid_fn, valid_args, (a(args, 0),)), "Validate the directory.")
+            state = s.declare(c(0), "Check the new directory head before changing the page.")
+            s.require(le(c(2), a(args, 1)), state, "bounds_exception")
+            s.require(op("less", a(args, 1), c(MAX_PAGES)), state, "bounds_exception")
+            cursor = s.declare(c(0), "Reject a directory head that is also a tree root.")
+            scan = s.loop(op("less", v(cursor), v(count)))
+            root = call(14, a(args, 0), op("add", slot(v(cursor)), c(8)))
+            scan.require(eq(eq(root, a(args, 1)), c(0)), state, "bounds_exception")
+            scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+            s.edge(call(15, a(args, 0), c(16), a(args, 1)))
+            s.edge(call(8, a(args, 0)))
+            return c(0), s.position
+
+        g.function(9, ("int64",) * 2, "int64", f"Set the {head_name} page ID.", set_head)
     document = g.document()
-    document["metadata"][0]["library_id"] = 44
+    document["metadata"][0]["library_id"] = library_id
     return document
 
 

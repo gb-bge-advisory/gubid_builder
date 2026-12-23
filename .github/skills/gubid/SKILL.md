@@ -622,6 +622,9 @@ ownership and graph validation remain caller responsibilities.
 `release_bitmap_directory` retires a caller-specified chain and stages its
 bitmap releases on a private copy. Callers must remove references and validate
 the replacement, ownership and graph before commit.
+Source library 70 encodes provisional `GUBIDD02` root pages referencing a
+bitmap-directory head. It is not compatible with existing `GUBIDD01` catalogs
+and does not itself follow or validate the chain.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full

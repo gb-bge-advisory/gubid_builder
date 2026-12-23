@@ -2260,6 +2260,16 @@ performance-qualified.
 
 ## Experimental bitmap-directory page codec
 
+Source library 70 defines a separate provisional root-directory format with
+magic `GUBIDD02`. Its layout matches library 44 except that the field at byte
+16 identifies the first bitmap-directory page rather than a single bitmap.
+Operations 1-8 parallel library 44; operation 9 changes the head after
+checking its range and rejecting tree-root conflicts. Root entries are still
+ordered by table ID and unique. The codec does not follow the head or prove
+page bounds, ownership, required tables or graph semantics. Its distinct
+magic makes it incompatible with the existing `GUBIDD01` catalog; no migration
+or production format is implied.
+
 Source library 69 encodes a provisional, checksummed page of bitmap range
 descriptors. Import with `gubid stdlib-source DB 69` and provide library 61
 and its transitive dependencies when building. The 4096-byte page contains
