@@ -179,7 +179,15 @@ class SignedEdgesTests(unittest.TestCase):
             pages[0] = self.contents(directory)
             database, cache = self.open_chain("snapshot-import", pages)
         else:
-            database, cache = self.open_chain("snapshot-import", [])
+            path = str(self.root / "snapshot-import")
+            database = runtime.create_header_file(path, 123)
+            self.assertEqual(self.call(6, 21, database), (0, 2))
+            self.assertEqual(self.call(9, 13, database, scratch), (0, 1))
+            with self.assertRaises(NativeCatalogError):
+                runtime.create_header_file(path, 123)
+            self.assertEqual(self.call(9, 13, database, scratch), (0, 1))
+            error, cache = self.call(11, 1, database, 1, 123, scratch)
+            self.assertEqual(error, 0)
             _, bootstrap_set = self.call(18, 1, cache, 16)
             bootstrap_journal = self.open_journal("snapshot-bootstrap-temp")
             table_ids = self.buffer(72)

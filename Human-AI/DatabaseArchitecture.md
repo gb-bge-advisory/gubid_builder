@@ -579,7 +579,14 @@ bulk-copy operation and can be passed as the staging callback. Supply matching
 library implementations and the same loaded positioned runtime that owns the
 handles; this class does not build, load, authenticate or keep file handles
 safe. It changes ctypes function signatures and is not thread-safe. It does
-not reduce the scanner's per-byte read overhead. Its `commit_catalog` method
+not reduce the scanner's per-byte read overhead. `create_header_file(path,
+identity)` exclusively creates a file, locks it, initializes one header page
+and requests file sync, returning the locked handle to the caller. It rejects
+existing files and invalid identities. Failure after creation may leave an
+empty or partial file; the caller must inspect and safely remove it before
+retrying. The directory must be trusted, and directory sync and publication
+are not performed. File sync alone does not establish crash durability.
+Its `commit_catalog` method
 adapts library 49 operation 2, taking its 14 integer arguments plus four
 named Unicode path arguments. It validates paths for NUL before encoding UTF-8;
 the library checks the graph and journals the staged pages. The caller must

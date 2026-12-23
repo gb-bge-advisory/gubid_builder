@@ -47,6 +47,34 @@ class NativeCatalogRuntime:
         if error:
             raise NativeCatalogError(6, 20, error)
 
+    def create_header_file(self, path, identity):
+        """Create and sync a header-only file, returning its exclusively locked handle.
+
+        The caller owns the handle. Failure after creation may leave a partial
+        file; this operation does not sync the containing directory.
+        """
+        if type(identity) is not int or not 1 <= identity < 2**63:
+            raise ValueError("Database identity must be a positive int64")
+        storage, views = _texts((path,))
+        function = self.libraries[6].gubid_lib_6_fn_1
+        function.argtypes = [_Bytes, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64)]
+        function.restype = ctypes.c_int64
+        handle = ctypes.c_int64()
+        error = function(views[0], 2, ctypes.byref(handle))
+        if error:
+            raise NativeCatalogError(6, 1, error)
+        with ExitStack() as resources:
+            resources.callback(_invoke, self, 6, 2, handle.value)
+            _invoke(self, 6, 8, handle.value, 2)
+            buffer = _invoke(self, 6, 10, 4096)
+            with ExitStack() as buffers:
+                buffers.callback(_invoke, self, 6, 17, buffer)
+                _invoke(self, 9, 10, buffer, identity, 1)
+                _invoke(self, 9, 6, handle.value, 0, buffer)
+                _invoke(self, 6, 7, handle.value)
+            resources.pop_all()
+        return handle.value
+
     def commit_catalog(self, write_set, journal, transaction, scratch, indexes, images,
                        directory, roots, root, leaf, overflow, ownership, bitmap,
                        cycle_workspace, *, directory_path, database_name, temporary_name,

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
@@ -77,6 +78,55 @@ class MigrationPreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "NUL-free"):
             runtime.open_recovered("invalid\0path", 1, 123, directory_path="/tmp",
                                    database_name="database", journal_name="journal")
+
+    def test_native_header_creation_cleans_up_after_failures(self):
+        state = {"calls": [], "failure": None}
+        path = Path(self.temp.name) / "native"
+
+        class Open:
+            def __call__(self, path_view, mode, result):
+                state["calls"].append((6, 1, mode))
+                try:
+                    path.touch(exist_ok=False)
+                except FileExistsError:
+                    return 17
+                result._obj.value = 71
+                return 0
+
+        class Runtime(NativeCatalogRuntime):
+            def __call__(self, library, operation, *args):
+                state["calls"].append((library, operation, *args))
+                if (library, operation) == state["failure"]:
+                    return 12, 0
+                return 0, 72 if (library, operation) == (6, 10) else 0
+
+        runtime = Runtime({6: SimpleNamespace(gubid_lib_6_fn_1=Open())})
+        for identity in (0, -1, True, 2**63, "1"):
+            with self.assertRaises(ValueError):
+                runtime.create_header_file(str(path), identity)
+        with self.assertRaisesRegex(ValueError, "NUL-free"):
+            runtime.create_header_file("invalid\0path", 1)
+        self.assertFalse(state["calls"])
+
+        for failure in ((6, 8), (6, 10), (9, 10), (9, 6), (6, 7)):
+            with self.subTest(failure=failure):
+                state.update(calls=[], failure=failure)
+                with self.assertRaises(NativeCatalogError) as error:
+                    runtime.create_header_file(str(path), 123)
+                self.assertEqual((error.exception.library, error.exception.operation), failure)
+                self.assertTrue(path.exists())
+                self.assertEqual(state["calls"][-1], (6, 2, 71))
+                if failure not in ((6, 8), (6, 10)):
+                    self.assertIn((6, 17, 72), state["calls"])
+                path.unlink()
+
+        state.update(calls=[], failure=None)
+        self.assertEqual(runtime.create_header_file(str(path), 123), 71)
+        self.assertEqual(state["calls"][-1], (6, 17, 72))
+        self.assertIn((6, 7, 71), state["calls"])
+        with self.assertRaises(NativeCatalogError) as error:
+            runtime.create_header_file(str(path), 123)
+        self.assertEqual((error.exception.library, error.exception.operation), (6, 1))
 
     def test_native_workspace_sizes_and_releases_partial_allocations(self):
         allocated, sizes = {}, []

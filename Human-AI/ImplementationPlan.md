@@ -225,8 +225,9 @@
   view and validates the graph; callers must discard the write set on failure
   and separately bootstrap and commit. `stage_new_native_catalog` creates and
   releases a private write set on failure. `NativeCatalogRuntime` adapts
-  caller-loaded shared libraries and provides checked bulk staging copies and
-  restricted bootstrap, recovered open and validated journal commit bindings;
+  caller-loaded shared libraries and provides checked bulk staging copies,
+  create-only locked header initialization, and restricted bootstrap,
+  recovered open and validated journal commit bindings;
   `NativeCatalogWorkspace` sizes and releases catalog work buffers. Callers
   still own file handles, locking, write sets and recovery.
   `import_catalog_snapshot` stages and commits a pinned snapshot to a
@@ -234,8 +235,8 @@
   `verify_native_catalog` compares it with the same pinned snapshot.
   `export_native_catalog_sqlite` scans a stable native view into a new SQLite
   file without requiring the original snapshot or replacing an existing path.
-  Automated native file opening and
-  transactional import orchestration remain open.
+  Complete native file creation, safe publication and transactional import
+  orchestration remain open.
 - The helper can inspect node intention graphs and resolve explicitly supplied
   library metadata; GUBID-built libraries embed reachable public-function
   graphs. See `Intentions.md` for disclosure, native-library and dependency limits.
