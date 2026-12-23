@@ -6,6 +6,8 @@ import sys
 import unittest
 
 from gubid.build import build_library
+from gubid.native_bitmap_directory import read_bitmap_directory
+from gubid.native_catalog import NativeCatalogRuntime
 from gubid.stdlib import import_source
 from scripts.generate_multi_bitmap_transaction import build as generate
 from scripts.generate_page_io import PAGE_SIZE
@@ -35,6 +37,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
     def setUpClass(cls):
         tree.TreeInventoryTests.setUpClass.__func__(cls)
         import_source(68, cls.root / "transaction.sqlite")
+        import_source(69, cls.root / "bitmap-directory-page.sqlite")
         cls.transaction_manifests = {}
         for linkage in ("static", "shared"):
             directory = cls.root / "build" / "compiled-data"
@@ -49,6 +52,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             cls.transaction_manifests[linkage] = manifest
             if linkage == "shared":
                 cls.loaded[68] = ctypes.CDLL(str(artifact))
+                _, _, artifact, _ = build_library(
+                    cls.root / "bitmap-directory-page.sqlite", "transaction-directory-shared",
+                    cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
+                    libraries=[directory / f"sequence-{name}-shared.library.json"
+                               for name in ("vector", "bitmap", "descriptor", "sequence")]
+                              + [cls.all_manifests["shared"]["page"]])
+                cls.loaded[69] = ctypes.CDLL(str(artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -230,6 +240,59 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         args[6], args[8] = source, maps
         self.assertEqual(self.call(68, 1, *args), (0, 6))
         self.assertEqual(self.read_locked(file_id), before)
+
+    def test_directory_chain_ownership_and_commit(self):
+        records = [(2, 5, 7), (7, 5, 3)]
+        path, before, file_id, cache = self.database(12, records)
+        _, ws = self.call(18, 1, cache, 8)
+        root, leaf, overflow, scratch = (self.buffer() for _ in range(4))
+        envelope = self.buffer(32)
+        for root_id, leaf_id, overflow_id in ((2, 5, 9), (4, 8, 10)):
+            self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
+            self.assertEqual(self.call(18, 5, ws, root_id, root), (0, 1))
+            self.assertEqual(self.call(13, 10, leaf), (0, 0))
+            self.assertEqual(self.call(23, 2, 3, overflow_id, envelope), (0, 0))
+            self.assertEqual(self.call(13, 5, leaf, 1, envelope, 0, 32, scratch), (0, 1))
+            self.assertEqual(self.call(18, 5, ws, leaf_id, leaf), (0, 1))
+            self.write(overflow, self.fragment(0, b"abc"))
+            self.assertEqual(self.call(18, 5, ws, overflow_id, overflow), (0, 1))
+        for page_id, record, next_page in ((6, records[0], 11), (11, records[1], 0)):
+            source, descriptor, ids = self.work([record])
+            self.assertEqual(self.call(69, 1, root, source, descriptor, ids, next_page), (0, 1))
+            self.assertEqual(self.call(18, 5, ws, page_id, root), (0, 1))
+        roots = self.buffer(16)
+        self.write(roots, (2).to_bytes(8, "little") + (4).to_bytes(8, "little"))
+        trees = [ws, roots, self.buffer(), self.buffer(), self.buffer(), self.buffer(12)]
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        sequence, directory_pages = read_bitmap_directory(runtime, ws, 6, max_pages=2, max_ranges=2)
+        args = self.arguments(records, trees, directory_pages)
+        self.write(args[6], sequence)
+        self.assertEqual(self.call(68, 1, *args), (0, 8))
+        omitted = self.arguments(records, trees, directory_pages[:1])
+        self.assertEqual(self.call(68, 1, *omitted)[0], 17)
+        self.assertEqual(self.read_locked(file_id), before)
+        journal = self.open_journal("transaction-temp")
+        error, result = self.commit(args, journal, path, 8)
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if error:
+            return
+        self.assertEqual(result, 8)
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
+        reopened = ctypes.c_int64()
+        self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+            value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+        self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
+        _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
+        _, ws = self.call(18, 1, cache, 1)
+        trees[0] = ws
+        recovered, directory_pages = read_bitmap_directory(runtime, ws, 6, max_pages=2, max_ranges=2)
+        self.assertEqual(recovered, sequence)
+        args = self.arguments(records, trees, directory_pages)
+        self.write(args[6], recovered)
+        self.assertEqual(self.call(68, 1, *args), (0, 8))
 
     def commit(self, args, journal, path, count, commit_buffers=None,
                temporary="transaction-temp", published="transaction-journal"):

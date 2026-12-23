@@ -2303,6 +2303,10 @@ the helper may update cache state and holds the returned descriptors in Python
 memory. Limits bound directory page and descriptor counts, not elapsed time or
 all runtime memory. It does not check complete file coverage, bitmap bits,
 ownership of the directory pages, graph semantics or commit any pages.
+An integration test supplies the returned directory IDs as library 68's other
+ordinary-page inventory, rejects an omitted directory page, then journals and
+reopens the staged directory and trees on POSIX. This is a caller-coordinated
+prototype, not an integrated catalog or crash-durability qualification.
 
 ## Experimental multi-bitmap transaction validation
 
