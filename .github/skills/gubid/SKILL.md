@@ -43,7 +43,8 @@ not approved decisions.
   can persist if the edit fails, and exact-journal recovery remains mandatory.
   `native-graph-plan` prints deterministic retry names, and repeated
   `native-graph-apply --growth-pages` opts into the same retry behavior.
-  Structured edits and `native-apply --growth-pages` use the same recovery
+  `native-edit-plan` plans structured edits with the same names without
+  opening the catalog or reserving paths. Structured edits and `native-apply --growth-pages` use the same recovery
   rules; growth can persist before later structural or semantic rejection.
   `native-resize` explicitly journals free-page growth or free-tail shrinkage;
   it does not relocate allocated pages or establish durability.

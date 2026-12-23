@@ -119,11 +119,11 @@ def main(argv=None):
                  "library-intentions", "stdlib-source", "graph-apply", "function-inspect", "node-inspect", "nodes-inspect", "nodes-search",
                  "migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply",
                  "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search",
-                 "native-graph-apply", "native-graph-plan", "native-resize", "native-capacity", "native-compile-c", "native-validate", "native-function-inspect",
+                 "native-graph-apply", "native-graph-plan", "native-edit-plan", "native-resize", "native-capacity", "native-compile-c", "native-validate", "native-function-inspect",
                  "native-intention-graph"):
         command = commands.add_parser(name)
         command.add_argument("path", help=("Path to the compiled library" if name == "library-intentions"
-                                           else "Path to the native catalog" if name in ("native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-graph-plan", "native-resize", "native-capacity", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph")
+                                           else "Path to the native catalog" if name in ("native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-graph-plan", "native-edit-plan", "native-resize", "native-capacity", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph")
                                            else "Path to the SQLite code database"))
         if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-resize", "native-capacity", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph"):
             command.add_argument("--table-count", type=int, choices=(9, 10), default=9,
@@ -265,7 +265,7 @@ def main(argv=None):
             command.add_argument("--build-name", required=True, help="Fresh native library build name")
             command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc", help="C compiler executable")
             command.add_argument("--ar", default="ar", help="Archiver executable")
-        elif name == "native-graph-plan":
+        elif name in ("native-graph-plan", "native-edit-plan"):
             command.add_argument("--recovery-journal", required=True, help="Exact prior journal filename")
             command.add_argument("--temporary", required=True, help="First private journal filename")
             command.add_argument("--journal", required=True, help="First published journal filename")
@@ -377,7 +377,7 @@ def main(argv=None):
             report = migration_preflight(args.path, table_count=args.table_count)
             print(json.dumps(report, indent=2, ensure_ascii=False))
             return 1 if report["issues"] else 0
-        if args.command == "native-graph-plan":
+        if args.command in ("native-graph-plan", "native-edit-plan"):
             from .native_catalog import plan_native_graph_growth
 
             path = os.path.abspath(args.path)
@@ -387,7 +387,9 @@ def main(argv=None):
                 temporary_name=args.temporary, journal_name=args.journal, first_transaction=args.transaction,
                 growth_pages=args.growth_pages,
             )
-            print(json.dumps({"format": "gubid-native-graph-growth-plan", "version": 1,
+            plan_format = ("gubid-native-graph-growth-plan" if args.command == "native-graph-plan"
+                           else "gubid-native-edit-growth-plan")
+            print(json.dumps({"format": plan_format, "version": 1,
                               "source": path, "recovery_journal": args.recovery_journal,
                               "attempts": attempts}, indent=2, ensure_ascii=False))
             return 0

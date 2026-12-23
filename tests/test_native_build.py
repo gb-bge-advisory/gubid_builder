@@ -141,6 +141,24 @@ class NativeBuildTests(unittest.TestCase):
             self.assertEqual(plan["attempts"][1]["growth"],
                              {"temporary_name": "temp.growth-2", "journal_name": "journal.growth-2",
                               "transaction": 23, "pages": 5})
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(main(["native-edit-plan", path, *plan_options]), 0)
+            edit_plan = json.loads(output.getvalue())
+            self.assertEqual(edit_plan.pop("format"), "gubid-native-edit-growth-plan")
+            self.assertEqual(edit_plan, {key: value for key, value in plan.items() if key != "format"})
+            self.assertEqual(sorted(p.name for p in root.iterdir()), ["batch.json"])
+            for bad_options in ([*plan_options, "--growth-pages", "0"],
+                                [*plan_options, "--transaction", str(2**63 - 1)],
+                                [*plan_options, "--journal", "prior"]):
+                output, errors = io.StringIO(), io.StringIO()
+                with redirect_stdout(output), redirect_stderr(errors), \
+                     patch("gubid.__main__._build_native_runtime") as build:
+                    self.assertEqual(main(["native-edit-plan", path, *bad_options]), 2)
+                build.assert_not_called()
+                self.assertEqual(output.getvalue(), "")
+                self.assertTrue(errors.getvalue())
+            self.assertEqual(sorted(p.name for p in root.iterdir()), ["batch.json"])
             options = [*plan_options, "--identity", "1", "--capacity", "8", "--cache-capacity", "2",
                        "--max-record-bytes", "9000", "--max-changes", "3", "--table-count", "10",
                        "--build-root", directory, "--build-name", "native-test"]
@@ -159,6 +177,24 @@ class NativeBuildTests(unittest.TestCase):
                 identity=1, attempts=plan["attempts"], capacity=8, cache_capacity=2,
                 max_record_bytes=9000, max_changes=3, table_count=10)
 
+            edits = [{"op": "delete", "table": "raw_nodes", "key": 1}]
+            batch.write_text(json.dumps({"format": "gubid-native-edits", "version": 1, "edits": edits}),
+                             encoding="utf-8")
+            edit_options = [*plan_options, "--identity", "1", "--capacity", "8", "--cache-capacity", "2",
+                            "--max-record-bytes", "9000", "--max-edits", "3", "--table-count", "10",
+                            "--build-root", directory, "--build-name", "native-test"]
+            output = io.StringIO()
+            with redirect_stdout(output), patch("gubid.__main__._build_native_runtime", return_value=1), \
+                 patch("gubid.native_catalog._require_posix_publication"), \
+                 patch("gubid.native_catalog.apply_structured_native_catalog_edits_with_growth",
+                       return_value=summary) as apply_edits:
+                self.assertEqual(main(["native-apply", path, str(batch), *edit_options]), 0)
+            apply_edits.assert_called_once_with(
+                1, edits, directory_path=directory, database_name="catalog", recovery_journal_name="prior",
+                identity=1, attempts=edit_plan["attempts"], capacity=8, cache_capacity=2,
+                max_record_bytes=9000, max_edits=3, semantic_profile=None, table_count=10)
+
+            batch.write_text(json.dumps(document), encoding="utf-8")
             for bad_options in (
                 [item for item in options if item not in ("--recovery-journal", "prior")],
                 [*options, "--growth-pages", "0"],

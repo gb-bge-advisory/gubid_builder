@@ -1071,8 +1071,10 @@ python3 -m gubid native-graph-plan NATIVE --recovery-journal PRIOR \
   --temporary TEMP --journal JOURNAL --transaction 100 --growth-pages 2 --growth-pages 4
 ```
 
-The planner returns all attempt and growth names and transaction IDs without
-opening the catalog. For step `i` starting at 1, growth names append
+For structured `native-apply` edits, `native-edit-plan` accepts the same
+arguments and returns the same attempts with a distinct plan format. Both
+planners return all attempt and growth names and transaction IDs without
+opening the catalog or reserving any names. For step `i` starting at 1, growth names append
 `.growth-i`, retry names append `.retry-i`, and transaction IDs increase by
 one for each growth or edit attempt. Save this plan outside the native
 directory. A process interruption can leave any planned journal pending:
