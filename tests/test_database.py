@@ -215,7 +215,7 @@ class DatabaseTests(unittest.TestCase):
                 "INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (?, ?, ?, ?, ?)",
                 [(-1, 0, 3, 1, 0), (0, 1, 3, 2, 0)])
         document = {"format": "gubid-graph-query-requests", "version": 1, "requests": [
-            {"type": "nodes", "intention": "alpha", "max_results": 1},
+            {"type": "nodes", "intention": "alpha", "max_results": 1, "max_scanned_nodes": 3},
             {"type": "edges", "node_id": 3, "direction": "incoming", "max_results": 2},
             {"type": "nodes", "lower": 2, "activated": 0, "max_results": 1},
         ]}
@@ -230,6 +230,9 @@ class DatabaseTests(unittest.TestCase):
             {**document, "requests": [{"type": "unknown", "max_results": 1}]},
             {**document, "requests": [{"type": "nodes", "max_results": 1, "cursor": [0]}]},
             {**document, "requests": [{"type": "nodes", "max_results": True}]},
+            {**document, "requests": [{"type": "nodes", "intention": "alpha", "max_results": 1,
+                                        "max_scanned_nodes": 2}]},
+            {**document, "requests": [{"type": "nodes", "max_results": 1, "max_scanned_nodes": -1}]},
             {**document, "requests": [{"type": "nodes", "max_results": 5}]},
             {**document, "requests": [document["requests"][0], {"type": "edges", "node_id": 99,
                                                                 "max_results": 1}]},

@@ -540,15 +540,22 @@ class HelperTests(unittest.TestCase):
         page, next_lower = search_nodes(self.path, **options)
         self.assertEqual(page, [{"id": first, "kind": -4, "intention": "cache\x00é中", "activated": 1}])
         self.assertEqual(next_lower, first + 4)
+        with self.assertRaisesRegex(ValueError, "scanned node count"):
+            search_nodes(self.path, **options, max_scanned_nodes=4)
+        self.assertEqual(search_nodes(self.path, **options, max_scanned_nodes=5), (page, next_lower))
         page, cursor = search_nodes(self.path, **{**options, "lower": next_lower})
         self.assertEqual([item["id"] for item in page], [first + 4])
         self.assertIsNone(cursor)
         self.assertEqual(search_nodes(self.path, **{**options, "upper": first + 4})[1], None)
         self.assertEqual(search_nodes(self.path, **{**options, "intention": "\x00é"})[0][0]["id"], first)
         self.assertEqual(search_nodes(self.path, lower=first + 1, upper=first, max_results=1), ([], None))
+        self.assertEqual(search_nodes(self.path, lower=first + 1, upper=first,
+                                      max_results=1, max_scanned_nodes=0), ([], None))
         for options in ({"max_results": 0}, {"max_results": True}, {"max_results": 1, "lower": 0},
                         {"max_results": 1, "upper": 2**63}, {"max_results": 1, "kind": -(2**63) - 1},
-                        {"max_results": 1, "activated": True}, {"max_results": 1, "intention": b"x"}):
+                        {"max_results": 1, "activated": True}, {"max_results": 1, "intention": b"x"},
+                        {"max_results": 1, "max_scanned_nodes": True},
+                        {"max_results": 1, "max_scanned_nodes": -1}):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 search_nodes(self.path, **options)
         output = subprocess.run(
@@ -561,6 +568,11 @@ class HelperTests(unittest.TestCase):
         self.assertEqual((document["nodes"], document["next_lower"]),
                          search_nodes(self.path, lower=first, kind=-4, activated=1,
                                       intention="cache", max_results=1))
+        failed = subprocess.run(
+            [sys.executable, "-m", "gubid", "nodes-search", str(self.path), "--lower", str(first),
+             "--kind", "-4", "--activated", "1", "--intention", "cache", "--max-results", "1",
+             "--max-scanned-nodes", "4"], text=True, capture_output=True)
+        self.assertEqual((failed.returncode, failed.stdout), (2, ""))
 
     def test_node_inspection_reports_export_and_import_bindings(self):
         created = apply_batch(self.path, self.batch([

@@ -1445,9 +1445,11 @@ the corresponding SQLite `edges-batch` command.
 `native-graph-query-batch` optionally mixes node searches and edge pages in
 one native snapshot with retained node summaries, under the same required
 count and request limits. The SQLite `graph-query-batch` uses one pinned
-SQLite read transaction. The batch does not expose a per-search scan budget;
-repeated searches can each examine all retained nodes. See `Architecture.md`
-for its format and limitations.
+SQLite read transaction. Each node request can set `max_scanned_nodes` to limit
+consumed in-range summaries, including nonmatches and the first unread match.
+This does not bound snapshot construction, native validation, SQLite query
+work, prefetch, total memory or execution time. See `Architecture.md` for the
+format and limitations.
 The optional `max_scanned_edges` / `--max-scanned-edges` budget also counts
 nonmatching edge records and rejects on the first excess decoded edge. This
 budget and the node-inspection equivalent do not bound initial full-graph

@@ -297,13 +297,15 @@ class GraphReadSnapshot:
         return _graph_edges_page_connection(self._connection, node_id, incoming=incoming, kind=kind,
                                             max_results=max_results, cursor=cursor)
 
-    def nodes_page(self, *, lower=None, upper=None, kind=None, activated=None, intention=None, max_results):
+    def nodes_page(self, *, lower=None, upper=None, kind=None, activated=None, intention=None,
+                   max_results, max_scanned_nodes=None):
         from .node_search import search_nodes_connection
 
         if self._connection is None:
             raise RuntimeError("Graph read snapshot is closed")
         return search_nodes_connection(self._connection, lower=lower, upper=upper, kind=kind,
-                                       activated=activated, intention=intention, max_results=max_results)
+                                       activated=activated, intention=intention, max_results=max_results,
+                                       max_scanned_nodes=max_scanned_nodes)
 
 
 def graph_edges_page(path, node_id, *, incoming=False, kind=None, max_results, cursor=None):

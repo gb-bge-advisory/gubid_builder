@@ -907,17 +907,20 @@ def inspect_nodes(path, node_ids, *, max_nodes=None, max_edges=None):
         return [deepcopy(results[node_id]) for node_id in requested]
 
 
-def search_nodes(path, *, lower=None, upper=None, kind=None, activated=None, intention=None, max_results):
+def search_nodes(path, *, lower=None, upper=None, kind=None, activated=None, intention=None,
+                 max_results, max_scanned_nodes=None):
     """Search node summaries in one SQLite snapshot, returning a continuation ID."""
-    from .node_search import search_nodes_connection, validate_node_search
+    from .node_search import search_nodes_connection, validate_node_scan_limit, validate_node_search
 
     validate_node_search(lower=lower, upper=upper, kind=kind, activated=activated,
                          intention=intention, max_results=max_results)
+    validate_node_scan_limit(max_scanned_nodes)
     with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
         connection.execute("BEGIN")
         _check_version(connection)
         return search_nodes_connection(connection, lower=lower, upper=upper, kind=kind,
-                                       activated=activated, intention=intention, max_results=max_results)
+                                       activated=activated, intention=intention, max_results=max_results,
+                                       max_scanned_nodes=max_scanned_nodes)
 
 
 def inspect_function(path, node_id, *, max_nodes=None, max_edges=None):

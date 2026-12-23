@@ -2898,6 +2898,15 @@ class MigrationPreflightTests(unittest.TestCase):
                                 break
             for options in ({"kind": 1}, {"activated": 1}, {"intention": "é"}, {"lower": 3, "upper": 8},
                             {"kind": 2, "intention": "beta"}, {"lower": 8, "upper": 3}):
+                for limit in (0, 1, 2, 4, len(nodes)):
+                    query = {**options, "max_results": 2, "max_scanned_nodes": limit}
+                    try:
+                        expected = sqlite_view.nodes_page(**query)
+                    except ValueError:
+                        with self.assertRaisesRegex(ValueError, "scanned node count"):
+                            native_view.nodes_page(**query)
+                    else:
+                        self.assertEqual(native_view.nodes_page(**query), expected)
                 lower = options.get("lower")
                 while True:
                     query = {**options, "lower": lower, "max_results": 2}

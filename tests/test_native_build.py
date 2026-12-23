@@ -509,7 +509,7 @@ class NativeBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path, batch = str(Path(directory) / "catalog"), Path(directory) / "requests.json"
             document = {"format": "gubid-graph-query-requests", "version": 1, "requests": [
-                {"type": "nodes", "max_results": 1, "activated": 1},
+                {"type": "nodes", "max_results": 1, "activated": 1, "max_scanned_nodes": 7},
                 {"type": "edges", "node_id": 0, "max_results": 1},
             ]}
             batch.write_text(json.dumps(document), encoding="utf-8")
@@ -533,6 +533,7 @@ class NativeBuildTests(unittest.TestCase):
             graph.assert_called_once_with(1, 2, 4, 7, max_nodes=7, max_edges=9,
                                           max_record_bytes=None, table_count=10, include_nodes=True)
             self.assertEqual(snapshot.nodes_page.call_args.kwargs["activated"], 1)
+            self.assertEqual(snapshot.nodes_page.call_args.kwargs["max_scanned_nodes"], 7)
             self.assertEqual(snapshot.edges_page.call_count, 1)
             pages = json.loads(output.getvalue())["pages"]
             self.assertEqual((pages[0]["next_lower"], pages[1]["edges"]), (4, [{"id": -1}]))

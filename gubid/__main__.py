@@ -121,7 +121,7 @@ def _edge_pages(snapshot, requests):
 
 
 def _graph_query_requests(document, max_requests, max_total_results):
-    from .node_search import validate_node_search
+    from .node_search import validate_node_scan_limit, validate_node_search
 
     if (not isinstance(document, dict) or set(document) != {"format", "version", "requests"} or
             document["format"] != "gubid-graph-query-requests" or type(document["version"]) is not int or
@@ -144,11 +144,14 @@ def _graph_query_requests(document, max_requests, max_total_results):
                 1, max_total_results)[0]
         else:
             if "max_results" not in fields or set(fields) - {
-                    "lower", "upper", "kind", "activated", "intention", "max_results"}:
+                    "lower", "upper", "kind", "activated", "intention", "max_results", "max_scanned_nodes"}:
                 raise ValueError("Invalid node-query request fields")
             normalized = {name: fields.get(name) for name in
                           ("lower", "upper", "kind", "activated", "intention", "max_results")}
             validate_node_search(**normalized)
+            if "max_scanned_nodes" in fields:
+                validate_node_scan_limit(fields["max_scanned_nodes"])
+                normalized["max_scanned_nodes"] = fields["max_scanned_nodes"]
         total += normalized["max_results"]
         if total > max_total_results:
             raise ValueError("Graph-query total requested results exceeds limit")
@@ -228,6 +231,7 @@ def main(argv=None):
             command.add_argument("--activated", type=int, choices=(0, 1), help="Activation flag")
             command.add_argument("--intention", help="Case-sensitive intention substring")
             command.add_argument("--max-results", type=int, required=True, help="Maximum number of matching nodes")
+            command.add_argument("--max-scanned-nodes", type=int, help="Maximum node records consumed")
         if name in ("edges-batch", "native-edges-batch", "graph-query-batch", "native-graph-query-batch"):
             command.add_argument("batch", help="Edge-page request JSON path, or - for standard input")
             command.add_argument("--max-requests", type=int, required=True, help="Maximum number of requests")
@@ -359,8 +363,6 @@ def main(argv=None):
                 command.add_argument("--profile", choices=("executable", "library"), default="executable")
             if name in ("native-edges", "native-node-inspect", "native-nodes-inspect"):
                 command.add_argument("--max-scanned-edges", type=int, help="Maximum edge records scanned")
-            if name == "native-nodes-search":
-                command.add_argument("--max-scanned-nodes", type=int, help="Maximum node records scanned")
             command.add_argument("--journal", required=True, help="Exact native catalog journal filename")
             command.add_argument("--identity", type=int, required=True, help="Native database identity")
             command.add_argument("--capacity", type=int, default=16, help="Write-set page capacity")
@@ -513,7 +515,7 @@ def main(argv=None):
         if args.command == "nodes-search":
             rows, next_lower = search_nodes(args.path, lower=args.lower, upper=args.upper, kind=args.kind,
                                             activated=args.activated, intention=args.intention,
-                                            max_results=args.max_results)
+                                            max_results=args.max_results, max_scanned_nodes=args.max_scanned_nodes)
             print(json.dumps({"format": "gubid-nodes-search", "version": 1, "nodes": rows,
                               "next_lower": next_lower}, indent=2, ensure_ascii=False))
             return 0

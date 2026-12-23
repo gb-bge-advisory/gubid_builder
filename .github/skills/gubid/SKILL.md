@@ -51,8 +51,8 @@ not approved decisions.
   requires node and edge count limits; these limits do not bound input/output
   bytes, native validation or total memory.
   `graph-query-batch` and `native-graph-query-batch` also mix node searches and
-  edge pages in one snapshot; native retains node summaries and has no
-  per-search scan budget in this command.
+  edge pages in one snapshot; native retains node summaries. Node requests
+  may set `max_scanned_nodes` to limit consumed in-range matches and nonmatches.
   `native-nodes-inspect` batches those views in order under one lock and one
   validation and edge scan, with optional per-node edge and total request limits.
   Native edge queries and node inspections also offer `--max-scanned-edges`
@@ -62,9 +62,10 @@ not approved decisions.
   and return independent row dictionaries.
   `nodes-search` and `native-nodes-search` page node summaries by kind,
   activation and literal intention substring. Pages are independent snapshots,
-  and native search performs full validation and unindexed scanning. Its
-  optional `--max-scanned-nodes` limits consumed matches and nonmatches, not
-  validation, packed prefetch, recovery, time or total memory.
+  and native search performs full validation and unindexed scanning. Both
+  commands offer `--max-scanned-nodes` for consumed in-range matches and
+  nonmatches; it does not bound query work, native validation, prefetch,
+  recovery, time or total memory.
   `native-graph-apply` accepts graph-helper batches through an in-memory
   SQLite staging copy and one bounded native commit. Private temporary triggers
   track touched original rows for the diff, but it still materializes the

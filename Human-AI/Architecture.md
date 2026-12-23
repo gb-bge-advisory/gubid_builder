@@ -200,8 +200,8 @@ native options as the edge-only commands. For example:
 ]}
 ```
 
-Node requests accept `lower`, `upper`, `kind`, `activated`, `intention` and
-`max_results` as in `nodes-search`; edge requests use the edge-page fields
+Node requests accept `lower`, `upper`, `kind`, `activated`, `intention`,
+`max_results` and optional `max_scanned_nodes` as in `nodes-search`; edge requests use the edge-page fields
 above. Results preserve request order and include the normalized request and
 its page, with `next_lower` or `next_cursor`. Native mixed batches retain node
 summaries in memory as well as adjacency indexes. Counts do not bound input,
@@ -215,10 +215,12 @@ Pass it as `--lower` to continue. The limit must be positive, bounds results
 rather than scan work or bytes, and never silently truncates. Each page uses
 one SQLite snapshot, but separate pages are not a pinned snapshot and may
 change under concurrent edits. Matching is literal, without normalization.
-`native-nodes-search` provides the same filtering and pagination in a locked
-native view. Its optional `--max-scanned-nodes` limits consumed matches and
-nonmatches, not validation work or total memory; see `DatabaseArchitecture.md`
-for recovery and performance limits.
+Both `nodes-search` and `native-nodes-search` accept `--max-scanned-nodes` to
+limit consumed in-range matches and nonmatches, rejecting the first excess
+record. SQLite applies kind and activation filtering after consumption when
+this limit is set. The budget does not bound SQLite query work or prefetch,
+native validation, total memory or time; see `DatabaseArchitecture.md` for
+native recovery and performance limits.
 
 The experimental `native-graph-apply` command accepts the same graph batch
 format as `graph-apply`, staging it through an in-memory SQLite copy and

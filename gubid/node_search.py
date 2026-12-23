@@ -17,6 +17,19 @@ def validate_node_search(*, lower, upper, kind, activated, intention, max_result
         raise ValueError("Maximum results must be a positive signed 64-bit integer")
 
 
+def validate_node_scan_limit(limit):
+    if limit is not None and (type(limit) is not int or not 0 <= limit < 2**63):
+        raise ValueError("Maximum scanned nodes must be a nonnegative signed 64-bit integer")
+
+
+def bounded_node_records(records, limit):
+    with closing(records):
+        for count, node in enumerate(records):
+            if limit is not None and count >= limit:
+                raise ValueError("Node search scanned node count exceeds limit")
+            yield node
+
+
 def node_search_page(records, *, kind, activated, intention, max_results):
     """Consume ordered rows through the first unread match and close the iterator."""
     rows = []
@@ -32,19 +45,24 @@ def node_search_page(records, *, kind, activated, intention, max_results):
     return rows, None
 
 
-def search_nodes_connection(connection, *, lower, upper, kind, activated, intention, max_results):
+def search_nodes_connection(connection, *, lower, upper, kind, activated, intention, max_results,
+                            max_scanned_nodes=None):
     """Search node summaries using a caller-owned read transaction."""
     validate_node_search(lower=lower, upper=upper, kind=kind, activated=activated,
                          intention=intention, max_results=max_results)
+    validate_node_scan_limit(max_scanned_nodes)
     query = "SELECT id, kind, intention, activated FROM raw_nodes WHERE 1=1"
     parameters = []
-    for column, operator, value in (("id", ">=", lower), ("id", "<", upper),
-                                    ("kind", "=", kind), ("activated", "=", activated)):
+    filters = (("id", ">=", lower), ("id", "<", upper))
+    if max_scanned_nodes is None:
+        filters += (("kind", "=", kind), ("activated", "=", activated))
+    for column, operator, value in filters:
         if value is not None:
             query += f" AND {column} {operator} ?"
             parameters.append(value)
     query += " ORDER BY id"
     with closing(connection.execute(query, parameters)) as cursor:
         records = (dict(zip(("id", "kind", "intention", "activated"), row)) for row in cursor)
-        return node_search_page(records, kind=kind, activated=activated, intention=intention,
+        return node_search_page(bounded_node_records(records, max_scanned_nodes),
+                                kind=kind, activated=activated, intention=intention,
                                 max_results=max_results)
