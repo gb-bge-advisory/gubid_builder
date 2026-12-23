@@ -709,7 +709,7 @@ class SignedEdgesTests(unittest.TestCase):
                 str(self.root / "snapshot-import"), scratch, 123, directory_path=str(self.root),
                 database_name="snapshot-import", journal_name="snapshot-bootstrap-journal")
             error, cache = self.call(11, 1, database, 1, 123, scratch)
-            self.assertEqual(error, 0)
+            self.assertEqual(error, 0, (table, size, after))
         buffer = self.buffer(3)
         runtime.write_buffer(buffer, b"\x00\xffA")
         self.assertEqual(self.contents(buffer, 3), b"\x00\xffA")
@@ -1048,6 +1048,54 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertEqual(self.call(48, 3, *common, edge_id, *work_buffers), (0, 1))
             self.assertEqual(self.call(48, 2, *common, edge_id, output, *work_buffers), (0, EDGE_SIZE))
             self.assertEqual(self.call(27, 8, output), (0, edge_id))
+
+        def verify_physical_batches():
+            groups = {
+                3: sorted((edge_id, edge_id) for edge_id in ids if edge_id > 0),
+                8: sorted((-edge_id, edge_id) for edge_id in ids if MIN_ID < edge_id < 0),
+                9: [(key, edge_id) for key, edge_id in ((1, MIN_ID), (2, 0)) if edge_id in ids],
+            }
+            for table, expected in groups.items():
+                for size in (88, 168, 201):
+                    batch, after, actual = self.buffer(size), 0, []
+                    while True:
+                        error, used = self.call(48, 8, *common, table, after, *work_buffers, batch)
+                        self.assertEqual(error, 0)
+                        data = self.contents(batch, used)
+                        count = int.from_bytes(data[:8], "little")
+                        self.assertEqual(used, 8 + count * (24 + EDGE_SIZE))
+                        if not count:
+                            break
+                        for index in range(count):
+                            offset = 8 + index * (24 + EDGE_SIZE)
+                            key = int.from_bytes(data[offset:offset + 8], "little")
+                            self.assertEqual(int.from_bytes(data[offset + 8:offset + 16], "little"), EDGE_SIZE)
+                            self.assertEqual(int.from_bytes(data[offset + 16:offset + 24], "little"), EDGE_SIZE)
+                            self.write(output, data[offset + 24:offset + 24 + EDGE_SIZE])
+                            actual.append((key, self.call(27, 8, output)[1]))
+                            after = key
+                    self.assertEqual(actual, expected)
+
+        verify_physical_batches()
+        self.assertNotEqual(self.call(48, 8, *common, 2, 0, *work_buffers, self.buffer(88))[0], 0)
+        self.assertNotEqual(self.call(48, 8, *common, 3, 0, *work_buffers, self.buffer(87))[0], 0)
+        self.assertNotEqual(self.call(48, 8, *common, 3, 0, *work_buffers, root)[0], 0)
+        self.assertEqual(self.call(27, 6, 1, 0, 1, 1, 0, record), (0, 0))
+        self.assertEqual(self.call(45, 2, *common, 9, 1, record, 0, EDGE_SIZE, *work_buffers, scratch)[0], 0)
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        batch, first = self.buffer(168), self.buffer(0)
+        self.assertNotEqual(self.call(48, 8, *common, 9, 0, *work_buffers, batch)[0], 0)
+        last = self.buffer(0)
+        for handle in range(first + 1, last):
+            self.assertNotEqual(self.call(6, 11, handle)[0], 0)
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        self.assertEqual(self.call(27, 6, MIN_ID, 0, 1, 1, 0, record), (0, 0))
+        self.assertEqual(self.call(48, 1, *common, MIN_ID, record, *work_buffers, scratch)[0], 0)
+        self.assertEqual(self.call(45, 2, *common, 3, 55, record, 0, EDGE_SIZE - 1, *work_buffers, scratch)[0], 0)
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        self.assertNotEqual(self.call(48, 8, *common, 3, 54, *work_buffers, batch)[0], 0)
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        self.assertNotEqual(self.call(45, 3, *common, 3, 55, *work_buffers)[1], 0)
         bounds = [MIN_ID, MIN_ID + 1, MIN_ID + 2, -43, -42, -3, -2, -1, 0, 1, 3, 43, 44, 2**63 - 1]
         def verify_scans():
             before = self.contents(output, EDGE_SIZE)
@@ -1074,6 +1122,7 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertNotEqual(self.call(48, 4, *common, edge_id, *work_buffers)[1], 0)
             ids.remove(edge_id)
         verify_scans()
+        verify_physical_batches()
         for edge_id in ids[:]:
             self.assertNotEqual(self.call(48, 4, *common, edge_id, *work_buffers)[1], 0)
             ids.remove(edge_id)

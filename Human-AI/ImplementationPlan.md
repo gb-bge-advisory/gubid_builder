@@ -202,7 +202,8 @@
   Lower-level commits bypass these checks; complete semantics and general
   transaction support remain open.
 - Experimental source library 48 stores full signed-int64 edge IDs across
-  three trees. Library 49 validates all nine tables, including cycles across
+  three trees and offers checked bounded batches in physical-key order.
+  Library 49 validates all nine tables, including cycles across
   those trees, and offers a restricted validated commit. It uses binary
   node lookup for edge endpoints, shared-tree node counting and batched node listing, plus a
   temporary adjacency queue for cycle checks; underlying

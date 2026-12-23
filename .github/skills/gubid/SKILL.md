@@ -126,6 +126,9 @@ not approved decisions.
   individual lookups when the record-size limit is below 56 bytes.
   Point lookups combine successor discovery and size measurement, then
   separately validate and copy present values.
+  Signed-edge library 48 operation 8 validates bounded physical batches; its
+  negative-key order is the reverse of logical signed-ID order, and callers
+  must discard output on failure.
 - Specialized types or alternative representations may coexist when they
   provide a real long-term benefit, such as a demonstrated performance/memory
   tradeoff. Avoid unnecessary alternatives that evade design decisions.

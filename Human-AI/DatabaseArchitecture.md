@@ -402,6 +402,18 @@ unchanged. Operation 7 takes the same arguments, ignores the bound and finds
 the first signed ID, including INT64_MIN. These separate presence results
 avoid confusing edge ID zero with absence.
 
+Operation 8 takes `(write set, directory, roots, physical table, exclusive
+physical key, root, leaf, overflow, ownership, bitmap work, output)` and scans
+table 3, 8 or 9 in ascending physical-key order. The output must hold at least
+88 bytes and must not alias the other handles. It returns the used byte count:
+an eight-byte little-endian count followed by entries containing eight-byte
+key, decoded length, copied length and a 56-byte edge record. Both lengths
+must be 56. Every emitted record and its physical-key/signed-ID mapping are
+checked, including the two special keys. Negative IDs consequently appear in
+descending logical order. An empty batch uses eight bytes. The view and work
+buffers must remain stable under the lock; discard output on error. This is a
+bounded physical scan, not a persistent cursor or adjacency index.
+
 Library 49 operation 1 takes the same arguments as library 47 operation 2
 and validates exactly nine trees, all base records and references, every
 signed edge and endpoint, export uniqueness, the reserved special-key range

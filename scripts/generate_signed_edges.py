@@ -1,6 +1,6 @@
 """Generate full signed-ID edge access over three shared physical trees."""
 
-from gubid.spec import NodeKind as K
+from gubid.spec import BUILTINS, NodeKind as K
 from scripts.generate_graph_records import EDGE_SIZE
 from scripts.generate_page_io import Graph, print_document
 
@@ -67,6 +67,11 @@ def build():
             yes, no = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
             self.edge(g.branch(condition, yes.block, no.block))
             return yes, no
+
+        def loop(self, condition):
+            body = Steps(g.node(K.BLOCK))
+            self.edge(g.loop(condition, body.block))
+            return body
 
     def resolve(s, edge_id):
         table = s.declare(c(POSITIVE_TABLE), "Map the signed ID to a physical tree and key.")
@@ -200,6 +205,76 @@ def build():
         return v(result), s.position
 
     g.function(7, ("int64",) * 10, "int64", "Find the first signed edge, including the minimum ID.", first)
+    g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["scoped_cleanup"])
+    for name in ("scoped_body_argument", "scoped_finally_argument"):
+        g.node(K.ARGUMENT_DEFINITION, node_id=BUILTINS[name])
+    for library, operation, count, native in ((9, 14, 2, False), (45, 15, 12, False),
+                                               (6, 10, 1, True), (6, 15, 5, True), (6, 17, 1, True)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call {'positioned-buffer operation' if native else 'source library'} "
+                                             f"{library}:{operation}.")
+        prototype, definitions = g.prototype(("int64",) * count, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": library, "external_id": operation,
+                          "source": int(native), "bundle_version": 7 if native else None})
+        if native:
+            g.native[(library, operation)] = function, definitions
+        else:
+            imports[(library, operation)] = function, definitions
+
+    def scan_physical(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the selected physical edge tree and output.")
+        is_positive = eq(a(args, 3), c(POSITIVE_TABLE))
+        is_negative = eq(a(args, 3), c(NEGATIVE_TABLE))
+        is_special = eq(a(args, 3), c(SPECIAL_TABLE))
+        s.require(eq(op("add", op("add", is_positive, is_negative), is_special), c(1)),
+                  state, "bounds_exception")
+        size = s.declare(g.native_call(6, 11, a(args, 10)), "Measure the packed output.")
+        s.require(eq(op("less", v(size), c(8 + 24 + EDGE_SIZE)), c(0)), state, "bounds_exception")
+        used = s.declare(call(45, 15, *(a(args, i) for i in range(11)), c(EDGE_SIZE)),
+                         "Read a bounded physical edge batch.")
+        s.require(eq(op("less", v(used), c(8)), c(0)), state, "binary_format_exception")
+        s.require(eq(op("less", v(size), v(used)), c(0)), state, "binary_format_exception")
+        count = s.declare(call(9, 14, a(args, 10), c(0)), "Read the batch count.")
+        capacity = op("divide", op("subtract", v(size), c(8)), c(24 + EDGE_SIZE))
+        s.require(eq(op("less", capacity, v(count)), c(0)), state, "binary_format_exception")
+        s.require(eq(v(used), op("add", c(8), op("multiply", v(count), c(24 + EDGE_SIZE)))),
+                  state, "binary_format_exception")
+        record = s.declare(g.native_call(6, 10, c(EDGE_SIZE)), "Allocate one checked edge record.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        index = body.declare(c(0), "Validate every packed entry.")
+        previous = body.declare(a(args, 4), "Check physical key ordering.")
+        entries = body.loop(op("less", v(index), v(count)))
+        offset = entries.declare(op("add", c(8), op("multiply", v(index), c(24 + EDGE_SIZE))),
+                                 "Locate the packed entry.")
+        key = entries.declare(call(9, 14, a(args, 10), v(offset)), "Read the physical key.")
+        entries.require(op("less", v(previous), v(key)), state, "binary_format_exception")
+        entries.require(eq(call(9, 14, a(args, 10), op("add", v(offset), c(8))), c(EDGE_SIZE)),
+                        state, "binary_format_exception")
+        entries.require(eq(call(9, 14, a(args, 10), op("add", v(offset), c(16))), c(EDGE_SIZE)),
+                        state, "binary_format_exception")
+        entries.edge(g.native_call(6, 15, a(args, 10), op("add", v(offset), c(24)),
+                                   v(record), c(0), c(EDGE_SIZE)))
+        entries.edge(call(27, 7, v(record)))
+        edge_id = entries.declare(call(27, 8, v(record)), "Check the signed ID against its physical key.")
+        positive, other = entries.branch(eq(a(args, 3), c(POSITIVE_TABLE)))
+        positive.require(eq(v(edge_id), v(key)), state, "binary_format_exception")
+        negative, special = other.branch(eq(a(args, 3), c(NEGATIVE_TABLE)))
+        negative.require(eq(v(edge_id), op("subtract", c(0), v(key))), state, "binary_format_exception")
+        minimum, zero = special.branch(eq(v(key), c(1)))
+        minimum.require(eq(v(edge_id), c(MIN_ID)), state, "binary_format_exception")
+        zero.require(eq(v(key), c(2)), state, "binary_format_exception")
+        zero.require(eq(v(edge_id), c(0)), state, "binary_format_exception")
+        entries.edge(g.assign(previous, v(key)))
+        entries.edge(g.assign(index, op("add", v(index), c(1))))
+        cleanup.edge(g.native_call(6, 17, v(record)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(used), s.position
+
+    g.function(8, ("int64",) * 11, "int64",
+               "Scan and validate a bounded batch from one physical signed-edge tree.", scan_physical)
     document = g.document()
     document["metadata"][0]["library_id"] = 48
     return document
