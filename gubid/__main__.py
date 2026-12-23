@@ -169,6 +169,7 @@ def main(argv=None):
             command.add_argument("batch", help="Graph-batch JSON path, or - for standard input")
             command.add_argument("--preview", action="store_true",
                                  help="Validate and roll back the batch; returned IDs are provisional")
+            command.add_argument("--max-operations", type=int, help="Maximum top-level graph operations")
         elif name == "function-inspect":
             command.add_argument("node_id", type=int, help="Function definition node ID")
             command.add_argument("--max-nodes", type=int, help="Maximum distinct nodes visited")
@@ -221,6 +222,7 @@ def main(argv=None):
             elif name == "native-graph-preview":
                 command.add_argument("batch", help="Graph-batch JSON path, or - for standard input")
                 command.add_argument("--max-changes", type=int, help="Maximum changed physical records")
+                command.add_argument("--max-operations", type=int, help="Maximum top-level graph operations")
                 command.add_argument("--stage-native", action="store_true",
                                      help="Stage and validate native pages without publishing them")
             elif name == "native-edit-preview":
@@ -307,6 +309,7 @@ def main(argv=None):
                 command.add_argument("--semantic-profile", choices=("executable", "library"))
             else:
                 command.add_argument("--max-changes", type=int, help="Maximum number of changed physical records")
+                command.add_argument("--max-operations", type=int, help="Maximum top-level graph operations")
             command.add_argument("--growth-pages", type=int, action="append",
                                  help="Opt in to growth and retry; repeat for further growth steps")
             command.add_argument("--build-root", required=True, help="Trusted build output directory")
@@ -367,7 +370,8 @@ def main(argv=None):
             else:
                 with open(args.batch, encoding="utf-8") as source:
                     document = json.load(source)
-            print(json.dumps(apply_batch(args.path, document, preview=args.preview), indent=2))
+            print(json.dumps(apply_batch(args.path, document, preview=args.preview,
+                                         max_operations=args.max_operations), indent=2))
             return 0
         if args.command == "function-inspect":
             print(json.dumps(inspect_function(args.path, args.node_id, max_nodes=args.max_nodes,
@@ -499,7 +503,7 @@ def main(argv=None):
             else:
                 from .helper import _validate_batch_document
 
-                _validate_batch_document(document)
+                _validate_batch_document(document, max_operations=args.max_operations)
                 if args.max_changes is not None and not 0 <= args.max_changes < 2**63:
                     raise ValueError("Maximum changes must be a nonnegative signed 64-bit integer")
             if args.growth_pages is not None:
@@ -522,7 +526,7 @@ def main(argv=None):
                         runtime, edits, max_edits=args.max_edits, semantic_profile=args.semantic_profile, **common)
                 else:
                     summary = apply_native_graph_batch_with_growth(
-                        runtime, document, max_changes=args.max_changes, **common)
+                        runtime, document, max_changes=args.max_changes, max_operations=args.max_operations, **common)
             else:
                 with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
                                         directory_path=directory, database_name=name,
@@ -541,7 +545,8 @@ def main(argv=None):
                                 runtime, document, recovered.cache, journal.handle, args.transaction, args.capacity,
                                 directory_path=directory, database_name=name, temporary_name=args.temporary,
                                 journal_name=args.journal, max_record_bytes=args.max_record_bytes,
-                                max_changes=args.max_changes, table_count=args.table_count,
+                                max_changes=args.max_changes, max_operations=args.max_operations,
+                                table_count=args.table_count,
                             )
             result_format = ("gubid-native-graph-batch-result" if args.command == "native-graph-apply"
                              else "gubid-native-edit-result")
@@ -570,7 +575,7 @@ def main(argv=None):
                 with open(args.batch, encoding="utf-8") as source:
                     document = json.load(source)
             if args.command == "native-graph-preview":
-                _validate_batch_document(document)
+                _validate_batch_document(document, max_operations=args.max_operations)
             else:
                 edits = _native_edits(document, args.table_count, args.max_edits, args.max_record_bytes)
             _require_posix_publication()
@@ -581,7 +586,8 @@ def main(argv=None):
                 if args.command == "native-graph-preview":
                     result = preview_native_graph_batch(
                         runtime, document, recovered.cache, args.capacity, max_record_bytes=args.max_record_bytes,
-                        max_changes=args.max_changes, stage_native=args.stage_native, table_count=args.table_count)
+                        max_changes=args.max_changes, max_operations=args.max_operations,
+                        stage_native=args.stage_native, table_count=args.table_count)
                 else:
                     result = preview_structured_native_catalog_edits(
                         runtime, edits, recovered.cache, args.capacity, max_record_bytes=args.max_record_bytes,

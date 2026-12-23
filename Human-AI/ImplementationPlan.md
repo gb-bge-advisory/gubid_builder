@@ -302,6 +302,8 @@
   `native-graph-preview` reports the staged graph result and physical change
   counts; `--stage-native` also validates a private native write set. Recovery
   may write the catalog; neither mode reserves IDs or proves a commit will succeed.
+  Graph apply and preview support an optional top-level operation count limit;
+  it does not bound parsed input, nested arguments or staging memory.
   `apply_native_graph_batch_with_growth` retries staged free-page exhaustion
   under one lock with separately journaled growth, explicit attempt names and
   transactions, and phase-specific recovery reporting. Structured native

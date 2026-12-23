@@ -30,14 +30,15 @@ from gubid.native_catalog import (
     NativeCatalogGraphRetryError,
     NativeCatalogJournal, NativeCatalogRuntime,
     NativeCatalogWorkspace, RecoveredNativeCatalog,
-    apply_native_catalog_edits, apply_native_graph_batch_with_growth, apply_structured_native_catalog_edits,
+    apply_native_catalog_edits, apply_native_graph_batch, apply_native_graph_batch_with_growth,
+    apply_structured_native_catalog_edits,
     apply_structured_native_catalog_edits_with_growth, bootstrap_native_catalog,
     compile_native_executable, compile_native_library, count_native_catalog_nodes, create_native_catalog,
     export_native_catalog_sqlite, get_native_catalog_row,
     get_native_catalog_rows, grow_native_catalog,
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
     migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
-    preview_structured_native_catalog_edits,
+    preview_native_graph_batch, preview_structured_native_catalog_edits,
     plan_native_migration, publish_verified_native_catalog, _grow_native_catalog, _native_node_edges, _native_nodes_edges,
     inspect_native_capacity, inspect_native_function, inspect_native_intention_graph, inspect_native_nodes,
     search_native_nodes,
@@ -63,6 +64,26 @@ class MigrationPreflightTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "source.sqlite"
         initialize(self.path)
+
+    def test_native_graph_operation_limit_rejects_before_staging_or_recovery(self):
+        document = {"format": "gubid-graph-batch", "version": 1, "operations": [{"op": "node"}]}
+        options = dict(directory_path=str(self.path.parent), database_name="db",
+                       temporary_name="temp", journal_name="journal")
+        growth_options = dict(directory_path=str(self.path.parent), database_name="db",
+                              recovery_journal_name="prior", identity=1, attempts=[], capacity=4)
+        with patch("gubid.native_catalog._prepare_native_graph_batch") as prepare, \
+             patch("gubid.native_catalog.RecoveredNativeCatalog") as recover:
+            for limit in (0, -1, True):
+                with self.subTest(limit=limit):
+                    with self.assertRaises(ValueError):
+                        preview_native_graph_batch(None, document, None, 4, max_operations=limit)
+                    with self.assertRaises(ValueError):
+                        apply_native_graph_batch(None, document, None, None, 1, 4,
+                                                 max_operations=limit, **options)
+                    with self.assertRaises(ValueError):
+                        apply_native_graph_batch_with_growth(None, document, max_operations=limit, **growth_options)
+            prepare.assert_not_called()
+            recover.assert_not_called()
 
     def test_native_capacity_distinguishes_free_holes_from_free_tail(self):
         data = bytearray(4096)

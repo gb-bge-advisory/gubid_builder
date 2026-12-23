@@ -79,6 +79,28 @@ class HelperTests(unittest.TestCase):
         self.assertIn("literal", result["aliases"])
         self.assertEqual(export_json(self.path), before)
 
+    def test_graph_batch_operation_limit_rejects_before_opening_database(self):
+        document = self.batch([
+            {"op": "node", "as": "a", "kind": int(K.INTEGER_CONSTANT), "value": 1},
+            {"op": "node", "as": "b", "kind": int(K.INTEGER_CONSTANT), "value": 2},
+        ])
+        before = export_json(self.path)
+        for limit in (0, 1, -1, True, 2**63):
+            with self.subTest(limit=limit), patch("gubid.helper.sqlite3.connect") as connect:
+                with self.assertRaises(ValueError):
+                    apply_batch(self.path, document, preview=True, max_operations=limit)
+                connect.assert_not_called()
+        self.assertTrue(apply_batch(self.path, document, preview=True, max_operations=2)["preview"])
+        self.assertTrue(apply_batch(self.path, self.batch([]), preview=True, max_operations=0)["preview"])
+        self.assertEqual(export_json(self.path), before)
+        result = subprocess.run(
+            [sys.executable, "-m", "gubid", "graph-apply", str(self.path), "-", "--max-operations", "1"],
+            input=json.dumps(document), capture_output=True, text=True, cwd=ROOT)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("operation count", result.stderr)
+        self.assertEqual(export_json(self.path), before)
+
     def test_graph_batch_writes_byte_literals_from_hex_atomically(self):
         before = export_json(self.path)
         for value in ("0", "00 ff", "zz", 123):

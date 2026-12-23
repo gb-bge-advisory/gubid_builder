@@ -45,6 +45,8 @@ not approved decisions.
   `native-graph-preview` reports that staged result; `--stage-native` also
   validates a private native write set. Recovery can still write the catalog,
   and IDs and commit feasibility are not guaranteed.
+  Graph apply and preview accept an optional top-level operation limit; it
+  does not bound parsed input, nested arguments, generated records or memory.
   `native-edit-preview` stages and validates structured native edits without
   publishing them. It requires current capacity; recovery can still write.
   The Python `apply_native_graph_batch_with_growth` retries free-page

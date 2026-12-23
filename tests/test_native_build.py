@@ -161,6 +161,7 @@ class NativeBuildTests(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in root.iterdir()), ["batch.json"])
             options = [*plan_options, "--identity", "1", "--capacity", "8", "--cache-capacity", "2",
                        "--max-record-bytes", "9000", "--max-changes", "3", "--table-count", "10",
+                       "--max-operations", "1",
                        "--build-root", directory, "--build-name", "native-test"]
             output, errors = io.StringIO(), io.StringIO()
             summary = {"graph": {}, "changes": 1, "growth_steps": 1, "growth_pages": 2,
@@ -175,7 +176,7 @@ class NativeBuildTests(unittest.TestCase):
             apply.assert_called_once_with(
                 1, document, directory_path=directory, database_name="catalog", recovery_journal_name="prior",
                 identity=1, attempts=plan["attempts"], capacity=8, cache_capacity=2,
-                max_record_bytes=9000, max_changes=3, table_count=10)
+                max_record_bytes=9000, max_changes=3, max_operations=1, table_count=10)
 
             edits = [{"op": "delete", "table": "raw_nodes", "key": 1}]
             batch.write_text(json.dumps({"format": "gubid-native-edits", "version": 1, "edits": edits}),
@@ -199,6 +200,7 @@ class NativeBuildTests(unittest.TestCase):
                 [item for item in options if item not in ("--recovery-journal", "prior")],
                 [*options, "--growth-pages", "0"],
                 [*options, "--transaction", str(2**63 - 1)],
+                [*options, "--max-operations", "-1"],
             ):
                 output, errors = io.StringIO(), io.StringIO()
                 with redirect_stdout(output), redirect_stderr(errors), \
@@ -257,7 +259,8 @@ class NativeBuildTests(unittest.TestCase):
             batch.write_text(json.dumps(document), encoding="utf-8")
             options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
                        "--capacity", "4", "--max-record-bytes", "128", "--max-changes", "5",
-                       "--stage-native", "--build-root", directory, "--build-name", "native-test"]
+                       "--max-operations", "1", "--stage-native", "--build-root", directory,
+                       "--build-name", "native-test"]
             summary = {"graph": {}, "changes": 1, "puts": 1, "deletes": 0,
                        "original_nodes": 2, "final_nodes": 3,
                        "native_staging": {"puts": 1, "deleted": 0, "missing": 0, "staged_pages": 2}}
@@ -272,7 +275,7 @@ class NativeBuildTests(unittest.TestCase):
                            side_effect=ValueError("Invalid catalog") if failure else None) as preview:
                     self.assertEqual(main(["native-graph-preview", path, str(batch), *options]), 2 if failure else 0)
                 preview.assert_called_once_with(1, document, 2, 4, max_record_bytes=128,
-                                                max_changes=5, stage_native=True, table_count=10)
+                                                max_changes=5, max_operations=1, stage_native=True, table_count=10)
                 self.assertEqual(recovered.call_args.kwargs["journal_name"], "journal")
                 if failure:
                     self.assertEqual(output.getvalue(), "")
@@ -282,7 +285,9 @@ class NativeBuildTests(unittest.TestCase):
                                      {"format": "gubid-native-graph-preview", "version": 1,
                                       "source": path, **summary})
             for content, flags in (({**document, "operations": "invalid"}, []),
-                                   (document, ["--max-changes", "-1"])):
+                                   (document, ["--max-changes", "-1"]),
+                                   (document, ["--max-operations", "-1"]),
+                                   ({**document, "operations": [{"op": "node"}]}, ["--max-operations", "0"])):
                 batch.write_text(json.dumps(content), encoding="utf-8")
                 with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
                      patch("gubid.__main__._build_native_runtime") as build:

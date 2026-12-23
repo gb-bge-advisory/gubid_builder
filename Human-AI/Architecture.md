@@ -205,7 +205,10 @@ return a result marked `"preview": true`. The SQLite database must still be
 writable and the preview holds a write reservation while it runs. Returned
 IDs are provisional, not reserved; later edits or concurrent writers can
 change them or make a later application fail. This option applies to SQLite,
-not `native-graph-apply`. Example:
+not `native-graph-apply`. `--max-operations N` rejects batches with more than
+N top-level operations before opening the database. It does not bound input
+bytes, nested arguments, generated records or memory; JSON is parsed first.
+The native graph apply and preview commands support the same limit. Example:
 
 ```json
 {

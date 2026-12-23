@@ -1453,12 +1453,15 @@ def _prepare_native_graph_batch(runtime, document, cache, capacity, *, max_recor
 
 
 def preview_native_graph_batch(runtime, document, cache, capacity, *, max_record_bytes=None,
-                               max_changes=None, stage_native=False, table_count=9):
+                               max_changes=None, max_operations=None, stage_native=False, table_count=9):
     """Preview graph edits in SQLite; the caller must keep the recovered view exclusively locked.
 
     Optional native staging validates the resulting private write set but does
     not publish it or establish that a later native commit will succeed.
     """
+    from .helper import _validate_batch_document
+
+    _validate_batch_document(document, max_operations=max_operations)
     options = _layout_options(table_count)
     _limit(max_record_bytes)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
@@ -1487,13 +1490,16 @@ def preview_native_graph_batch(runtime, document, cache, capacity, *, max_record
 
 def apply_native_graph_batch(runtime, document, cache, journal, transaction, capacity, *,
                              directory_path, database_name, temporary_name, journal_name,
-                             max_record_bytes=None, max_changes=None, table_count=9):
+                             max_record_bytes=None, max_changes=None, max_operations=None, table_count=9):
     """Apply a graph-helper batch through an in-memory staging copy and one native commit.
 
     The caller must continuously hold the recovered native catalog's exclusive
     lock and own the private journal. Any failure requires closing and
     recovering before further access; no staged graph edit is committed early.
     """
+    from .helper import _validate_batch_document
+
+    _validate_batch_document(document, max_operations=max_operations)
     options = _layout_options(table_count)
     _limit(max_record_bytes)
     if max_changes is not None and (type(max_changes) is not int or not 0 <= max_changes < 2**63):
@@ -1605,7 +1611,7 @@ def _apply_native_edits_with_growth(runtime, prepare, error_type, *, directory_p
 def apply_native_graph_batch_with_growth(runtime, document, *, directory_path, database_name,
                                          recovery_journal_name, identity, attempts, capacity,
                                          cache_capacity=1, max_record_bytes=None, max_changes=None,
-                                         table_count=9):
+                                         max_operations=None, table_count=9):
     """Retry a graph batch after free-page exhaustion while retaining the exclusive lock.
 
     Growth is a separate committed transaction, not part of the graph edit.
@@ -1619,7 +1625,7 @@ def apply_native_graph_batch_with_growth(runtime, document, *, directory_path, d
     from .helper import _validate_batch_document
 
     options = _layout_options(table_count)
-    _validate_batch_document(document)
+    _validate_batch_document(document, max_operations=max_operations)
     if max_changes is not None and (type(max_changes) is not int or not 0 <= max_changes < 2**63):
         raise ValueError("Maximum changes must be a nonnegative signed 64-bit integer")
 

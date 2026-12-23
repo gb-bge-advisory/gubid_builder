@@ -32,12 +32,12 @@ def _builtin_kind(node_id):
     return K.BUILTIN_FUNCTION
 
 
-def apply_batch(path, document, *, preview=False):
+def apply_batch(path, document, *, preview=False, max_operations=None):
     """Apply or preview a versioned graph edit atomically."""
     if type(preview) is not bool:
         raise ValueError("Preview must be a boolean")
     return _apply_batch(document, lambda: sqlite3.connect(_uri(path, "rw"), uri=True), True,
-                        preview=preview)
+                        preview=preview, max_operations=max_operations)
 
 
 def _apply_batch_connection(connection, document):
@@ -47,7 +47,7 @@ def _apply_batch_connection(connection, document):
     return _apply_batch(document, lambda: connection, False)
 
 
-def _validate_batch_document(document):
+def _validate_batch_document(document, *, max_operations=None):
     _fields(document, ("format", "version", "operations"), ("profile", "semantic"))
     if document["format"] != "gubid-graph-batch" or type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("Unsupported graph batch format")
@@ -55,6 +55,10 @@ def _validate_batch_document(document):
     profile, semantic = document.get("profile", "draft"), document.get("semantic", False)
     if not isinstance(operations, list) or profile not in PROFILES or type(semantic) is not bool:
         raise ValueError("Invalid graph batch options")
+    if max_operations is not None:
+        _integer(max_operations, "Maximum operations")
+        if len(operations) > max_operations:
+            raise ValueError("Graph batch operation count exceeds limit")
     if semantic and profile not in ("executable", "library"):
         raise ValueError("Semantic validation requires an executable or library profile")
     expanded = []
@@ -81,8 +85,8 @@ def _validate_batch_document(document):
     return expanded, profile, semantic
 
 
-def _apply_batch(document, connect, owned, *, preview=False):
-    operations, profile, semantic = _validate_batch_document(document)
+def _apply_batch(document, connect, owned, *, preview=False, max_operations=None):
+    operations, profile, semantic = _validate_batch_document(document, max_operations=max_operations)
 
     with (closing(connect()) if owned else nullcontext(connect())) as connection:
         connection.execute("BEGIN IMMEDIATE")
