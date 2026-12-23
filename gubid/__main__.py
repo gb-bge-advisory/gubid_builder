@@ -14,7 +14,7 @@ from .example import (create_binary_example, create_consumer_example, create_con
                       create_example, create_io_example, create_library_example)
 from .interchange import export_json, import_json
 from .intention import describe_node, read_library, set_intention
-from .helper import apply_batch, inspect_function
+from .helper import apply_batch, inspect_function, inspect_node
 from .library import bind_function, export_function, library_info, set_library_id
 from .migration import CatalogSnapshot, migration_preflight
 from .native_catalog import plan_native_migration
@@ -116,7 +116,7 @@ def main(argv=None):
                  "compile-c", "build", "library-id", "library-export", "library-bind",
                  "library-info", "library-build", "example-library", "example-consumer",
                  "example-io", "example-binary", "example-control", "intention-set", "intention-graph",
-                 "library-intentions", "stdlib-source", "graph-apply", "function-inspect",
+                 "library-intentions", "stdlib-source", "graph-apply", "function-inspect", "node-inspect",
                  "migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply",
                  "native-get", "native-scan"):
         command = commands.add_parser(name)
@@ -162,6 +162,9 @@ def main(argv=None):
                               "preserve missing or multiple bindings in draft graphs. "
                               "recursive_groups reports potential local call cycles, including "
                               "inactive calls; external implementations are not inspected.")
+        elif name == "node-inspect":
+            command.add_argument("node_id", type=int, help="Node ID")
+            command.add_argument("--max-edges", type=int, help="Maximum total incoming and outgoing edges")
         elif name in ("migration-plan", "native-migrate"):
             command.add_argument("--directory", required=True, help="Trusted destination directory")
             command.add_argument("--name", required=True, help="New native database filename")
@@ -273,6 +276,10 @@ def main(argv=None):
             return 0
         if args.command == "function-inspect":
             print(json.dumps(inspect_function(args.path, args.node_id), indent=2, ensure_ascii=False))
+            return 0
+        if args.command == "node-inspect":
+            print(json.dumps(inspect_node(args.path, args.node_id, max_edges=args.max_edges),
+                             indent=2, ensure_ascii=False))
             return 0
         if args.command == "migration-preflight":
             report = migration_preflight(args.path, table_count=args.table_count)

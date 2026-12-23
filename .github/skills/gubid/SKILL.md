@@ -23,6 +23,9 @@ not approved decisions.
   changing large programs, not for convenient human source syntax. Improve the
   coding helper as needed and propose language enhancements when the current
   representation obstructs AI authoring or comprehension.
+  `node-inspect` reports a SQLite node, constants, bindings and immediate
+  incoming/outgoing edges from one read snapshot, optionally bounded by edge
+  count; it does not traverse or validate semantics.
 - Specialized types or alternative representations may coexist when they
   provide a real long-term benefit, such as a demonstrated performance/memory
   tradeoff. Avoid unnecessary alternatives that evade design decisions.

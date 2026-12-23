@@ -10,7 +10,7 @@ import unittest
 
 from gubid.build import build
 from gubid.example import create_consumer_example, create_example
-from gubid.helper import _recursive_groups, apply_batch, inspect_function
+from gubid.helper import _recursive_groups, apply_batch, inspect_function, inspect_node
 from gubid.interchange import export_json
 from gubid.spec import BUILTINS, NodeKind as K, RESERVED_NODE_ID_MAX
 from gubid.stdlib import catalog
@@ -192,6 +192,9 @@ class HelperTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 apply_batch(self.path, self.batch(invalid))
             self.assertEqual(export_json(self.path), before)
+        with self.assertRaises(ValueError):
+            apply_batch(self.path, self.batch(operations, profile="library", semantic=True))
+        self.assertEqual(export_json(self.path), before)
         function = apply_batch(self.path, self.batch(operations))["aliases"]["function"]
         apply_batch(self.path, self.batch([{"op": "export", "node": "next", "external_id": 8},
                                            {"op": "node", "as": "next", "kind": int(K.FUNCTION_DEFINITION)},
@@ -249,6 +252,54 @@ class HelperTests(unittest.TestCase):
         self.assertTrue(by_id[self.base + 20]["intentions"])
         with self.assertRaisesRegex(ValueError, "not a function definition"):
             inspect_function(self.path, BUILTINS["int64_type"])
+
+    def test_node_inspection_reports_bounded_immediate_references_and_bytes(self):
+        created = apply_batch(self.path, self.batch([
+            {"op": "node", "as": "literal", "kind": int(K.BYTES_CONSTANT),
+             "intention": "opaque bytes", "value": "00ff"},
+        ]))
+        node = created["aliases"]["literal"]
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.executemany(
+                "INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (?, ?, ?, ?, ?)",
+                [(-1, 0, node, 1, -3), (0, self.base, node, 2, -2),
+                 (-(2**63), node, self.base, 2, 4)])
+        before = export_json(self.path)
+        result = inspect_node(self.path, node, max_edges=3)
+        self.assertEqual(result["node"], {"id": node, "kind": int(K.BYTES_CONSTANT),
+                                          "intention": "opaque bytes", "activated": 1})
+        self.assertEqual(result["constants"], {"bytes": "00ff"})
+        self.assertEqual([edge["id"] for edge in result["incoming"]], [-1, 0])
+        self.assertEqual([edge["id"] for edge in result["outgoing"]], [-(2**63)])
+        self.assertFalse(result["entry"])
+        self.assertIsNone(result["import"])
+        self.assertIsNone(result["export"])
+        self.assertTrue(inspect_node(self.path, self.base)["entry"])
+        for invalid in (-1, True):
+            with self.subTest(max_edges=invalid), self.assertRaises(ValueError):
+                inspect_node(self.path, node, max_edges=invalid)
+        with self.assertRaisesRegex(ValueError, "exceeds limit"):
+            inspect_node(self.path, node, max_edges=2)
+        with self.assertRaises(ValueError):
+            inspect_node(self.path, 2**62)
+        output = subprocess.run(
+            [sys.executable, "-m", "gubid", "node-inspect", str(self.path), str(node), "--max-edges", "3"],
+            text=True, capture_output=True)
+        self.assertEqual(output.returncode, 0, output.stderr)
+        self.assertEqual(json.loads(output.stdout), result)
+        self.assertEqual(export_json(self.path), before)
+
+    def test_node_inspection_reports_export_and_import_bindings(self):
+        created = apply_batch(self.path, self.batch([
+            {"op": "library_id", "value": 20},
+            {"op": "export", "node": "public", "external_id": 7},
+            {"op": "import", "node": "external", "library_id": 30, "external_id": 9},
+            {"op": "node", "as": "public", "kind": int(K.FUNCTION_DEFINITION)},
+            {"op": "node", "as": "external", "kind": int(K.EXTERNAL_FUNCTION)},
+        ]))["aliases"]
+        self.assertEqual(inspect_node(self.path, created["public"])["export"], {"external_id": 7})
+        self.assertEqual(inspect_node(self.path, created["external"])["import"],
+                         {"library_id": 30, "external_id": 9, "source": "external", "bundle_version": None})
 
     def test_function_inspection_reports_direct_and_mutual_recursion_in_drafts(self):
         call = self.base + 14

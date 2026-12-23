@@ -299,7 +299,8 @@
   experimental POSIX interfaces.
   Production-ready creation, publication, transactional import and recovery
   remain open.
-- The helper can inspect node intention graphs and resolve explicitly supplied
+- The helper can inspect immediate incoming and outgoing references with
+  `node-inspect`, inspect node intention graphs and resolve explicitly supplied
   library metadata; GUBID-built libraries embed reachable public-function
   graphs. See `Intentions.md` for disclosure, native-library and dependency limits.
 - `function-inspect` summarizes reachable local call graphs, potential

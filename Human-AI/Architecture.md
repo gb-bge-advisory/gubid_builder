@@ -118,6 +118,15 @@ Full semantic rules, program graph indexes and editing APIs remain future work.
 
 ## Machine-oriented coding helper
 
+`python -m gubid node-inspect DB NODE_ID` reports one SQLite node, its constant
+values, entry/export/import bindings and immediate incoming and outgoing
+edges from a single read snapshot. Byte values use hexadecimal. Outgoing edges
+are ordered by position and ID; incoming edges by source, position and ID.
+Self-edges appear in both lists. `--max-edges N` limits the combined list
+length, rejecting excess results rather than truncating; it does not bound
+constant size or total memory. This inspection neither traverses the graph
+nor validates semantics and is not yet a native-catalog helper.
+
 `python -m gubid function-inspect DB FUNCTION_ID` returns JSON with the
 function's ID-based signature, contained calls, intentions, activation and
 imports. It follows explicit calls to local functions and groups calls by
