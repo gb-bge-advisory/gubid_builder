@@ -375,11 +375,12 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     continue
                 if operation["op"] == "local":
                     _fields(operation, ("op", "as", "value_as", "type", "initial", "block", "position"),
-                            ("intention",))
-                    alias, value_alias = operation["as"], operation["value_as"]
-                    if (not isinstance(alias, str) or not alias or alias in aliases or
-                            not isinstance(value_alias, str) or not value_alias or value_alias in aliases or
-                            alias == value_alias):
+                            ("intention", "definition_as"))
+                    names = [operation["as"], operation["value_as"]]
+                    if "definition_as" in operation:
+                        names.append(operation["definition_as"])
+                    if (any(not isinstance(alias, str) or not alias or alias in aliases for alias in names)
+                            or len(set(names)) != len(names)):
                         raise ValueError("Node aliases must be unique nonempty strings")
                     intention = operation.get("intention", "")
                     if not isinstance(intention, str):
@@ -389,7 +390,9 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                         "INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)",
                         [(variable, K.VARIABLE, intention), (declaration, K.VARIABLE_DEFINITION, ""),
                          (value_node, K.VARIABLE_VALUE, "")])
-                    aliases[alias], aliases[value_alias] = variable, value_node
+                    aliases[names[0]], aliases[names[1]] = variable, value_node
+                    if len(names) == 3:
+                        aliases[names[2]] = declaration
                     created.extend([variable, declaration, value_node])
                     locals_[variable] = (declaration, value_node)
                     continue

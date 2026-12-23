@@ -491,12 +491,13 @@ The `local` operation constructs a typed initialized variable, its declaration
 and a variable-value reference, and attaches the declaration to a block:
 
 ```json
-{"op":"local", "as":"buffer", "value_as":"buffer_value", "type":1,
+{"op":"local", "as":"buffer", "value_as":"buffer_value", "definition_as":"buffer_declaration", "type":1,
  "initial":"allocated_buffer", "block":"body", "position":0}
 ```
 
 `as` identifies the variable; `value_as` identifies its value reference.
-Both are batch-local aliases. `type`, `initial` and `block` accept numeric
+Optional `definition_as` identifies its declaration. All are unique,
+batch-local aliases and may be referenced earlier in the batch. `type`, `initial` and `block` accept numeric
 IDs or aliases. The block position must be free; `shift_edges` can make room.
 This only builds graph structure; request semantic validation to check the
 initializer's type and lexical scope for the supported compiler subset.
