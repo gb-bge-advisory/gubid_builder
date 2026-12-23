@@ -789,6 +789,18 @@ The CLI closes its snapshot after planning; execution must open and keep a
 fresh pinned snapshot, and may need a new plan if the source changed. Planning
 does not check platform support, establish readiness or authorize a switch.
 
+`python -m gubid native-migrate DB --directory DIR --name NAME --identity ID
+--first-transaction ID --build-root BUILD_DIR --build-name FRESH_NAME` builds
+the bundled shared libraries, then pins a fresh SQLite snapshot, replans and
+performs the same verified POSIX migration. Invoke it in a fresh process with
+a trusted environment, build directory and destination directory. The
+identity and transaction IDs must be reserved by the caller; generated paths
+are not reserved. The command keeps generated build outputs, never switches the
+compiler away from SQLite and does not provide production durability.
+Failure may leave partial build files, journals, private files or even a
+published destination; inspect and recover before retrying. Native Windows
+publication remains unsupported.
+
 `verify_native_catalog(call, snapshot, cache, capacity)` allocates its own
 workspace and read-only write-set view, validates and scans a caller-locked,
 recovered native catalog, and compares it with the supplied pinned snapshot.

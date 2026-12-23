@@ -1,12 +1,21 @@
+from contextlib import redirect_stderr
+import io
+import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from gubid.__main__ import main
 from gubid.native_build import NATIVE_CATALOG_LIBRARIES, _source_order, build_native_catalog_libraries
+from gubid.database import initialize
+from gubid.interchange import export_json
+from gubid.spec import NodeKind
 
 
 CC, AR = shutil.which("cc"), shutil.which("ar")
@@ -21,49 +30,70 @@ class NativeBuildTests(unittest.TestCase):
             self.assertEqual(list(Path(directory).iterdir()), [])
 
     @unittest.skipUnless(CC and AR and os.name == "posix", "POSIX C toolchain required")
-    def test_built_shared_libraries_migrate_snapshot_in_fresh_process(self):
-        program = """
-import ctypes
-from pathlib import Path
-import sqlite3
-import sys
-from gubid.database import initialize
-from gubid.migration import CatalogSnapshot
-from gubid.native_build import build_native_catalog_libraries
-from gubid.native_catalog import NativeCatalogRuntime, migrate_snapshot_to_native, plan_native_migration
-from gubid.spec import NodeKind
-
-root = Path(sys.argv[1])
-artifacts = build_native_catalog_libraries(root / "build", "native-test", cc=sys.argv[2], ar=sys.argv[3])
-assert {6, 9, 10, 11, 18, 45, 48, 49, 51, 52, 53} <= artifacts.keys()
-runtime = NativeCatalogRuntime({key: ctypes.CDLL(str(path.resolve())) for key, path in artifacts.items()})
-source = root / "source.sqlite"
-initialize(source)
-with sqlite3.connect(source) as connection:
-    connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
-                       (1000001, int(NodeKind.INTEGER_CONSTANT)))
-    connection.execute("INSERT INTO integer_constants VALUES (?, ?)", (1000001, 42))
-with CatalogSnapshot(source) as snapshot:
-    plan = plan_native_migration(snapshot, directory_path=str(root), destination_name="catalog.gubid",
-                                 identity=1234, first_transaction=1)
-    assert migrate_snapshot_to_native(runtime, snapshot, **plan["options"]) == 3
-assert (root / "catalog.gubid").is_file()
-try:
-    build_native_catalog_libraries(root / "build", "native-test", cc=sys.argv[2], ar=sys.argv[3])
-except FileExistsError:
-    pass
-else:
-    raise AssertionError("existing build was not rejected")
-"""
+    def test_cli_builds_shared_libraries_and_migrates_in_fresh_process(self):
         with tempfile.TemporaryDirectory() as directory:
-            result = subprocess.run([sys.executable, "-c", program, directory, CC, AR],
-                                    text=True, capture_output=True)
+            root = Path(directory)
+            source = root / "source.sqlite"
+            initialize(source)
+            with sqlite3.connect(source) as connection:
+                connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                                   (1000001, int(NodeKind.INTEGER_CONSTANT)))
+                connection.execute("INSERT INTO integer_constants VALUES (?, ?)", (1000001, 42))
+            original = export_json(source)
+            command = [sys.executable, "-m", "gubid", "native-migrate", str(source),
+                       "--directory", str(root), "--name", "catalog.gubid", "--identity", "1234",
+                       "--first-transaction", "1", "--build-root", str(root / "build"),
+                       "--build-name", "native-test", "--cc", CC, "--ar", AR]
+            result = subprocess.run(command, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout), {
+                "format": "gubid-native-migration-result", "version": 1,
+                "destination": str(root / "catalog.gubid"), "identity": 1234, "records": 3,
+            })
+            destination = root / "catalog.gubid"
+            before = destination.read_bytes()
+            self.assertEqual(export_json(source), original)
+            result = subprocess.run(command,
+                                    text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("already exists", result.stderr)
+            self.assertEqual(destination.read_bytes(), before)
 
     def test_dependency_order_contains_every_entry_point(self):
         order = _source_order()
         self.assertEqual(len(order), len(set(order)))
         self.assertTrue(set(NATIVE_CATALOG_LIBRARIES) <= set(order))
+
+    def test_cli_rejects_bad_plan_before_building(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.sqlite"
+            initialize(source)
+            result = subprocess.run(
+                [sys.executable, "-m", "gubid", "native-migrate", str(source),
+                 "--directory", str(root), "--name", "catalog", "--identity", "1",
+                 "--first-transaction", "1", "--growth-steps", "-1",
+                 "--build-root", str(root / "build"), "--build-name", "native-test"],
+                text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Growth steps", result.stderr)
+            self.assertFalse((root / "build").exists())
+
+    def test_cli_rejects_unsupported_publication_before_building(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.sqlite"
+            initialize(source)
+            errors = io.StringIO()
+            with patch("gubid.native_catalog._require_posix_publication",
+                       side_effect=NotImplementedError("POSIX directory operations required")), \
+                 redirect_stderr(errors):
+                result = main(["native-migrate", str(source), "--directory", str(root),
+                               "--name", "catalog", "--identity", "1", "--first-transaction", "1",
+                               "--build-root", str(root / "build"), "--build-name", "native-test"])
+            self.assertEqual(result, 2)
+            self.assertIn("POSIX directory operations required", errors.getvalue())
+            self.assertFalse((root / "build").exists())
 
 
 if __name__ == "__main__":

@@ -139,6 +139,9 @@ not approved decisions.
   `migration-plan` proposes deterministic names and a bounded growth budget;
   its lower bound is not guaranteed sufficient and it reserves nothing.
   The CLI closes its snapshot, so repin and replan as needed before execution.
+  `native-migrate` builds the bundled libraries and replans against a fresh
+  pinned snapshot before POSIX migration. Run it in a fresh trusted process;
+  failures can leave partial build and database files or a published destination.
   `verify_native_catalog` checks a recovered locked view against the pinned
   snapshot without asserting durability or complete language semantics.
   `export_native_catalog_sqlite` scans a stable recovered locked view to a
