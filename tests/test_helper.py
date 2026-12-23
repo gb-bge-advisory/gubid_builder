@@ -186,6 +186,67 @@ class HelperTests(unittest.TestCase):
                 (0, result["aliases"]["replacement"], 1, -98))
             self.assertEqual(connection.execute("SELECT position FROM edges WHERE id = 0").fetchone(), (-97,))
 
+    def test_graph_batch_moves_edges_atomically_across_gaps_and_signed_boundaries(self):
+        source = apply_batch(self.path, self.batch([
+            {"op": "node", "as": "source", "kind": int(K.INTEGER_CONSTANT), "value": 1},
+        ]))["aliases"]["source"]
+        ids = (-(2**63), -1, 0, 2**63 - 1)
+        positions = (-(2**63), -3, 7, 2**63 - 1)
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.executemany(
+                "INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (?, ?, ?, 2, ?)",
+                [(edge, source, self.base, position) for edge, position in zip(ids, positions)])
+
+        def ordered():
+            with closing(sqlite3.connect(self.path)) as connection:
+                return connection.execute(
+                    "SELECT id, position FROM edges WHERE source_id = ? ORDER BY position", (source,)
+                ).fetchall()
+
+        before = export_json(self.path)
+        move = self.batch([{"op": "move_edge", "id": ids[3], "position": positions[0]}])
+        self.assertTrue(apply_batch(self.path, move, preview=True)["preview"])
+        self.assertEqual(export_json(self.path), before)
+        apply_batch(self.path, move)
+        self.assertEqual(ordered(), [(ids[3], positions[0]), (ids[0], positions[0] + 1),
+                                     (ids[1], -2), (ids[2], 8)])
+        apply_batch(self.path, self.batch([
+            {"op": "move_edge", "id": ids[0], "position": positions[3]},
+            {"op": "move_edge", "id": ids[1], "position": 7},
+            {"op": "move_edge", "id": ids[1], "position": 7},
+        ]))
+        self.assertEqual(ordered(), [(ids[3], positions[0]), (ids[2], 6),
+                                     (ids[1], 7), (ids[0], positions[3])])
+        before = export_json(self.path)
+        for operation in ({"op": "move_edge", "id": True, "position": 0},
+                          {"op": "move_edge", "id": ids[0], "position": True},
+                          {"op": "move_edge", "id": ids[0], "position": 2**63},
+                          {"op": "move_edge", "id": -42, "position": 0},
+                          {"op": "move_edge", "id": ids[0]},
+                          {"op": "move_edge", "id": ids[0], "position": 0, "source": source}):
+            with self.subTest(operation=operation), self.assertRaises(ValueError):
+                apply_batch(self.path, self.batch([
+                    {"op": "move_edge", "id": ids[2], "position": 5}, operation,
+                ]))
+            self.assertEqual(export_json(self.path), before)
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE edges SET position = 7 WHERE id = ?", (ids[2],))
+        before = export_json(self.path)
+        with self.assertRaisesRegex(ValueError, "tied"):
+            apply_batch(self.path, self.batch([{"op": "move_edge", "id": ids[0], "position": 0}]))
+        self.assertEqual(export_json(self.path), before)
+
+    def test_graph_batch_moves_virtual_root_edges(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.executemany(
+                "INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (?, 0, ?, 1, ?)",
+                [(-55, self.base, -300), (-56, self.base, -299)])
+        apply_batch(self.path, self.batch([{"op": "move_edge", "id": -56, "position": -300}]))
+        with closing(sqlite3.connect(self.path)) as connection:
+            self.assertEqual(connection.execute(
+                "SELECT id, position FROM edges WHERE id IN (-55, -56) ORDER BY position"
+            ).fetchall(), [(-56, -300), (-55, -299)])
+
     def test_graph_batch_removes_nodes_and_owned_constants_without_cascading_edges(self):
         created = apply_batch(self.path, self.batch([
             {"op": "node", "as": "integer", "kind": int(K.INTEGER_CONSTANT), "value": 7},

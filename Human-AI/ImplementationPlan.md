@@ -399,8 +399,9 @@
    type/scope diagnostics. The vector source generator
    currently has to construct low-level nodes and edges manually; use that
    friction to guide helper improvements and propose language changes where
-   tooling alone is insufficient. Atomic positive edge-position shifting is
-   available; general tie and scope rules remain unresolved.
+   tooling alone is insufficient. Atomic edge-position shifting and
+   single-edge reordering are available; general tie and scope rules remain
+   unresolved.
 2. **Complete immediate language and library foundations.** Broaden checked
    arithmetic, error propagation across user libraries, and resource handling;
    finish and integrate the GUBID vector library, then build useful text and

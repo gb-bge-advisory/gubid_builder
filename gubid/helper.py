@@ -554,6 +554,33 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     connection.execute(
                         "UPDATE edges SET source_id = ?, target_id = ?, kind = ?, position = ? WHERE id = ?",
                         (source, target, kind, position, edge_id))
+                elif name == "move_edge":
+                    _fields(operation, ("op", "id", "position"))
+                    edge_id = _integer(operation["id"], "Edge ID", -(2**63))
+                    position = _integer(operation["position"], "Edge position", -(2**63))
+                    row = connection.execute(
+                        "SELECT source_id, position FROM edges WHERE id = ?", (edge_id,)
+                    ).fetchone()
+                    if row is None:
+                        raise ValueError(f"Edge {edge_id} does not exist")
+                    source, previous = row
+                    if connection.execute(
+                        "SELECT 1 FROM edges WHERE source_id = ? "
+                        "GROUP BY position HAVING COUNT(*) > 1 LIMIT 1", (source,)
+                    ).fetchone():
+                        raise ValueError(f"Node {source} has tied edge positions")
+                    if position < previous:
+                        connection.execute(
+                            "UPDATE edges SET position = position + 1 "
+                            "WHERE source_id = ? AND position >= ? AND position < ?",
+                            (source, position, previous))
+                    elif position > previous:
+                        connection.execute(
+                            "UPDATE edges SET position = position - 1 "
+                            "WHERE source_id = ? AND position > ? AND position <= ?",
+                            (source, previous, position))
+                    if position != previous:
+                        connection.execute("UPDATE edges SET position = ? WHERE id = ?", (position, edge_id))
                 elif name == "remove_node":
                     _fields(operation, ("op", "node"))
                     node = reference(operation["node"])

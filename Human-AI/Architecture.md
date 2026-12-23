@@ -241,6 +241,14 @@ including zero and negative IDs imported from SQLite or native interchange.
 targets accept forward node aliases. As with insertion, the destination
 source/position must not collide with another edge; root edges must be
 containment edges. Final structural and optional compiler checks still apply.
+`{"op":"move_edge","id":ID,"position":POSITION}` moves an existing signed-ID
+edge within its current source, including the virtual root. Moving to a lower
+position adds one to each other position in `[POSITION, old_position)`;
+moving higher subtracts one from positions in `(old_position, POSITION]`.
+Positions are not renumbered densely; other edge fields and IDs do not change,
+and moving to the same position is a no-op. Existing ties anywhere on that
+source reject the batch. The operation includes all edge kinds, remains atomic
+with the batch, and does not define general language semantics for ties.
 `{"op":"remove_node","node":ID}` deletes an existing non-reserved node and
 its owned integer, text or byte constant row. It does not delete edges,
 metadata, exports or imports: the completed batch must remove or redirect all

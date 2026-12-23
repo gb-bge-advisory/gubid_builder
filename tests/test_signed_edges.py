@@ -558,6 +558,59 @@ class SignedEdgesTests(unittest.TestCase):
                     self.assertEqual(export_json(unchanged), export_json(source))
 
     @unittest.skipUnless(os.name == "posix", "POSIX journal publication required")
+    def test_native_graph_move_matches_sqlite(self):
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        for table_count in (9, 10):
+            with self.subTest(table_count=table_count):
+                prefix = f"graph-move-{table_count}"
+                source = self.root / f"{prefix}.sqlite"
+                initialize(source)
+                setup = {"format": "gubid-graph-batch", "version": 1, "operations": [
+                    {"op": "node", "as": "first", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 1},
+                    {"op": "node", "as": "second", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 2},
+                    {"op": "edge", "source": 0, "target": "first", "kind": 1, "position": 0},
+                    {"op": "edge", "source": 0, "target": "second", "kind": 1, "position": 1},
+                ]}
+                edge = apply_batch(source, setup)["edges"][1]
+                graph = {"format": "gubid-graph-batch", "version": 1, "operations": [
+                    {"op": "move_edge", "id": edge, "position": 0},
+                ]}
+                with CatalogSnapshot(source, table_count=table_count) as snapshot:
+                    import_snapshot_to_new_native(
+                        runtime, snapshot, directory_path=str(self.root), database_name=prefix,
+                        bootstrap_temporary_name=f"{prefix}-bootstrap-temp",
+                        bootstrap_journal_name=f"{prefix}-bootstrap-journal",
+                        import_temporary_name=f"{prefix}-import-temp", import_journal_name=f"{prefix}-import-journal",
+                        identity=123, bootstrap_transaction=7501, import_transaction=7502, free_pages=4, capacity=32)
+                expected = apply_batch(source, graph)
+                with RecoveredNativeCatalog(
+                    runtime, str(self.root / prefix), 1, 123, directory_path=str(self.root),
+                    database_name=prefix, journal_name=f"{prefix}-import-journal",
+                ) as view:
+                    before = (self.root / prefix).read_bytes()
+                    preview = preview_native_graph_batch(
+                        runtime, graph, view.cache, 32, table_count=table_count,
+                        max_touched_rows=2, stage_native=True)
+                    self.assertEqual(preview["graph"], expected)
+                    self.assertEqual(preview["changes"], 2)
+                    self.assertEqual((self.root / prefix).read_bytes(), before)
+                    with NativeCatalogJournal(runtime, str(self.root / f"{prefix}-move-temp")) as journal:
+                        result = apply_native_graph_batch(
+                            runtime, graph, view.cache, journal.handle, 7503, 32,
+                            directory_path=str(self.root), database_name=prefix,
+                            temporary_name=f"{prefix}-move-temp", journal_name=f"{prefix}-move-journal",
+                            table_count=table_count, max_touched_rows=2)
+                    self.assertEqual(result["graph"], expected)
+                    self.assertEqual((result["changes"], result["puts"], result["deleted"]), (2, 2, 0))
+                with RecoveredNativeCatalog(
+                    runtime, str(self.root / prefix), 1, 123, directory_path=str(self.root),
+                    database_name=prefix, journal_name=f"{prefix}-move-journal",
+                ) as view:
+                    restored = self.root / f"{prefix}-restored.sqlite"
+                    export_native_catalog_sqlite(runtime, view.cache, 32, restored, table_count=table_count)
+                    self.assertEqual(export_json(restored), export_json(source))
+
+    @unittest.skipUnless(os.name == "posix", "POSIX journal publication required")
     def test_native_executable_and_library_compile_match_sqlite(self):
         runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
         for profile in ("executable", "library"):

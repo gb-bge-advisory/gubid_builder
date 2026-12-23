@@ -159,6 +159,9 @@ not approved decisions.
   prototype or validate user-library manifests.
   `update_edge` changes edge fields without replacing its signed ID, checks
   for position collisions and participates in the same atomic validation.
+  `move_edge` reorders an edge within its existing source by shifting the
+  intervening positions by one, rejecting existing ties. It includes all edge
+  kinds and virtual-root edges; it does not define tied-position semantics.
   `graph-apply --preview` validates a SQLite batch then rolls it back; returned
   IDs are provisional, and the preview does not reserve a later edit.
   The `binary` graph operation constructs supported arithmetic/comparison

@@ -230,6 +230,31 @@ class MigrationPreflightTests(unittest.TestCase):
                     self.assertEqual(list(connection.iterdump()), before)
                 self.assertFalse(connection.in_transaction)
 
+    def test_graph_preview_move_edge_tracks_all_changed_rows(self):
+        path = Path(self.temp.name) / "move-edge.sqlite"
+        create_example(path, user_function=True)
+        with closing(sqlite3.connect(path)) as connection:
+            source = connection.execute(
+                "SELECT source_id FROM edges GROUP BY source_id HAVING COUNT(*) >= 2 LIMIT 1"
+            ).fetchone()[0]
+            edges = connection.execute(
+                "SELECT id, position FROM edges WHERE source_id = ? ORDER BY position, id LIMIT 2", (source,)
+            ).fetchall()
+            document = {"format": "gubid-graph-batch", "version": 1, "operations": [
+                {"op": "move_edge", "id": edges[1][0], "position": edges[0][1]},
+            ]}
+            before = list(connection.iterdump())
+        for limit in (1, 2):
+            with self.subTest(limit=limit), closing(sqlite3.connect(path)) as connection, \
+                 patch("gubid.native_catalog._native_staging_connection", return_value=nullcontext(connection)):
+                if limit == 1:
+                    with self.assertRaisesRegex(ValueError, "touched-row count"):
+                        preview_native_graph_batch(None, document, None, 4, max_touched_rows=limit)
+                    self.assertEqual(list(connection.iterdump()), before)
+                else:
+                    result = preview_native_graph_batch(None, document, None, 4, max_touched_rows=limit)
+                    self.assertEqual(result["changes"], 2)
+
     def test_graph_touch_budget_counts_old_and_new_keys(self):
         with closing(sqlite3.connect(self.path)) as connection:
             with connection:
