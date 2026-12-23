@@ -167,7 +167,9 @@ the catalog locked and unchanged while relying on the view. This is not a
 persistent adjacency index or a direct-native compiler; see
 `DatabaseArchitecture.md` for memory, validation and platform limits.
 Pass `include_nodes=True` to retain node summaries and use `nodes_page` in
-the same snapshot; this increases memory use. Its `max_scanned_nodes` limits
+the same snapshot; this increases memory use. `max_node_intention_bytes`
+optionally limits the total UTF-8 length of retained intentions, not memory
+or decoding. Its `max_scanned_nodes` limits
 node summaries consumed during the in-memory search, including nonmatches.
 
 `edges-batch DB REQUESTS --max-requests N --max-total-results M` executes
@@ -204,7 +206,8 @@ Node requests accept `lower`, `upper`, `kind`, `activated`, `intention`,
 `max_results` and optional `max_scanned_nodes` as in `nodes-search`; edge requests use the edge-page fields
 above. Results preserve request order and include the normalized request and
 its page, with `next_lower` or `next_cursor`. Native mixed batches retain node
-summaries in memory as well as adjacency indexes. Counts do not bound input,
+summaries in memory as well as adjacency indexes; `--max-node-intention-bytes`
+optionally bounds their aggregate UTF-8 intention lengths. Counts do not bound input,
 output, per-record bytes, validation, total memory or execution time.
 
 `nodes-search DB --max-results N` searches SQLite node summaries by optional

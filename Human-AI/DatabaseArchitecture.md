@@ -1434,7 +1434,11 @@ With `include_nodes=True`, the snapshot also retains node summaries and offers
 search. It returns independent row dictionaries. Its optional
 `max_scanned_nodes` counts in-range summaries consumed, including nonmatches
 and the first unread match; it does not bound snapshot construction,
-validation, record bytes or memory. Node summaries are not retained by default.
+validation, record bytes or memory. The optional `max_node_intention_bytes`
+limits the sum of UTF-8 encoded intention lengths of all retained summaries,
+including nonmatches. It is checked as records are decoded and requires
+`include_nodes=True`; it does not limit record decoding, validation, prefetch,
+Python object overhead or total memory. Node summaries are not retained by default.
 `native-edges-batch` serves multiple page requests from one recovered lock and
 one `NativeGraphReadSnapshot`. Required `--max-nodes` and `--max-edges` bound
 the indexed record counts; required `--max-requests` and `--max-total-results`
@@ -1444,7 +1448,8 @@ Failures emit no partial JSON. See `Architecture.md` for the request format and
 the corresponding SQLite `edges-batch` command.
 `native-graph-query-batch` optionally mixes node searches and edge pages in
 one native snapshot with retained node summaries, under the same required
-count and request limits. The SQLite `graph-query-batch` uses one pinned
+count and request limits. `--max-node-intention-bytes` optionally limits the
+UTF-8 intention bytes retained in those summaries. The SQLite `graph-query-batch` uses one pinned
 SQLite read transaction. Each node request can set `max_scanned_nodes` to limit
 consumed in-range summaries, including nonmatches and the first unread match.
 This does not bound snapshot construction, native validation, SQLite query

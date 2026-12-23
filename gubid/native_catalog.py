@@ -2127,6 +2127,11 @@ def _validate_scanned_limit(limit, label):
         raise ValueError(f"Maximum scanned {label} must be a nonnegative signed 64-bit integer")
 
 
+def _validate_node_intention_limit(limit):
+    if limit is not None and (type(limit) is not int or not 0 <= limit < 2**63):
+        raise ValueError("Maximum node intention bytes must be a nonnegative signed 64-bit integer")
+
+
 def _bounded_scan(records, limit, error):
     with closing(records):
         for count, row in enumerate(records):
@@ -2228,7 +2233,7 @@ class NativeGraphReadSnapshot:
     """Bounded in-memory adjacency view of a caller-locked, unchanged catalog."""
 
     def __init__(self, call, cache, capacity, node_count, *, max_nodes, max_edges,
-                 include_nodes=False, max_record_bytes=None, table_count=9):
+                 include_nodes=False, max_node_intention_bytes=None, max_record_bytes=None, table_count=9):
         from .edge_page import edge_page_key
         from .migration import encode_catalog_key
 
@@ -2236,6 +2241,9 @@ class NativeGraphReadSnapshot:
         _limit(max_record_bytes)
         if type(include_nodes) is not bool:
             raise ValueError("Include nodes must be a boolean")
+        _validate_node_intention_limit(max_node_intention_bytes)
+        if max_node_intention_bytes is not None and not include_nodes:
+            raise ValueError("Node intention byte limit requires node summaries")
         for label, limit in (("nodes", max_nodes), ("edges", max_edges)):
             if limit is None:
                 raise ValueError(f"Maximum scanned {label} is required")
@@ -2247,6 +2255,7 @@ class NativeGraphReadSnapshot:
         if node_count > max_nodes:
             raise ValueError("Native graph snapshot node count exceeds limit")
         nodes, node_rows, outgoing, incoming = set(), {} if include_nodes else None, {}, {}
+        intention_bytes = 0
         with _validated_native_read(call, cache, capacity, node_count, **options) as (common, buffers):
             physical, _ = encode_catalog_key("raw_nodes", 1, **options)
             records = _bounded_scan(
@@ -2257,6 +2266,10 @@ class NativeGraphReadSnapshot:
                 for row in records:
                     nodes.add(row["id"])
                     if node_rows is not None:
+                        if max_node_intention_bytes is not None:
+                            intention_bytes += len(row["intention"].encode("utf-8"))
+                            if intention_bytes > max_node_intention_bytes:
+                                raise ValueError("Native graph snapshot node intention bytes exceed limit")
                         node_rows[row["id"]] = dict(row)
             if len(nodes) != node_count:
                 raise ValueError("Native graph snapshot node count changed")

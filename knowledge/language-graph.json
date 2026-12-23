@@ -32,7 +32,7 @@
     {"id": "edge-pagination", "label": "Cursor-paged SQLite and native ordered edge queries", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},
     {"id": "graph-read-snapshot", "label": "Pinned SQLite transaction for node and edge pages", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},
     {"id": "native-adjacency-snapshot", "label": "Count-bounded in-memory native adjacency snapshot", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
-    {"id": "native-node-snapshot", "label": "Optional native snapshot node summaries and paged search", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
+    {"id": "native-node-snapshot", "label": "Optional native snapshot node summaries, intention-byte budget and paged search", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "edge-page-batch", "label": "Bounded SQLite and native edge-page batches", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},
     {"id": "mixed-graph-query-batch", "label": "Mixed node and edge pages in a single graph snapshot", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},
     {"id": "edge-move", "label": "Atomic ordered-edge repositioning without defining ties", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},

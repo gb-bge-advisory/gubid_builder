@@ -329,6 +329,9 @@ def main(argv=None):
             elif name in ("native-edges-batch", "native-graph-query-batch"):
                 command.add_argument("--max-nodes", type=int, required=True, help="Maximum indexed node records")
                 command.add_argument("--max-edges", type=int, required=True, help="Maximum indexed edge records")
+                if name == "native-graph-query-batch":
+                    command.add_argument("--max-node-intention-bytes", type=int,
+                                         help="Maximum retained UTF-8 bytes in node intentions")
             elif name == "native-graph-preview":
                 command.add_argument("batch", help="Graph-batch JSON path, or - for standard input")
                 command.add_argument("--max-changes", type=int, help="Maximum changed physical records")
@@ -756,7 +759,8 @@ def main(argv=None):
             else:
                 from .native_catalog import (NativeGraphReadSnapshot, RecoveredNativeCatalog, _cache_arguments,
                                              _catalog_names, _limit, _require_posix_publication,
-                                             _scan_native_node_count, _validate_scanned_limit)
+                                             _scan_native_node_count, _validate_node_intention_limit,
+                                             _validate_scanned_limit)
 
                 path = os.path.abspath(args.path)
                 directory, name = os.path.split(path)
@@ -765,6 +769,8 @@ def main(argv=None):
                 _limit(args.max_record_bytes)
                 _validate_scanned_limit(args.max_nodes, "nodes")
                 _validate_scanned_limit(args.max_edges, "edges")
+                if mixed:
+                    _validate_node_intention_limit(args.max_node_intention_bytes)
                 if not 1 <= args.capacity < 2**63:
                     raise ValueError("Capacity must be a positive int64")
                 _require_posix_publication()
@@ -778,6 +784,7 @@ def main(argv=None):
                                         "max_record_bytes": args.max_record_bytes, "table_count": args.table_count}
                     if mixed:
                         snapshot_options["include_nodes"] = True
+                        snapshot_options["max_node_intention_bytes"] = args.max_node_intention_bytes
                     with NativeGraphReadSnapshot(runtime, recovered.cache, args.capacity, count,
                                                  **snapshot_options) as snapshot:
                         pages = execute(snapshot, requests)

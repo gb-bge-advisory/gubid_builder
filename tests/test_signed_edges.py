@@ -568,8 +568,10 @@ class SignedEdgesTests(unittest.TestCase):
                 source = self.root / f"{prefix}.sqlite"
                 initialize(source)
                 setup = {"format": "gubid-graph-batch", "version": 1, "operations": [
-                    {"op": "node", "as": "first", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 1},
-                    {"op": "node", "as": "second", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 2},
+                    {"op": "node", "as": "first", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 1,
+                     "intention": "é"},
+                    {"op": "node", "as": "second", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 2,
+                     "intention": "ab"},
                     {"op": "edge", "source": 0, "target": "first", "kind": 1, "position": 0},
                     {"op": "edge", "source": 0, "target": "second", "kind": 1, "position": 1},
                 ]}
@@ -647,7 +649,8 @@ class SignedEdgesTests(unittest.TestCase):
                             break
                         cursor = next_cursor
                     with NativeGraphReadSnapshot(runtime, view.cache, 32, 2, max_nodes=2, max_edges=2,
-                                                 include_nodes=True, table_count=table_count) as graph_view:
+                                                 include_nodes=True, max_node_intention_bytes=4,
+                                                 table_count=table_count) as graph_view:
                         self.assertEqual(graph_view.nodes_page(max_results=1),
                                          search_nodes(restored, max_results=1))
                         self.assertEqual(graph_view.nodes_page(max_results=2, intention="missing"),
@@ -662,6 +665,10 @@ class SignedEdgesTests(unittest.TestCase):
                                 if next_cursor is None:
                                     break
                                 cursor = next_cursor
+                    with self.assertRaisesRegex(ValueError, "node intention bytes exceed"):
+                        NativeGraphReadSnapshot(runtime, view.cache, 32, 2, max_nodes=2, max_edges=2,
+                                                include_nodes=True, max_node_intention_bytes=3,
+                                                table_count=table_count)
                     batch = self.root / f"{prefix}-edge-pages.json"
                     batch.write_text(json.dumps({"format": "gubid-edge-page-requests", "version": 1,
                                                  "requests": [
@@ -703,6 +710,7 @@ class SignedEdgesTests(unittest.TestCase):
                             "--identity", "123", "--journal", f"{prefix}-move-journal",
                             "--capacity", "32", "--table-count", str(table_count),
                             "--max-nodes", "2", "--max-edges", "2",
+                            "--max-node-intention-bytes", "4",
                             "--max-requests", "3", "--max-total-results", "3",
                             "--build-root", str(self.root), "--build-name", "unused",
                         ]), 0)

@@ -2851,8 +2851,26 @@ class MigrationPreflightTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "edge count exceeds"):
                 NativeGraphReadSnapshot(None, 1, 4, 3, max_nodes=3, max_edges=4)
             self.assertEqual((state["views"], state["closed"][-2:]), (0, ["raw_nodes", "edges"]))
+            nodes[0]["intention"] = "é"
+            with NativeGraphReadSnapshot(None, 1, 4, 3, max_nodes=3, max_edges=5,
+                                         include_nodes=True, max_node_intention_bytes=11) as snapshot:
+                self.assertEqual(snapshot.nodes_page(max_results=3)[0][0]["intention"], "é")
+            with self.assertRaisesRegex(ValueError, "node intention bytes exceed"):
+                NativeGraphReadSnapshot(None, 1, 4, 3, max_nodes=3, max_edges=5,
+                                        include_nodes=True, max_node_intention_bytes=10)
+            self.assertEqual((state["views"], state["closed"][-1]), (0, "raw_nodes"))
+            for node in nodes:
+                node["intention"] = ""
+            with NativeGraphReadSnapshot(None, 1, 4, 3, max_nodes=3, max_edges=5,
+                                         include_nodes=True, max_node_intention_bytes=0) as snapshot:
+                self.assertEqual(len(snapshot.nodes_page(max_results=3)[0]), 3)
             for options in ({"max_nodes": None, "max_edges": 5}, {"max_nodes": 3, "max_edges": True},
-                            {"max_nodes": 3, "max_edges": 5, "include_nodes": 1}):
+                            {"max_nodes": 3, "max_edges": 5, "include_nodes": 1},
+                            {"max_nodes": 3, "max_edges": 5, "max_node_intention_bytes": 1},
+                            {"max_nodes": 3, "max_edges": 5, "include_nodes": True,
+                             "max_node_intention_bytes": True},
+                            {"max_nodes": 3, "max_edges": 5, "include_nodes": True,
+                             "max_node_intention_bytes": -1}):
                 with self.assertRaises(ValueError):
                     NativeGraphReadSnapshot(None, 1, 4, 3, **options)
 
