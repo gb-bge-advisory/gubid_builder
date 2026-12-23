@@ -513,6 +513,11 @@ class MigrationPreflightTests(unittest.TestCase):
             self.assertEqual(allocated[workspace.cycle_workspace], 51)
             self.assertEqual(len(set(allocated)), 14)
         self.assertFalse(allocated)
+        with NativeCatalogWorkspace(call, 1, 0, table_count=10) as workspace:
+            self.assertEqual(allocated[workspace.roots], 80)
+            self.assertEqual(allocated[workspace.cycle_workspace], 0)
+        with self.assertRaises(ValueError):
+            NativeCatalogWorkspace(call, 1, 0, table_count=True)
         workspace.close()
         with self.assertRaises(RuntimeError):
             workspace.__enter__()
@@ -567,7 +572,7 @@ class MigrationPreflightTests(unittest.TestCase):
                    "identity": 123, "transaction": 1, "free_pages": 2}
         for field, value in (("database_name", "../escape"), ("database_name", "temporary"),
                              ("journal_name", "bad\\name"), ("identity", True),
-                             ("transaction", 0), ("free_pages", -1)):
+                             ("transaction", 0), ("free_pages", -1), ("table_count", 11)):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 create_native_catalog(runtime, **{**options, field: value})
         self.assertFalse(state["calls"])
@@ -987,6 +992,11 @@ class MigrationPreflightTests(unittest.TestCase):
         for invalid in (-1, True, BITMAP_CAPACITY - 18):
             with self.assertRaises(ValueError):
                 bootstrap_native_catalog(runtime, 1, 2, 3, invalid, **paths)
+        for invalid in (True, 8, 11):
+            with self.assertRaises(ValueError):
+                bootstrap_native_catalog(runtime, 1, 2, 3, 0, table_count=invalid, **paths)
+        with self.assertRaises(ValueError):
+            bootstrap_native_catalog(runtime, 1, 2, 3, BITMAP_CAPACITY - 20, table_count=10, **paths)
         for failure in ("allocate", "write", "commit", "wrong_count", None):
             with self.subTest(failure=failure):
                 state["failure"] = failure
@@ -1001,6 +1011,11 @@ class MigrationPreflightTests(unittest.TestCase):
                                      b"".join(i.to_bytes(8, "little") for i in range(1, 10)))
                 self.assertFalse(state["sets"])
                 self.assertFalse(state["buffers"])
+        self.assertEqual(bootstrap_native_catalog(runtime, 1, 2, 3, 3, table_count=10, **paths), 3)
+        self.assertEqual(runtime.assert_buffers, [80, 4096, 8, 26 * 4096, 4096, 4096, 4096, 4096])
+        self.assertEqual(state["writes"][-1], b"".join(i.to_bytes(8, "little") for i in range(1, 11)))
+        self.assertFalse(state["sets"])
+        self.assertFalse(state["buffers"])
 
     def test_native_growth_owns_temporary_resources(self):
         state = {"buffers": {}, "sets": set(), "failure": None, "pages": 24, "records": 0}

@@ -17,8 +17,8 @@
   library 56 checks its references and kinds. Library 57 combines those checks
   with signed graph validation and a journaled commit for a caller-created
   ten-table view. Library 51 supports byte-table splits and overflow values;
-  library 58 validates ten-table file growth and shrinkage. Bootstrap,
-  high-level staging and migration remain open.
+  library 58 validates ten-table file growth and shrinkage. Explicit ten-table
+  bootstrap exists; high-level staging and migration remain open.
 - A provisional int64/Add subset supports user functions with int64 arguments and
   generates C99; the example reports overflow as an unhandled runtime error.
   Build data and uniquely named test executables go in separate directories.

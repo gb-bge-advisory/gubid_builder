@@ -331,17 +331,19 @@ class RecoveredNativeCatalog:
 
 
 class NativeCatalogWorkspace:
-    """Own distinct work buffers for one stable nine-table catalog view."""
+    """Own distinct work buffers for one stable nine- or ten-table catalog view."""
 
-    def __init__(self, call, cache, node_count):
+    def __init__(self, call, cache, node_count, *, table_count=9):
         if type(node_count) is not int or not 0 <= node_count <= (2**63 - 1) // 17:
             raise ValueError("Node count must fit the native cycle workspace")
+        if type(table_count) is not int or table_count not in (9, 10):
+            raise ValueError("Native catalog requires nine or ten tables")
         page_count = _invoke(call, 11, 6, cache)
         if not 1 <= page_count < 2**63:
             raise ValueError("Invalid native catalog page count")
         self._call, self._handles, self._closed = call, [], False
         sizes = {
-            "directory": 4096, "roots": 72, "root": 4096, "leaf": 4096,
+            "directory": 4096, "roots": 8 * table_count, "root": 4096, "leaf": 4096,
             "overflow": 4096, "ownership": page_count, "left": 4096, "right": 4096,
             "scratch": 4096, "bitmap": 4096, "page": 4096, "indexes": 16,
             "images": 8192, "cycle_workspace": 17 * node_count,
@@ -380,8 +382,9 @@ class NativeCatalogWorkspace:
 
 
 def bootstrap_native_catalog(runtime, cache, journal, transaction, free_pages, *,
-                             directory_path, database_name, temporary_name, journal_name):
-    """Bootstrap nine empty tables into a locked header-only native database.
+                             directory_path, database_name, temporary_name, journal_name,
+                             table_count=9):
+    """Bootstrap nine or ten empty tables into a locked header-only native database.
 
     The caller owns the cache and locked database and private journal. Any
     failure can leave an uncertain outcome: close, reopen and recover before
@@ -389,7 +392,9 @@ def bootstrap_native_catalog(runtime, cache, journal, transaction, free_pages, *
     """
     from .migration import BITMAP_CAPACITY
 
-    if type(free_pages) is not int or not 0 <= free_pages <= BITMAP_CAPACITY - 19:
+    if type(table_count) is not int or table_count not in (9, 10):
+        raise ValueError("Native catalog requires nine or ten tables")
+    if type(free_pages) is not int or not 0 <= free_pages <= BITMAP_CAPACITY - (2 * table_count + 1):
         raise ValueError("Invalid native catalog free-page count")
     with ExitStack() as stack:
         write_set = _invoke(runtime, 18, 1, cache, 1)
@@ -401,11 +406,11 @@ def bootstrap_native_catalog(runtime, cache, journal, transaction, free_pages, *
             return handle
 
         table_ids, scratch, indexes, images, directory, root, leaf, bitmap = (
-            allocate(size) for size in (72, 4096, 8, (21 + free_pages) * 4096,
+            allocate(size) for size in (8 * table_count, 4096, 8, (3 + 2 * table_count + free_pages) * 4096,
                                         4096, 4096, 4096, 4096)
         )
         runtime.write_buffer(table_ids, b"".join(table.to_bytes(8, "little")
-                                                for table in range(1, 10)))
+                                                for table in range(1, table_count + 1)))
         result = runtime.bootstrap_catalog(
             write_set, journal, transaction, table_ids, free_pages, scratch, indexes,
             images, directory, root, leaf, bitmap, directory_path=directory_path,
@@ -425,7 +430,7 @@ def _catalog_names(directory_path, names):
 
 
 def create_native_catalog(runtime, *, directory_path, database_name, temporary_name,
-                          journal_name, identity, transaction, free_pages, cache_capacity=1):
+                          journal_name, identity, transaction, free_pages, cache_capacity=1, table_count=9):
     """Create and bootstrap a private catalog without replacing existing paths.
 
     The directory must be trusted and names must be distinct simple components.
@@ -440,7 +445,9 @@ def create_native_catalog(runtime, *, directory_path, database_name, temporary_n
     _cache_arguments(1, cache_capacity, identity)
     if type(transaction) is not int or not 1 <= transaction < 2**63:
         raise ValueError("Transaction must be a positive int64")
-    if type(free_pages) is not int or not 0 <= free_pages <= BITMAP_CAPACITY - 19:
+    if type(table_count) is not int or table_count not in (9, 10):
+        raise ValueError("Native catalog requires nine or ten tables")
+    if type(free_pages) is not int or not 0 <= free_pages <= BITMAP_CAPACITY - (2 * table_count + 1):
         raise ValueError("Invalid native catalog free-page count")
     path = os.path.join(directory_path, database_name)
     journal_path = os.path.join(directory_path, temporary_name)
@@ -452,7 +459,7 @@ def create_native_catalog(runtime, *, directory_path, database_name, temporary_n
         return bootstrap_native_catalog(
             runtime, cache.handle, journal.handle, transaction, free_pages,
             directory_path=directory_path, database_name=database_name,
-            temporary_name=temporary_name, journal_name=journal_name,
+            temporary_name=temporary_name, journal_name=journal_name, table_count=table_count,
         )
 
 

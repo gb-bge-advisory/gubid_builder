@@ -273,8 +273,9 @@ Its dependencies are libraries 45, 49 and 56.
 
 Library 47's seven-table full validator still rejects additional tables, while
 its base-only operation 4 ignores them. Library 49 operations 1 and 2 still
-require exactly nine tables. Native bootstrap, migration and structured edits
-still reject bytes; library 57 alone does not provide a migration path.
+require exactly nine tables. Explicit ten-table bootstrap is available, but
+native migration and structured edits still reject bytes; library 57 alone
+does not provide a migration path.
 
 The catalog inherits fixed-leaf inline mutation and journal restrictions
 from library 45. A POSIX test stages records in all seven tables, commits
@@ -652,7 +653,8 @@ The method does not open files, manage locks, create journals, retry, or
 guarantee crash durability. Windows publication remains unsupported.
 
 `create_native_catalog(runtime, ...)` composes create-only locked header
-creation, a cache, a private journal and nine-table bootstrap. It accepts a
+creation, a cache, a private journal and bootstrap. It defaults to nine tables;
+`table_count=10` explicitly creates ten empty trees. It accepts a
 trusted directory and three distinct simple names, rejects invalid identity,
 transaction and size inputs before creation, and closes its handles on
 return. It does not replace existing database or temporary paths. Use a
@@ -662,7 +664,7 @@ leave partial files or a journal with an uncertain outcome; inspect and
 recover before access or cleanup. It does not independently sync the creation
 directory, prove durability or support Windows journal publication.
 Its `bootstrap_catalog` method adapts library 45 operation 5 for a locked
-header-only database and caller-supplied nine-table ID array, work buffers,
+header-only database and a caller-supplied table ID array, work buffers,
 private journal and trusted paths. It journals the empty trees and returns the
 free-page count; it inherits that operation's size, cache invalidation and
 uncertain-outcome rules. `open_recovered` adapts library 10 operation 13: it
@@ -698,8 +700,8 @@ commit, the temporary or published journal may be needed for inspection or
 recovery. The caller must use a unique trusted path matching the commit names
 and remains responsible for recovery and safe orphan cleanup.
 
-`NativeCatalogWorkspace(call, cache, node_count)` owns distinct positioned
-buffers for a nine-table staged or scanned view. It obtains the page count from
+`NativeCatalogWorkspace(call, cache, node_count, table_count=9)` owns distinct
+positioned buffers for a nine- or ten-table view. It obtains the page count from
 the caller's active cache and sizes the root list, ownership bytes, cycle
 workspace and page/batch buffers for that view. It is a context manager; close
 it before its positioned runtime is cleaned up. Construction failures release
@@ -711,7 +713,8 @@ the page or node count changes. This only manages memory, not locks, files,
 write sets, journal buffers, durability or concurrent mutation.
 
 `bootstrap_native_catalog(runtime, cache, journal, transaction, free_pages,
-...)` creates a private write set, encodes the nine ordered table IDs,
+..., table_count=9)` creates a private write set, encodes the ordered table IDs
+(nine by default, or ten when explicitly requested),
 allocates the exact bootstrap buffers and journals the empty catalog. It
 returns the requested free-page count and releases its temporary resources.
 The caller supplies the locked header-only database through its cache, a

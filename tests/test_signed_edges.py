@@ -509,6 +509,35 @@ class SignedEdgesTests(unittest.TestCase):
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
+    def test_bootstrap_ten_table_catalog(self):
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        options = dict(directory_path=str(self.root), database_name="byte-bootstrap",
+                       temporary_name="byte-bootstrap-temp", journal_name="byte-bootstrap-journal",
+                       identity=123, transaction=5901, free_pages=2, table_count=10)
+        if os.name == "nt":
+            with self.assertRaises(NativeCatalogError):
+                create_native_catalog(runtime, **options)
+            return
+        self.assertEqual(create_native_catalog(runtime, **options), 2)
+        scratch = self.buffer()
+        database = runtime.open_recovered(
+            str(self.root / "byte-bootstrap"), scratch, 123, directory_path=str(self.root),
+            database_name="byte-bootstrap", journal_name="byte-bootstrap-journal")
+        error, cache = self.call(11, 1, database, 1, 123, scratch)
+        self.assertEqual(error, 0)
+        _, write_set = self.call(18, 1, cache, 2)
+        with NativeCatalogWorkspace(runtime, cache, 0, table_count=10) as workspace:
+            common = (write_set, workspace.directory, workspace.roots)
+            buffers = (workspace.root, workspace.leaf, workspace.overflow, workspace.ownership, workspace.bitmap)
+            self.assertEqual(self.call(46, 5, *common, 10, 0, *buffers), (0, 0))
+            metadata = self.buffer(METADATA_SIZE)
+            self.assertEqual(self.call(36, 1, 0, 0, 0, 0, 0, 0, metadata), (0, 0))
+            self.assertEqual(self.call(46, 1, *common, 1, 1, metadata, *buffers, workspace.scratch)[0], 0)
+            self.assertEqual(self.call(57, 1, *common, *buffers, workspace.cycle_workspace), (0, 1))
+            self.assertNotEqual(self.call(49, 1, *common, *buffers, workspace.cycle_workspace)[0], 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
     def test_byte_graph_validated_file_growth_and_shrink(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/byte-validated-growth.json").read_text(
             encoding="utf-8"))
