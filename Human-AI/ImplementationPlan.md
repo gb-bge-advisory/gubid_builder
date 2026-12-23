@@ -300,8 +300,8 @@
   commit; this is an expensive compatibility bridge, not a native compiler
   backend or a replacement for SQLite.
   `native-graph-preview` reports the staged graph result and physical change
-  counts without staging native pages. Recovery may write the catalog; the
-  preview does not reserve IDs or prove a native commit can succeed.
+  counts; `--stage-native` also validates a private native write set. Recovery
+  may write the catalog; neither mode reserves IDs or proves a commit will succeed.
   `apply_native_graph_batch_with_growth` retries staged free-page exhaustion
   under one lock with separately journaled growth, explicit attempt names and
   transactions, and phase-specific recovery reporting. Structured native

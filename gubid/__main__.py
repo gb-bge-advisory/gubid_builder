@@ -221,6 +221,8 @@ def main(argv=None):
             elif name == "native-graph-preview":
                 command.add_argument("batch", help="Graph-batch JSON path, or - for standard input")
                 command.add_argument("--max-changes", type=int, help="Maximum changed physical records")
+                command.add_argument("--stage-native", action="store_true",
+                                     help="Stage and validate native pages without publishing them")
             elif name == "native-edit-preview":
                 command.add_argument("batch", help="Native edit JSON path, or - for standard input")
                 command.add_argument("--max-edits", type=int, help="Maximum number of edits")
@@ -579,7 +581,7 @@ def main(argv=None):
                 if args.command == "native-graph-preview":
                     result = preview_native_graph_batch(
                         runtime, document, recovered.cache, args.capacity, max_record_bytes=args.max_record_bytes,
-                        max_changes=args.max_changes, table_count=args.table_count)
+                        max_changes=args.max_changes, stage_native=args.stage_native, table_count=args.table_count)
                 else:
                     result = preview_structured_native_catalog_edits(
                         runtime, edits, recovered.cache, args.capacity, max_record_bytes=args.max_record_bytes,

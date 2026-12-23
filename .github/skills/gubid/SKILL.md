@@ -42,9 +42,9 @@ not approved decisions.
   `native-graph-apply` accepts graph-helper batches through an in-memory
   SQLite staging copy and one bounded native commit. It materializes the
   complete catalog and is not a native compiler backend.
-  `native-graph-preview` reports that staged result without staging native
-  pages; recovery can still write the catalog, and IDs and commit feasibility
-  are not guaranteed.
+  `native-graph-preview` reports that staged result; `--stage-native` also
+  validates a private native write set. Recovery can still write the catalog,
+  and IDs and commit feasibility are not guaranteed.
   `native-edit-preview` stages and validates structured native edits without
   publishing them. It requires current capacity; recovery can still write.
   The Python `apply_native_graph_batch_with_growth` retries free-page

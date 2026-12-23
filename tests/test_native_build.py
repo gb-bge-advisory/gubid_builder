@@ -257,9 +257,10 @@ class NativeBuildTests(unittest.TestCase):
             batch.write_text(json.dumps(document), encoding="utf-8")
             options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
                        "--capacity", "4", "--max-record-bytes", "128", "--max-changes", "5",
-                       "--build-root", directory, "--build-name", "native-test"]
+                       "--stage-native", "--build-root", directory, "--build-name", "native-test"]
             summary = {"graph": {}, "changes": 1, "puts": 1, "deletes": 0,
-                       "original_nodes": 2, "final_nodes": 3}
+                       "original_nodes": 2, "final_nodes": 3,
+                       "native_staging": {"puts": 1, "deleted": 0, "missing": 0, "staged_pages": 2}}
             for failure in (False, True):
                 output, errors = io.StringIO(), io.StringIO()
                 with redirect_stdout(output), redirect_stderr(errors), \
@@ -271,7 +272,7 @@ class NativeBuildTests(unittest.TestCase):
                            side_effect=ValueError("Invalid catalog") if failure else None) as preview:
                     self.assertEqual(main(["native-graph-preview", path, str(batch), *options]), 2 if failure else 0)
                 preview.assert_called_once_with(1, document, 2, 4, max_record_bytes=128,
-                                                max_changes=5, table_count=10)
+                                                max_changes=5, stage_native=True, table_count=10)
                 self.assertEqual(recovered.call_args.kwargs["journal_name"], "journal")
                 if failure:
                     self.assertEqual(output.getvalue(), "")

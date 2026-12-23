@@ -20,7 +20,8 @@ from gubid.helper import apply_batch, inspect_node, search_nodes
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
-    NativeCatalogEditRetryError, NativeCatalogError, NativeCatalogGraphRetryError, NativeCatalogJournal, NativeCatalogRuntime,
+    NativeCatalogCapacityError, NativeCatalogEditRetryError, NativeCatalogError, NativeCatalogGraphRetryError,
+    NativeCatalogJournal, NativeCatalogRuntime,
     NativeCatalogWorkspace, RecoveredNativeCatalog,
     apply_native_catalog_edits, apply_native_graph_batch, apply_native_graph_batch_with_growth,
     apply_structured_native_catalog_edits, apply_structured_native_catalog_edits_with_growth,
@@ -288,6 +289,12 @@ class SignedEdgesTests(unittest.TestCase):
                     self.assertEqual((preview["original_nodes"], preview["final_nodes"]), (0, 1))
                     self.assertEqual((preview["changes"], preview["puts"], preview["deletes"]), (2, 2, 0))
                     self.assertEqual((self.root / prefix).read_bytes(), before_preview)
+                    with self.assertRaises(NativeCatalogCapacityError):
+                        preview_native_graph_batch(runtime, graph, view.cache, 32, stage_native=True,
+                                                   table_count=table_count)
+                    with self.assertRaisesRegex(ValueError, "boolean"):
+                        preview_native_graph_batch(runtime, graph, view.cache, 32, stage_native=1,
+                                                   table_count=table_count)
                     with self.assertRaisesRegex(ValueError, "change count"):
                         preview_native_graph_batch(runtime, graph, view.cache, 32, max_changes=1,
                                                    table_count=table_count)
@@ -415,6 +422,13 @@ class SignedEdgesTests(unittest.TestCase):
                     self.assertEqual((preview["original_nodes"], preview["final_nodes"]), (2, 2))
                     self.assertEqual((preview["puts"], preview["deleted"], preview["missing"]), (1, 0, 1))
                     self.assertGreater(preview["staged_pages"], 0)
+                    preview_graph = {"format": "gubid-graph-batch", "version": 1, "operations": [
+                        {"op": "intention", "node": node_id, "value": "graph preview"}]}
+                    staged_graph = preview_native_graph_batch(
+                        runtime, preview_graph, view.cache, 32, stage_native=True, table_count=table_count)
+                    self.assertEqual(staged_graph["changes"], 1)
+                    self.assertEqual(staged_graph["native_staging"]["puts"], 1)
+                    self.assertGreater(staged_graph["native_staging"]["staged_pages"], 0)
                     with self.assertRaisesRegex(ValueError, "edit count"):
                         preview_structured_native_catalog_edits(
                             runtime, preview_edits, view.cache, 32, max_edits=1, table_count=table_count)
@@ -439,6 +453,19 @@ class SignedEdgesTests(unittest.TestCase):
                     self.assertEqual(status, 0, errors.getvalue())
                     self.assertEqual({key: value for key, value in json.loads(output.getvalue()).items()
                                       if key not in ("format", "version", "source")}, preview)
+                    self.assertEqual((self.root / prefix).read_bytes(), before_preview)
+                    batch.write_text(json.dumps(preview_graph), encoding="utf-8")
+                    output, errors = io.StringIO(), io.StringIO()
+                    with redirect_stdout(output), redirect_stderr(errors), \
+                         patch("gubid.__main__._build_native_runtime", return_value=runtime):
+                        status = main([
+                            "native-graph-preview", str(self.root / prefix), str(batch), "--identity", "123",
+                            "--journal", structured_result["journal_name"], "--table-count", "10",
+                            "--stage-native", "--capacity", "32", "--build-root", str(self.root),
+                            "--build-name", "unused"])
+                    self.assertEqual(status, 0, errors.getvalue())
+                    self.assertEqual({key: value for key, value in json.loads(output.getvalue()).items()
+                                      if key not in ("format", "version", "source")}, staged_graph)
                     self.assertEqual((self.root / prefix).read_bytes(), before_preview)
                 if table_count == 10:
                     invalid = [{"op": "put", "table": "text_constants",

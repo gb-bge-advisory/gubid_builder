@@ -1073,9 +1073,12 @@ is required for byte literals.
 `native-graph-preview NATIVE BATCH.json` validates the original locked native
 view, applies the batch to its in-memory SQLite copy, runs its requested
 structural and optional compiler checks and migration preflight, and reports
-provisional graph IDs, node counts and physical put/delete counts. It does not
-stage or validate the final native page transaction, check free pages, reserve
-IDs or journal paths, or prove that a later commit will succeed. It materializes
+provisional graph IDs, node counts and physical put/delete counts. By default
+it does not stage or validate the final native page transaction or check free
+pages. `--stage-native` additionally stages and validates the final native
+write set without publishing it, subject to current free-page and write-set
+capacity; the result includes a `native_staging` summary. Neither mode reserves
+IDs or journal paths or proves that a later commit will succeed. It materializes
 the catalog and inherits the same memory and record/change limits as graph
 staging; record limits do not bound input, SQLite or diff memory. It uses the exact supplied recovery journal and may modify the catalog
 while recovering that journal before previewing; it does not apply the proposed
