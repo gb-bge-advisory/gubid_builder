@@ -167,6 +167,25 @@ the catalog locked and unchanged while relying on the view. This is not a
 persistent adjacency index or a direct-native compiler; see
 `DatabaseArchitecture.md` for memory, validation and platform limits.
 
+`edges-batch DB REQUESTS --max-requests N --max-total-results M` executes
+multiple pages in one SQLite snapshot. `native-edges-batch` uses one locked
+native adjacency snapshot and additionally requires `--max-nodes` and
+`--max-edges`. The request file, or `-` for stdin, has this shape:
+
+```json
+{"format":"gubid-edge-page-requests","version":1,"requests":[
+  {"node_id":0,"max_results":10},
+  {"node_id":42,"direction":"incoming","kind":1,"max_results":5,
+   "cursor":[0,-1,7]}
+]}
+```
+
+Direction defaults to outgoing; kind and inclusive cursor are optional.
+Results preserve request order and include the request, edges and next cursor.
+Limits apply to request count and the sum of requested page sizes. Errors
+produce no partial JSON. These limits do not bound input/output bytes, SQLite
+query work or native graph validation and workspace memory.
+
 `nodes-search DB --max-results N` searches SQLite node summaries by optional
 signed `--kind`, `--activated 0|1`, case-sensitive Unicode `--intention`
 substring and half-open node ID range `--lower`/`--upper`. The result includes

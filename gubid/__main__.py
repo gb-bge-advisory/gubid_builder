@@ -7,7 +7,7 @@ import os
 import sqlite3
 import sys
 
-from .database import (PROFILES, SCHEMA_VERSION, graph_edges_page, incoming_edges, initialize, migrate,
+from .database import (GraphReadSnapshot, PROFILES, SCHEMA_VERSION, graph_edges_page, incoming_edges, initialize, migrate,
                        outgoing_edges, validate)
 from .build import build, build_library
 from .compiler import compile_c
@@ -79,6 +79,47 @@ def _native_lookup_keys(document, table_count, max_requests):
     return keys
 
 
+def _edge_page_requests(document, max_requests, max_total_results):
+    from .edge_page import validate_edge_page
+
+    if (not isinstance(document, dict) or set(document) != {"format", "version", "requests"} or
+            document["format"] != "gubid-edge-page-requests" or type(document["version"]) is not int or
+            document["version"] != 1 or not isinstance(document["requests"], list)):
+        raise ValueError("Invalid edge-page request document")
+    for label, limit in (("requests", max_requests), ("total results", max_total_results)):
+        if type(limit) is not int or not 0 <= limit < 2**63:
+            raise ValueError(f"Maximum {label} must be a nonnegative signed 64-bit integer")
+    if len(document["requests"]) > max_requests:
+        raise ValueError("Edge-page request count exceeds limit")
+    requests, total = [], 0
+    for request in document["requests"]:
+        if (not isinstance(request, dict) or not {"node_id", "max_results"} <= set(request) or
+                set(request) - {"node_id", "max_results", "direction", "kind", "cursor"}):
+            raise ValueError("Invalid edge-page request fields")
+        direction = request.get("direction", "outgoing")
+        if direction not in ("outgoing", "incoming"):
+            raise ValueError("Invalid edge-page direction")
+        kind, cursor = request.get("kind"), request.get("cursor")
+        cursor = validate_edge_page(request["node_id"], direction == "incoming", kind,
+                                    request["max_results"], cursor)
+        total += request["max_results"]
+        if total > max_total_results:
+            raise ValueError("Edge-page total requested results exceeds limit")
+        requests.append({"node_id": request["node_id"], "direction": direction,
+                         "kind": kind, "max_results": request["max_results"], "cursor": cursor})
+    return requests
+
+
+def _edge_pages(snapshot, requests):
+    pages = []
+    for request in requests:
+        edges, next_cursor = snapshot.edges_page(
+            request["node_id"], incoming=request["direction"] == "incoming",
+            kind=request["kind"], max_results=request["max_results"], cursor=request["cursor"])
+        pages.append({**request, "edges": edges, "next_cursor": next_cursor})
+    return pages
+
+
 def _bounded_native_scan(records, max_results):
     rows = []
     with closing(records):
@@ -113,20 +154,20 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Experimental GUBID database helper")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("stdlib-list", help="List bundled standard libraries")
-    for name in ("init", "migrate", "validate", "edges", "export", "import", "example",
+    for name in ("init", "migrate", "validate", "edges", "edges-batch", "export", "import", "example",
                  "compile-c", "build", "library-id", "library-export", "library-bind",
                  "library-info", "library-build", "example-library", "example-consumer",
                  "example-io", "example-binary", "example-control", "intention-set", "intention-graph",
                  "library-intentions", "stdlib-source", "graph-apply", "function-inspect", "node-inspect", "nodes-inspect", "nodes-search",
                  "migration-preflight", "migration-plan", "native-migrate", "native-export", "native-compare", "native-apply",
-                 "native-get", "native-scan", "native-edges", "native-node-inspect", "native-nodes-inspect", "native-nodes-search",
+                 "native-get", "native-scan", "native-edges", "native-edges-batch", "native-node-inspect", "native-nodes-inspect", "native-nodes-search",
                  "native-graph-apply", "native-graph-preview", "native-edit-preview", "native-graph-plan", "native-edit-plan", "native-resize", "native-capacity", "native-compile-c", "native-validate", "native-function-inspect",
                  "native-intention-graph"):
         command = commands.add_parser(name)
         command.add_argument("path", help=("Path to the compiled library" if name == "library-intentions"
-                                           else "Path to the native catalog" if name in ("native-export", "native-compare", "native-apply", "native-get", "native-scan", "native-edges", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-graph-preview", "native-edit-preview", "native-graph-plan", "native-edit-plan", "native-resize", "native-capacity", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph")
+                                           else "Path to the native catalog" if name in ("native-export", "native-compare", "native-apply", "native-get", "native-scan", "native-edges", "native-edges-batch", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-graph-preview", "native-edit-preview", "native-graph-plan", "native-edit-plan", "native-resize", "native-capacity", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph")
                                            else "Path to the SQLite code database"))
-        if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export", "native-compare", "native-apply", "native-get", "native-scan", "native-edges", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-graph-preview", "native-edit-preview", "native-resize", "native-capacity", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph"):
+        if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export", "native-compare", "native-apply", "native-get", "native-scan", "native-edges", "native-edges-batch", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-graph-preview", "native-edit-preview", "native-resize", "native-capacity", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph"):
             command.add_argument("--table-count", type=int, choices=(9, 10), default=9,
                                  help="Native catalog layout (default: 9; use 10 for byte constants)")
         if name in ("nodes-search", "native-nodes-search"):
@@ -136,6 +177,10 @@ def main(argv=None):
             command.add_argument("--activated", type=int, choices=(0, 1), help="Activation flag")
             command.add_argument("--intention", help="Case-sensitive intention substring")
             command.add_argument("--max-results", type=int, required=True, help="Maximum number of matching nodes")
+        if name in ("edges-batch", "native-edges-batch"):
+            command.add_argument("batch", help="Edge-page request JSON path, or - for standard input")
+            command.add_argument("--max-requests", type=int, required=True, help="Maximum number of requests")
+            command.add_argument("--max-total-results", type=int, required=True, help="Maximum sum of page sizes")
         if name == "validate":
             command.add_argument("--profile", choices=PROFILES, default="draft")
         elif name == "edges":
@@ -205,7 +250,7 @@ def main(argv=None):
                 command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
                                      help="C compiler executable")
                 command.add_argument("--ar", default="ar", help="Archiver executable")
-        elif name in ("native-export", "native-compare", "native-get", "native-scan", "native-edges", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-preview", "native-edit-preview", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph"):
+        elif name in ("native-export", "native-compare", "native-get", "native-scan", "native-edges", "native-edges-batch", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-preview", "native-edit-preview", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph"):
             if name == "native-export":
                 command.add_argument("--output", required=True, help="New SQLite destination file")
             elif name == "native-compare":
@@ -226,6 +271,9 @@ def main(argv=None):
                 command.add_argument("--max-edges", type=int, help="Maximum matching edges; reject excess")
                 command.add_argument("--page", action="store_true", help="Return a page with a continuation cursor")
                 command.add_argument("--cursor", nargs="+", type=int, help="Inclusive continuation cursor")
+            elif name == "native-edges-batch":
+                command.add_argument("--max-nodes", type=int, required=True, help="Maximum indexed node records")
+                command.add_argument("--max-edges", type=int, required=True, help="Maximum indexed edge records")
             elif name == "native-graph-preview":
                 command.add_argument("batch", help="Graph-batch JSON path, or - for standard input")
                 command.add_argument("--max-changes", type=int, help="Maximum changed physical records")
@@ -637,6 +685,47 @@ def main(argv=None):
                              else "gubid-native-edit-preview")
             print(json.dumps({"format": result_format, "version": 1,
                               "source": path, **result}, indent=2, ensure_ascii=False))
+            return 0
+        if args.command in ("edges-batch", "native-edges-batch"):
+            if args.batch == "-":
+                document = json.load(sys.stdin)
+            else:
+                with open(args.batch, encoding="utf-8") as source:
+                    document = json.load(source)
+            requests = _edge_page_requests(document, args.max_requests, args.max_total_results)
+            if args.command == "edges-batch":
+                with GraphReadSnapshot(args.path) as snapshot:
+                    pages = _edge_pages(snapshot, requests)
+                result_format = "gubid-edge-pages"
+            else:
+                from .native_catalog import (NativeGraphReadSnapshot, RecoveredNativeCatalog, _cache_arguments,
+                                             _catalog_names, _limit, _require_posix_publication,
+                                             _scan_native_node_count, _validate_scanned_limit)
+
+                path = os.path.abspath(args.path)
+                directory, name = os.path.split(path)
+                _catalog_names(directory, (name, args.journal))
+                _cache_arguments(1, args.cache_capacity, args.identity)
+                _limit(args.max_record_bytes)
+                _validate_scanned_limit(args.max_nodes, "nodes")
+                _validate_scanned_limit(args.max_edges, "edges")
+                if not 1 <= args.capacity < 2**63:
+                    raise ValueError("Capacity must be a positive int64")
+                _require_posix_publication()
+                runtime = _build_native_runtime(args)
+                with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
+                                            directory_path=directory, database_name=name,
+                                            journal_name=args.journal) as recovered:
+                    count, _ = _scan_native_node_count(runtime, recovered.cache, args.capacity, set(),
+                                                       table_count=args.table_count)
+                    with NativeGraphReadSnapshot(runtime, recovered.cache, args.capacity, count,
+                                                 max_nodes=args.max_nodes, max_edges=args.max_edges,
+                                                 max_record_bytes=args.max_record_bytes,
+                                                 table_count=args.table_count) as snapshot:
+                        pages = _edge_pages(snapshot, requests)
+                result_format = "gubid-native-edge-pages"
+            print(json.dumps({"format": result_format, "version": 1, "pages": pages},
+                             indent=2, ensure_ascii=False))
             return 0
         if args.command == "native-edges":
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,

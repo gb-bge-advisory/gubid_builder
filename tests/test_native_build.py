@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
 from gubid.__main__ import _bounded_native_scan, _native_edits, _native_lookup_keys, _native_scan_page, main
@@ -461,6 +461,49 @@ class NativeBuildTests(unittest.TestCase):
                      patch("gubid.__main__._build_native_runtime") as build:
                     self.assertEqual(main(["native-edges", path, "0", *options, *extra]), 2)
                 build.assert_not_called()
+
+    def test_native_edge_page_batch_validates_before_build_and_uses_one_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path, batch = str(Path(directory) / "catalog"), Path(directory) / "requests.json"
+            document = {"format": "gubid-edge-page-requests", "version": 1, "requests": [
+                {"node_id": 0, "max_results": 1},
+                {"node_id": 3, "direction": "incoming", "kind": 2, "max_results": 2,
+                 "cursor": [0, -1, 0]},
+            ]}
+            batch.write_text(json.dumps(document), encoding="utf-8")
+            options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
+                       "--capacity", "4", "--max-record-bytes", "128", "--max-nodes", "7",
+                       "--max-edges", "9", "--max-requests", "2", "--max-total-results", "3",
+                       "--build-root", directory, "--build-name", "native-test"]
+            snapshot = Mock()
+            snapshot.edges_page.side_effect = [([{"id": -1}], (2, 0)), ([], None)]
+            output, errors = io.StringIO(), io.StringIO()
+            with redirect_stdout(output), redirect_stderr(errors), \
+                 patch("gubid.__main__._build_native_runtime", return_value=1) as build, \
+                 patch("gubid.native_catalog._require_posix_publication"), \
+                 patch("gubid.native_catalog.RecoveredNativeCatalog",
+                       return_value=nullcontext(SimpleNamespace(cache=2))), \
+                 patch("gubid.native_catalog._scan_native_node_count", return_value=(7, {})), \
+                 patch("gubid.native_catalog.NativeGraphReadSnapshot",
+                       return_value=nullcontext(snapshot)) as graph:
+                self.assertEqual(main(["native-edges-batch", path, str(batch), *options]), 0)
+            graph.assert_called_once_with(1, 2, 4, 7, max_nodes=7, max_edges=9,
+                                          max_record_bytes=128, table_count=10)
+            self.assertEqual(snapshot.edges_page.call_count, 2)
+            self.assertEqual(json.loads(output.getvalue())["pages"][0]["next_cursor"], [2, 0])
+            self.assertFalse(errors.getvalue())
+            build.assert_called_once()
+            for bad in (
+                {**document, "requests": [{"node_id": 0, "max_results": 4}]},
+                {**document, "requests": [{"node_id": 0, "max_results": 1, "direction": "incoming"}]},
+                {**document, "requests": [{"node_id": 0, "max_results": 1, "extra": 1}]},
+            ):
+                batch.write_text(json.dumps(bad), encoding="utf-8")
+                with redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()), \
+                     patch("gubid.__main__._build_native_runtime") as build:
+                    self.assertEqual(main(["native-edges-batch", path, str(batch), *options]), 2)
+                build.assert_not_called()
+                self.assertEqual(output.getvalue(), "")
 
     def test_native_node_inspection_cli_forwards_scanned_edge_limit(self):
         with tempfile.TemporaryDirectory() as directory:

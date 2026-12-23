@@ -1429,6 +1429,13 @@ validation, workspaces, prefetch or execution time. An optional
 releases its Python indexes; the caller owns the native cache and lock. Do not
 modify the catalog while using the snapshot. This is not a persistent index,
 durability guarantee, performance qualification or native Windows recovery.
+`native-edges-batch` serves multiple page requests from one recovered lock and
+one `NativeGraphReadSnapshot`. Required `--max-nodes` and `--max-edges` bound
+the indexed record counts; required `--max-requests` and `--max-total-results`
+bound request count and the sum of requested page sizes. The entire JSON input,
+record bytes, validation, prefetch and total output bytes are not bounded.
+Failures emit no partial JSON. See `Architecture.md` for the request format and
+the corresponding SQLite `edges-batch` command.
 The optional `max_scanned_edges` / `--max-scanned-edges` budget also counts
 nonmatching edge records and rejects on the first excess decoded edge. This
 budget and the node-inspection equivalent do not bound initial full-graph

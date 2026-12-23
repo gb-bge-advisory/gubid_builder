@@ -389,6 +389,8 @@
   `NativeGraphReadSnapshot` builds bounded in-memory adjacency indexes under
   the caller's unchanged lock, avoiding repeated validation and scans across
   pages; persistent adjacency indexes remain unfinished.
+  `edges-batch` and `native-edges-batch` serve multiple bounded page requests
+  under one snapshot, with explicit request and aggregate page-size limits.
 - `nodes-search` and `native-nodes-search` page node summaries by ID with
   optional kind, activation and intention substring filters. Native search
   scans and validates the graph rather than using a search index.

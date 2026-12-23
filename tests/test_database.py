@@ -177,6 +177,36 @@ class DatabaseTests(unittest.TestCase):
                 pinned.nodes_page(max_results=0)
             self.assertEqual([item["id"] for item in pinned.nodes_page(lower=4, max_results=2)[0]], [4])
 
+    def test_edge_page_batch_uses_one_snapshot_and_rejects_partial_results(self):
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, 1)", [(1,), (2,), (3,)])
+            conn.executemany(
+                "INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (?, ?, ?, ?, ?)",
+                [(-1, 0, 3, 1, 0), (0, 1, 3, 2, 0), (2, 1, 2, 1, 0)])
+        document = {"format": "gubid-edge-page-requests", "version": 1, "requests": [
+            {"node_id": 1, "max_results": 1},
+            {"node_id": 3, "direction": "incoming", "kind": 1, "max_results": 3},
+            {"node_id": 1, "max_results": 1, "cursor": [0, 2]},
+        ]}
+        command = [sys.executable, "-m", "gubid", "edges-batch", str(self.path), "-",
+                   "--max-requests", "3", "--max-total-results", "5"]
+        result = subprocess.run(command, input=json.dumps(document), capture_output=True, text=True, check=True)
+        pages = json.loads(result.stdout)["pages"]
+        self.assertEqual([([edge["id"] for edge in page["edges"]], page["next_cursor"]) for page in pages],
+                         [([0], [0, 2]), ([-1], None), ([2], None)])
+        bad_documents = [
+            {**document, "requests": [*document["requests"], {"node_id": 1, "max_results": 1}]},
+            {**document, "requests": [{"node_id": 1, "max_results": True}]},
+            {**document, "requests": [{"node_id": 1, "max_results": 1, "cursor": [0]}]},
+            {**document, "requests": [{"node_id": 1, "max_results": 6}]},
+            {**document, "requests": [*document["requests"][:1], {"node_id": 99, "max_results": 1}]},
+        ]
+        for bad in bad_documents:
+            with self.subTest(document=bad):
+                result = subprocess.run(command, input=json.dumps(bad), capture_output=True, text=True)
+                self.assertEqual((result.returncode, result.stdout), (2, ""))
+                self.assertTrue(result.stderr)
+
     def test_profiles_only_require_entry_for_executables(self):
         self.assertEqual(validate(self.path, "draft"), [])
         self.assertEqual(validate(self.path, "library"), [])
