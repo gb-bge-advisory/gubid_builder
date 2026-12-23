@@ -1900,21 +1900,29 @@ def _read_validated_native_rows(call, common, buffers, requests, max_record_byte
     rows = []
     if not requests:
         return rows
+    cached = {}
     with ExitStack() as stack:
         key_buffer = _invoke(call, 6, 10, 8)
         stack.callback(_invoke, call, 6, 17, key_buffer)
         read_buffer = getattr(call, "read_buffer", None)
         for table, physical, physical_key in requests:
+            request = (table, physical, physical_key)
+            if request in cached:
+                row = cached[request]
+                rows.append(None if row is None else row.copy())
+                continue
             size = _invoke(call, 45, 13, *common, physical, physical_key - 1, *buffers, key_buffer)
             found = int.from_bytes(_read_catalog_buffer(call, key_buffer, 8, read_buffer), "little")
             if found == 0:
                 if size != 0:
                     raise ValueError("Invalid native catalog lookup result")
+                cached[request] = None
                 rows.append(None)
                 continue
             if not physical_key <= found < 2**63:
                 raise ValueError("Invalid native catalog key order")
             if found != physical_key:
+                cached[request] = None
                 rows.append(None)
                 continue
             if size < 0 or (max_record_bytes is not None and size > max_record_bytes):
@@ -1929,6 +1937,7 @@ def _read_validated_native_rows(call, common, buffers, requests, max_record_byte
                 name, row = decode_catalog_record(physical, physical_key, data, table_count=table_count)
                 if name != table:
                     raise ValueError("Native catalog record table changed during read")
+                cached[request] = row
                 rows.append(row)
     return rows
 
@@ -1948,8 +1957,9 @@ def get_native_catalog_rows(call, cache, capacity, node_count, keys, *, max_reco
     """Read logical keys in order after validating one stable locked catalog view.
 
     The iterable is materialized before validation; max_requests bounds its
-    length. Return a row or None for each key, including duplicates. The caller
-    must hold the exclusive lock and keep the view stable for the whole call.
+    length. Return an independent row or None for each key, including duplicates.
+    Repeated keys reuse a lookup. The caller must hold the exclusive lock and
+    keep the view stable for the whole call.
     """
     from .migration import encode_catalog_key
 

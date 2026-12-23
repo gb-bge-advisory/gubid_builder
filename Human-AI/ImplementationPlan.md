@@ -341,7 +341,8 @@
   check sorted requested node keys after the same validation, using buffers proportional
   to the requested keys and per-target leaf-map validation.
   `get_native_catalog_rows` reads a bounded batch of logical keys after one
-  graph validation and preserves request order and missing rows.
+  graph validation, preserving order and missing rows while reusing duplicate
+  lookups.
   `iter_native_catalog_rows` scans logical key ranges, including signed edges
   across their physical trees, while holding the caller's locked view.
   `native_outgoing_edges` and `native_incoming_edges` provide ordered,

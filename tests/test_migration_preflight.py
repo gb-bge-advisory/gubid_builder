@@ -2257,9 +2257,12 @@ class MigrationPreflightTests(unittest.TestCase):
         self.assertEqual(get_native_catalog_row(runtime, 1, 4, 3, "raw_nodes", 3), row)
         self.assertEqual(state["seen"][:2], ["validate", ("lookup", (2, 3))])
         state["seen"] = []
-        self.assertEqual(get_native_catalog_rows(runtime, 1, 4, 3, [
-            ("raw_nodes", 3), ("raw_nodes", 3)], max_requests=2), [row, row])
-        self.assertEqual(state["seen"], ["validate", ("lookup", (2, 3)), ("lookup", (2, 3))])
+        rows = get_native_catalog_rows(runtime, 1, 4, 3, [
+            ("raw_nodes", 3), ("raw_nodes", 3)], max_requests=2)
+        self.assertEqual(rows, [row, row])
+        self.assertEqual(state["seen"], ["validate", ("lookup", (2, 3))])
+        rows[0]["intention"] = "changed"
+        self.assertEqual(rows[1], row)
         for keys, bound in (([("raw_nodes", 3)], 0), ([("raw_nodes", 3)] * 2, 1)):
             with self.assertRaisesRegex(ValueError, "exceeds limit"):
                 get_native_catalog_rows(runtime, 1, 4, 3, keys, max_requests=bound)
@@ -2283,8 +2286,17 @@ class MigrationPreflightTests(unittest.TestCase):
         state.update(presence=0, seen=[])
         self.assertIsNone(get_native_catalog_row(runtime, 1, 4, 3, "edges", -(2**63)))
         self.assertEqual(state["seen"][-1], ("lookup", (9, 1)))
+        state["seen"] = []
+        self.assertEqual(get_native_catalog_rows(runtime, 1, 4, 3, [
+            ("raw_nodes", 3), ("raw_nodes", 3)], max_requests=2), [None, None])
+        self.assertEqual(state["seen"], ["validate", ("lookup", (2, 3))])
         state["presence"] = 3
         self.assertIsNone(get_native_catalog_row(runtime, 1, 4, 3, "raw_nodes", 3, max_record_bytes=0))
+        state["seen"] = []
+        self.assertEqual(get_native_catalog_rows(runtime, 1, 4, 3, [
+            ("raw_nodes", 3), ("edges", -(2**63)), ("raw_nodes", 3)], max_record_bytes=0),
+            [None, None, None])
+        self.assertEqual(state["seen"], ["validate", ("lookup", (2, 3)), ("lookup", (9, 1))])
         for flag, value in (("presence", 2), ("short", True), ("bad_read", True)):
             state.update(presence=1, short=False, bad_read=False)
             state[flag] = value

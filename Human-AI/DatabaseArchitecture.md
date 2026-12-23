@@ -1310,8 +1310,10 @@ performance-qualified; it does not prove complete semantics or durability.
 
 `get_native_catalog_rows(call, cache, capacity, node_count, keys)` performs
 ordered logical-key lookups after validating the locked graph once. It returns
-a row or `None` per `(table, key)`, preserving duplicate requests. The request
-iterable and results are materialized; `max_requests` bounds request count and
+a row or `None` per `(table, key)`, preserving duplicate requests. Repeated
+keys reuse their first lookup within the stable view; returned rows are
+independent dictionaries. The request iterable and results are materialized;
+`max_requests` bounds request count and
 `max_record_bytes` bounds each record, not total memory. As with individual
 lookups, callers must hold a stable exclusive lock and supply the exact node
 count. Each request combines successor discovery and size measurement in one
