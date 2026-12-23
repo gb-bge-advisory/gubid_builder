@@ -1019,6 +1019,12 @@ as library 52. Linux tests reject a cross-tree cycle before publication and
 reopen successfully grown and shrunk signed-edge catalogs. They inherit all
 library 52 and 49 limitations and do not check complete language semantics.
 
+Source library 58 operations 1 and 2 have the same arguments and restrictions
+but use library 57 to validate a ten-table byte graph before growth or
+shrinkage. Linux tests reject an invalid byte-node reference before publication
+and reopen successfully resized graphs. It does not supply bootstrap or
+high-level migration.
+
 `grow_native_catalog(runtime, cache, journal, transaction, additional_pages,
 node_count, ...)` manages a private empty write set and distinct validation
 and journal buffers, and calls library 53 operation 1. It checks the

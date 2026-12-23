@@ -56,8 +56,9 @@ not approved decisions.
   low-level access to a caller-created byte table 10; library 56 checks that
   table's records and node references. Library 57 validates and journal-commits
   a caller-created ten-table graph. Library 51 supports split and overflow
-  writes to its byte table; bootstrap, file growth, migration and structured
-  edits remain limited to the nine-table layout.
+  writes to its byte table; library 58 validates ten-table file growth and
+  shrinkage. Bootstrap, migration and structured edits remain limited to the
+  nine-table layout.
 - Built-in types and functions have toolchain-known IDs and protected ranges.
   `gubid/data/node-kinds.json` assigns provisional node-kind and built-in IDs;
   long-term identity and registry evolution remain open.

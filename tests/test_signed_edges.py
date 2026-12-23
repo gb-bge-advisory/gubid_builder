@@ -52,6 +52,7 @@ class SignedEdgesTests(unittest.TestCase):
         import_source(48, cls.root / "signed-edges.sqlite")
         import_source(49, cls.root / "signed-graph-validation.sqlite")
         import_source(57, cls.root / "byte-graph-validation.sqlite")
+        import_source(58, cls.root / "byte-validated-growth.sqlite")
         for library, name in ((26, "bitmap-staging"), (50, "shared-splits"), (51, "growing-catalog"),
                               (52, "shared-growth"), (53, "validated-growth"), (54, "shared-overflow")):
             import_source(library, cls.root / f"{name}.sqlite")
@@ -69,7 +70,7 @@ class SignedEdgesTests(unittest.TestCase):
                 libraries=[manifests["page"], cls.write_manifests[linkage], graph,
                            cls.root_directory_manifests[linkage], cls.directory_tree_manifests[linkage],
                            cls.catalog_manifests[linkage], cls.validation_manifests[linkage], signed])
-            _, _, byte_validation_artifact, _ = build_library(
+            _, _, byte_validation_artifact, byte_validation = build_library(
                 cls.root / "byte-graph-validation.sqlite", f"byte-graph-validation-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[cls.directory_tree_manifests[linkage], signed_validation,
@@ -108,6 +109,10 @@ class SignedEdgesTests(unittest.TestCase):
                 cls.root / "validated-growth.sqlite", f"validated-growth-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[signed_validation, growth])
+            _, _, byte_growth_artifact, _ = build_library(
+                cls.root / "byte-validated-growth.sqlite", f"byte-validated-growth-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[byte_validation, growth])
             if linkage == "shared":
                 cls.loaded[48] = ctypes.CDLL(str(artifact))
                 cls.loaded[49] = ctypes.CDLL(str(validation_artifact))
@@ -115,6 +120,7 @@ class SignedEdgesTests(unittest.TestCase):
                 cls.loaded[51] = ctypes.CDLL(str(growing_artifact))
                 cls.loaded[52] = ctypes.CDLL(str(growth_artifact))
                 cls.loaded[53] = ctypes.CDLL(str(validated_growth_artifact))
+                cls.loaded[58] = ctypes.CDLL(str(byte_growth_artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -502,6 +508,75 @@ class SignedEdgesTests(unittest.TestCase):
             verify_scans()
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
+
+    def test_byte_graph_validated_file_growth_and_shrink(self):
+        source = json.loads((base.ROOT / "gubid/data/stdlib/byte-validated-growth.json").read_text(
+            encoding="utf-8"))
+        self.assertEqual(source, generate_validated_growth(byte_catalog=True))
+        for operation, target in ((1, 25), (2, 23)):
+            with self.subTest(operation=operation):
+                directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
+                self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+                self.assertEqual(self.call(25, 1, bitmap, 2, 22), (0, 0))
+                self.assertEqual(self.call(25, 4, bitmap, 23), (0, 0))
+                pages = [None] * 23
+                pages[1], pages[22] = self.contents(bitmap), bytes(PAGE_SIZE)
+                for table in range(1, 11):
+                    root_id, leaf_id = 2 * table + 1, 2 * table + 2
+                    self.assertEqual(self.call(44, 3, directory, table, root_id), (0, 0))
+                    self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
+                    self.assertEqual(self.call(13, 10, leaf), (0, 0))
+                    pages[root_id - 1], pages[leaf_id - 1] = self.contents(root), self.contents(leaf)
+                pages[0] = self.contents(directory)
+                name = f"byte-graph-resize-{operation}"
+                database, cache = self.open_chain(name, pages)
+                _, write_set = self.call(18, 1, cache, 4)
+                roots, root, leaf, overflow, ownership, work, workspace = (
+                    self.buffer(80), self.buffer(), self.buffer(), self.buffer(), self.buffer(24),
+                    self.buffer(), self.buffer(17))
+                common, buffers = (write_set, directory, roots), (root, leaf, overflow, ownership, work)
+                metadata, data, node, byte_record = (
+                    self.buffer(size) for size in (METADATA_SIZE, 1, NODE_HEADER + 1, 17))
+                self.write(data, b"x")
+                self.assertEqual(self.call(36, 1, 0, 0, 0, 0, 0, 0, metadata), (0, 0))
+                self.assertEqual(self.call(27, 14, NodeKind.TEXT_CONSTANT, 1, data, 0, 1, node), (0, 0))
+                self.assertEqual(self.call(32, 7, data, 0, 1, byte_record), (0, 0))
+                for table, record in ((1, metadata), (2, node), (10, byte_record)):
+                    self.assertEqual(self.call(46, 1, *common, table, 1, record, *buffers, scratch)[0], 0)
+                journal = self.open_journal(f"{name}-temp")
+                resize = getattr(self.loaded[58], f"gubid_lib_58_fn_{operation}")
+                resize.argtypes = [ctypes.c_int64] * 15 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+                resize.restype = ctypes.c_int64
+                result = ctypes.c_int64(-1)
+                index_count, image_count = (5, 6) if operation == 1 else (6, 5)
+                parameters = (write_set, journal, 5800 + operation, target, scratch,
+                              self.buffer(index_count * 8), self.buffer(image_count * PAGE_SIZE),
+                              directory, roots, *buffers, workspace, value(str(self.root).encode()),
+                              value(name.encode()), value(f"{name}-temp".encode()),
+                              value(f"{name}-journal".encode()))
+                self.assertNotEqual(resize(*parameters, ctypes.byref(result)), 0)
+                self.assertEqual((self.root / f"{name}-temp").stat().st_size, 0)
+                self.assertEqual(self.call(27, 14, NodeKind.BYTES_CONSTANT, 1, data, 0, 1, node), (0, 0))
+                self.assertEqual(self.call(46, 1, *common, 2, 1, node, *buffers, scratch)[0], 0)
+                error = resize(*parameters, ctypes.byref(result))
+                self.assertEqual(error, 12 if os.name == "nt" else 0)
+                self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                self.assertEqual(self.call(6, 2, journal)[0], 0)
+                self.close_chain(database, cache)
+                if not error:
+                    self.assertEqual((self.root / name).stat().st_size, target * PAGE_SIZE)
+                    handle = ctypes.c_int64()
+                    self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                        value(str(self.root / name).encode()), 1, ctypes.byref(handle)), 0)
+                    self.assertEqual(self.call(6, 8, handle.value, 2)[0], 0)
+                    error, cache = self.call(11, 1, handle.value, 1, 123, scratch)
+                    self.assertEqual(error, 0)
+                    _, write_set = self.call(18, 1, cache, 4)
+                    ownership = self.buffer(target)
+                    self.assertEqual(self.call(57, 1, write_set, directory, roots, root, leaf, overflow,
+                                               ownership, work, workspace), (0, 3))
+                    self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                    self.close_chain(handle.value, cache)
 
     def test_byte_table_growing_put_and_overflow_replacement(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/growing-catalog.json").read_text(

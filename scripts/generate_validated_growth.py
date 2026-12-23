@@ -4,12 +4,12 @@ from gubid.spec import BUILTINS, NodeKind as K
 from scripts.generate_page_io import Graph, print_document
 
 
-def build():
+def build(byte_catalog=False):
     g = Graph()
     g.node(K.BUILTIN_TYPE, node_id=BUILTINS["text_type"])
     imports = {}
     for library, operation, parameters in (
-        (49, 1, ("int64",) * 9),
+        (57 if byte_catalog else 49, 1, ("int64",) * 9),
         (52, 1, ("int64",) * 14 + ("text",) * 4),
         (52, 2, ("int64",) * 14 + ("text",) * 4),
     ):
@@ -41,7 +41,7 @@ def build():
             g.edge(no, g.assign(state, g.fail("bounds_exception")), 1, 0)
             g.edge(block, g.branch(eq(eq(a(args, 14), a(args, index)), c(0)), yes, no), 1, position)
             position += 1
-        g.edge(block, call(49, 1, a(args, 0), *(a(args, i) for i in range(7, 14)), a(args, 14)),
+        g.edge(block, call(57 if byte_catalog else 49, 1, a(args, 0), *(a(args, i) for i in range(7, 14)), a(args, 14)),
                1, position)
         position += 1
         return call(52, operation, *(a(args, i) for i in range(14)), *(a(args, i) for i in range(15, 19))), position
@@ -53,7 +53,7 @@ def build():
                "Validate a signed-edge catalog and journal free-tail shrinkage.",
                lambda block, args: commit(block, args, 2))
     document = g.document()
-    document["metadata"][0]["library_id"] = 53
+    document["metadata"][0]["library_id"] = 58 if byte_catalog else 53
     return document
 
 

@@ -34,7 +34,7 @@ class NodeStoreTests(unittest.TestCase):
                               (30, "edge-store"), (31, "graph-validation"), (32, "constant-records"),
                               (33, "integer-constant-store"), (34, "text-constant-store"),
                               (55, "bytes-constant-store"), (56, "byte-catalog-validation"),
-                              (57, "byte-graph-validation"),
+                              (57, "byte-graph-validation"), (58, "byte-validated-growth"),
                               (35, "constant-validation"), (36, "metadata-records"), (37, "metadata-store"),
                               (38, "metadata-validation"), (39, "binding-records"),
                               (40, "export-store"), (41, "import-store"), (42, "binding-validation"),
@@ -516,6 +516,7 @@ class NodeStoreTests(unittest.TestCase):
                 ("shared-growth", "shared-growth",
                  ("page", "cache", "write-set", "bitmap", "root-directory", "directory-tree")),
                 ("validated-growth", "validated-growth", ("signed-graph-validation", "shared-growth")),
+                ("byte-validated-growth", "byte-validated-growth", ("byte-graph-validation", "shared-growth")),
         ):
             _, _, artifact, manifest = build_library(
                 self.root / f"{database}.sqlite", f"{name}-node-windows",
