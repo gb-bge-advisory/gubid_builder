@@ -424,7 +424,7 @@ called after a deletion, but those two separate calls are not one atomic edit.
 
 ## Experimental growing code-table puts
 
-Source library 51 operation 1 validates a record for tables 1–7 using the
+Source library 51 operation 1 validates a record for tables 1–7 and 10 using the
 same checks as library 46, then stages an inline put using library 50
 operation 2 or a larger record using library 54 operation 1. Its arguments
 are `(write set, directory, roots, table ID, key,

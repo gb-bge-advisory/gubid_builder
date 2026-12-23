@@ -503,6 +503,63 @@ class SignedEdgesTests(unittest.TestCase):
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
+    def test_byte_table_growing_put_and_overflow_replacement(self):
+        source = json.loads((base.ROOT / "gubid/data/stdlib/growing-catalog.json").read_text(
+            encoding="utf-8"))
+        self.assertEqual(source, generate_growing())
+        directory, bitmap, root, leaf = (self.buffer() for _ in range(4))
+        self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+        self.assertEqual(self.call(44, 3, directory, 10, 3), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 7), (0, 0))
+        for page_id in range(5, 9):
+            self.assertEqual(self.call(25, 4, bitmap, page_id), (0, 0))
+        self.assertEqual(self.call(14, 1, root, 4), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        database, cache = self.open_chain(
+            "growing-byte-table", [self.contents(directory), self.contents(bitmap),
+                                   self.contents(root), self.contents(leaf)] + [bytes(PAGE_SIZE)] * 4)
+        _, write_set = self.call(18, 1, cache, 8)
+        roots, root, leaf, overflow, ownership, work = (
+            self.buffer(8), self.buffer(), self.buffer(), self.buffer(), self.buffer(9), self.buffer())
+        left, right, scratch, page, indexes, images = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
+        common, buffers = (write_set, directory, roots), (root, leaf, overflow, ownership)
+        data, large, small = self.buffer(5000), self.buffer(5016), self.buffer(16)
+        self.write(data, b"\xff" * 5000)
+        self.assertEqual(self.call(32, 7, data, 0, 5000, large), (0, 0))
+        self.assertEqual(self.call(32, 7, data, 0, 0, small), (0, 0))
+
+        def put(table, record, envelope, key=1):
+            return self.call(51, 1, *common, table, key, record, *buffers, left, right, scratch,
+                             envelope, work, page, indexes, images)
+
+        error, result = put(10, large, self.buffer(VALUE_HEADER))
+        self.assertEqual(error, 0)
+        self.assertGreater(result, 0)
+        output = self.buffer(5016)
+        self.assertEqual(self.call(46, 2, *common, 10, 1, output, *buffers, work), (0, 5016))
+        self.assertEqual(self.contents(output, 5016), self.contents(large, 5016))
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        self.assertNotEqual(put(10, self.buffer(16), self.buffer(VALUE_HEADER + 16))[0], 0)
+        for table in (8, 9, 11):
+            self.assertNotEqual(put(table, small, self.buffer(VALUE_HEADER + 16))[0], 0)
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        error, result = put(10, small, self.buffer(VALUE_HEADER + 16))
+        self.assertEqual(error, 0)
+        self.assertNotEqual(result, -1)
+        self.assertEqual(self.call(46, 2, *common, 10, 1, self.buffer(16), *buffers, work), (0, 16))
+        self.assertEqual(self.call(51, 3, *common, 10, 1, *buffers, work), (0, 1))
+        medium = self.buffer(1816)
+        self.assertEqual(self.call(32, 7, data, 0, 1800, medium), (0, 0))
+        for key in (1, 2):
+            self.assertEqual(put(10, medium, self.buffer(VALUE_HEADER + 1816), key), (0, 0))
+        error, result = put(10, medium, self.buffer(VALUE_HEADER + 1816), 3)
+        self.assertEqual(error, 0)
+        self.assertGreater(result, 0)
+        self.assertEqual(self.call(46, 5, *common, 10, 2, *buffers, work), (0, 3))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
     def test_byte_graph_validation_and_commit(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/byte-graph-validation.json").read_text(
             encoding="utf-8"))

@@ -21,7 +21,7 @@ def build():
         g.native[(6, operation)] = function, definitions
     imports = {}
     for library, operations in (
-        (18, ((9, 1),)), (27, ((7, 1), (8, 1), (13, 1))), (32, ((2, 1), (4, 1))),
+        (18, ((9, 1),)), (27, ((7, 1), (8, 1), (13, 1))), (32, ((2, 1), (4, 1), (8, 1))),
         (36, ((2, 1),)), (39, ((2, 1), (6, 1))), (46, ((3, 10), (4, 10))), (48, ((3, 9), (4, 9))),
         (50, ((2, 20), (4, 12))), (54, ((1, 18), (2, 10), (3, 18), (5, 10))),
     ):
@@ -107,12 +107,14 @@ def build():
         state = s.declare(c(0), "Check the table, key and record before staging.")
         isolate(s, args, state, 6)
         s.require(op("less", c(0), a(args, 3)), state, "numeric_range_exception")
-        s.require(op("less", a(args, 3), c(8)), state, "numeric_range_exception")
+        extended, _ = s.branch(eq(op("less", a(args, 3), c(8)), c(0)))
+        extended.require(eq(a(args, 3), c(10)), state, "numeric_range_exception")
         s.require(op("less", c(0), a(args, 4)), state, "numeric_range_exception")
         metadata, _ = s.branch(eq(a(args, 3), c(1)))
         metadata.require(eq(a(args, 4), c(1)), state, "numeric_range_exception")
         for table, library, operation in ((1, 36, 2), (2, 27, 13), (3, 27, 7),
-                                          (4, 32, 2), (5, 32, 4), (6, 39, 2), (7, 39, 6)):
+                                          (4, 32, 2), (5, 32, 4), (6, 39, 2), (7, 39, 6),
+                                          (10, 32, 8)):
             matched, _ = s.branch(eq(a(args, 3), c(table)))
             matched.edge(call(library, operation, a(args, 5)))
             if table == 3:
