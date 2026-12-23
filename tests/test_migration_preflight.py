@@ -17,7 +17,7 @@ from gubid.migration import (
     iter_catalog_snapshot, migration_preflight, verify_catalog_snapshot,
 )
 from gubid.native_catalog import (
-    NativeCatalogCache, NativeCatalogCapacityError, NativeCatalogError, NativeCatalogRuntime,
+    NativeCatalogCache, NativeCatalogCapacityError, NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime,
     NativeCatalogWorkspace, RecoveredNativeCatalog,
     bootstrap_native_catalog, export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, verify_native_catalog,
@@ -141,6 +141,32 @@ class MigrationPreflightTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), b"")
         with self.assertRaises(NativeCatalogError):
             runtime.create_locked_file(str(path))
+
+    def test_native_journal_closes_on_exception_without_removing_file(self):
+        path = self.path.parent / "temporary-journal"
+        calls = []
+
+        class Runtime:
+            def create_locked_file(self, name):
+                Path(name).touch(exist_ok=False)
+                return 71
+
+            def __call__(self, library, operation, *args):
+                calls.append((library, operation, *args))
+                return 0, 0
+
+        runtime = Runtime()
+        with self.assertRaisesRegex(RuntimeError, "commit failed"):
+            with NativeCatalogJournal(runtime, str(path)) as journal:
+                self.assertEqual(journal.handle, 71)
+                raise RuntimeError("commit failed")
+        self.assertEqual(calls, [(6, 2, 71)])
+        self.assertTrue(path.exists())
+        journal.close()
+        with self.assertRaises(RuntimeError):
+            journal.__enter__()
+        with self.assertRaises(FileExistsError):
+            NativeCatalogJournal(runtime, str(path))
 
     def test_native_cache_owns_cache_but_not_file(self):
         state = {"scratch": set(), "caches": set(), "failure": None, "calls": []}

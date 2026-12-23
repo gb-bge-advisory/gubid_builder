@@ -639,6 +639,12 @@ state even when opening fails, and cleanup errors may replace earlier errors.
 It does not publish files or establish crash durability; Windows recovery of
 an existing journal remains unsupported.
 
+`NativeCatalogJournal(runtime, path)` creates a private empty locked journal
+and closes its handle on context exit. It never unlinks the path: on a failed
+commit, the temporary or published journal may be needed for inspection or
+recovery. The caller must use a unique trusted path matching the commit names
+and remains responsible for recovery and safe orphan cleanup.
+
 `NativeCatalogWorkspace(call, cache, node_count)` owns distinct positioned
 buffers for a nine-table staged or scanned view. It obtains the page count from
 the caller's active cache and sizes the root list, ownership bytes, cycle

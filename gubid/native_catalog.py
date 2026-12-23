@@ -247,6 +247,28 @@ class NativeCatalogCache:
             _invoke(self._call, 11, 2, self.handle)
 
 
+class NativeCatalogJournal:
+    """Own a newly created, exclusively locked private journal file."""
+
+    def __init__(self, runtime, path):
+        self._runtime = runtime
+        self._closed = False
+        self.handle = runtime.create_locked_file(path)
+
+    def __enter__(self):
+        if self._closed:
+            raise RuntimeError("Native catalog journal is closed")
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+
+    def close(self):
+        if not self._closed:
+            self._closed = True
+            _invoke(self._runtime, 6, 2, self.handle)
+
+
 class RecoveredNativeCatalog:
     """Own a recovered, exclusively locked database and its page cache."""
 

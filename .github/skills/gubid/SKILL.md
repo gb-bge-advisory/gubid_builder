@@ -106,6 +106,8 @@ not approved decisions.
   dependent resources before closing it. It does not lock or recover files.
   `RecoveredNativeCatalog` owns a recovered locked file and cache; release
   dependent resources first and use matching trusted database/journal paths.
+  `NativeCatalogJournal` closes its private journal handle, but never removes
+  failed or orphaned journals; inspect and recover before safe cleanup.
   `NativeCatalogWorkspace` allocates and frees the view's distinct buffers;
   rebuild it when the page or node count changes and close it before runtime cleanup.
   `bootstrap_native_catalog` manages temporary resources to journal nine empty

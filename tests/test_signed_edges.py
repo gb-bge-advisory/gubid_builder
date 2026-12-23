@@ -12,7 +12,7 @@ from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
-    NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
+    NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
     bootstrap_native_catalog,
     export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot, iter_native_catalog,
     verify_native_catalog,
@@ -190,12 +190,11 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertEqual(self.call(9, 13, database, scratch), (0, 1))
             error, cache = self.call(11, 1, database, 1, 123, scratch)
             self.assertEqual(error, 0)
-            bootstrap_journal = runtime.create_locked_file(str(self.root / "snapshot-bootstrap-temp"))
-            self.assertEqual(bootstrap_native_catalog(
-                runtime, cache, bootstrap_journal, 5303, 3,
-                directory_path=str(self.root), database_name="snapshot-import",
-                temporary_name="snapshot-bootstrap-temp", journal_name="snapshot-bootstrap-journal"), 3)
-            self.assertEqual(self.call(6, 2, bootstrap_journal)[0], 0)
+            with NativeCatalogJournal(runtime, str(self.root / "snapshot-bootstrap-temp")) as journal:
+                self.assertEqual(bootstrap_native_catalog(
+                    runtime, cache, journal.handle, 5303, 3,
+                    directory_path=str(self.root), database_name="snapshot-import",
+                    temporary_name="snapshot-bootstrap-temp", journal_name="snapshot-bootstrap-journal"), 3)
             self.close_chain(database, cache)
             database = runtime.open_recovered(
                 str(self.root / "snapshot-import"), scratch, 123, directory_path=str(self.root),
