@@ -1010,6 +1010,20 @@ be the exact pending journal name; recovery can modify the catalog. Use
 `--table-count 10` for byte constants. These checks do not prove language
 semantics, durability or readiness to replace SQLite.
 
+`inspect_native_nodes(call, cache, capacity, node_ids)` performs a batch of
+the same inspections under one exclusive lock, preserving request order and
+duplicates while looking up each unique node once and collecting all requested
+edges in one full scan. An empty batch returns immediately without validating
+the catalog. Missing nodes fail the whole batch. `max_nodes` limits requests
+including duplicates; `max_edges` limits incoming plus outgoing edges per node,
+with self-edges counted twice. These are result-count limits, not byte or
+whole-process memory limits. The graph is still validated multiple times and
+the operation remains unindexed and not performance-qualified. The
+`native-nodes-inspect NATIVE ID [ID ...]` CLI accepts the same recovery, build
+and layout options as `native-node-inspect`, plus `--max-nodes`, and returns a
+versioned object with a `nodes` array. The exact pending journal name and
+continuous lock are still essential; this is not a cross-command snapshot.
+
 `count_native_catalog_nodes(call, cache, capacity)` counts nodes in a stable
 locked view and validates the graph with a correctly sized workspace. It
 performs multiple expensive passes and does not establish language semantics

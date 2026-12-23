@@ -128,6 +128,8 @@ constant size or total memory. This inspection neither traverses the graph
 nor validates semantics. The experimental `native-node-inspect` command
 provides the same result from a recovered locked native catalog; see
 `DatabaseArchitecture.md` for its platform and performance limitations.
+`native-nodes-inspect` batches these views under one lock and one edge scan,
+preserving order and duplicates with optional per-node edge and request limits.
 
 `python -m gubid function-inspect DB FUNCTION_ID` returns JSON with the
 function's ID-based signature, contained calls, intentions, activation and

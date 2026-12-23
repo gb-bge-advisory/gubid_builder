@@ -1470,66 +1470,107 @@ def native_incoming_edges(call, cache, capacity, node_count, target_id, *, kind=
                                kind, max_edges, max_record_bytes, table_count)
 
 
-def _native_node_edges(records, node_id, max_edges):
-    outgoing, incoming = [], []
+def _native_nodes_edges(records, node_ids, max_edges):
+    results = {node_id: ([], []) for node_id in node_ids}
     with closing(records):
         for edge in records:
-            if edge["source_id"] == node_id:
-                outgoing.append(edge)
-            if edge["target_id"] == node_id:
-                incoming.append(edge)
-            if max_edges is not None and len(outgoing) + len(incoming) > max_edges:
-                raise ValueError("Native graph edge result exceeds limit")
-    outgoing.sort(key=lambda edge: (edge["position"], edge["id"]))
-    incoming.sort(key=lambda edge: (edge["source_id"], edge["position"], edge["id"]))
-    return outgoing, incoming
+            source, target = edge["source_id"], edge["target_id"]
+            if source in results:
+                results[source][0].append(edge)
+            if target in results:
+                results[target][1].append(edge)
+            if max_edges is not None:
+                for node_id in {source, target} & results.keys():
+                    outgoing, incoming = results[node_id]
+                    if len(outgoing) + len(incoming) > max_edges:
+                        raise ValueError("Native graph edge result exceeds limit")
+    for outgoing, incoming in results.values():
+        outgoing.sort(key=lambda edge: (edge["position"], edge["id"]))
+        incoming.sort(key=lambda edge: (edge["source_id"], edge["position"], edge["id"]))
+    return results
+
+
+def _native_node_edges(records, node_id, max_edges):
+    return _native_nodes_edges(records, [node_id], max_edges)[node_id]
 
 
 def inspect_native_node(call, cache, capacity, node_id, *, max_edges=None,
                         max_record_bytes=None, table_count=9):
     """Inspect one node in a stable, exclusively locked recovered native catalog."""
+    return inspect_native_nodes(call, cache, capacity, [node_id], max_edges=max_edges,
+                               max_record_bytes=max_record_bytes, table_count=table_count)[0]
+
+
+def inspect_native_nodes(call, cache, capacity, node_ids, *, max_nodes=None, max_edges=None,
+                        max_record_bytes=None, table_count=9):
+    """Inspect nodes in request order under one stable exclusive lock.
+
+    Duplicate IDs count toward max_nodes; max_edges applies per requested node
+    and counts a self-edge once in each direction. Missing nodes fail the batch.
+    """
+    from copy import deepcopy
+
     options = _layout_options(table_count)
-    if type(node_id) is not int or not 1 <= node_id < 2**63:
-        raise ValueError("Node ID must be a positive signed 64-bit integer")
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    if max_nodes is not None and (type(max_nodes) is not int or not 0 <= max_nodes < 2**63):
+        raise ValueError("Maximum nodes must be a nonnegative signed 64-bit integer")
     if max_edges is not None and (type(max_edges) is not int or not 0 <= max_edges < 2**63):
         raise ValueError("Maximum edges must be a nonnegative signed 64-bit integer")
     _limit(max_record_bytes)
+    requested = []
+    for node_id in node_ids:
+        if max_nodes is not None and len(requested) >= max_nodes:
+            raise ValueError("Native node request count exceeds limit")
+        if type(node_id) is not int or not 1 <= node_id < 2**63:
+            raise ValueError("Node ID must be a positive signed 64-bit integer")
+        requested.append(node_id)
+    if not requested:
+        return []
+    unique = list(dict.fromkeys(requested))
     count = count_native_catalog_nodes(call, cache, capacity, **options)
-    tables = ["metadata", "raw_nodes", "integer_constants", "text_constants",
-              "public_functions", "library_imports"]
+    tables = ["raw_nodes", "integer_constants", "text_constants", "public_functions", "library_imports"]
     if table_count == 10:
         tables.append("bytes_constants")
     rows = get_native_catalog_rows(
-        call, cache, capacity, count, [(table, 1 if table == "metadata" else node_id) for table in tables],
+        call, cache, capacity, count,
+        [("metadata", 1)] + [(table, node_id) for node_id in unique for table in tables],
         max_record_bytes=max_record_bytes, **options,
     )
-    records = dict(zip(tables, rows))
-    node, metadata = records["raw_nodes"], records["metadata"]
-    if node is None:
-        raise ValueError(f"Node {node_id} does not exist")
+    metadata = rows[0]
     if metadata is None:
         raise ValueError("Missing metadata row")
-    outgoing, incoming = _native_node_edges(
+    records_by_node = {}
+    for index, node_id in enumerate(unique):
+        records = dict(zip(tables, rows[1 + index * len(tables):1 + (index + 1) * len(tables)]))
+        if records["raw_nodes"] is None:
+            raise ValueError(f"Node {node_id} does not exist")
+        records_by_node[node_id] = records
+    edges = _native_nodes_edges(
         iter_native_catalog_rows(call, cache, capacity, count, "edges",
                                  max_record_bytes=max_record_bytes, **options),
-        node_id, max_edges,
+        unique, max_edges,
     )
-    constants = {}
-    for table, name in (("integer_constants", "integer"), ("text_constants", "text"),
-                        ("bytes_constants", "bytes")):
-        record = records.get(table)
-        if record is not None:
-            constants[name] = record["value"].hex() if name == "bytes" else record["value"]
-    export, binding = records["public_functions"], records["library_imports"]
-    return {
-        "format": "gubid-node-inspection", "version": 1, "node": node,
-        "entry": metadata["entry_function_id"] == node_id, "constants": constants,
-        "export": None if export is None else {"external_id": export["external_id"]},
-        "import": None if binding is None else {
-            "library_id": binding["library_id"], "external_id": binding["external_id"],
-            "source": "standard" if binding["source"] else "external", "bundle_version": binding["bundle_version"]},
-        "outgoing": outgoing, "incoming": incoming,
-    }
+    results = {}
+    for node_id, records in records_by_node.items():
+        constants = {}
+        for table, name in (("integer_constants", "integer"), ("text_constants", "text"),
+                           ("bytes_constants", "bytes")):
+            record = records.get(table)
+            if record is not None:
+                constants[name] = record["value"].hex() if name == "bytes" else record["value"]
+        export, binding = records["public_functions"], records["library_imports"]
+        outgoing, incoming = edges[node_id]
+        results[node_id] = {
+            "format": "gubid-node-inspection", "version": 1, "node": records["raw_nodes"],
+            "entry": metadata["entry_function_id"] == node_id, "constants": constants,
+            "export": None if export is None else {"external_id": export["external_id"]},
+            "import": None if binding is None else {
+                "library_id": binding["library_id"], "external_id": binding["external_id"],
+                "source": "standard" if binding["source"] else "external", "bundle_version": binding["bundle_version"]},
+            "outgoing": outgoing, "incoming": incoming,
+        }
+    return [deepcopy(results[node_id]) for node_id in requested]
 
 
 def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,

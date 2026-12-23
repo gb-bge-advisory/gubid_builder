@@ -30,7 +30,8 @@ from gubid.native_catalog import (
     get_native_catalog_rows, grow_native_catalog,
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
     migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
-    plan_native_migration, publish_verified_native_catalog, _grow_native_catalog, _native_node_edges,
+    plan_native_migration, publish_verified_native_catalog, _grow_native_catalog, _native_node_edges, _native_nodes_edges,
+    inspect_native_nodes,
     _validate_catalog_semantics,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, validate_native_catalog_semantics,
     verify_native_catalog,
@@ -73,6 +74,32 @@ class MigrationPreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exceeds limit"):
             _native_node_edges(records(), 4, 4)
         self.assertEqual(closed, [True, True])
+
+    def test_native_node_batch_collects_shared_edges_once_per_direction(self):
+        closed = []
+        edges = [
+            {"id": 8, "source_id": 4, "target_id": 5, "kind": 2, "position": 1},
+            {"id": -1, "source_id": 4, "target_id": 4, "kind": 2, "position": 0},
+            {"id": 3, "source_id": 5, "target_id": 4, "kind": 2, "position": 0},
+        ]
+
+        def records():
+            try:
+                yield from edges
+            finally:
+                closed.append(True)
+
+        result = _native_nodes_edges(records(), [4, 5], 4)
+        self.assertEqual([[item["id"] for item in group] for group in result[4]], [[-1, 8], [-1, 3]])
+        self.assertEqual([[item["id"] for item in group] for group in result[5]], [[3], [8]])
+        with self.assertRaisesRegex(ValueError, "exceeds limit"):
+            _native_nodes_edges(records(), [4, 5], 3)
+        self.assertEqual(closed, [True, True])
+        self.assertEqual(inspect_native_nodes(None, None, 1, [], max_nodes=0), [])
+        for nodes, options in (([1, 1], {"max_nodes": 1}), ([0], {}), ([True], {}),
+                               ([1], {"max_nodes": -1}), ([1], {"max_edges": -1})):
+            with self.subTest(nodes=nodes, options=options), self.assertRaises(ValueError):
+                inspect_native_nodes(None, None, 1, nodes, **options)
 
     def test_native_migration_rejects_byte_literals_without_data_loss(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:

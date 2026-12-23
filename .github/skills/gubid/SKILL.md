@@ -28,6 +28,8 @@ not approved decisions.
   count; it does not traverse or validate semantics. `native-node-inspect`
   provides the same view from a recovered locked native catalog through
   expensive full-graph validations and scans; it is not performance-qualified.
+  `native-nodes-inspect` batches those views in order under one lock and one
+  edge scan, with optional per-node edge and total request limits.
 - Specialized types or alternative representations may coexist when they
   provide a real long-term benefit, such as a demonstrated performance/memory
   tradeoff. Avoid unnecessary alternatives that evade design decisions.
