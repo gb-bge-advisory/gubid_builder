@@ -16,6 +16,7 @@ from gubid.native_build import NATIVE_CATALOG_LIBRARIES, _source_order, build_na
 from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.spec import NodeKind
+from tests.test_journal import PAGE_SIZE, journal_image
 
 
 CC, AR = shutil.which("cc"), shutil.which("ar")
@@ -122,6 +123,12 @@ class NativeBuildTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertFalse((root / ".byte-catalog.invalid.journal").exists())
             self.assertEqual(native.read_bytes(), before)
+            pending = root / ".byte-catalog.import-1.journal"
+            pending.write_bytes(journal_image(1234, len(before) // PAGE_SIZE, 2,
+                                              [(1, before[PAGE_SIZE:2 * PAGE_SIZE])]))
+            damaged = bytearray(before)
+            damaged[PAGE_SIZE] ^= 0xff
+            native.write_bytes(damaged)
             edits = [{"op": "delete", "table": "bytes_constants", "key": 1},
                      {"op": "delete", "table": "raw_nodes", "key": 1},
                      {"op": "put", "table": "raw_nodes",
@@ -137,6 +144,7 @@ class NativeBuildTests(unittest.TestCase):
                      "--cc", CC, "--ar", AR]
             result = subprocess.run(apply, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(pending.exists())
             summary = json.loads(result.stdout)
             self.assertEqual((summary["puts"], summary["deleted"], summary["missing"]), (2, 2, 0))
             lookup = {"format": "gubid-native-lookup", "version": 1,
