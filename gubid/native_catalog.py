@@ -2224,6 +2224,87 @@ def native_graph_edges_page(call, cache, capacity, node_count, node_id, *, incom
     return [{name: row[name] for name in ("id", endpoint, "kind", "position")} for row in rows], next_cursor
 
 
+class NativeGraphReadSnapshot:
+    """Bounded in-memory adjacency view of a caller-locked, unchanged catalog."""
+
+    def __init__(self, call, cache, capacity, node_count, *, max_nodes, max_edges,
+                 max_record_bytes=None, table_count=9):
+        from .edge_page import edge_page_key
+        from .migration import encode_catalog_key
+
+        options = _layout_options(table_count)
+        _limit(max_record_bytes)
+        for label, limit in (("nodes", max_nodes), ("edges", max_edges)):
+            if limit is None:
+                raise ValueError(f"Maximum scanned {label} is required")
+            _validate_scanned_limit(limit, label)
+        if type(capacity) is not int or not 1 <= capacity < 2**63:
+            raise ValueError("Write-set capacity must be a positive int64")
+        if type(node_count) is not int or not 0 <= node_count <= (2**63 - 1) // 17:
+            raise ValueError("Node count must fit the native cycle workspace")
+        if node_count > max_nodes:
+            raise ValueError("Native graph snapshot node count exceeds limit")
+        nodes, outgoing, incoming = set(), {}, {}
+        with _validated_native_read(call, cache, capacity, node_count, **options) as (common, buffers):
+            physical, _ = encode_catalog_key("raw_nodes", 1, **options)
+            records = _bounded_scan(
+                _iter_validated_native_rows(call, common, buffers, "raw_nodes", physical, None, None,
+                                            max_record_bytes, **options), max_nodes,
+                "Native graph snapshot node count exceeds limit")
+            with closing(records):
+                for row in records:
+                    nodes.add(row["id"])
+            if len(nodes) != node_count:
+                raise ValueError("Native graph snapshot node count changed")
+            physical, _ = encode_catalog_key("edges", 0, **options)
+            records = _bounded_scan(
+                _iter_validated_native_rows(call, common, buffers, "edges", physical, None, None,
+                                            max_record_bytes, **options), max_edges,
+                "Native graph snapshot edge count exceeds limit")
+            with closing(records):
+                for row in records:
+                    outgoing.setdefault(row["source_id"], []).append((edge_page_key(row, False), row))
+                    incoming.setdefault(row["target_id"], []).append((edge_page_key(row, True), row))
+        for groups in (outgoing, incoming):
+            for edges in groups.values():
+                edges.sort(key=lambda item: item[0])
+        self._nodes, self._outgoing, self._incoming = nodes, outgoing, incoming
+
+    def __enter__(self):
+        if self._nodes is None:
+            raise RuntimeError("Native graph read snapshot is closed")
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+
+    def close(self):
+        self._nodes = self._outgoing = self._incoming = None
+
+    def edges_page(self, node_id, *, incoming=False, kind=None, max_results, cursor=None):
+        from bisect import bisect_left
+        from .edge_page import validate_edge_page
+
+        if self._nodes is None:
+            raise RuntimeError("Native graph read snapshot is closed")
+        cursor = validate_edge_page(node_id, incoming, kind, max_results, cursor)
+        if node_id and node_id not in self._nodes:
+            raise ValueError(f"Node {node_id} does not exist")
+        index = (self._incoming if incoming else self._outgoing).get(node_id, ())
+        start = 0 if cursor is None else bisect_left(index, (cursor,))
+        rows, next_cursor = [], None
+        endpoint = "source_id" if incoming else "target_id"
+        for position in range(start, len(index)):
+            key, row = index[position]
+            if kind is not None and row["kind"] != kind:
+                continue
+            if len(rows) == max_results:
+                next_cursor = key
+                break
+            rows.append({name: row[name] for name in ("id", endpoint, "kind", "position")})
+        return rows, next_cursor
+
+
 def _native_nodes_edges(records, node_ids, max_edges):
     results = {node_id: ([], []) for node_id in node_ids}
     with closing(records):

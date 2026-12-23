@@ -40,6 +40,9 @@ not approved decisions.
   validate the graph.
   Python `GraphReadSnapshot` pins SQLite node and edge pages across calls;
   close it promptly to avoid blocking writers or delaying WAL checkpoints.
+  `NativeGraphReadSnapshot` builds count-bounded in-memory adjacency indexes
+  once for repeated pages; the caller must keep the locked catalog unchanged.
+  It does not bound bytes or validation and is not a persistent index.
   `native-nodes-inspect` batches those views in order under one lock and one
   validation and edge scan, with optional per-node edge and total request limits.
   Native edge queries and node inspections also offer `--max-scanned-edges`

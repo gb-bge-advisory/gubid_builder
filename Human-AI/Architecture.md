@@ -160,6 +160,13 @@ continuation filters must still remain unchanged. A long-lived read transaction
 can block writers in rollback-journal mode or delay WAL checkpointing. This
 does not validate graph semantics or bound query work, bytes or snapshot lifetime.
 
+For repeated native edge pages, `NativeGraphReadSnapshot` validates the
+caller-locked native view once and builds bounded in-memory outgoing and
+incoming indexes. It requires `max_nodes` and `max_edges`; callers must keep
+the catalog locked and unchanged while relying on the view. This is not a
+persistent adjacency index or a direct-native compiler; see
+`DatabaseArchitecture.md` for memory, validation and platform limits.
+
 `nodes-search DB --max-results N` searches SQLite node summaries by optional
 signed `--kind`, `--activated 0|1`, case-sensitive Unicode `--intention`
 substring and half-open node ID range `--lower`/`--upper`. The result includes

@@ -1418,6 +1418,17 @@ reopens and relocks the catalog, so concurrent edits can change the sequence;
 Python callers may retain the stable lock across pages. Cursors require the
 same node, direction and filter on continuation. These bounds do not limit
 validation work, record size, prefetch, execution time or total memory.
+`NativeGraphReadSnapshot(call, cache, capacity, node_count, max_nodes=N,
+max_edges=E)` builds in-memory adjacency indexes for repeated `edges_page`
+calls on the same caller-locked, unchanged native view. It validates the
+complete graph once, scans nodes and edges, then sorts outgoing and incoming
+indexes; queries binary-search the cursor and filter indexed edges. The
+required limits bound consumed node and edge counts, not bytes, graph
+validation, workspaces, prefetch or execution time. An optional
+`max_record_bytes` bounds individual scanned records. Closing the snapshot
+releases its Python indexes; the caller owns the native cache and lock. Do not
+modify the catalog while using the snapshot. This is not a persistent index,
+durability guarantee, performance qualification or native Windows recovery.
 The optional `max_scanned_edges` / `--max-scanned-edges` budget also counts
 nonmatching edge records and rejects on the first excess decoded edge. This
 budget and the node-inspection equivalent do not bound initial full-graph

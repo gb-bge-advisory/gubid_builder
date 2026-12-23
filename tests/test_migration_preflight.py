@@ -28,7 +28,7 @@ from gubid.migration import (
 )
 from gubid.native_catalog import (
     NativeCatalogCache, NativeCatalogCapacityError, NativeCatalogEditRetryError, NativeCatalogError,
-    NativeCatalogGraphRetryError,
+    NativeCatalogGraphRetryError, NativeGraphReadSnapshot,
     NativeCatalogJournal, NativeCatalogRuntime,
     NativeCatalogWorkspace, RecoveredNativeCatalog,
     apply_native_catalog_edits, apply_native_graph_batch, apply_native_graph_batch_with_growth,
@@ -2775,6 +2775,63 @@ class MigrationPreflightTests(unittest.TestCase):
                     break
             self.assertEqual(found, [-(2**63), -1, 0, 2**63 - 1])
             self.assertEqual(state["views"], 0)
+
+    def test_native_graph_snapshot_indexes_once_and_releases_workspaces(self):
+        state = {"views": 0, "validations": 0, "closed": []}
+        nodes = [{"id": node} for node in (1, 2, 3)]
+        edges = [
+            {"id": 2**63 - 1, "source_id": 1, "target_id": 3, "kind": 1, "position": 0},
+            {"id": -(2**63), "source_id": 1, "target_id": 3, "kind": 2, "position": 0},
+            {"id": 0, "source_id": 0, "target_id": 3, "kind": 1, "position": -1},
+            {"id": -1, "source_id": 2, "target_id": 3, "kind": 1, "position": 0},
+            {"id": 1, "source_id": 3, "target_id": 3, "kind": 2, "position": 0},
+        ]
+
+        @contextmanager
+        def view(*args, **kwargs):
+            state["validations"] += 1
+            state["views"] += 1
+            try:
+                yield (), ()
+            finally:
+                state["views"] -= 1
+
+        def scan(call, common, buffers, table, *args, **kwargs):
+            try:
+                yield from nodes if table == "raw_nodes" else edges
+            finally:
+                state["closed"].append(table)
+
+        with patch("gubid.native_catalog._validated_native_read", side_effect=view), \
+             patch("gubid.native_catalog._iter_validated_native_rows", side_effect=scan):
+            with NativeGraphReadSnapshot(None, 1, 4, 3, max_nodes=3, max_edges=5) as snapshot:
+                self.assertEqual((state["validations"], state["views"]), (1, 0))
+                first, cursor = snapshot.edges_page(1, max_results=1)
+                self.assertEqual(([row["id"] for row in first], cursor), ([-(2**63)], (0, 2**63 - 1)))
+                first[0]["id"] = 42
+                self.assertEqual(snapshot.edges_page(1, max_results=1)[0][0]["id"], -(2**63))
+                second, cursor = snapshot.edges_page(1, max_results=1, cursor=cursor)
+                self.assertEqual(([row["id"] for row in second], cursor), ([2**63 - 1], None))
+                self.assertEqual([row["id"] for row in snapshot.edges_page(
+                    3, incoming=True, kind=1, max_results=5)[0]], [0, 2**63 - 1, -1])
+                self.assertEqual([row["id"] for row in snapshot.edges_page(3, max_results=5)[0]], [1])
+                with self.assertRaisesRegex(ValueError, "does not exist"):
+                    snapshot.edges_page(99, max_results=1)
+                self.assertEqual(state["validations"], 1)
+            self.assertEqual(state["closed"], ["raw_nodes", "edges"])
+            snapshot.close()
+            with self.assertRaisesRegex(RuntimeError, "closed"):
+                snapshot.edges_page(1, max_results=1)
+            with self.assertRaisesRegex(RuntimeError, "closed"):
+                snapshot.__enter__()
+            with self.assertRaisesRegex(ValueError, "node count exceeds"):
+                NativeGraphReadSnapshot(None, 1, 4, 3, max_nodes=2, max_edges=5)
+            with self.assertRaisesRegex(ValueError, "edge count exceeds"):
+                NativeGraphReadSnapshot(None, 1, 4, 3, max_nodes=3, max_edges=4)
+            self.assertEqual((state["views"], state["closed"][-2:]), (0, ["raw_nodes", "edges"]))
+            for options in ({"max_nodes": None, "max_edges": 5}, {"max_nodes": 3, "max_edges": True}):
+                with self.assertRaises(ValueError):
+                    NativeGraphReadSnapshot(None, 1, 4, 3, **options)
 
     def test_native_edits_are_atomic_and_handle_signed_edge_keys(self):
         state = {"buffers": {}, "sets": set(), "staged": 0, "calls": [], "failure": None,

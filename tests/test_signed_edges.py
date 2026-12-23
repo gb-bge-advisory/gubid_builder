@@ -29,7 +29,8 @@ from gubid.native_catalog import (
     export_native_catalog_sqlite, get_native_catalog_row, get_native_catalog_rows, grow_native_catalog, import_catalog_snapshot,
     import_snapshot_to_new_native, inspect_native_capacity, inspect_native_node, inspect_native_nodes,
     iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
-    native_graph_edges_page, native_incoming_edges, native_outgoing_edges, plan_native_migration, search_native_nodes,
+    NativeGraphReadSnapshot, native_graph_edges_page, native_incoming_edges, native_outgoing_edges,
+    plan_native_migration, search_native_nodes,
     stage_new_native_catalog,
     _scan_native_node_count,
     preview_native_graph_batch, preview_structured_native_catalog_edits, publish_verified_native_catalog, shrink_native_catalog,
@@ -645,6 +646,18 @@ class SignedEdgesTests(unittest.TestCase):
                         if next_cursor is None:
                             break
                         cursor = next_cursor
+                    with NativeGraphReadSnapshot(runtime, view.cache, 32, 2, max_nodes=2, max_edges=2,
+                                                 table_count=table_count) as graph_view:
+                        for node_id, incoming in ((0, False), (created["aliases"]["first"], True)):
+                            cursor = None
+                            while True:
+                                page, next_cursor = graph_view.edges_page(
+                                    node_id, incoming=incoming, max_results=1, cursor=cursor)
+                                self.assertEqual((page, next_cursor), graph_edges_page(
+                                    restored, node_id, incoming=incoming, max_results=1, cursor=cursor))
+                                if next_cursor is None:
+                                    break
+                                cursor = next_cursor
 
     @unittest.skipUnless(os.name == "posix", "POSIX journal publication required")
     def test_native_executable_and_library_compile_match_sqlite(self):
