@@ -2911,6 +2911,15 @@ class MigrationPreflightTests(unittest.TestCase):
                             options = {"incoming": incoming, "kind": kind, "max_results": 2, "cursor": cursor}
                             expected = sqlite_view.edges_page(node_id, **options)
                             self.assertEqual(native_view.edges_page(node_id, **options), expected)
+                            for limit in (0, 1, 2, 4, len(edges)):
+                                bounded = {**options, "max_scanned_edges": limit}
+                                try:
+                                    limited = sqlite_view.edges_page(node_id, **bounded)
+                                except ValueError:
+                                    with self.assertRaisesRegex(ValueError, "scanned edge count"):
+                                        native_view.edges_page(node_id, **bounded)
+                                else:
+                                    self.assertEqual(native_view.edges_page(node_id, **bounded), limited)
                             cursor = expected[1]
                             if cursor is None:
                                 break

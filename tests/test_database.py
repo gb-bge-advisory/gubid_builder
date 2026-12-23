@@ -184,7 +184,7 @@ class DatabaseTests(unittest.TestCase):
                 "INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (?, ?, ?, ?, ?)",
                 [(-1, 0, 3, 1, 0), (0, 1, 3, 2, 0), (2, 1, 2, 1, 0)])
         document = {"format": "gubid-edge-page-requests", "version": 1, "requests": [
-            {"node_id": 1, "max_results": 1},
+            {"node_id": 1, "max_results": 1, "max_scanned_edges": 2},
             {"node_id": 3, "direction": "incoming", "kind": 1, "max_results": 3},
             {"node_id": 1, "max_results": 1, "cursor": [0, 2]},
         ]}
@@ -199,6 +199,9 @@ class DatabaseTests(unittest.TestCase):
             {**document, "requests": [{"node_id": 1, "max_results": True}]},
             {**document, "requests": [{"node_id": 1, "max_results": 1, "cursor": [0]}]},
             {**document, "requests": [{"node_id": 1, "max_results": 6}]},
+            {**document, "requests": [{"node_id": 1, "max_results": 1, "max_scanned_edges": True}]},
+            {**document, "requests": [document["requests"][0],
+                                       {"node_id": 1, "kind": 1, "max_results": 1, "max_scanned_edges": 1}]},
             {**document, "requests": [*document["requests"][:1], {"node_id": 99, "max_results": 1}]},
         ]
         for bad in bad_documents:
@@ -216,7 +219,8 @@ class DatabaseTests(unittest.TestCase):
                 [(-1, 0, 3, 1, 0), (0, 1, 3, 2, 0)])
         document = {"format": "gubid-graph-query-requests", "version": 1, "requests": [
             {"type": "nodes", "intention": "alpha", "max_results": 1, "max_scanned_nodes": 3},
-            {"type": "edges", "node_id": 3, "direction": "incoming", "max_results": 2},
+            {"type": "edges", "node_id": 3, "direction": "incoming", "max_results": 2,
+             "max_scanned_edges": 2},
             {"type": "nodes", "lower": 2, "activated": 0, "max_results": 1},
         ]}
         command = [sys.executable, "-m", "gubid", "graph-query-batch", str(self.path), "-",
@@ -234,6 +238,9 @@ class DatabaseTests(unittest.TestCase):
                                         "max_scanned_nodes": 2}]},
             {**document, "requests": [{"type": "nodes", "max_results": 1, "max_scanned_nodes": -1}]},
             {**document, "requests": [{"type": "nodes", "max_results": 5}]},
+            {**document, "requests": [document["requests"][0],
+                                       {"type": "edges", "node_id": 3, "direction": "incoming",
+                                        "max_results": 1, "max_scanned_edges": 1}]},
             {**document, "requests": [document["requests"][0], {"type": "edges", "node_id": 99,
                                                                 "max_results": 1}]},
         ):

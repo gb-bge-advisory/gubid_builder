@@ -80,7 +80,7 @@ def _native_lookup_keys(document, table_count, max_requests):
 
 
 def _edge_page_requests(document, max_requests, max_total_results):
-    from .edge_page import validate_edge_page
+    from .edge_page import validate_edge_page, validate_edge_scan_limit
 
     if (not isinstance(document, dict) or set(document) != {"format", "version", "requests"} or
             document["format"] != "gubid-edge-page-requests" or type(document["version"]) is not int or
@@ -94,7 +94,7 @@ def _edge_page_requests(document, max_requests, max_total_results):
     requests, total = [], 0
     for request in document["requests"]:
         if (not isinstance(request, dict) or not {"node_id", "max_results"} <= set(request) or
-                set(request) - {"node_id", "max_results", "direction", "kind", "cursor"}):
+                set(request) - {"node_id", "max_results", "direction", "kind", "cursor", "max_scanned_edges"}):
             raise ValueError("Invalid edge-page request fields")
         direction = request.get("direction", "outgoing")
         if direction not in ("outgoing", "incoming"):
@@ -105,8 +105,12 @@ def _edge_page_requests(document, max_requests, max_total_results):
         total += request["max_results"]
         if total > max_total_results:
             raise ValueError("Edge-page total requested results exceeds limit")
-        requests.append({"node_id": request["node_id"], "direction": direction,
-                         "kind": kind, "max_results": request["max_results"], "cursor": cursor})
+        normalized = {"node_id": request["node_id"], "direction": direction,
+                      "kind": kind, "max_results": request["max_results"], "cursor": cursor}
+        if "max_scanned_edges" in request:
+            validate_edge_scan_limit(request["max_scanned_edges"])
+            normalized["max_scanned_edges"] = request["max_scanned_edges"]
+        requests.append(normalized)
     return requests
 
 
@@ -115,7 +119,8 @@ def _edge_pages(snapshot, requests):
     for request in requests:
         edges, next_cursor = snapshot.edges_page(
             request["node_id"], incoming=request["direction"] == "incoming",
-            kind=request["kind"], max_results=request["max_results"], cursor=request["cursor"])
+            kind=request["kind"], max_results=request["max_results"], cursor=request["cursor"],
+            **({"max_scanned_edges": request["max_scanned_edges"]} if "max_scanned_edges" in request else {}))
         pages.append({**request, "edges": edges, "next_cursor": next_cursor})
     return pages
 
@@ -166,7 +171,8 @@ def _graph_queries(snapshot, requests):
         if request["type"] == "edges":
             rows, cursor = snapshot.edges_page(
                 options["node_id"], incoming=options["direction"] == "incoming",
-                kind=options["kind"], max_results=options["max_results"], cursor=options["cursor"])
+                kind=options["kind"], max_results=options["max_results"], cursor=options["cursor"],
+                **({"max_scanned_edges": options["max_scanned_edges"]} if "max_scanned_edges" in options else {}))
             pages.append({**request, "edges": rows, "next_cursor": cursor})
         else:
             rows, lower = snapshot.nodes_page(**options)

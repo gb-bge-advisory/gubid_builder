@@ -2320,28 +2320,22 @@ class NativeGraphReadSnapshot:
         return node_search_page(bounded, kind=kind, activated=activated, intention=intention,
                                 max_results=max_results)
 
-    def edges_page(self, node_id, *, incoming=False, kind=None, max_results, cursor=None):
+    def edges_page(self, node_id, *, incoming=False, kind=None, max_results, cursor=None, max_scanned_edges=None):
         from bisect import bisect_left
-        from .edge_page import validate_edge_page
+        from .edge_page import edge_page, validate_edge_page, validate_edge_scan_limit
 
         if self._nodes is None:
             raise RuntimeError("Native graph read snapshot is closed")
         cursor = validate_edge_page(node_id, incoming, kind, max_results, cursor)
+        validate_edge_scan_limit(max_scanned_edges)
         if node_id and node_id not in self._nodes:
             raise ValueError(f"Node {node_id} does not exist")
         index = (self._incoming if incoming else self._outgoing).get(node_id, ())
         start = 0 if cursor is None else bisect_left(index, (cursor,))
-        rows, next_cursor = [], None
         endpoint = "source_id" if incoming else "target_id"
-        for position in range(start, len(index)):
-            key, row = index[position]
-            if kind is not None and row["kind"] != kind:
-                continue
-            if len(rows) == max_results:
-                next_cursor = key
-                break
-            rows.append({name: row[name] for name in ("id", endpoint, "kind", "position")})
-        return rows, next_cursor
+        records = ({name: index[position][1][name] for name in ("id", endpoint, "kind", "position")}
+                   for position in range(start, len(index)))
+        return edge_page(records, incoming, kind, max_results, max_scanned_edges)
 
 
 def _native_nodes_edges(records, node_ids, max_edges):

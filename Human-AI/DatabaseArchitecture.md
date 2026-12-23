@@ -1444,6 +1444,11 @@ one `NativeGraphReadSnapshot`. Required `--max-nodes` and `--max-edges` bound
 the indexed record counts; required `--max-requests` and `--max-total-results`
 bound request count and the sum of requested page sizes. The entire JSON input,
 record bytes, validation, prefetch and total output bytes are not bounded.
+Each edge request may set `max_scanned_edges`, counting adjacent records
+consumed from the cursor, including kind nonmatches and the first unread match.
+This per-page budget does not bound snapshot construction. Unlike the
+single-page native API's physical-table scan budget, it does not count
+unrelated edges.
 Failures emit no partial JSON. See `Architecture.md` for the request format and
 the corresponding SQLite `edges-batch` command.
 `native-graph-query-batch` optionally mixes node searches and edge pages in

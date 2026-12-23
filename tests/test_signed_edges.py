@@ -695,7 +695,7 @@ class SignedEdgesTests(unittest.TestCase):
                     batch.write_text(json.dumps({"format": "gubid-graph-query-requests", "version": 1,
                                                  "requests": [
                         {"type": "nodes", "max_results": 1, "max_scanned_nodes": 2},
-                        {"type": "edges", "node_id": 0, "max_results": 1},
+                        {"type": "edges", "node_id": 0, "max_results": 1, "max_scanned_edges": 2},
                         {"type": "nodes", "intention": "missing", "max_results": 1, "max_scanned_nodes": 2},
                     ]}), encoding="utf-8")
                     sqlite_output, native_output = io.StringIO(), io.StringIO()

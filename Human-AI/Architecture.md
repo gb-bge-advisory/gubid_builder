@@ -185,7 +185,9 @@ native adjacency snapshot and additionally requires `--max-nodes` and
 ]}
 ```
 
-Direction defaults to outgoing; kind and inclusive cursor are optional.
+Direction defaults to outgoing; kind, inclusive cursor and `max_scanned_edges`
+are optional. The scan budget counts adjacent edges from the cursor, including
+nonmatching kinds and the first unread match; exceeding it fails the batch.
 Results preserve request order and include the request, edges and next cursor.
 Limits apply to request count and the sum of requested page sizes. Errors
 produce no partial JSON. These limits do not bound input/output bytes, SQLite
@@ -209,6 +211,8 @@ its page, with `next_lower` or `next_cursor`. Native mixed batches retain node
 summaries in memory as well as adjacency indexes; `--max-node-intention-bytes`
 optionally bounds their aggregate UTF-8 intention lengths. Counts do not bound input,
 output, per-record bytes, validation, total memory or execution time.
+The edge scan budget bounds records consumed from a snapshot page, not SQLite
+query work or native snapshot construction.
 
 `nodes-search DB --max-results N` searches SQLite node summaries by optional
 signed `--kind`, `--activated 0|1`, case-sensitive Unicode `--intention`

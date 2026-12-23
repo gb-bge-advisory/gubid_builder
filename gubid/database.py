@@ -239,10 +239,11 @@ def incoming_edges(path, target_id, *, kind=None, max_edges=None):
     return _graph_edges(path, target_id, True, kind, max_edges)
 
 
-def _graph_edges_page_connection(connection, node_id, *, incoming, kind, max_results, cursor):
-    from .edge_page import edge_page_key, validate_edge_page
+def _graph_edges_page_connection(connection, node_id, *, incoming, kind, max_results, cursor, max_scanned_edges):
+    from .edge_page import edge_page, validate_edge_page, validate_edge_scan_limit
 
     cursor = validate_edge_page(node_id, incoming, kind, max_results, cursor)
+    validate_edge_scan_limit(max_scanned_edges)
     if node_id and not connection.execute(
             "SELECT 1 FROM raw_nodes WHERE id = ?", (node_id,)).fetchone():
         raise ValueError(f"Node {node_id} does not exist")
@@ -251,18 +252,17 @@ def _graph_edges_page_connection(connection, node_id, *, incoming, kind, max_res
     ordering = ("source_id", "position", "id") if incoming else ("position", "id")
     query = f"SELECT id, {endpoint}, kind, position FROM edges WHERE {column} = ?"
     parameters = [node_id]
-    if kind is not None:
+    if kind is not None and max_scanned_edges is None:
         query += " AND kind = ?"
         parameters.append(kind)
     if cursor is not None:
         query += f" AND ({', '.join(ordering)}) >= ({', '.join('?' for _ in cursor)})"
         parameters.extend(cursor)
     query += f" ORDER BY {', '.join(ordering)} LIMIT ?"
-    parameters.append(max_results + 1)
-    rows = [dict(zip(("id", endpoint, "kind", "position"), row))
-            for row in connection.execute(query, parameters)]
-    next_cursor = edge_page_key(rows.pop(), incoming) if len(rows) > max_results else None
-    return rows, next_cursor
+    parameters.append(max_results + 1 if max_scanned_edges is None else min(max_scanned_edges + 1, 2**63 - 1))
+    with closing(connection.execute(query, parameters)) as result:
+        rows = (dict(zip(("id", endpoint, "kind", "position"), row)) for row in result)
+        return edge_page(rows, incoming, kind, max_results, max_scanned_edges)
 
 
 class GraphReadSnapshot:
@@ -291,11 +291,11 @@ class GraphReadSnapshot:
             self._connection.close()
             self._connection = None
 
-    def edges_page(self, node_id, *, incoming=False, kind=None, max_results, cursor=None):
+    def edges_page(self, node_id, *, incoming=False, kind=None, max_results, cursor=None, max_scanned_edges=None):
         if self._connection is None:
             raise RuntimeError("Graph read snapshot is closed")
         return _graph_edges_page_connection(self._connection, node_id, incoming=incoming, kind=kind,
-                                            max_results=max_results, cursor=cursor)
+                                            max_results=max_results, cursor=cursor, max_scanned_edges=max_scanned_edges)
 
     def nodes_page(self, *, lower=None, upper=None, kind=None, activated=None, intention=None,
                    max_results, max_scanned_nodes=None):
@@ -308,13 +308,15 @@ class GraphReadSnapshot:
                                        max_scanned_nodes=max_scanned_nodes)
 
 
-def graph_edges_page(path, node_id, *, incoming=False, kind=None, max_results, cursor=None):
+def graph_edges_page(path, node_id, *, incoming=False, kind=None, max_results, cursor=None, max_scanned_edges=None):
     """Return one ordered edge page and the inclusive first-unread cursor."""
-    from .edge_page import validate_edge_page
+    from .edge_page import validate_edge_page, validate_edge_scan_limit
 
     validate_edge_page(node_id, incoming, kind, max_results, cursor)
+    validate_edge_scan_limit(max_scanned_edges)
     with GraphReadSnapshot(path) as snapshot:
-        return snapshot.edges_page(node_id, incoming=incoming, kind=kind, max_results=max_results, cursor=cursor)
+        return snapshot.edges_page(node_id, incoming=incoming, kind=kind, max_results=max_results, cursor=cursor,
+                                   max_scanned_edges=max_scanned_edges)
 
 
 def _validate_connection(connection, profile):

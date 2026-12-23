@@ -20,3 +20,21 @@ def edge_page_key(row, incoming):
     if incoming:
         return row["source_id"], row["position"], row["id"]
     return row["position"], row["id"]
+
+
+def validate_edge_scan_limit(limit):
+    if limit is not None and (type(limit) is not int or not 0 <= limit < 2**63):
+        raise ValueError("Maximum scanned edges must be a nonnegative signed 64-bit integer")
+
+
+def edge_page(records, incoming, kind, max_results, max_scanned_edges):
+    rows = []
+    for count, row in enumerate(records, 1):
+        if max_scanned_edges is not None and count > max_scanned_edges:
+            raise ValueError("Graph edge page scanned edge count exceeds limit")
+        if kind is not None and row["kind"] != kind:
+            continue
+        if len(rows) == max_results:
+            return rows, edge_page_key(row, incoming)
+        rows.append(row)
+    return rows, None
