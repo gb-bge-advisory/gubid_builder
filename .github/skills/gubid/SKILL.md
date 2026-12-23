@@ -47,6 +47,8 @@ not approved decisions.
   static function and call-graph view. Both function-inspection commands can
   limit distinct node lookups with `--max-nodes` and edge IDs read with
   `--max-edges`; neither bounds output bytes or the native staging copy.
+  `native-intention-graph` exposes reachable intentions and supplied library
+  metadata through the same unbounded full-catalog staging approach.
 - Specialized types or alternative representations may coexist when they
   provide a real long-term benefit, such as a demonstrated performance/memory
   tradeoff. Avoid unnecessary alternatives that evade design decisions.

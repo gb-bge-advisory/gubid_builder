@@ -119,12 +119,13 @@ def main(argv=None):
                  "library-intentions", "stdlib-source", "graph-apply", "function-inspect", "node-inspect", "nodes-inspect", "nodes-search",
                  "migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply",
                  "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search",
-                 "native-graph-apply", "native-compile-c", "native-validate", "native-function-inspect"):
+                 "native-graph-apply", "native-compile-c", "native-validate", "native-function-inspect",
+                 "native-intention-graph"):
         command = commands.add_parser(name)
         command.add_argument("path", help=("Path to the compiled library" if name == "library-intentions"
-                                           else "Path to the native catalog" if name in ("native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-compile-c", "native-validate", "native-function-inspect")
+                                           else "Path to the native catalog" if name in ("native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph")
                                            else "Path to the SQLite code database"))
-        if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-compile-c", "native-validate", "native-function-inspect"):
+        if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph"):
             command.add_argument("--table-count", type=int, choices=(9, 10), default=9,
                                  help="Native catalog layout (default: 9; use 10 for byte constants)")
         if name in ("nodes-search", "native-nodes-search"):
@@ -195,7 +196,7 @@ def main(argv=None):
                 command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
                                      help="C compiler executable")
                 command.add_argument("--ar", default="ar", help="Archiver executable")
-        elif name in ("native-export", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-compile-c", "native-validate", "native-function-inspect"):
+        elif name in ("native-export", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph"):
             if name == "native-export":
                 command.add_argument("--output", required=True, help="New SQLite destination file")
             elif name == "native-get":
@@ -218,6 +219,10 @@ def main(argv=None):
                 command.add_argument("node_id", type=int, help="Function definition node ID")
                 command.add_argument("--max-nodes", type=int, help="Maximum distinct nodes visited")
                 command.add_argument("--max-edges", type=int, help="Maximum distinct edges read")
+            elif name == "native-intention-graph":
+                command.add_argument("node_id", type=int, help="Root node ID")
+                command.add_argument("--library", action="append", default=[],
+                                     help="Shared library containing published intentions")
             elif name in ("native-compile-c", "native-validate"):
                 command.add_argument("--profile", choices=("executable", "library"), default="executable")
             command.add_argument("--journal", required=True, help="Exact native catalog journal filename")
@@ -442,11 +447,13 @@ def main(argv=None):
             print(json.dumps({"format": "gubid-native-nodes-search", "version": 1, "nodes": rows,
                               "next_lower": next_lower}, indent=2, ensure_ascii=False))
             return 0
-        if args.command in ("native-compile-c", "native-validate", "native-function-inspect"):
+        if args.command in ("native-compile-c", "native-validate", "native-function-inspect",
+                            "native-intention-graph"):
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
                                          _limit, _require_posix_publication,
                                          compile_native_executable, compile_native_library,
-                                         inspect_native_function, validate_native_catalog_semantics)
+                                         inspect_native_function, inspect_native_intention_graph,
+                                         validate_native_catalog_semantics)
 
             path = os.path.abspath(args.path)
             directory, name = os.path.split(path)
@@ -455,8 +462,9 @@ def main(argv=None):
             _limit(args.max_record_bytes)
             if not 1 <= args.capacity < 2**63:
                 raise ValueError("Capacity must be a positive int64")
-            if args.command == "native-function-inspect" and not 1 <= args.node_id < 2**63:
-                raise ValueError("Function node ID must be a positive int64")
+            if (args.command in ("native-function-inspect", "native-intention-graph")
+                    and not 1 <= args.node_id < 2**63):
+                raise ValueError("Node ID must be a positive int64")
             if (args.command == "native-function-inspect" and args.max_nodes is not None
                     and not 0 <= args.max_nodes < 2**63):
                 raise ValueError("Maximum nodes must be a nonnegative signed 64-bit integer")
@@ -468,7 +476,11 @@ def main(argv=None):
             with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
                                         directory_path=directory, database_name=name,
                                         journal_name=args.journal) as recovered:
-                if args.command == "native-function-inspect":
+                if args.command == "native-intention-graph":
+                    result = inspect_native_intention_graph(runtime, recovered.cache, args.capacity, args.node_id,
+                                                           args.library, max_record_bytes=args.max_record_bytes,
+                                                           table_count=args.table_count)
+                elif args.command == "native-function-inspect":
                     result = inspect_native_function(runtime, recovered.cache, args.capacity, args.node_id,
                                                      max_nodes=args.max_nodes, max_edges=args.max_edges,
                                                      max_record_bytes=args.max_record_bytes,
@@ -481,7 +493,7 @@ def main(argv=None):
                     compiler = compile_native_executable if args.profile == "executable" else compile_native_library
                     source = compiler(runtime, recovered.cache, args.capacity, max_record_bytes=args.max_record_bytes,
                                       table_count=args.table_count)[0]
-            if args.command == "native-function-inspect":
+            if args.command in ("native-function-inspect", "native-intention-graph"):
                 print(json.dumps(result, indent=2, ensure_ascii=False))
             elif args.command == "native-validate":
                 print(json.dumps({"format": "gubid-native-validation", "version": 1,

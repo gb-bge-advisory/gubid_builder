@@ -53,16 +53,24 @@ def graph(connection, roots):
 def describe_node(path, node_id, libraries=()):
     with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
         connection.execute("BEGIN")
-        _check_version(connection)
-        metadata = connection.execute(
-            "SELECT language_version, library_id FROM metadata WHERE singleton = 1"
-        ).fetchone()
-        if metadata is None:
-            raise ValueError("Missing metadata row")
-        language_version, library_id = metadata
-        result = {"format": "gubid-intention-graph", "version": 1,
-                  "library_id": library_id, "language_version": language_version,
-                  "root_node_id": node_id, **graph(connection, [node_id])}
+        result = _describe_node_connection(connection, node_id)
+    return _resolve_dependencies(result, libraries)
+
+
+def _describe_node_connection(connection, node_id):
+    _check_version(connection)
+    metadata = connection.execute(
+        "SELECT language_version, library_id FROM metadata WHERE singleton = 1"
+    ).fetchone()
+    if metadata is None:
+        raise ValueError("Missing metadata row")
+    language_version, library_id = metadata
+    return {"format": "gubid-intention-graph", "version": 1,
+            "library_id": library_id, "language_version": language_version,
+            "root_node_id": node_id, **graph(connection, [node_id])}
+
+
+def _resolve_dependencies(result, libraries):
     available = {}
     for library in libraries:
         document = read_library(library)

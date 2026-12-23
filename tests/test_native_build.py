@@ -19,6 +19,7 @@ from gubid.database import initialize
 from gubid.example import create_example
 from gubid.interchange import export_json
 from gubid.helper import apply_batch, inspect_function
+from gubid.intention import describe_node
 from gubid.spec import NodeKind
 from tests.test_journal import PAGE_SIZE, journal_image
 
@@ -27,6 +28,37 @@ CC, AR = shutil.which("cc"), shutil.which("ar")
 
 
 class NativeBuildTests(unittest.TestCase):
+    def test_native_intention_graph_cli_forwards_options_and_rejects_errors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "catalog")
+            options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
+                       "--capacity", "4", "--max-record-bytes", "128", "--library", "library",
+                       "--build-root", directory, "--build-name", "native-test"]
+            result = {"format": "gubid-intention-graph", "version": 1, "root_node_id": 42}
+            for invalid in (False, True):
+                output, errors = io.StringIO(), io.StringIO()
+                with redirect_stdout(output), redirect_stderr(errors), \
+                     patch("gubid.__main__._build_native_runtime", return_value=1), \
+                     patch("gubid.native_catalog._require_posix_publication"), \
+                     patch("gubid.native_catalog.RecoveredNativeCatalog",
+                           return_value=nullcontext(SimpleNamespace(cache=2))) as recovered, \
+                     patch("gubid.native_catalog.inspect_native_intention_graph", return_value=result,
+                           side_effect=ValueError("Invalid catalog") if invalid else None) as inspect:
+                    self.assertEqual(main(["native-intention-graph", path, "42"] + options),
+                                     2 if invalid else 0)
+                inspect.assert_called_once_with(1, 2, 4, 42, ["library"], max_record_bytes=128, table_count=10)
+                self.assertEqual(recovered.call_args.kwargs["journal_name"], "journal")
+                if invalid:
+                    self.assertEqual(output.getvalue(), "")
+                    self.assertIn("Invalid catalog", errors.getvalue())
+                else:
+                    self.assertEqual(json.loads(output.getvalue()), result)
+            invalid = subprocess.run(
+                [sys.executable, "-m", "gubid", "native-intention-graph", path, "0"] + options,
+                text=True, capture_output=True)
+            self.assertEqual(invalid.returncode, 2, invalid.stderr)
+            self.assertFalse((Path(directory) / "native-test").exists())
+
     def test_native_function_inspection_cli_forwards_options_and_rejects_errors(self):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "catalog")
@@ -229,6 +261,13 @@ class NativeBuildTests(unittest.TestCase):
                  "--cc", CC, "--ar", AR], text=True, capture_output=True)
             self.assertEqual(inspected.returncode, 0, inspected.stderr)
             self.assertEqual(json.loads(inspected.stdout), inspect_function(source, entry))
+            intentions = subprocess.run(
+                [sys.executable, "-m", "gubid", "native-intention-graph", str(root / "program"), str(entry),
+                 "--identity", "1234", "--journal", ".program.import-1.journal", "--capacity", "32",
+                 "--build-root", str(root / "build"), "--build-name", "native-intention-graph",
+                 "--cc", CC, "--ar", AR], text=True, capture_output=True)
+            self.assertEqual(intentions.returncode, 0, intentions.stderr)
+            self.assertEqual(json.loads(intentions.stdout), describe_node(source, entry))
             generated = subprocess.run(
                 [sys.executable, "-m", "gubid", "native-compile-c", str(root / "program"),
                  "--identity", "1234", "--journal", ".program.import-1.journal", "--capacity", "32",

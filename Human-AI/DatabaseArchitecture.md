@@ -939,6 +939,16 @@ semantic validation. `--max-record-bytes` limits individual records only, and
 byte literals require `--table-count 10`. Exact-journal recovery, continuous
 locking and POSIX process limitations remain the same as `native-compile-c`.
 
+`inspect_native_intention_graph` and `native-intention-graph NATIVE NODE_ID
+--identity ID --journal PRIOR --build-root DIR --build-name FRESH` return the
+same reachable intention graph and external-library metadata resolution as
+SQLite `intention-graph`. Optional repeated `--library` paths supply published
+metadata without executing library code. They materialize the complete locked
+catalog and graph in memory, without a total-memory or result limit.
+`--max-record-bytes` limits individual records; byte literals require
+`--table-count 10`. Use trusted paths and the exact recovery journal, and
+retain the exclusive lock as for the other native staging operations.
+
 `encode_catalog_row(table, row)` converts one structured row using the
 interchange table and column names to its provisional physical table, key
 and bytes. It handles all signed edge IDs and validates individual fields.

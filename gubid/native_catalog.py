@@ -1143,6 +1143,19 @@ def inspect_native_function(call, cache, capacity, node_id, *, max_nodes=None, m
         return _inspect_function_connection(connection, node_id, max_nodes=max_nodes, max_edges=max_edges)
 
 
+def inspect_native_intention_graph(call, cache, capacity, node_id, libraries=(), *,
+                                   max_record_bytes=None, table_count=9):
+    """Describe intentions from a stable locked native view and supplied library metadata."""
+    from .helper import _integer
+    from .intention import _describe_node_connection, _resolve_dependencies
+
+    _integer(node_id, "Node ID", 1)
+    with _native_staging_connection(call, cache, capacity, max_record_bytes=max_record_bytes,
+                                    table_count=table_count) as connection:
+        result = _describe_node_connection(connection, node_id)
+    return _resolve_dependencies(result, libraries)
+
+
 def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capacity, node_count, *,
                                directory_path, database_name, temporary_name, journal_name,
                                max_record_bytes=None, semantic_profile=None, table_count=9):

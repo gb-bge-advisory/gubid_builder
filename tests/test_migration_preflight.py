@@ -18,6 +18,7 @@ from gubid.compiler import compile_executable, compile_library
 from gubid.database import initialize
 from gubid.example import create_example, create_library_example
 from gubid.helper import inspect_function
+from gubid.intention import describe_node
 from gubid.interchange import export_json
 from gubid.migration import (
     BITMAP_CAPACITY, MAX_INLINE, OVERFLOW_CAPACITY, ROUTING_CAPACITY, CatalogSnapshot, catalog_snapshot,
@@ -34,7 +35,7 @@ from gubid.native_catalog import (
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
     migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
     plan_native_migration, publish_verified_native_catalog, _grow_native_catalog, _native_node_edges, _native_nodes_edges,
-    inspect_native_function, inspect_native_nodes, search_native_nodes,
+    inspect_native_function, inspect_native_intention_graph, inspect_native_nodes, search_native_nodes,
     _validate_catalog_semantics,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, validate_native_catalog_semantics,
     verify_native_catalog,
@@ -336,6 +337,10 @@ class MigrationPreflightTests(unittest.TestCase):
                     self.assertEqual(inspect_native_function(None, 1, 4, entry), inspect_function(path, entry))
                     self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
                     calls.clear()
+                    self.assertEqual(inspect_native_intention_graph(None, 1, 4, entry),
+                                     describe_node(path, entry))
+                    self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
+                    calls.clear()
                     self.assertEqual(inspect_native_function(None, 1, 4, entry, max_nodes=2**63 - 1),
                                      inspect_function(path, entry))
                     self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
@@ -386,9 +391,20 @@ class MigrationPreflightTests(unittest.TestCase):
                     self.assertEqual(calls, [("workspace", 3), (18, 1), ("records-close",),
                                              (18, 2), ("workspace-close",)])
                     calls.clear()
+                    with patch("gubid.native_catalog.iter_native_catalog",
+                               side_effect=lambda *a, **k: corrupt_records()), \
+                         patch("gubid.intention._describe_node_connection") as describe_staged:
+                        with self.assertRaisesRegex(ValueError, "Invalid native catalog graph"):
+                            inspect_native_intention_graph(None, 1, 4, entry)
+                        describe_staged.assert_not_called()
+                    self.assertEqual(calls, [("workspace", 3), (18, 1), ("records-close",),
+                                             (18, 2), ("workspace-close",)])
+                    calls.clear()
                     for invalid in (0, True, 2**63):
                         with self.assertRaises(ValueError):
                             inspect_native_function(None, 1, 4, invalid)
+                        with self.assertRaises(ValueError):
+                            inspect_native_intention_graph(None, 1, 4, invalid)
                     for invalid in (-1, True, 2**63):
                         with self.assertRaises(ValueError):
                             inspect_native_function(None, 1, 4, entry, max_nodes=invalid)
@@ -408,6 +424,10 @@ class MigrationPreflightTests(unittest.TestCase):
             calls.clear()
             self.assertEqual(inspect_native_function(None, 1, 4, entry, table_count=10),
                              inspect_function(executable, entry))
+            self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
+            calls.clear()
+            self.assertEqual(inspect_native_intention_graph(None, 1, 4, entry, table_count=10),
+                             describe_node(executable, entry))
             self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
 
     def test_structured_catalog_record_codec_round_trips_signed_rows(self):
