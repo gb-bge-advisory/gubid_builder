@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from gubid.build import build, build_library
 from gubid.example import create_binary_example, create_consumer_example, create_example
-from gubid.intention import describe_node, read_library, set_intention
+from gubid.intention import describe_node, graph, read_library, set_intention
 from gubid.library import export_function, set_library_id
 from gubid.native_catalog import inspect_native_intention_graph
 from gubid.spec import NodeKind, RESERVED_NODE_ID_MAX
@@ -53,6 +53,56 @@ class IntentionTests(unittest.TestCase):
         self.assertNotIn(base + 100, nodes)
         self.assertTrue(any(edge["source_id"] == base + 20 and edge["target_id"] == base
                             for edge in result["edges"]))
+
+    def test_graph_reads_only_reachable_nodes_and_orders_mixed_edges(self):
+        root = RESERVED_NODE_ID_MAX + 1
+        unrelated = root + 100
+        with closing(sqlite3.connect(self.db)) as connection, connection:
+            connection.execute("INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)",
+                               (unrelated, NodeKind.BLOCK, "unreachable"))
+            connection.executemany("INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (?, ?, ?, ?, ?)",
+                                   [(-2, root, root, 2, -1), (-1, root, root + 1, 2, -1)])
+            connection.execute(
+                "INSERT INTO library_imports (local_node_id, library_id, external_id) VALUES (?, 9, 2)",
+                (root,))
+        with closing(sqlite3.connect(self.db)) as connection:
+            trace = []
+            connection.set_trace_callback(trace.append)
+            result = graph(connection, [root, root])
+            self.assertNotIn(unrelated, {item["id"] for item in result["nodes"]})
+            self.assertEqual([edge["id"] for edge in result["edges"] if edge["source_id"] == root][:2], [-2, -1])
+            self.assertEqual(result["imports"], [{"local_node_id": root, "library_id": 9, "external_id": 2,
+                                                  "source": "external", "bundle_version": None}])
+            self.assertFalse(any(f"WHERE id = {unrelated}" in query for query in trace))
+            self.assertTrue(all("WHERE" in query for query in trace if query.startswith("SELECT")))
+            plan = connection.execute(
+                "EXPLAIN QUERY PLAN SELECT id FROM edges WHERE source_id = ? ORDER BY position, id", (root,)
+            ).fetchall()
+            self.assertTrue(any("edges_source" in row[3] for row in plan))
+            with self.assertRaisesRegex(ValueError, "missing node"):
+                graph(connection, [str(root)])
+
+    def test_graph_matches_full_scan_for_multiple_roots(self):
+        root = RESERVED_NODE_ID_MAX + 1
+        with closing(sqlite3.connect(self.db)) as connection, connection:
+            connection.execute("INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, 2, 0)",
+                               (root + 20, root))
+            nodes = {row[0]: {"id": row[0], "kind": row[1], "intention": row[2], "activated": row[3]}
+                     for row in connection.execute("SELECT id, kind, intention, activated FROM raw_nodes")}
+            edges = [{"id": row[0], "source_id": row[1], "target_id": row[2], "kind": row[3], "position": row[4]}
+                     for row in connection.execute(
+                         "SELECT id, source_id, target_id, kind, position FROM edges ORDER BY source_id, position, id")]
+            reached, pending = set(), [root, root + 20, root]
+            while pending:
+                node = pending.pop()
+                if node not in reached:
+                    reached.add(node)
+                    pending.extend(edge["target_id"] for edge in edges if edge["source_id"] == node)
+            self.assertEqual(graph(connection, [root, root + 20, root]), {
+                "nodes": [nodes[node] for node in sorted(reached)],
+                "edges": [edge for edge in edges if edge["source_id"] in reached],
+                "imports": [],
+            })
 
     def test_native_intention_graph_preserves_library_resolution(self):
         caller = self.root / "caller.sqlite"

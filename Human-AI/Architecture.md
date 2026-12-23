@@ -166,6 +166,8 @@ distinct edge IDs read, even when an edge is revisited. Neither limit bounds
 output bytes or the native staging copy.
 `native-intention-graph` exposes the existing intention and dependency view
 through full-catalog staging, with the same trusted-library and recovery limits.
+Intention traversal queries only reachable SQLite nodes and outgoing edges;
+native staging still copies the complete catalog first.
 
 `python -m gubid function-inspect DB FUNCTION_ID` returns JSON with the
 function's ID-based signature, contained calls, intentions, activation and

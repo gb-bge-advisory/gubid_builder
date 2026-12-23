@@ -14,39 +14,38 @@ MAX_METADATA = 16 * 1024 * 1024
 
 
 def graph(connection, roots):
-    nodes = {
-        node_id: {"id": node_id, "kind": kind, "intention": intention, "activated": active}
-        for node_id, kind, intention, active in connection.execute(
-            "SELECT id, kind, intention, activated FROM raw_nodes ORDER BY id"
-        )
-    }
-    outgoing = defaultdict(list)
-    for edge_id, source, target, kind, position in connection.execute(
-        "SELECT id, source_id, target_id, kind, position FROM edges ORDER BY source_id, position, id"
-    ):
-        outgoing[source].append({"id": edge_id, "source_id": source, "target_id": target,
-                                 "kind": kind, "position": position})
-    visited, pending = set(), list(roots)
+    nodes, outgoing, imports, pending = {}, {}, {}, list(roots)
     while pending:
         node_id = pending.pop()
-        if node_id in visited:
+        if node_id in nodes:
             continue
-        if node_id not in nodes:
+        row = connection.execute(
+            "SELECT id, kind, intention, activated FROM raw_nodes WHERE id = ?", (node_id,)
+        ).fetchone()
+        if row is None or row[0] != node_id:
             raise ValueError(f"Intention graph references missing node {node_id}")
-        visited.add(node_id)
+        node_id, kind, intention, active = row
+        nodes[node_id] = {"id": node_id, "kind": kind, "intention": intention, "activated": active}
+        outgoing[node_id] = [
+            {"id": edge_id, "source_id": source, "target_id": target, "kind": kind, "position": position}
+            for edge_id, source, target, kind, position in connection.execute(
+                "SELECT id, source_id, target_id, kind, position FROM edges "
+                "WHERE source_id = ? ORDER BY position, id", (node_id,)
+            )
+        ]
         pending.extend(edge["target_id"] for edge in outgoing[node_id])
-    imports = [
-        {"local_node_id": node, "library_id": library, "external_id": external,
-         "source": "standard" if source else "external", "bundle_version": version}
-        for node, library, external, source, version in connection.execute(
+        binding = connection.execute(
             "SELECT local_node_id, library_id, external_id, source, bundle_version "
-            "FROM library_imports ORDER BY local_node_id"
-        ) if node in visited
-    ]
+            "FROM library_imports WHERE local_node_id = ?", (node_id,)
+        ).fetchone()
+        if binding is not None:
+            node, library, external, source, version = binding
+            imports[node_id] = {"local_node_id": node, "library_id": library, "external_id": external,
+                                "source": "standard" if source else "external", "bundle_version": version}
     return {
-        "nodes": [nodes[node_id] for node_id in sorted(visited)],
-        "edges": [edge for node_id in sorted(visited) for edge in outgoing[node_id]],
-        "imports": imports,
+        "nodes": [nodes[node_id] for node_id in sorted(nodes)],
+        "edges": [edge for node_id in sorted(nodes) for edge in outgoing[node_id]],
+        "imports": [imports[node_id] for node_id in sorted(imports)],
     }
 
 

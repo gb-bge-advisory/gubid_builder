@@ -54,6 +54,8 @@ not approved decisions.
   `--max-edges`; neither bounds output bytes or the native staging copy.
   `native-intention-graph` exposes reachable intentions and supplied library
   metadata through the same unbounded full-catalog staging approach.
+  Intention graph traversal itself uses indexed SQLite lookups for reachable
+  nodes and edges instead of loading unrelated rows.
   Source library 49 uses binary search over sorted node IDs during signed-graph
   validation and an in-memory adjacency queue for cycle checks. Its temporary
   buffer uses 16 bytes per node and per non-root containment edge; underlying
