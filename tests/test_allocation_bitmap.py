@@ -105,6 +105,22 @@ class AllocationBitmapTests(unittest.TestCase):
                 else:
                     self.assertEqual(error, 17, (count, byte))
 
+    def test_allocate_finds_lowest_free_across_full_bytes(self):
+        page = self.buffer()
+        self.assertEqual(self.call(25, 1, page, 2, CAPACITY), (0, 0))
+        released = (2, 9, 10, 17, 18, CAPACITY + 1)
+        for page_id in reversed(released):
+            self.assertEqual(self.call(25, 4, page, page_id), (0, 0))
+        for page_id in released:
+            self.assertEqual(self.call(25, 6, page), (0, page_id))
+        self.assertEqual(self.call(25, 6, page), (0, 0))
+        self.assertEqual(self.call(25, 4, page, CAPACITY + 1), (0, 0))
+        self.assertEqual(self.call(25, 6, page), (0, CAPACITY + 1))
+        self.assertEqual(self.call(25, 1, page, 100, 17), (0, 0))
+        self.assertEqual(self.call(25, 4, page, 116), (0, 0))
+        self.assertEqual(self.call(25, 6, page), (0, 116))
+        self.assertEqual(self.call(25, 6, page), (0, 0))
+
     def test_resize_preserves_range_and_requires_free_removed_pages(self):
         page = self.buffer()
         self.assertEqual(self.call(25, 1, page, 10, 7), (0, 0))

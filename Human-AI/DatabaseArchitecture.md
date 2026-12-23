@@ -1965,8 +1965,9 @@ corresponding pages are unused can corrupt data. Operation 9 validates once
 and updates the new range in a single pass rather than validating once per page.
 Shrinking rejects any allocated removed page and restores padding bits.
 Errors during validation leave the page unchanged. Library 24 accepts one
-bitmap and validates caller-planned file resizes. The implementation scans the full bitmap for validation
-and linearly searches for a free bit; it has not been performance-qualified.
+bitmap and validates caller-planned file resizes. The implementation scans the
+full bitmap for validation and linearly searches for a free bit, skipping fully
+allocated bytes; it has not been performance-qualified.
 
 Source library 26 stages bitmap edits using library 18. Operation 1 takes a
 write set, bitmap page ID, new-page image, bitmap work page, target work page,
