@@ -173,9 +173,11 @@ not approved decisions.
   file; callers must supply the exact name of any pending recovery journal.
   `native-apply` takes a versioned structured JSON edit batch, recovers under
   lock and journal-commits the validated result on POSIX. Byte values use hex
-  and require `--table-count 10`. Use distinct names, the exact prior journal,
-  reserved transaction IDs and a fresh build; failures and even unchanged
-  batches can leave files. Limits do not bound total JSON memory.
+  and require `--table-count 10`. It defaults recovery to the same stable
+  `--journal` name used for the edit; `--recovery-journal` overrides it for
+  a different prior name. Supply the exact pending name, distinct temporary
+  and database names, reserved transaction IDs and a fresh build; failures
+  and even unchanged batches can leave files. Limits do not bound total JSON memory.
   `native-get` reads an ordered batch of logical keys under a recovered lock;
   missing rows are null and byte values use hex. It requires the exact pending
   journal name, validates the entire graph and is not performance-qualified.

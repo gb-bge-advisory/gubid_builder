@@ -130,8 +130,8 @@ class NativeBuildTests(unittest.TestCase):
             batch.write_text(json.dumps({"format": "gubid-native-edits", "version": 1, "edits": edits}),
                              encoding="utf-8")
             apply = [sys.executable, "-m", "gubid", "native-apply", str(native), str(batch),
-                     "--identity", "1234", "--recovery-journal", ".byte-catalog.import-1.journal",
-                     "--temporary", ".byte-catalog.edit.tmp", "--journal", ".byte-catalog.edit.journal",
+                     "--identity", "1234", "--temporary", ".byte-catalog.edit.tmp",
+                     "--journal", ".byte-catalog.import-1.journal",
                      "--transaction", "3", "--table-count", "10",
                      "--build-root", str(root / "build"), "--build-name", "native-byte-edit",
                      "--cc", CC, "--ar", AR]
@@ -146,7 +146,7 @@ class NativeBuildTests(unittest.TestCase):
                                {"table": "bytes_constants", "key": 3}]}
             result = subprocess.run(
                 [sys.executable, "-m", "gubid", "native-get", str(native), "-",
-                 "--identity", "1234", "--journal", ".byte-catalog.edit.journal", "--table-count", "10",
+                 "--identity", "1234", "--journal", ".byte-catalog.import-1.journal", "--table-count", "10",
                  "--max-requests", "4", "--build-root", str(root / "build"), "--build-name", "native-byte-get",
                  "--cc", CC, "--ar", AR],
                 input=json.dumps(lookup), text=True, capture_output=True)
@@ -157,7 +157,7 @@ class NativeBuildTests(unittest.TestCase):
                                     {"node_id": 3, "value": "00ff41"}])
             command = [sys.executable, "-m", "gubid", "native-export", str(native),
                        "--output", str(restored), "--identity", "1234",
-                       "--journal", ".byte-catalog.edit.journal", "--table-count", "10",
+                       "--journal", ".byte-catalog.import-1.journal", "--table-count", "10",
                        "--build-root", str(root / "build"), "--build-name", "native-byte-export",
                        "--cc", CC, "--ar", AR]
             result = subprocess.run(command, text=True, capture_output=True)
@@ -212,6 +212,11 @@ class NativeBuildTests(unittest.TestCase):
                        "--identity", "1", "--recovery-journal", "prior", "--temporary", "../escape",
                        "--journal", "journal", "--transaction", "2",
                        "--build-root", str(root / "build"), "--build-name", "native-test"]
+            result = subprocess.run(command, input="", text=True, capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("simple names", result.stderr)
+            self.assertFalse((root / "build").exists())
+            command[command.index("../escape")] = "prior"
             result = subprocess.run(command, input="", text=True, capture_output=True)
             self.assertEqual(result.returncode, 2)
             self.assertIn("simple names", result.stderr)

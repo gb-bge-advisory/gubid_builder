@@ -941,7 +941,7 @@ failure recovery and capacity limits are unchanged. This remains a
 provisional numeric-ID interface, not full language-semantic validation.
 
 `python -m gubid native-apply NATIVE BATCH.json --identity ID
---recovery-journal PRIOR --temporary TEMP --journal NEXT --transaction ID
+--temporary TEMP --journal JOURNAL --transaction ID
 --build-root BUILD_DIR --build-name FRESH_NAME` provides this structured edit
 interface in a fresh POSIX process. The batch (or standard input with `-`) is
 `{"format":"gubid-native-edits","version":1,"edits":[...]}`. Use the row
@@ -950,9 +950,15 @@ strings and require `--table-count 10`. It reports put, deleted, missing and
 staged-page counts as JSON. Optional `--max-edits` and `--max-record-bytes`
 bound the count and individual encoded records, not the input JSON or total
 memory; `--semantic-profile` enables the compiler-subset check described above.
-All four names must be distinct simple names. PRIOR must be the exact name of
-any pending journal, while TEMP and NEXT are unused names for this transaction;
-the caller must coordinate names and reserve transaction IDs. The command
+By default JOURNAL is used for recovery and the new transaction, allowing a
+stable name across invocations. `--recovery-journal PRIOR` overrides the
+recovery name when the previous operation used a different one. The recovery
+name must be the exact name of any pending journal; an incorrect name can
+bypass recovery. The database, temporary and each journal name must be simple;
+TEMP must differ from the database and both journal names, and each journal
+must differ from the database. TEMP must be unused and JOURNAL must be absent
+after recovery. The caller must coordinate names and reserve transaction IDs.
+The command
 does not grow or retry, and even an unchanged batch can leave its private
 temporary journal. Errors or interruption can leave files or an uncertain
 commit; close, inspect, reopen and recover with the correct journal before

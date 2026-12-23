@@ -176,7 +176,8 @@ def main(argv=None):
         elif name == "native-apply":
             command.add_argument("batch", help="Native edit JSON path, or - for standard input")
             command.add_argument("--identity", type=int, required=True, help="Native database identity")
-            command.add_argument("--recovery-journal", required=True, help="Exact prior journal filename")
+            command.add_argument("--recovery-journal",
+                                 help="Exact prior journal filename (default: --journal)")
             command.add_argument("--temporary", required=True, help="New private journal filename")
             command.add_argument("--journal", required=True, help="New published journal filename")
             command.add_argument("--transaction", type=int, required=True, help="Positive transaction ID")
@@ -257,7 +258,9 @@ def main(argv=None):
 
             path = os.path.abspath(args.path)
             directory, name = os.path.split(path)
-            _catalog_names(directory, (name, args.recovery_journal, args.temporary, args.journal))
+            recovery_journal = args.journal if args.recovery_journal is None else args.recovery_journal
+            _catalog_names(directory, (name, recovery_journal, args.temporary))
+            _catalog_names(directory, (name, args.temporary, args.journal))
             _cache_arguments(1, args.cache_capacity, args.identity)
             _limit(args.max_record_bytes)
             if not 1 <= args.capacity < 2**63 or not 1 <= args.transaction < 2**63:
@@ -272,7 +275,7 @@ def main(argv=None):
             runtime = _build_native_runtime(args)
             with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
                                         directory_path=directory, database_name=name,
-                                        journal_name=args.recovery_journal) as recovered:
+                                        journal_name=recovery_journal) as recovered:
                 with NativeCatalogJournal(runtime, os.path.join(directory, args.temporary)) as journal:
                     summary = apply_structured_native_catalog_edits(
                         runtime, edits, recovered.cache, journal.handle, args.transaction, args.capacity,
