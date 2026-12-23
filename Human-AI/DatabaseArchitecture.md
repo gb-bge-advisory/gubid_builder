@@ -237,7 +237,9 @@ publication remains unsupported.
 
 Source library 46 composes library 45 with the node, constant, metadata and
 binding codecs. Its provisional table IDs are 1 metadata, 2 nodes, 3 edges,
-4 integer constants, 5 text constants, 6 exports and 7 imports. Each table
+4 integer constants, 5 text constants, 6 exports, 7 imports and 10 byte
+constants. Tables 8 and 9 are reserved for signed-edge storage and rejected
+by this API. Each table
 must already exist in the directory. Keys are positive; metadata uses only
 key 1, and an edge record's ID must match its key. Consequently zero and
 negative edge IDs supported by the current SQLite representation are not yet
@@ -253,6 +255,12 @@ check existence and delete, while 5 and 6 find next and floor keys; their
 arguments are `(write set, directory, roots, table ID, key or bound, root,
 leaf, overflow, ownership, bitmap work)`. Return values and bounds follow
 library 45. Only put and read validate record contents.
+
+Table 10's record codec accepts arbitrary bytes. This is only low-level access:
+library 47's seven-table full validator rejects additional tables, while its
+base-only operation 4 ignores them; library 49 requires exactly nine tables.
+Neither validator checks table 10 references or permits a validated ten-table
+commit. Native bootstrap, migration and structured edits still reject bytes.
 
 The catalog inherits fixed-leaf inline mutation and journal restrictions
 from library 45. A POSIX test stages records in all seven tables, commits

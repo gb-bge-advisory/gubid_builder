@@ -11,13 +11,14 @@ TABLE_INTEGERS = 4
 TABLE_TEXT = 5
 TABLE_EXPORTS = 6
 TABLE_IMPORTS = 7
+TABLE_BYTES = 10
 
 
 def build():
     g = Graph()
     imports = {}
     for library, operations in (
-        (18, ((9, 1),)), (27, ((7, 1), (8, 1), (13, 1))), (32, ((2, 1), (4, 1))),
+        (18, ((9, 1),)), (27, ((7, 1), (8, 1), (13, 1))), (32, ((2, 1), (4, 1), (8, 1))),
         (36, ((2, 1),)), (39, ((2, 1), (6, 1))), (45, ((2, 14), (3, 10), (6, 10), (7, 10),
                                                                     (8, 12), (9, 10), (10, 10))),
     ):
@@ -71,9 +72,13 @@ def build():
             self.edge(g.branch(condition, yes.block, no.block))
             return yes, no
 
-    def validate_key(s, args, state):
+    def validate_table(s, args, state):
         s.require(op("less", c(0), a(args, 3)), state, "numeric_range_exception")
-        s.require(op("less", a(args, 3), c(TABLE_IMPORTS + 1)), state, "numeric_range_exception")
+        extended, _ = s.branch(eq(op("less", a(args, 3), c(TABLE_IMPORTS + 1)), c(0)))
+        extended.require(eq(a(args, 3), c(TABLE_BYTES)), state, "numeric_range_exception")
+
+    def validate_key(s, args, state):
+        validate_table(s, args, state)
         s.require(op("less", c(0), a(args, 4)), state, "numeric_range_exception")
         metadata, _ = s.branch(eq(a(args, 3), c(TABLE_METADATA)))
         metadata.require(eq(a(args, 4), c(1)), state, "numeric_range_exception")
@@ -82,7 +87,7 @@ def build():
         for table, library, operation in ((TABLE_METADATA, 36, 2), (TABLE_NODES, 27, 13),
                                           (TABLE_EDGES, 27, 7), (TABLE_INTEGERS, 32, 2),
                                           (TABLE_TEXT, 32, 4), (TABLE_EXPORTS, 39, 2),
-                                          (TABLE_IMPORTS, 39, 6)):
+                                          (TABLE_IMPORTS, 39, 6), (TABLE_BYTES, 32, 8)):
             matched, _ = s.branch(eq(a(args, 3), c(table)))
             matched.edge(call(library, operation, a(args, record_index)))
             if table == TABLE_EDGES:
@@ -120,8 +125,7 @@ def build():
         s = Steps(block)
         state = s.declare(c(0), "Check the table and key or bound.")
         if is_bound:
-            s.require(op("less", c(0), a(args, 3)), state, "numeric_range_exception")
-            s.require(op("less", a(args, 3), c(TABLE_IMPORTS + 1)), state, "numeric_range_exception")
+            validate_table(s, args, state)
         else:
             validate_key(s, args, state)
         return call(45, operation, *(a(args, i) for i in range(10))), s.position

@@ -52,8 +52,9 @@ not approved decisions.
   byte literals until the native catalog gains a bytes-constant tree.
   Library 32 operations 7-9 and Python codecs support the provisional native
   byte-record format; library 55 stores it in an independent tree, and library
-  35 operation 3 checks node references and kinds. This does not integrate
-  byte constants into the shared catalog.
+  35 operation 3 checks node references and kinds. Library 46 offers checked
+  low-level access to a caller-created byte table 10, but no current shared
+  graph validator validates or commits it.
 - Built-in types and functions have toolchain-known IDs and protected ranges.
   `gubid/data/node-kinds.json` assigns provisional node-kind and built-in IDs;
   long-term identity and registry evolution remain open.

@@ -165,6 +165,49 @@ class GraphCatalogTests(unittest.TestCase):
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
+    def test_byte_table_checked_access_is_not_full_graph_validation(self):
+        directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
+        self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 17), (0, 0))
+        pages = [None] * 18
+        pages[1] = self.contents(bitmap)
+        for index, table in enumerate((*range(1, 8), 10)):
+            root_id, leaf_id = 2 * index + 3, 2 * index + 4
+            self.assertEqual(self.call(44, 3, directory, table, root_id), (0, 0))
+            self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
+            self.assertEqual(self.call(13, 10, leaf), (0, 0))
+            pages[root_id - 1], pages[leaf_id - 1] = self.contents(root), self.contents(leaf)
+        pages[0] = self.contents(directory)
+        database, cache = self.open_chain("byte-table-access", pages)
+        _, write_set = self.call(18, 1, cache, 8)
+        roots, root, leaf, overflow, ownership, work = (
+            self.buffer(64), self.buffer(), self.buffer(), self.buffer(), self.buffer(19), self.buffer())
+        common = (write_set, directory, roots)
+        buffers = (root, leaf, overflow, ownership, work)
+        metadata, source, record = self.buffer(METADATA_SIZE), self.buffer(2), self.buffer(TEXT_HEADER + 2)
+        self.write(source, b"\x00\xff")
+        self.assertEqual(self.call(36, 1, 0, 0, 0, 0, 0, 0, metadata), (0, 0))
+        self.assertNotEqual(self.call(46, 1, *common, 1, 1, metadata, *buffers, scratch)[1], 0)
+        self.assertEqual(self.call(32, 7, source, 0, 2, record), (0, 0))
+        self.assertNotEqual(self.call(46, 1, *common, 10, 4, record, *buffers, scratch)[1], 0)
+        output = self.buffer(TEXT_HEADER + 2)
+        self.assertEqual(self.call(46, 2, *common, 10, 4, output, *buffers), (0, TEXT_HEADER + 2))
+        self.assertEqual(self.contents(output, TEXT_HEADER + 2), self.contents(record, TEXT_HEADER + 2))
+        self.assertEqual(self.call(46, 3, *common, 10, 4, *buffers), (0, 1))
+        self.assertEqual(self.call(46, 5, *common, 10, 0, *buffers), (0, 4))
+        self.assertEqual(self.call(46, 6, *common, 10, 4, *buffers), (0, 4))
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        self.assertNotEqual(self.call(46, 1, *common, 10, 5, metadata, *buffers, scratch)[0], 0)
+        for table in (0, 8, 9, 11):
+            self.assertNotEqual(self.call(46, 5, *common, table, 0, *buffers)[0], 0)
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        self.assertEqual(self.call(47, 4, *common, *buffers), (0, 1))
+        self.assertNotEqual(self.call(47, 1, *common, *buffers)[0], 0)
+        self.assertNotEqual(self.call(46, 4, *common, 10, 4, *buffers)[1], 0)
+        self.assertEqual(self.call(46, 3, *common, 10, 4, *buffers), (0, 0))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
+
     def test_shared_catalog_integrity_and_references(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/catalog-validation.json").read_text(encoding="utf-8"))
         self.assertEqual(source, generate_validation())
