@@ -1118,6 +1118,12 @@ native graph editor or a performance-qualified compiler backend. Large edits
 may exceed the bounded write set or available free pages. `--table-count 10`
 is required for byte literals.
 
+The same optional `--max-catalog-records` limit is available for
+`native-compile-c`, `native-validate`, `native-function-inspect` and
+`native-intention-graph`, and their Python APIs. It limits original records
+before copying, not graph validation work, record sizes, result size or total
+memory. Recovery can still modify the catalog before the limit is checked.
+
 `native-graph-preview NATIVE BATCH.json` validates the original locked native
 view, applies the batch to its in-memory SQLite copy, runs its requested
 structural and optional compiler checks and migration preflight, and reports

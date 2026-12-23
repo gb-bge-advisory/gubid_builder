@@ -47,6 +47,8 @@ not approved decisions.
   An optional original-catalog record limit rejects before copying records into
   SQLite, but does not bound validation work, record bytes, new rows or memory;
   recovery and private-journal creation may already have occurred.
+  The same original-catalog record limit is available for native compilation,
+  compiler-subset validation and function/intention inspection.
   `native-graph-preview` reports that staged result; `--stage-native` also
   validates a private native write set. Recovery can still write the catalog,
   and IDs and commit feasibility are not guaranteed.

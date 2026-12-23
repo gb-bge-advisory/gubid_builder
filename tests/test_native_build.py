@@ -377,7 +377,7 @@ class NativeBuildTests(unittest.TestCase):
             path = str(Path(directory) / "catalog")
             options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
                        "--capacity", "4", "--max-record-bytes", "128", "--library", "library",
-                       "--max-nodes", "10", "--max-edges", "20",
+                       "--max-nodes", "10", "--max-edges", "20", "--max-catalog-records", "21",
                        "--build-root", directory, "--build-name", "native-test"]
             result = {"format": "gubid-intention-graph", "version": 1, "root_node_id": 42}
             for invalid in (False, True):
@@ -392,7 +392,7 @@ class NativeBuildTests(unittest.TestCase):
                     self.assertEqual(main(["native-intention-graph", path, "42"] + options),
                                      2 if invalid else 0)
                 inspect.assert_called_once_with(1, 2, 4, 42, ["library"], max_nodes=10, max_edges=20,
-                                                max_record_bytes=128, table_count=10)
+                                                max_record_bytes=128, max_catalog_records=21, table_count=10)
                 self.assertEqual(recovered.call_args.kwargs["journal_name"], "journal")
                 if invalid:
                     self.assertEqual(output.getvalue(), "")
@@ -404,7 +404,7 @@ class NativeBuildTests(unittest.TestCase):
                 text=True, capture_output=True)
             self.assertEqual(invalid.returncode, 2, invalid.stderr)
             self.assertFalse((Path(directory) / "native-test").exists())
-            for flag in ("--max-nodes", "--max-edges"):
+            for flag in ("--max-nodes", "--max-edges", "--max-catalog-records"):
                 invalid = subprocess.run(
                     [sys.executable, "-m", "gubid", "native-intention-graph", path, "42"] +
                     options + [flag, "-1"], text=True, capture_output=True)
@@ -416,6 +416,7 @@ class NativeBuildTests(unittest.TestCase):
             path = str(Path(directory) / "catalog")
             options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
                        "--capacity", "4", "--max-record-bytes", "128", "--max-nodes", "10", "--max-edges", "20",
+                       "--max-catalog-records", "21",
                        "--build-root", directory, "--build-name", "native-test"]
             result = {"format": "gubid-function-inspection", "version": 1, "root_node_id": 42}
             for invalid in (False, True):
@@ -430,7 +431,7 @@ class NativeBuildTests(unittest.TestCase):
                     self.assertEqual(main(["native-function-inspect", path, "42"] + options),
                                      2 if invalid else 0)
                 inspect.assert_called_once_with(1, 2, 4, 42, max_nodes=10, max_edges=20,
-                                                max_record_bytes=128, table_count=10)
+                                                max_record_bytes=128, max_catalog_records=21, table_count=10)
                 self.assertEqual(recovered.call_args.kwargs["journal_name"], "journal")
                 if invalid:
                     self.assertEqual(output.getvalue(), "")
@@ -457,7 +458,7 @@ class NativeBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "catalog")
             options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
-                       "--capacity", "4", "--max-record-bytes", "128",
+                       "--capacity", "4", "--max-record-bytes", "128", "--max-catalog-records", "21",
                        "--build-root", directory, "--build-name", "native-test"]
             for profile in ("executable", "library"):
                 for invalid in (False, True):
@@ -474,7 +475,7 @@ class NativeBuildTests(unittest.TestCase):
                             self.assertEqual(main(["native-validate", path, "--profile", profile] + options),
                                              2 if invalid else 0)
                         validate.assert_called_once_with(1, 2, 4, profile=profile,
-                                                         max_record_bytes=128, table_count=10)
+                                                         max_record_bytes=128, max_catalog_records=21, table_count=10)
                         self.assertEqual(recovered.call_args.kwargs["journal_name"], "journal")
                         if invalid:
                             self.assertEqual(output.getvalue(), "")
@@ -483,6 +484,28 @@ class NativeBuildTests(unittest.TestCase):
                             self.assertEqual(json.loads(output.getvalue()), {
                                 "format": "gubid-native-validation", "version": 1,
                                 "source": path, "profile": profile})
+
+    def test_native_compile_catalog_limit_is_forwarded_and_checked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "catalog")
+            options = ["--identity", "1", "--journal", "journal", "--max-catalog-records", "21",
+                       "--build-root", directory, "--build-name", "native-test"]
+            for profile in ("executable", "library"):
+                name = f"gubid.native_catalog.compile_native_{profile}"
+                with redirect_stdout(io.StringIO()), \
+                     patch("gubid.__main__._build_native_runtime", return_value=1), \
+                     patch("gubid.native_catalog._require_posix_publication"), \
+                     patch("gubid.native_catalog.RecoveredNativeCatalog",
+                           return_value=nullcontext(SimpleNamespace(cache=2))), \
+                     patch(name, return_value=("generated C",)) as compile_staged:
+                    self.assertEqual(main(["native-compile-c", path, "--profile", profile, *options]), 0)
+                compile_staged.assert_called_once_with(1, 2, 16, max_record_bytes=None,
+                                                       max_catalog_records=21, table_count=9)
+            for command in ("native-compile-c", "native-validate"):
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                     patch("gubid.__main__._build_native_runtime") as build:
+                    self.assertEqual(main([command, path, *options, "--max-catalog-records", "-1"]), 2)
+                build.assert_not_called()
 
     def test_native_read_commands_validate_even_empty_results(self):
         batch = json.dumps({"format": "gubid-native-lookup", "version": 1, "keys": []})

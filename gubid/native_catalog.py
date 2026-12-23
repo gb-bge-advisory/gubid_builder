@@ -1143,7 +1143,7 @@ def _validate_catalog_semantics(records, profile, *, table_count=9):
 
 
 def validate_native_catalog_semantics(call, cache, capacity, *, profile, node_count=None,
-                                      max_record_bytes=None, table_count=9):
+                                      max_record_bytes=None, max_catalog_records=None, table_count=9):
     """Check a locked native catalog with the current compiler through in-memory SQLite.
 
     The caller must keep the exclusive lock and view stable throughout. An
@@ -1155,17 +1155,21 @@ def validate_native_catalog_semantics(call, cache, capacity, *, profile, node_co
         raise ValueError("Semantic profile must be executable or library")
     options = _layout_options(table_count)
     _limit(max_record_bytes)
+    _catalog_record_limit(max_catalog_records)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
     if node_count is None:
         node_count, _ = _scan_native_node_count(call, cache, capacity, set(), **options)
+        if max_catalog_records is not None and node_count > max_catalog_records:
+            raise ValueError("Native catalog record count exceeds limit")
     with NativeCatalogWorkspace(call, cache, node_count, **options) as work, ExitStack() as stack:
         write_set = _invoke(call, 18, 1, cache, capacity)
         stack.callback(_invoke, call, 18, 2, write_set)
         records = iter_native_catalog(
             call, write_set, work.directory, work.roots, work.root, work.leaf,
             work.overflow, work.ownership, work.bitmap, work.cycle_workspace,
-            max_record_bytes=max_record_bytes, read_buffer=getattr(call, "read_buffer", None), **options,
+            max_record_bytes=max_record_bytes, max_records=max_catalog_records,
+            read_buffer=getattr(call, "read_buffer", None), **options,
         )
         _validate_catalog_semantics(records, profile, **options)
 
@@ -1199,40 +1203,41 @@ def _native_staging_connection(call, cache, capacity, *, max_record_bytes=None, 
 
 
 def compile_native_executable(call, cache, capacity, *, include_signatures=False,
-                              max_record_bytes=None, table_count=9):
+                              max_record_bytes=None, max_catalog_records=None, table_count=9):
     """Compile a stable locked native view through an in-memory SQLite staging copy."""
     from .compiler import _compile_executable_connection
 
     with _native_staging_connection(call, cache, capacity, max_record_bytes=max_record_bytes,
-                                    table_count=table_count) as connection:
+                                    max_catalog_records=max_catalog_records, table_count=table_count) as connection:
         return _compile_executable_connection(connection, include_signatures=include_signatures)
 
 
 def compile_native_library(call, cache, capacity, *, bundle_version=None, include_signatures=False,
-                           include_dependencies=False, max_record_bytes=None, table_count=9):
+                           include_dependencies=False, max_record_bytes=None, max_catalog_records=None, table_count=9):
     """Compile a stable locked native library view through an in-memory staging copy."""
     from .compiler import _compile_library_connection
 
     with _native_staging_connection(call, cache, capacity, max_record_bytes=max_record_bytes,
-                                    table_count=table_count) as connection:
+                                    max_catalog_records=max_catalog_records, table_count=table_count) as connection:
         return _compile_library_connection(connection, bundle_version=bundle_version,
                                            include_signatures=include_signatures,
                                            include_dependencies=include_dependencies)
 
 
 def inspect_native_function(call, cache, capacity, node_id, *, max_nodes=None, max_edges=None,
-                            max_record_bytes=None, table_count=9):
+                            max_record_bytes=None, max_catalog_records=None, table_count=9):
     """Inspect a stable locked native function through an in-memory staging copy."""
     from .helper import _inspect_function_connection, _validate_function_inspection
 
     _validate_function_inspection(node_id, max_nodes, max_edges)
     with _native_staging_connection(call, cache, capacity, max_record_bytes=max_record_bytes,
-                                    table_count=table_count) as connection:
+                                    max_catalog_records=max_catalog_records, table_count=table_count) as connection:
         return _inspect_function_connection(connection, node_id, max_nodes=max_nodes, max_edges=max_edges)
 
 
 def inspect_native_intention_graph(call, cache, capacity, node_id, libraries=(), *,
-                                   max_nodes=None, max_edges=None, max_record_bytes=None, table_count=9):
+                                   max_nodes=None, max_edges=None, max_record_bytes=None,
+                                   max_catalog_records=None, table_count=9):
     """Describe intentions from a stable locked native view and supplied library metadata."""
     from .helper import _integer
     from .intention import _describe_node_connection, _resolve_dependencies, _validate_intention_limits
@@ -1240,7 +1245,7 @@ def inspect_native_intention_graph(call, cache, capacity, node_id, libraries=(),
     _integer(node_id, "Node ID", 1)
     _validate_intention_limits(max_nodes, max_edges)
     with _native_staging_connection(call, cache, capacity, max_record_bytes=max_record_bytes,
-                                    table_count=table_count) as connection:
+                                    max_catalog_records=max_catalog_records, table_count=table_count) as connection:
         result = _describe_node_connection(connection, node_id, max_nodes=max_nodes, max_edges=max_edges)
     return _resolve_dependencies(result, libraries)
 

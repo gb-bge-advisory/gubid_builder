@@ -144,6 +144,20 @@ class MigrationPreflightTests(unittest.TestCase):
                 preview_native_graph_batch(None, document, None, 4, max_catalog_records=1)
             workspace.assert_not_called()
 
+    def test_native_compilation_and_inspection_catalog_limit_rejects_before_staging(self):
+        with patch("gubid.native_catalog._scan_native_node_count", return_value=(2, set())), \
+             patch("gubid.native_catalog.NativeCatalogWorkspace") as workspace:
+            for operation in (
+                lambda: compile_native_executable(None, None, 4, max_catalog_records=1),
+                lambda: compile_native_library(None, None, 4, max_catalog_records=1),
+                lambda: inspect_native_function(None, None, 4, 1, max_catalog_records=1),
+                lambda: inspect_native_intention_graph(None, None, 4, 1, max_catalog_records=1),
+                lambda: validate_native_catalog_semantics(None, None, 4, profile="executable", max_catalog_records=1),
+            ):
+                with self.assertRaisesRegex(ValueError, "record count exceeds"):
+                    operation()
+            workspace.assert_not_called()
+
     def test_graph_touch_budget_counts_distinct_rows_and_rolls_back(self):
         with closing(sqlite3.connect(self.path)) as connection:
             _track_native_graph_changes(connection, max_touched_rows=2)
