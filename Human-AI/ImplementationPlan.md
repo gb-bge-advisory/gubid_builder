@@ -310,6 +310,9 @@
   inspect node intention graphs and resolve explicitly supplied
   library metadata; GUBID-built libraries embed reachable public-function
   graphs. See `Intentions.md` for disclosure, native-library and dependency limits.
+- `nodes-search` and `native-nodes-search` page node summaries by ID with
+  optional kind, activation and intention substring filters. Native search
+  scans and validates the graph rather than using a search index.
 - `function-inspect` summarizes reachable local call graphs, potential
   recursive groups and ordered argument bindings, and `graph-apply`
   applies structurally checked edits atomically, including call, initialized

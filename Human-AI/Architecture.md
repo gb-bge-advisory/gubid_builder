@@ -137,6 +137,18 @@ provides the same result from a recovered locked native catalog; see
 `native-nodes-inspect` batches these views under one lock and one edge scan,
 preserving order and duplicates with optional per-node edge and request limits.
 
+`nodes-search DB --max-results N` searches SQLite node summaries by optional
+signed `--kind`, `--activated 0|1`, case-sensitive Unicode `--intention`
+substring and half-open node ID range `--lower`/`--upper`. The result includes
+`nodes` ordered by ID and `next_lower`, the first unread matching ID or null.
+Pass it as `--lower` to continue. The limit must be positive, bounds results
+rather than scan work or bytes, and never silently truncates. Each page uses
+one SQLite snapshot, but separate pages are not a pinned snapshot and may
+change under concurrent edits. Matching is literal, without normalization.
+`native-nodes-search` provides the same filtering and pagination in a locked
+native view with the recovery and performance limits described in
+`DatabaseArchitecture.md`.
+
 `python -m gubid function-inspect DB FUNCTION_ID` returns JSON with the
 function's ID-based signature, contained calls, intentions, activation and
 imports. It follows explicit calls to local functions and groups calls by

@@ -37,6 +37,7 @@ from gubid.native_catalog import (
     verify_native_catalog,
 )
 from gubid.spec import NodeKind
+from gubid.node_search import node_search_page
 from scripts.generate_allocation_bitmap import CAPACITY as GENERATED_BITMAP_CAPACITY
 from scripts.generate_node_store import MAX_INLINE as GENERATED_MAX_INLINE
 from scripts.generate_overflow_page import CAPACITY as GENERATED_OVERFLOW_CAPACITY
@@ -100,6 +101,22 @@ class MigrationPreflightTests(unittest.TestCase):
                                ([1], {"max_nodes": -1}), ([1], {"max_edges": -1})):
             with self.subTest(nodes=nodes, options=options), self.assertRaises(ValueError):
                 inspect_native_nodes(None, None, 1, nodes, **options)
+
+    def test_node_search_page_closes_and_returns_first_unread_match(self):
+        closed = []
+        nodes = [{"id": number, "kind": number % 2, "intention": text, "activated": 1}
+                 for number, text in ((1, "find"), (2, "find"), (3, "skip"), (4, "find"), (5, "find"))]
+
+        def records():
+            try:
+                yield from nodes
+            finally:
+                closed.append(True)
+
+        rows, cursor = node_search_page(records(), kind=1, activated=1, intention="find", max_results=1)
+        self.assertEqual([item["id"] for item in rows], [1])
+        self.assertEqual(cursor, 5)
+        self.assertEqual(closed, [True])
 
     def test_native_migration_rejects_byte_literals_without_data_loss(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:

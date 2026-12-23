@@ -9,7 +9,7 @@ from contextlib import closing
 from gubid.build import build_library
 from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
 from gubid.database import DEFAULT_LANGUAGE_VERSION, initialize
-from gubid.helper import inspect_node
+from gubid.helper import inspect_node, search_nodes
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
@@ -17,7 +17,7 @@ from gubid.native_catalog import (
     apply_native_catalog_edits, apply_structured_native_catalog_edits, count_native_catalog_nodes, create_native_catalog,
     export_native_catalog_sqlite, get_native_catalog_row, get_native_catalog_rows, grow_native_catalog, import_catalog_snapshot,
     import_snapshot_to_new_native, inspect_native_node, inspect_native_nodes, iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
-    native_incoming_edges, native_outgoing_edges, plan_native_migration, stage_new_native_catalog,
+    native_incoming_edges, native_outgoing_edges, plan_native_migration, search_native_nodes, stage_new_native_catalog,
     publish_verified_native_catalog, validate_native_catalog_semantics, verify_native_catalog,
 )
 from gubid.spec import NodeKind
@@ -415,6 +415,12 @@ class SignedEdgesTests(unittest.TestCase):
                 inspect_native_nodes(runtime, edited.cache, 16, [3, 99999])
             with self.assertRaisesRegex(ValueError, "request count exceeds"):
                 inspect_native_nodes(runtime, edited.cache, 16, [3, 4, 3], max_nodes=2)
+            for options in ({"max_results": 2}, {"max_results": 1, "lower": 3},
+                            {"max_results": 1, "kind": MIN_ID, "intention": "updated"},
+                            {"max_results": 3, "activated": 0}, {"max_results": 2, "lower": 4, "upper": 3}):
+                with self.subTest(search=options):
+                    self.assertEqual(search_native_nodes(runtime, edited.cache, 16, **options),
+                                     search_nodes(restored, **options))
             total_edges = len(expected_inspection["incoming"]) + len(expected_inspection["outgoing"])
             with self.assertRaisesRegex(ValueError, "exceeds limit"):
                 inspect_native_node(runtime, edited.cache, 16, 3, max_edges=total_edges - 1)
@@ -640,6 +646,10 @@ class SignedEdgesTests(unittest.TestCase):
                                  inspect_node(managed_export, node_id, max_edges=0))
             self.assertEqual(inspect_native_nodes(runtime, cache, 1, [2, 1, 2], max_edges=0, table_count=10),
                              [inspect_node(managed_export, item) for item in (2, 1, 2)])
+            for options in ({"max_results": 1}, {"max_results": 2, "kind": int(NodeKind.BYTES_CONSTANT)},
+                            {"max_results": 1, "activated": 0}):
+                self.assertEqual(search_native_nodes(runtime, cache, 1, table_count=10, **options),
+                                 search_nodes(managed_export, **options))
             with NativeCatalogJournal(runtime, str(self.root / "byte-invalid-temp")) as journal:
                 with self.assertRaises((ValueError, NativeCatalogError)):
                     apply_structured_native_catalog_edits(

@@ -14,7 +14,7 @@ from .example import (create_binary_example, create_consumer_example, create_con
                       create_example, create_io_example, create_library_example)
 from .interchange import export_json, import_json
 from .intention import describe_node, read_library, set_intention
-from .helper import apply_batch, inspect_function, inspect_node, inspect_nodes
+from .helper import apply_batch, inspect_function, inspect_node, inspect_nodes, search_nodes
 from .library import bind_function, export_function, library_info, set_library_id
 from .migration import CatalogSnapshot, migration_preflight
 from .native_catalog import plan_native_migration
@@ -116,16 +116,23 @@ def main(argv=None):
                  "compile-c", "build", "library-id", "library-export", "library-bind",
                  "library-info", "library-build", "example-library", "example-consumer",
                  "example-io", "example-binary", "example-control", "intention-set", "intention-graph",
-                 "library-intentions", "stdlib-source", "graph-apply", "function-inspect", "node-inspect", "nodes-inspect",
+                 "library-intentions", "stdlib-source", "graph-apply", "function-inspect", "node-inspect", "nodes-inspect", "nodes-search",
                  "migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply",
-                 "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect"):
+                 "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search"):
         command = commands.add_parser(name)
         command.add_argument("path", help=("Path to the compiled library" if name == "library-intentions"
-                                           else "Path to the native catalog" if name in ("native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect")
+                                           else "Path to the native catalog" if name in ("native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search")
                                            else "Path to the SQLite code database"))
-        if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect"):
+        if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search"):
             command.add_argument("--table-count", type=int, choices=(9, 10), default=9,
                                  help="Native catalog layout (default: 9; use 10 for byte constants)")
+        if name in ("nodes-search", "native-nodes-search"):
+            command.add_argument("--lower", type=int, help="Inclusive minimum node ID")
+            command.add_argument("--upper", type=int, help="Exclusive maximum node ID")
+            command.add_argument("--kind", type=int, help="Signed node kind ID")
+            command.add_argument("--activated", type=int, choices=(0, 1), help="Activation flag")
+            command.add_argument("--intention", help="Case-sensitive intention substring")
+            command.add_argument("--max-results", type=int, required=True, help="Maximum number of matching nodes")
         if name == "validate":
             command.add_argument("--profile", choices=PROFILES, default="draft")
         elif name == "edges":
@@ -185,7 +192,7 @@ def main(argv=None):
                 command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
                                      help="C compiler executable")
                 command.add_argument("--ar", default="ar", help="Archiver executable")
-        elif name in ("native-export", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect"):
+        elif name in ("native-export", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search"):
             if name == "native-export":
                 command.add_argument("--output", required=True, help="New SQLite destination file")
             elif name == "native-get":
@@ -200,7 +207,7 @@ def main(argv=None):
             elif name == "native-node-inspect":
                 command.add_argument("node_id", type=int, help="Node ID")
                 command.add_argument("--max-edges", type=int, help="Maximum total incoming and outgoing edges")
-            else:
+            elif name == "native-nodes-inspect":
                 command.add_argument("node_ids", type=int, nargs="+", help="Node IDs in request order")
                 command.add_argument("--max-nodes", type=int, help="Maximum number of requested nodes")
                 command.add_argument("--max-edges", type=int, help="Maximum incoming and outgoing edges per node")
@@ -297,6 +304,13 @@ def main(argv=None):
             print(json.dumps({"format": "gubid-nodes-inspection", "version": 1, "nodes": result},
                              indent=2, ensure_ascii=False))
             return 0
+        if args.command == "nodes-search":
+            rows, next_lower = search_nodes(args.path, lower=args.lower, upper=args.upper, kind=args.kind,
+                                            activated=args.activated, intention=args.intention,
+                                            max_results=args.max_results)
+            print(json.dumps({"format": "gubid-nodes-search", "version": 1, "nodes": rows,
+                              "next_lower": next_lower}, indent=2, ensure_ascii=False))
+            return 0
         if args.command == "migration-preflight":
             report = migration_preflight(args.path, table_count=args.table_count)
             print(json.dumps(report, indent=2, ensure_ascii=False))
@@ -367,6 +381,33 @@ def main(argv=None):
             result = (results[0] if args.command == "native-node-inspect" else
                       {"format": "gubid-native-nodes-inspection", "version": 1, "nodes": results})
             print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0
+        if args.command == "native-nodes-search":
+            from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
+                                         _limit, _require_posix_publication, search_native_nodes)
+            from .node_search import validate_node_search
+
+            path = os.path.abspath(args.path)
+            directory, name = os.path.split(path)
+            _catalog_names(directory, (name, args.journal))
+            _cache_arguments(1, args.cache_capacity, args.identity)
+            _limit(args.max_record_bytes)
+            if not 1 <= args.capacity < 2**63:
+                raise ValueError("Capacity must be a positive int64")
+            options = {"lower": args.lower, "upper": args.upper, "kind": args.kind,
+                       "activated": args.activated, "intention": args.intention,
+                       "max_results": args.max_results}
+            validate_node_search(**options)
+            _require_posix_publication()
+            runtime = _build_native_runtime(args)
+            with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
+                                        directory_path=directory, database_name=name,
+                                        journal_name=args.journal) as recovered:
+                rows, next_lower = search_native_nodes(runtime, recovered.cache, args.capacity,
+                                                       **options, max_record_bytes=args.max_record_bytes,
+                                                       table_count=args.table_count)
+            print(json.dumps({"format": "gubid-native-nodes-search", "version": 1, "nodes": rows,
+                              "next_lower": next_lower}, indent=2, ensure_ascii=False))
             return 0
         if args.command in ("native-get", "native-scan"):
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,

@@ -1024,6 +1024,16 @@ and layout options as `native-node-inspect`, plus `--max-nodes`, and returns a
 versioned object with a `nodes` array. The exact pending journal name and
 continuous lock are still essential; this is not a cross-command snapshot.
 
+`search_native_nodes` and the `native-nodes-search` CLI return ordered raw-node
+summaries filtered by optional kind, activation and literal case-sensitive
+intention substring, with a positive result limit and an inclusive continuation
+ID. The caller must keep the recovered file locked. Search validates the graph
+and scans unindexed native node records, including nonmatches; the record-size
+limit applies to each scanned record. Neither result limits nor pagination
+bound total scan work or memory. Separate CLI pages reopen and recover
+independently, so they are not a pinned snapshot. Use the exact pending journal
+name; recovery may change the database. SQLite remains authoritative.
+
 `count_native_catalog_nodes(call, cache, capacity)` counts nodes in a stable
 locked view and validates the graph with a correctly sized workspace. It
 performs multiple expensive passes and does not establish language semantics

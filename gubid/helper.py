@@ -789,6 +789,29 @@ def inspect_nodes(path, node_ids, *, max_nodes=None, max_edges=None):
         return [deepcopy(results[node_id]) for node_id in requested]
 
 
+def search_nodes(path, *, lower=None, upper=None, kind=None, activated=None, intention=None, max_results):
+    """Search node summaries in one SQLite snapshot, returning a continuation ID."""
+    from .node_search import node_search_page, validate_node_search
+
+    validate_node_search(lower=lower, upper=upper, kind=kind, activated=activated,
+                         intention=intention, max_results=max_results)
+    query = "SELECT id, kind, intention, activated FROM raw_nodes WHERE 1=1"
+    parameters = []
+    for column, operator, value in (("id", ">=", lower), ("id", "<", upper),
+                                    ("kind", "=", kind), ("activated", "=", activated)):
+        if value is not None:
+            query += f" AND {column} {operator} ?"
+            parameters.append(value)
+    query += " ORDER BY id"
+    with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
+        connection.execute("BEGIN")
+        _check_version(connection)
+        cursor = connection.execute(query, parameters)
+        records = (dict(zip(("id", "kind", "intention", "activated"), row)) for row in cursor)
+        return node_search_page(records, kind=kind, activated=activated, intention=intention,
+                                max_results=max_results)
+
+
 def inspect_function(path, node_id):
     """Describe reachable functions, calls and ordered argument bindings from one snapshot.
 

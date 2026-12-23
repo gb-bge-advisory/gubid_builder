@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from gubid.build import build
 from gubid.example import create_consumer_example, create_example
-from gubid.helper import _recursive_groups, apply_batch, inspect_function, inspect_node, inspect_nodes
+from gubid.helper import _recursive_groups, apply_batch, inspect_function, inspect_node, inspect_nodes, search_nodes
 from gubid.interchange import export_json
 from gubid.spec import BUILTINS, NodeKind as K, RESERVED_NODE_ID_MAX
 from gubid.stdlib import catalog
@@ -333,6 +333,40 @@ class HelperTests(unittest.TestCase):
             self.assertEqual(inspect_node(self.path, second)["node"]["intention"], "after")
         finally:
             writer.close()
+
+    def test_nodes_search_filters_and_paginates_without_losing_matches(self):
+        first = self.base + 100
+        rows = [(first, -4, "cache\x00é中", 1), (first + 1, -4, "Cache é", 1),
+                (first + 2, -4, "cache é", 0), (first + 3, 5, "cache é", 1),
+                (first + 4, -4, "cache é again", 1)]
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.executemany("INSERT INTO raw_nodes (id, kind, intention, activated) VALUES (?, ?, ?, ?)",
+                                   rows)
+        options = {"lower": first, "kind": -4, "activated": 1, "intention": "cache", "max_results": 1}
+        page, next_lower = search_nodes(self.path, **options)
+        self.assertEqual(page, [{"id": first, "kind": -4, "intention": "cache\x00é中", "activated": 1}])
+        self.assertEqual(next_lower, first + 4)
+        page, cursor = search_nodes(self.path, **{**options, "lower": next_lower})
+        self.assertEqual([item["id"] for item in page], [first + 4])
+        self.assertIsNone(cursor)
+        self.assertEqual(search_nodes(self.path, **{**options, "upper": first + 4})[1], None)
+        self.assertEqual(search_nodes(self.path, **{**options, "intention": "\x00é"})[0][0]["id"], first)
+        self.assertEqual(search_nodes(self.path, lower=first + 1, upper=first, max_results=1), ([], None))
+        for options in ({"max_results": 0}, {"max_results": True}, {"max_results": 1, "lower": 0},
+                        {"max_results": 1, "upper": 2**63}, {"max_results": 1, "kind": -(2**63) - 1},
+                        {"max_results": 1, "activated": True}, {"max_results": 1, "intention": b"x"}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                search_nodes(self.path, **options)
+        output = subprocess.run(
+            [sys.executable, "-m", "gubid", "nodes-search", str(self.path), "--lower", str(first),
+             "--kind", "-4", "--activated", "1", "--intention", "cache", "--max-results", "1"],
+            text=True, capture_output=True)
+        self.assertEqual(output.returncode, 0, output.stderr)
+        document = json.loads(output.stdout)
+        self.assertEqual(document["format"], "gubid-nodes-search")
+        self.assertEqual((document["nodes"], document["next_lower"]),
+                         search_nodes(self.path, lower=first, kind=-4, activated=1,
+                                      intention="cache", max_results=1))
 
     def test_node_inspection_reports_export_and_import_bindings(self):
         created = apply_batch(self.path, self.batch([

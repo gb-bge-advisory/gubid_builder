@@ -1573,6 +1573,22 @@ def inspect_native_nodes(call, cache, capacity, node_ids, *, max_nodes=None, max
     return [deepcopy(results[node_id]) for node_id in requested]
 
 
+def search_native_nodes(call, cache, capacity, *, lower=None, upper=None, kind=None, activated=None,
+                        intention=None, max_results, max_record_bytes=None, table_count=9):
+    """Search a stable exclusively locked catalog, returning a continuation ID."""
+    from .node_search import node_search_page, validate_node_search
+
+    validate_node_search(lower=lower, upper=upper, kind=kind, activated=activated,
+                         intention=intention, max_results=max_results)
+    options = _layout_options(table_count)
+    _limit(max_record_bytes)
+    count = count_native_catalog_nodes(call, cache, capacity, **options)
+    records = iter_native_catalog_rows(call, cache, capacity, count, "raw_nodes", lower=lower, upper=upper,
+                                       max_record_bytes=max_record_bytes, **options)
+    return node_search_page(records, kind=kind, activated=activated, intention=intention,
+                            max_results=max_results)
+
+
 def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,
                          overflow, ownership, left, right, scratch, bitmap,
                          page, indexes, images, cycle_workspace, *, max_record_bytes=None,

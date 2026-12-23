@@ -203,6 +203,17 @@ class NativeBuildTests(unittest.TestCase):
             self.assertEqual(document["nodes"][0], inspection)
             self.assertEqual(document["nodes"][2], inspection)
             self.assertEqual(document["nodes"][1]["constants"], {"bytes": "00ff" * 2500})
+            result = subprocess.run(
+                [sys.executable, "-m", "gubid", "native-nodes-search", str(native),
+                 "--kind", str(int(NodeKind.BYTES_CONSTANT)), "--activated", "1", "--max-results", "1",
+                 "--identity", "1234", "--journal", ".byte-catalog.import-1.journal", "--table-count", "10",
+                 "--build-root", str(root / "build"), "--build-name", "native-byte-search",
+                 "--cc", CC, "--ar", AR], text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            document = json.loads(result.stdout)
+            self.assertEqual(document["format"], "gubid-native-nodes-search")
+            self.assertEqual([item["id"] for item in document["nodes"]], [2])
+            self.assertEqual(document["next_lower"], 3)
             command = [sys.executable, "-m", "gubid", "native-export", str(native),
                        "--output", str(restored), "--identity", "1234",
                        "--journal", ".byte-catalog.import-1.journal", "--table-count", "10",
@@ -366,6 +377,17 @@ class NativeBuildTests(unittest.TestCase):
                     text=True, capture_output=True)
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertFalse((root / "build").exists())
+
+    def test_native_node_search_rejects_invalid_limit_before_building(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = subprocess.run(
+                [sys.executable, "-m", "gubid", "native-nodes-search", str(root / "catalog"),
+                 "--max-results", "0", "--identity", "1", "--journal", "journal",
+                 "--build-root", str(root / "build"), "--build-name", "native-test"],
+                text=True, capture_output=True)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertFalse((root / "build").exists())
 
     def test_cli_rejects_bad_plan_before_building(self):
         with tempfile.TemporaryDirectory() as directory:

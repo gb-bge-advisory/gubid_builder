@@ -32,6 +32,9 @@ not approved decisions.
   expensive full-graph validations and scans; it is not performance-qualified.
   `native-nodes-inspect` batches those views in order under one lock and one
   edge scan, with optional per-node edge and total request limits.
+  `nodes-search` and `native-nodes-search` page node summaries by kind,
+  activation and literal intention substring. Pages are independent snapshots,
+  and native search performs full validation and unindexed scanning.
 - Specialized types or alternative representations may coexist when they
   provide a real long-term benefit, such as a demonstrated performance/memory
   tradeoff. Avoid unnecessary alternatives that evade design decisions.
