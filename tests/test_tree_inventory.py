@@ -188,7 +188,7 @@ class TreeInventoryTests(unittest.TestCase):
             bad = args.copy()
             bad[i] = self.buffer(size)
             self.assertEqual(self.call(67, 1, *bad)[0], 16)
-        for ids in ((2, 2), (4, 2), (1, 4), (0, 4), (2, 10)):
+        for ids in ((2, 2), (4, 2), (1, 4), (0, 4), (2, 10), (2, 2**63), (2, 2**64 - 1)):
             self.write(args[1], b"".join(x.to_bytes(8, "little") for x in ids))
             self.assertNotEqual(self.call(67, 1, *args)[0], 0)
         self.write(args[1], roots)
