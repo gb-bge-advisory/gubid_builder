@@ -606,6 +606,26 @@ class SignedEdgesTests(unittest.TestCase):
             export_native_catalog_sqlite(runtime, cache, 1, managed_export, table_count=10)
             self.assertEqual(export_json(managed_export), export_json(sqlite_path))
             self.close_chain(database, cache)
+            plan = plan_native_migration(snapshot, directory_path=directory_path, destination_name="byte-published",
+                                         identity=125, first_transaction=6020, capacity=16, growth_steps=2)
+            self.assertEqual(migrate_snapshot_to_native(runtime, snapshot, **plan["options"]), len(expected))
+            recovery_name = plan["options"]["attempts"][0]["journal_name"]
+            with RecoveredNativeCatalog(runtime, str(self.root / "byte-published"), 1, 125,
+                                        directory_path=directory_path, database_name="byte-published",
+                                        journal_name=recovery_name) as view:
+                self.assertEqual(verify_native_catalog(runtime, snapshot, view.cache, 1), len(expected))
+                published_export = self.root / "byte-published-export.sqlite"
+                export_native_catalog_sqlite(runtime, view.cache, 1, published_export, table_count=10)
+            self.assertEqual(export_json(published_export), export_json(sqlite_path))
+            retry = plan_native_migration(snapshot, directory_path=directory_path, destination_name="byte-retry",
+                                          identity=126, first_transaction=6050, capacity=16, growth_steps=2)
+            retry["options"]["free_pages"] = 0
+            self.assertEqual(migrate_snapshot_to_native(runtime, snapshot, **retry["options"]), len(expected))
+            recovery_name = retry["options"]["attempts"][1]["journal_name"]
+            with RecoveredNativeCatalog(runtime, str(self.root / "byte-retry"), 1, 126,
+                                        directory_path=directory_path, database_name="byte-retry",
+                                        journal_name=recovery_name) as view:
+                self.assertEqual(verify_native_catalog(runtime, snapshot, view.cache, 1), len(expected))
 
     def test_bootstrap_ten_table_catalog(self):
         runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})

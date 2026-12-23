@@ -105,9 +105,9 @@ class MigrationPreflightTests(unittest.TestCase):
                                             (10, 2, encode_byte_constant_record(b"\x00\xff" * 2500))])
             self.assertEqual(snapshot.verify(iter(records)), len(records))
             self.assertEqual(verify_catalog_snapshot(self.path, records, table_count=10), len(records))
-            with self.assertRaisesRegex(ValueError, "requires nine tables"):
-                plan_native_migration(snapshot, directory_path=str(self.path.parent), destination_name="target",
-                                      identity=123, first_transaction=1)
+            plan = plan_native_migration(snapshot, directory_path=str(self.path.parent), destination_name="target",
+                                         identity=123, first_transaction=1)
+            self.assertEqual(plan["options"]["free_pages"], report["minimum_pages"] - 23)
         for invalid in (True, 8, 11):
             with self.assertRaises(ValueError):
                 migration_preflight(self.path, table_count=invalid)

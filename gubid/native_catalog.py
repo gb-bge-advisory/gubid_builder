@@ -528,11 +528,6 @@ def _snapshot_table_count(snapshot):
     return table_count
 
 
-def _require_nine_table_snapshot(snapshot):
-    if _snapshot_table_count(snapshot) != 9:
-        raise ValueError("Native snapshot migration currently requires nine tables")
-
-
 def import_catalog_snapshot(runtime, snapshot, cache, journal, transaction, capacity, *,
                             directory_path, database_name, temporary_name, journal_name,
                             max_record_bytes=None):
@@ -610,7 +605,8 @@ def import_snapshot_to_new_native(runtime, snapshot, *, directory_path, database
     """
     from .migration import BITMAP_CAPACITY
 
-    _require_nine_table_snapshot(snapshot)
+    table_count = _snapshot_table_count(snapshot)
+    options = {"table_count": table_count} if table_count != 9 else {}
     _catalog_names(directory_path, (database_name, bootstrap_temporary_name,
                                    bootstrap_journal_name, import_temporary_name,
                                    import_journal_name))
@@ -619,7 +615,7 @@ def import_snapshot_to_new_native(runtime, snapshot, *, directory_path, database
             for value in (bootstrap_transaction, import_transaction)) or
             bootstrap_transaction == import_transaction):
         raise ValueError("Transactions must be distinct positive int64 values")
-    if type(free_pages) is not int or not 0 <= free_pages <= BITMAP_CAPACITY - 19:
+    if type(free_pages) is not int or not 0 <= free_pages <= BITMAP_CAPACITY - (2 * table_count + 1):
         raise ValueError("Invalid native catalog free-page count")
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
@@ -634,7 +630,7 @@ def import_snapshot_to_new_native(runtime, snapshot, *, directory_path, database
         runtime, directory_path=directory_path, database_name=database_name,
         temporary_name=bootstrap_temporary_name, journal_name=bootstrap_journal_name,
         identity=identity, transaction=bootstrap_transaction, free_pages=free_pages,
-        cache_capacity=cache_capacity,
+        cache_capacity=cache_capacity, **options,
     )
     with RecoveredNativeCatalog(
         runtime, path, cache_capacity, identity, directory_path=directory_path,
@@ -702,7 +698,8 @@ def import_snapshot_with_growth(runtime, snapshot, *, directory_path, database_n
     Files from failed attempts are deliberately retained for inspection.
     Returns the verified record count and the successful import journal name.
     """
-    _require_nine_table_snapshot(snapshot)
+    table_count = _snapshot_table_count(snapshot)
+    options = {"table_count": table_count} if table_count != 9 else {}
     _validate_import_attempts(directory_path, database_name, recovery_journal_name, attempts)
     _cache_arguments(1, cache_capacity, identity)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
@@ -736,7 +733,7 @@ def import_snapshot_with_growth(runtime, snapshot, *, directory_path, database_n
                     _grow_native_catalog(
                         runtime, view.cache, journal.handle, growth["transaction"], growth["pages"], 0, True,
                         directory_path=directory_path, database_name=database_name,
-                        temporary_name=growth["temporary_name"], journal_name=growth["journal_name"],
+                        temporary_name=growth["temporary_name"], journal_name=growth["journal_name"], **options,
                     )
                 recovery_name = growth["journal_name"]
                 continue
@@ -763,7 +760,7 @@ def plan_native_migration(snapshot, *, directory_path, destination_name, identit
     """Propose bounded migration names and page budgets without touching files."""
     from .migration import BITMAP_CAPACITY
 
-    _require_nine_table_snapshot(snapshot)
+    table_count = _snapshot_table_count(snapshot)
     _catalog_names(directory_path, (destination_name,))
     if len(destination_name.encode("utf-8")) > 160:
         raise ValueError("Native catalog destination name is too long for generated names")
@@ -778,13 +775,14 @@ def plan_native_migration(snapshot, *, directory_path, destination_name, identit
     with closing(snapshot.records()):
         pass
     minimum_pages = snapshot.report["minimum_pages"]
-    if type(minimum_pages) is not int or not 21 <= minimum_pages <= BITMAP_CAPACITY + 2:
+    base_pages = 3 + 2 * table_count
+    if type(minimum_pages) is not int or not base_pages <= minimum_pages <= BITMAP_CAPACITY + 2:
         raise ValueError("Invalid native catalog minimum page count")
     node_count = snapshot.report["tables"][2]["records"]
     if type(node_count) is not int or not 0 <= node_count <= (2**63 - 1) // 17:
         raise ValueError("Node count must fit the native cycle workspace")
-    initial_free = minimum_pages - 21
-    remaining = BITMAP_CAPACITY - 19 - initial_free
+    initial_free = minimum_pages - base_pages
+    remaining = BITMAP_CAPACITY - (1 + 2 * table_count) - initial_free
     increments = []
     increment = max(1, initial_free)
     for _ in range(growth_steps):
@@ -836,7 +834,7 @@ def publish_verified_native_catalog(runtime, snapshot, *, directory_path, privat
     sync. After an error the destination may exist, and either or both names
     may remain; inspect them before retrying. This is not a durability proof.
     """
-    _require_nine_table_snapshot(snapshot)
+    _snapshot_table_count(snapshot)
     _catalog_names(directory_path, (private_name, destination_name, journal_name))
     _cache_arguments(1, cache_capacity, identity)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
@@ -883,14 +881,15 @@ def migrate_snapshot_to_native(runtime, snapshot, *, directory_path, private_nam
     """
     from .migration import BITMAP_CAPACITY
 
-    _require_nine_table_snapshot(snapshot)
+    table_count = _snapshot_table_count(snapshot)
+    options = {"table_count": table_count} if table_count != 9 else {}
     _validate_import_attempts(
         directory_path, private_name, bootstrap_journal_name, attempts,
         extra_names=(destination_name, bootstrap_temporary_name),
         extra_transactions=(bootstrap_transaction,),
     )
     _cache_arguments(1, cache_capacity, identity)
-    if type(free_pages) is not int or not 0 <= free_pages <= BITMAP_CAPACITY - 19:
+    if type(free_pages) is not int or not 0 <= free_pages <= BITMAP_CAPACITY - (2 * table_count + 1):
         raise ValueError("Invalid native catalog free-page count")
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
@@ -912,7 +911,7 @@ def migrate_snapshot_to_native(runtime, snapshot, *, directory_path, private_nam
         runtime, directory_path=directory_path, database_name=private_name,
         temporary_name=bootstrap_temporary_name, journal_name=bootstrap_journal_name,
         identity=identity, transaction=bootstrap_transaction, free_pages=free_pages,
-        cache_capacity=cache_capacity,
+        cache_capacity=cache_capacity, **options,
     )
     count, journal_name = import_snapshot_with_growth(
         runtime, snapshot, directory_path=directory_path, database_name=private_name,

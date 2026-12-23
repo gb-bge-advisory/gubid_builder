@@ -60,11 +60,12 @@ not approved decisions.
   shrinkage. Managed bootstrap, workspace, commit and growth support explicit
   `table_count=10`; low-level staging and scanning also accept that explicit
   option. Managed snapshot import and verification use the snapshot's table
-  count; managed SQLite export accepts `table_count=10`. Automated migration
-  and structured edits remain nine-table only.
+  count; managed SQLite export accepts `table_count=10`. Python migration
+  planning and publication support explicit ten-table snapshots; the CLI and
+  structured edits remain nine-table only.
   SQLite preflight and pinned snapshot encoding also accept explicit
   `table_count=10`, as do record decoding and SQLite/JSON interchange.
-  These do not enable high-level native migration.
+  The ten-table migration path remains experimental and requires qualification.
 - Built-in types and functions have toolchain-known IDs and protected ranges.
   `gubid/data/node-kinds.json` assigns provisional node-kind and built-in IDs;
   long-term identity and registry evolution remain open.
