@@ -2221,6 +2221,43 @@ does not prove references, reachability, semantic correctness or journal
 atomicity. Resizing, persistent range routing and transaction commit are
 outside scope; this does not change existing catalog behavior.
 
+## Experimental staged tree ownership inventory
+
+Source library 67 traverses specified restricted shared tagged-value trees
+and inventories their staged-or-original root, leaf and overflow pages.
+Import with `gubid stdlib-source DB 67` and build explicitly with the
+transitive manifests for libraries 7, 9, 11, 13, 14, 18 and 23:
+
+| ID | Parameters | Result |
+| --- | --- | --- |
+| 1 | write set, roots, root scratch, leaf scratch, overflow scratch, markers | number of owned ordinary pages |
+| 2 | same parameters, output vector | count; fills the vector with ascending owned page IDs |
+
+Roots is a nonempty array of strictly increasing little-endian 64-bit physical
+page IDs. Each page scratch is exactly 4096 bytes; markers has one byte per
+physical page. All byte handles, including the borrowed cache and write set,
+must be distinct. The vector uses a separate numeric-handle registry and must
+have exactly the count returned by operation 1. Operation 2 repeats the
+traversal and validation before writing; discard its output after any error.
+Keep all handles, the root list and write set stable under the same exclusive
+file lock and correctly refreshed cache across count, fill and subsequent
+bitmap checks. The file, write set and roots are unchanged on failure; scratch
+and cache may change.
+
+The traversal reserves physical pages 0 and 1, claims all supplied roots before
+their leaves, then checks routing and key bounds, slotted maps, tagged value
+envelopes and overflow chains. Duplicate page claims are rejected across
+roots, leaves and overflow chains. Bitmap pages are not preclaimed: use
+library 66 on the resulting inventory to check bitmap-page conflicts and all
+allocation bits. Include any other owned ordinary pages separately.
+
+This only inventories the supplied roots; the caller must establish that no
+other roots or reserved pages were omitted and validate graph references and
+semantics separately. It does not implement resizing, journal validation,
+transaction commit or an integrated native catalog. Its marker space is one
+byte per physical page and each count or fill repeats the traversal; it is not
+performance-qualified.
+
 ## Experimental overflow pages
 
 Source library 20 uses library 9 and bundle 7 positioned buffers. Import with

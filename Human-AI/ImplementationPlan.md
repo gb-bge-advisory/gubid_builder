@@ -179,6 +179,9 @@
 - Experimental source library 66 checks cached or staged allocation bits
   against a complete caller-supplied ordinary-page inventory and bitmap pages.
   Graph traversal, reference validity and journal atomicity remain separate.
+- Experimental source library 67 inventories root, leaf and overflow pages for
+  specified staged restricted trees and can feed library 66. Other roots,
+  reserved pages, graph semantics and commit still require coordination.
 - Experimental source library 26 atomically stages a bitmap claim with its
   reused page image, or stages a bitmap release, through library 18. Callers
   still own reference updates, ownership validation and the journal commit.

@@ -587,6 +587,10 @@ Source library 66 compares all cached or staged allocation bits with bitmap
 pages and a complete caller-supplied ordinary-page ownership inventory. It
 does not derive that inventory or validate reachability, references, resizing
 or journal atomicity.
+Source library 67 counts or fills a sorted inventory of root, leaf and overflow
+pages for specified staged restricted trees; library 66 can compare it against
+multi-bitmap allocation. The caller must account for omitted roots and other
+reserved pages and validate graph semantics and commit separately.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full
