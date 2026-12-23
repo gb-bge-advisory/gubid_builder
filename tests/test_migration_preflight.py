@@ -155,6 +155,12 @@ class MigrationPreflightTests(unittest.TestCase):
                 _validate_catalog_semantics(snapshot.records(), profile)
         with CatalogSnapshot(executable) as snapshot, self.assertRaises(ValueError):
             _validate_catalog_semantics(snapshot.records(), "library")
+        with closing(sqlite3.connect(executable)) as connection, connection:
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                               (2000001, int(NodeKind.BYTES_CONSTANT)))
+            connection.execute("INSERT INTO bytes_constants VALUES (?, ?)", (2000001, b"\x00\xff"))
+        with CatalogSnapshot(executable, table_count=10) as snapshot:
+            _validate_catalog_semantics(snapshot.records(), "executable", table_count=10)
         for edit_function in (apply_native_catalog_edits, apply_structured_native_catalog_edits):
             with self.assertRaisesRegex(ValueError, "Semantic profile"):
                 edit_function(None, [], 1, 2, 3, 4, 0, directory_path="/tmp",

@@ -486,8 +486,9 @@ JSON represents byte values as hexadecimal. Low-level `stage_native_catalog`,
 `table_count=10`, using library 57 to validate the full view. Their default
 remains nine. A Linux integration test stages a pinned byte snapshot, commits,
 reopens, scans and exports it to SQLite. Structured edits remain gated to
-nine tables. The migration and export CLI commands accept `--table-count 10`;
-their default remains nine.
+nine tables. Node counting, batched and ordered row queries, graph edge queries
+and compiler-subset validation accept explicit `table_count=10`. The migration
+and export CLI commands accept `--table-count 10`; their default remains nine.
 `import_catalog_snapshot` and `verify_native_catalog` use the pinned snapshot's
 table count; `export_native_catalog_sqlite(..., table_count=10)` explicitly
 exports a caller-locked ten-table view. Python migration planning and

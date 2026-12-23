@@ -528,6 +528,12 @@ def _snapshot_table_count(snapshot):
     return table_count
 
 
+def _layout_options(table_count):
+    if type(table_count) is not int or table_count not in (9, 10):
+        raise ValueError("Native catalog requires nine or ten tables")
+    return {"table_count": table_count} if table_count == 10 else {}
+
+
 def import_catalog_snapshot(runtime, snapshot, cache, journal, transaction, capacity, *,
                             directory_path, database_name, temporary_name, journal_name,
                             max_record_bytes=None):
@@ -1042,19 +1048,19 @@ def _stage_catalog_put(call, table, key, data, common, work, left, right, scratc
             raise ValueError("Invalid native catalog staging result")
 
 
-def _validate_catalog_semantics(records, profile):
+def _validate_catalog_semantics(records, profile, *, table_count=9):
     import sqlite3
     from .catalog_interchange import _load_records
     from .compiler import _Compiler
 
     with closing(records), closing(sqlite3.connect(":memory:")) as connection:
-        _load_records(connection, records)
+        _load_records(connection, records, **_layout_options(table_count))
         compiler = _Compiler(connection, profile)
         compiler.compile() if profile == "executable" else compiler.compile_library()
 
 
 def validate_native_catalog_semantics(call, cache, capacity, *, profile, node_count=None,
-                                      max_record_bytes=None):
+                                      max_record_bytes=None, table_count=9):
     """Check a locked native catalog with the current compiler through in-memory SQLite.
 
     The caller must keep the exclusive lock and view stable throughout. An
@@ -1063,20 +1069,21 @@ def validate_native_catalog_semantics(call, cache, capacity, *, profile, node_co
     """
     if profile not in ("executable", "library"):
         raise ValueError("Semantic profile must be executable or library")
+    options = _layout_options(table_count)
     _limit(max_record_bytes)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
     if node_count is None:
-        node_count = count_native_catalog_nodes(call, cache, capacity)
-    with NativeCatalogWorkspace(call, cache, node_count) as work, ExitStack() as stack:
+        node_count = count_native_catalog_nodes(call, cache, capacity, **options)
+    with NativeCatalogWorkspace(call, cache, node_count, **options) as work, ExitStack() as stack:
         write_set = _invoke(call, 18, 1, cache, capacity)
         stack.callback(_invoke, call, 18, 2, write_set)
         records = iter_native_catalog(
             call, write_set, work.directory, work.roots, work.root, work.leaf,
             work.overflow, work.ownership, work.bitmap, work.cycle_workspace,
-            max_record_bytes=max_record_bytes, read_buffer=getattr(call, "read_buffer", None),
+            max_record_bytes=max_record_bytes, read_buffer=getattr(call, "read_buffer", None), **options,
         )
-        _validate_catalog_semantics(records, profile)
+        _validate_catalog_semantics(records, profile, **options)
 
 
 def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capacity, node_count, *,
@@ -1216,11 +1223,12 @@ def apply_structured_native_catalog_edits(runtime, edits, cache, journal, transa
     )
 
 
-def _count_native_catalog_nodes(call, cache, capacity, targets):
+def _count_native_catalog_nodes(call, cache, capacity, targets, *, table_count=9):
+    options = _layout_options(table_count)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
     found = set()
-    with NativeCatalogWorkspace(call, cache, 0) as work, ExitStack() as stack:
+    with NativeCatalogWorkspace(call, cache, 0, **options) as work, ExitStack() as stack:
         write_set = _invoke(call, 18, 1, cache, capacity)
         stack.callback(_invoke, call, 18, 2, write_set)
         common = (write_set, work.directory, work.roots)
@@ -1238,19 +1246,19 @@ def _count_native_catalog_nodes(call, cache, capacity, targets):
             count += 1
             if count > (2**63 - 1) // 17:
                 raise ValueError("Node count must fit the native cycle workspace")
-    with NativeCatalogWorkspace(call, cache, count) as work, ExitStack() as stack:
+    with NativeCatalogWorkspace(call, cache, count, **options) as work, ExitStack() as stack:
         write_set = _invoke(call, 18, 1, cache, capacity)
         stack.callback(_invoke, call, 18, 2, write_set)
-        records = _invoke(call, 49, 1, write_set, work.directory, work.roots, work.root,
+        records = _invoke(call, 57 if table_count == 10 else 49, 1, write_set, work.directory, work.roots, work.root,
                           work.leaf, work.overflow, work.ownership, work.bitmap, work.cycle_workspace)
         if records < 0:
             raise ValueError("Invalid native catalog record count")
     return count, found
 
 
-def count_native_catalog_nodes(call, cache, capacity):
+def count_native_catalog_nodes(call, cache, capacity, *, table_count=9):
     """Count nodes and validate a stable, exclusively locked native catalog."""
-    count, _ = _count_native_catalog_nodes(call, cache, capacity, set())
+    count, _ = _count_native_catalog_nodes(call, cache, capacity, set(), **_layout_options(table_count))
     return count
 
 
@@ -1263,18 +1271,18 @@ def _read_catalog_buffer(call, buffer, size, read_buffer):
     return data
 
 
-def get_native_catalog_row(call, cache, capacity, node_count, table, key, *, max_record_bytes=None):
+def get_native_catalog_row(call, cache, capacity, node_count, table, key, *, max_record_bytes=None, table_count=9):
     """Read one logical row from a stable, exclusively locked recovered catalog.
 
     Validate the graph first. The exact node count and stable locked cache are
     caller responsibilities. Return None if the logical key does not exist.
     """
     return get_native_catalog_rows(call, cache, capacity, node_count, [(table, key)],
-                                   max_record_bytes=max_record_bytes)[0]
+                                   max_record_bytes=max_record_bytes, **_layout_options(table_count))[0]
 
 
 def get_native_catalog_rows(call, cache, capacity, node_count, keys, *, max_record_bytes=None,
-                            max_requests=None):
+                            max_requests=None, table_count=9):
     """Read logical keys in order after validating one stable locked catalog view.
 
     The iterable is materialized before validation; max_requests bounds its
@@ -1284,6 +1292,7 @@ def get_native_catalog_rows(call, cache, capacity, node_count, keys, *, max_reco
     from .catalog_interchange import decode_catalog_record
     from .migration import encode_catalog_key
 
+    options = _layout_options(table_count)
     _limit(max_record_bytes)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
@@ -1296,14 +1305,14 @@ def get_native_catalog_rows(call, cache, capacity, node_count, keys, *, max_reco
         if not isinstance(item, (tuple, list)) or len(item) != 2:
             raise ValueError("Native catalog request must contain a table and key")
         table, key = item
-        physical, physical_key = encode_catalog_key(table, key)
+        physical, physical_key = encode_catalog_key(table, key, **options)
         requests.append((table, physical, physical_key))
-    with NativeCatalogWorkspace(call, cache, node_count) as work, ExitStack() as stack:
+    with NativeCatalogWorkspace(call, cache, node_count, **options) as work, ExitStack() as stack:
         write_set = _invoke(call, 18, 1, cache, capacity)
         stack.callback(_invoke, call, 18, 2, write_set)
         common = (write_set, work.directory, work.roots)
         buffers = (work.root, work.leaf, work.overflow, work.ownership, work.bitmap)
-        if _invoke(call, 49, 1, *common, *buffers, work.cycle_workspace) < 0:
+        if _invoke(call, 57 if table_count == 10 else 49, 1, *common, *buffers, work.cycle_workspace) < 0:
             raise ValueError("Invalid native catalog record count")
         rows = []
         for table, physical, physical_key in requests:
@@ -1323,7 +1332,7 @@ def get_native_catalog_rows(call, cache, capacity, node_count, keys, *, max_reco
                 if _invoke(call, 45, 8, *query, output, 0) != size:
                     raise ValueError("Native catalog record size changed during read")
                 data = _read_catalog_buffer(call, output, size, getattr(call, "read_buffer", None))
-                name, row = decode_catalog_record(physical, physical_key, data)
+                name, row = decode_catalog_record(physical, physical_key, data, **options)
                 if name != table:
                     raise ValueError("Native catalog record table changed during read")
                 rows.append(row)
@@ -1331,7 +1340,7 @@ def get_native_catalog_rows(call, cache, capacity, node_count, keys, *, max_reco
 
 
 def iter_native_catalog_rows(call, cache, capacity, node_count, table, *, lower=None,
-                             upper=None, max_record_bytes=None):
+                             upper=None, max_record_bytes=None, table_count=9):
     """Yield structured rows in logical key order over [lower, upper).
 
     The caller must keep the recovered file exclusively locked and the view
@@ -1341,20 +1350,21 @@ def iter_native_catalog_rows(call, cache, capacity, node_count, table, *, lower=
     from .catalog_interchange import _signed, decode_catalog_record
     from .migration import encode_catalog_key
 
+    options = _layout_options(table_count)
     _limit(max_record_bytes)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
     edge_table = table == "edges"
-    physical, _ = encode_catalog_key(table, 0 if edge_table else 1)
+    physical, _ = encode_catalog_key(table, 0 if edge_table else 1, **options)
     for bound in (lower, upper):
         if bound is not None:
-            encode_catalog_key(table, bound)
-    with NativeCatalogWorkspace(call, cache, node_count) as work, ExitStack() as stack:
+            encode_catalog_key(table, bound, **options)
+    with NativeCatalogWorkspace(call, cache, node_count, **options) as work, ExitStack() as stack:
         write_set = _invoke(call, 18, 1, cache, capacity)
         stack.callback(_invoke, call, 18, 2, write_set)
         common = (write_set, work.directory, work.roots)
         buffers = (work.root, work.leaf, work.overflow, work.ownership, work.bitmap)
-        if _invoke(call, 49, 1, *common, *buffers, work.cycle_workspace) < 0:
+        if _invoke(call, 57 if table_count == 10 else 49, 1, *common, *buffers, work.cycle_workspace) < 0:
             raise ValueError("Invalid native catalog record count")
         if lower is not None and upper is not None and lower >= upper:
             return
@@ -1379,8 +1389,8 @@ def iter_native_catalog_rows(call, cache, capacity, node_count, table, *, lower=
                     raise ValueError("Invalid native catalog key order")
                 if upper is not None and edge_id >= upper:
                     break
-                physical, physical_key = encode_catalog_key("edges", edge_id)
-                name, row = decode_catalog_record(physical, physical_key, data)
+                physical, physical_key = encode_catalog_key("edges", edge_id, **options)
+                name, row = decode_catalog_record(physical, physical_key, data, **options)
                 if name != table:
                     raise ValueError("Native catalog record table changed during scan")
                 previous = edge_id
@@ -1405,7 +1415,7 @@ def iter_native_catalog_rows(call, cache, capacity, node_count, table, *, lower=
                     if _invoke(call, 45, 8, *query, output, 0) != size:
                         raise ValueError("Native catalog record size changed during scan")
                     data = _read_catalog_buffer(call, output, size, read_buffer)
-                name, row = decode_catalog_record(physical, next_key, data)
+                name, row = decode_catalog_record(physical, next_key, data, **options)
                 if name != table:
                     raise ValueError("Native catalog record table changed during scan")
                 previous = next_key
@@ -1413,18 +1423,19 @@ def iter_native_catalog_rows(call, cache, capacity, node_count, table, *, lower=
 
 
 def _native_graph_edges(call, cache, capacity, node_count, node_id, incoming, kind, max_edges,
-                        max_record_bytes):
+                        max_record_bytes, table_count):
+    options = _layout_options(table_count)
     if (type(node_id) is not int or not (1 if incoming else 0) <= node_id < 2**63 or
             (kind is not None and (type(kind) is not int or kind not in (1, 2))) or
             (max_edges is not None and (type(max_edges) is not int or max_edges < 0))):
         raise ValueError("Invalid native graph edge query")
     if node_id and get_native_catalog_row(
-        call, cache, capacity, node_count, "raw_nodes", node_id, max_record_bytes=max_record_bytes,
+        call, cache, capacity, node_count, "raw_nodes", node_id, max_record_bytes=max_record_bytes, **options,
     ) is None:
         raise ValueError(f"Node {node_id} does not exist")
     selected = []
     records = iter_native_catalog_rows(
-        call, cache, capacity, node_count, "edges", max_record_bytes=max_record_bytes,
+        call, cache, capacity, node_count, "edges", max_record_bytes=max_record_bytes, **options,
     )
     with closing(records):
         for row in records:
@@ -1443,17 +1454,17 @@ def _native_graph_edges(call, cache, capacity, node_count, node_id, incoming, ki
 
 
 def native_outgoing_edges(call, cache, capacity, node_count, source_id, *, kind=None,
-                          max_edges=None, max_record_bytes=None):
+                          max_edges=None, max_record_bytes=None, table_count=9):
     """Return outgoing edges ordered by position and signed ID."""
     return _native_graph_edges(call, cache, capacity, node_count, source_id, False,
-                               kind, max_edges, max_record_bytes)
+                               kind, max_edges, max_record_bytes, table_count)
 
 
 def native_incoming_edges(call, cache, capacity, node_count, target_id, *, kind=None,
-                          max_edges=None, max_record_bytes=None):
+                          max_edges=None, max_record_bytes=None, table_count=9):
     """Return incoming edges ordered by source, position and signed ID."""
     return _native_graph_edges(call, cache, capacity, node_count, target_id, True,
-                               kind, max_edges, max_record_bytes)
+                               kind, max_edges, max_record_bytes, table_count)
 
 
 def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,

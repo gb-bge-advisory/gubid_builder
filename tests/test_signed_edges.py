@@ -602,6 +602,17 @@ class SignedEdgesTests(unittest.TestCase):
             error, cache = self.call(11, 1, database, 1, 124, scratch)
             self.assertEqual(error, 0)
             self.assertEqual(verify_native_catalog(runtime, snapshot, cache, 1), len(expected))
+            self.assertEqual(count_native_catalog_nodes(runtime, cache, 1, table_count=10), 2)
+            self.assertEqual(get_native_catalog_rows(
+                runtime, cache, 1, 2, [("bytes_constants", 1), ("bytes_constants", 2),
+                                       ("bytes_constants", 3), ("bytes_constants", 1)], table_count=10),
+                [{"node_id": 1, "value": b""}, {"node_id": 2, "value": b"\x00\xff" * 2500},
+                 None, {"node_id": 1, "value": b""}])
+            self.assertEqual(list(iter_native_catalog_rows(
+                runtime, cache, 1, 2, "bytes_constants", lower=2, upper=3, table_count=10)),
+                [{"node_id": 2, "value": b"\x00\xff" * 2500}])
+            self.assertEqual(native_outgoing_edges(runtime, cache, 1, 2, 1, table_count=10), [])
+            self.assertEqual(native_incoming_edges(runtime, cache, 1, 2, 2, table_count=10), [])
             managed_export = self.root / "byte-managed-export.sqlite"
             export_native_catalog_sqlite(runtime, cache, 1, managed_export, table_count=10)
             self.assertEqual(export_json(managed_export), export_json(sqlite_path))

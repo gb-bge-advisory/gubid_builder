@@ -62,7 +62,8 @@ not approved decisions.
   option. Managed snapshot import and verification use the snapshot's table
   count; managed SQLite export accepts `table_count=10`. Python migration
   planning and publication support explicit ten-table snapshots, and the CLI
-  accepts `--table-count 10`. Structured edits remain nine-table only.
+  accepts `--table-count 10`. Validated reads and compiler-subset checks accept
+  explicit ten-table views; structured edits remain nine-table only.
   SQLite preflight and pinned snapshot encoding also accept explicit
   `table_count=10`, as do record decoding and SQLite/JSON interchange.
   The ten-table migration path remains experimental and requires qualification.
