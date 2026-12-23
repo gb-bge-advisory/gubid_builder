@@ -1374,6 +1374,46 @@ def _read_catalog_buffer(call, buffer, size, read_buffer):
     return data
 
 
+@contextmanager
+def _validated_native_read(call, cache, capacity, node_count, *, table_count=9):
+    with NativeCatalogWorkspace(call, cache, node_count, **_layout_options(table_count)) as work, ExitStack() as stack:
+        write_set = _invoke(call, 18, 1, cache, capacity)
+        stack.callback(_invoke, call, 18, 2, write_set)
+        common = (write_set, work.directory, work.roots)
+        buffers = (work.root, work.leaf, work.overflow, work.ownership, work.bitmap)
+        if _invoke(call, 57 if table_count == 10 else 49, 1, *common, *buffers, work.cycle_workspace) < 0:
+            raise ValueError("Invalid native catalog record count")
+        yield common, buffers
+
+
+def _read_validated_native_rows(call, common, buffers, requests, max_record_bytes, *, table_count=9):
+    from .catalog_interchange import decode_catalog_record
+
+    rows = []
+    for table, physical, physical_key in requests:
+        query = (*common, physical, physical_key, *buffers)
+        present = _invoke(call, 45, 6, *query)
+        if present == 0:
+            rows.append(None)
+            continue
+        if present != 1:
+            raise ValueError("Invalid native catalog presence result")
+        size = _invoke(call, 45, 7, *query)
+        if size < 0 or (max_record_bytes is not None and size > max_record_bytes):
+            raise ValueError("Native catalog record exceeds size limit")
+        with ExitStack() as record_stack:
+            output = _invoke(call, 6, 10, size)
+            record_stack.callback(_invoke, call, 6, 17, output)
+            if _invoke(call, 45, 8, *query, output, 0) != size:
+                raise ValueError("Native catalog record size changed during read")
+            data = _read_catalog_buffer(call, output, size, getattr(call, "read_buffer", None))
+            name, row = decode_catalog_record(physical, physical_key, data, table_count=table_count)
+            if name != table:
+                raise ValueError("Native catalog record table changed during read")
+            rows.append(row)
+    return rows
+
+
 def get_native_catalog_row(call, cache, capacity, node_count, table, key, *, max_record_bytes=None, table_count=9):
     """Read one logical row from a stable, exclusively locked recovered catalog.
 
@@ -1392,7 +1432,6 @@ def get_native_catalog_rows(call, cache, capacity, node_count, keys, *, max_reco
     length. Return a row or None for each key, including duplicates. The caller
     must hold the exclusive lock and keep the view stable for the whole call.
     """
-    from .catalog_interchange import decode_catalog_record
     from .migration import encode_catalog_key
 
     options = _layout_options(table_count)
@@ -1410,36 +1449,8 @@ def get_native_catalog_rows(call, cache, capacity, node_count, keys, *, max_reco
         table, key = item
         physical, physical_key = encode_catalog_key(table, key, **options)
         requests.append((table, physical, physical_key))
-    with NativeCatalogWorkspace(call, cache, node_count, **options) as work, ExitStack() as stack:
-        write_set = _invoke(call, 18, 1, cache, capacity)
-        stack.callback(_invoke, call, 18, 2, write_set)
-        common = (write_set, work.directory, work.roots)
-        buffers = (work.root, work.leaf, work.overflow, work.ownership, work.bitmap)
-        if _invoke(call, 57 if table_count == 10 else 49, 1, *common, *buffers, work.cycle_workspace) < 0:
-            raise ValueError("Invalid native catalog record count")
-        rows = []
-        for table, physical, physical_key in requests:
-            query = (*common, physical, physical_key, *buffers)
-            present = _invoke(call, 45, 6, *query)
-            if present == 0:
-                rows.append(None)
-                continue
-            if present != 1:
-                raise ValueError("Invalid native catalog presence result")
-            size = _invoke(call, 45, 7, *query)
-            if size < 0 or (max_record_bytes is not None and size > max_record_bytes):
-                raise ValueError("Native catalog record exceeds size limit")
-            with ExitStack() as record_stack:
-                output = _invoke(call, 6, 10, size)
-                record_stack.callback(_invoke, call, 6, 17, output)
-                if _invoke(call, 45, 8, *query, output, 0) != size:
-                    raise ValueError("Native catalog record size changed during read")
-                data = _read_catalog_buffer(call, output, size, getattr(call, "read_buffer", None))
-                name, row = decode_catalog_record(physical, physical_key, data, **options)
-                if name != table:
-                    raise ValueError("Native catalog record table changed during read")
-                rows.append(row)
-        return rows
+    with _validated_native_read(call, cache, capacity, node_count, **options) as (common, buffers):
+        return _read_validated_native_rows(call, common, buffers, requests, max_record_bytes, **options)
 
 
 def iter_native_catalog_rows(call, cache, capacity, node_count, table, *, lower=None,
@@ -1450,7 +1461,6 @@ def iter_native_catalog_rows(call, cache, capacity, node_count, table, *, lower=
     stable until the iterator is exhausted or closed. The exact node count
     is required, and partial results must be discarded on failure.
     """
-    from .catalog_interchange import _signed, decode_catalog_record
     from .migration import encode_catalog_key
 
     options = _layout_options(table_count)
@@ -1462,17 +1472,22 @@ def iter_native_catalog_rows(call, cache, capacity, node_count, table, *, lower=
     for bound in (lower, upper):
         if bound is not None:
             encode_catalog_key(table, bound, **options)
-    with NativeCatalogWorkspace(call, cache, node_count, **options) as work, ExitStack() as stack:
-        write_set = _invoke(call, 18, 1, cache, capacity)
-        stack.callback(_invoke, call, 18, 2, write_set)
-        common = (write_set, work.directory, work.roots)
-        buffers = (work.root, work.leaf, work.overflow, work.ownership, work.bitmap)
-        if _invoke(call, 57 if table_count == 10 else 49, 1, *common, *buffers, work.cycle_workspace) < 0:
-            raise ValueError("Invalid native catalog record count")
-        if lower is not None and upper is not None and lower >= upper:
-            return
+    with _validated_native_read(call, cache, capacity, node_count, **options) as (common, buffers):
+        yield from _iter_validated_native_rows(call, common, buffers, table, physical, lower, upper,
+                                               max_record_bytes, **options)
+
+
+def _iter_validated_native_rows(call, common, buffers, table, physical, lower, upper,
+                                max_record_bytes, *, table_count=9):
+    from .catalog_interchange import _signed, decode_catalog_record
+    from .migration import encode_catalog_key
+
+    options = _layout_options(table_count)
+    if lower is not None and upper is not None and lower >= upper:
+        return
+    with ExitStack() as stack:
         read_buffer = getattr(call, "read_buffer", None)
-        if edge_table:
+        if table == "edges":
             output = _invoke(call, 6, 10, 56)
             stack.callback(_invoke, call, 6, 17, output)
             previous = None if lower is None or lower == -(2**63) else lower - 1
@@ -1609,6 +1624,7 @@ def inspect_native_nodes(call, cache, capacity, node_ids, *, max_nodes=None, max
     and counts a self-edge once in each direction. Missing nodes fail the batch.
     """
     from copy import deepcopy
+    from .migration import encode_catalog_key
 
     options = _layout_options(table_count)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
@@ -1632,25 +1648,25 @@ def inspect_native_nodes(call, cache, capacity, node_ids, *, max_nodes=None, max
     tables = ["raw_nodes", "integer_constants", "text_constants", "public_functions", "library_imports"]
     if table_count == 10:
         tables.append("bytes_constants")
-    rows = get_native_catalog_rows(
-        call, cache, capacity, count,
-        [("metadata", 1)] + [(table, node_id) for node_id in unique for table in tables],
-        max_record_bytes=max_record_bytes, **options,
-    )
-    metadata = rows[0]
-    if metadata is None:
-        raise ValueError("Missing metadata row")
-    records_by_node = {}
-    for index, node_id in enumerate(unique):
-        records = dict(zip(tables, rows[1 + index * len(tables):1 + (index + 1) * len(tables)]))
-        if records["raw_nodes"] is None:
-            raise ValueError(f"Node {node_id} does not exist")
-        records_by_node[node_id] = records
-    edges = _native_nodes_edges(
-        iter_native_catalog_rows(call, cache, capacity, count, "edges",
-                                 max_record_bytes=max_record_bytes, **options),
-        unique, max_edges,
-    )
+    keys = [("metadata", 1)] + [(table, node_id) for node_id in unique for table in tables]
+    requests = [(table, *encode_catalog_key(table, key, **options)) for table, key in keys]
+    with _validated_native_read(call, cache, capacity, count, **options) as (common, buffers):
+        rows = _read_validated_native_rows(call, common, buffers, requests, max_record_bytes, **options)
+        metadata = rows[0]
+        if metadata is None:
+            raise ValueError("Missing metadata row")
+        records_by_node = {}
+        for index, node_id in enumerate(unique):
+            records = dict(zip(tables, rows[1 + index * len(tables):1 + (index + 1) * len(tables)]))
+            if records["raw_nodes"] is None:
+                raise ValueError(f"Node {node_id} does not exist")
+            records_by_node[node_id] = records
+        physical, _ = encode_catalog_key("edges", 0, **options)
+        edges = _native_nodes_edges(
+            _iter_validated_native_rows(call, common, buffers, "edges", physical, None, None,
+                                        max_record_bytes, **options),
+            unique, max_edges,
+        )
     results = {}
     for node_id, records in records_by_node.items():
         constants = {}

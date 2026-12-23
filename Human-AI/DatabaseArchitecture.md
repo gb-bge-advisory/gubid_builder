@@ -998,8 +998,8 @@ requested metadata as the corresponding SQLite compiler APIs.
 Staging counts nodes to size its workspace, then validates the native graph
 once before copying any records; the lock must remain held throughout.
 Native node search and inspection similarly count nodes without a separate
-validation pass, then validate before reading results. Inspection still
-validates again for its independent edge scan.
+validation pass, then validate before reading results. Inspection reuses that
+validated locked view for its edge scan.
 `native-compile-c NATIVE --profile executable|library --identity ID --journal
 PRIOR --build-root DIR --build-name FRESH` outputs the generated C in a fresh
 POSIX process. It does not link, resolve dependencies, or produce a binary;
@@ -1047,7 +1047,7 @@ values, entry/export/import bindings and ordered immediate edges. The caller
 holds the recovered catalog's exclusive lock across all passes. Optional
 `max_edges` limits incoming and outgoing results combined, while
 `max_record_bytes` limits individual records; neither bounds total memory.
-It validates the complete graph multiple times and collects both edge
+It validates the complete graph once and collects both edge
 directions in one full edge scan; it has no reverse-edge index and is not
 performance-qualified. `python -m gubid native-node-inspect
 NATIVE NODE_ID --identity ID --journal PRIOR --build-root BUILD_DIR
@@ -1063,7 +1063,7 @@ edges in one full scan. An empty batch returns immediately without validating
 the catalog. Missing nodes fail the whole batch. `max_nodes` limits requests
 including duplicates; `max_edges` limits incoming plus outgoing edges per node,
 with self-edges counted twice. These are result-count limits, not byte or
-whole-process memory limits. The graph is still validated multiple times and
+whole-process memory limits. The graph is validated once per nonempty batch and
 the operation remains unindexed and not performance-qualified. The
 `native-nodes-inspect NATIVE ID [ID ...]` CLI accepts the same recovery, build
 and layout options as `native-node-inspect`, plus `--max-nodes`, and returns a

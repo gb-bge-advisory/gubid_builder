@@ -1719,6 +1719,22 @@ class MigrationPreflightTests(unittest.TestCase):
                 self.assertEqual([row["id"] for row in rows], [2])
                 self.assertEqual(next_lower, 5)
                 self.assertEqual(state["validations"], 1)
+                state["validations"] = 0
+                metadata = {"entry_function_id": 2}
+                node = {"id": 2, "kind": 7, "intention": "2", "activated": 1}
+                records = [metadata, node] + [None] * (5 if table_count == 10 else 4)
+                with patch("gubid.native_catalog._read_validated_native_rows", return_value=records):
+                    result = inspect_native_nodes(runtime, 1, 4, [2, 2], table_count=table_count)
+                self.assertEqual([item["node"] for item in result], [node, node])
+                self.assertTrue(result[0]["entry"])
+                self.assertEqual(state["validations"], 1)
+                self.assertFalse(state["buffers"])
+                self.assertFalse(state["sets"])
+                with patch("gubid.native_catalog._read_validated_native_rows", return_value=records):
+                    with self.assertRaisesRegex(ValueError, "exceeds limit"):
+                        inspect_native_nodes(runtime, 1, 4, [1], max_edges=2, table_count=table_count)
+                self.assertFalse(state["buffers"])
+                self.assertFalse(state["sets"])
                 state["invalid"] = True
                 try:
                     for read in (

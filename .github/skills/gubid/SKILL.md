@@ -29,9 +29,9 @@ not approved decisions.
   views from one SQLite snapshot, preserving request order and duplicates.
   `native-node-inspect`
   provides the same view from a recovered locked native catalog through
-  expensive full-graph validations and scans; it is not performance-qualified.
+  an expensive full-graph validation and scan; it is not performance-qualified.
   `native-nodes-inspect` batches those views in order under one lock and one
-  edge scan, with optional per-node edge and total request limits.
+  validation and edge scan, with optional per-node edge and total request limits.
   `nodes-search` and `native-nodes-search` page node summaries by kind,
   activation and literal intention substring. Pages are independent snapshots,
   and native search performs full validation and unindexed scanning.

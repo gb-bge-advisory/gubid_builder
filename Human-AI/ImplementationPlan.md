@@ -300,7 +300,7 @@
   `native_outgoing_edges` and `native_incoming_edges` provide ordered,
   optionally bounded graph queries by scanning the native edges.
   `inspect_native_nodes` and `native-nodes-inspect` batch node views under one
-  lock and edge scan, still with repeated full-graph validations and no index.
+  lock, full-graph validation and edge scan, with no index.
   `build_native_catalog_libraries` builds the matching bundled shared-library
   dependency closure under a fresh name; callers still own safe loading and
   process isolation. The experimental `native-migrate` CLI builds that closure
