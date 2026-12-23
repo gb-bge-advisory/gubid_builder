@@ -353,6 +353,14 @@ class NativeBuildTests(unittest.TestCase):
             destination = root / "catalog.gubid"
             before = destination.read_bytes()
             self.assertEqual(export_json(source), original)
+            capacity = subprocess.run(
+                [sys.executable, "-m", "gubid", "native-capacity", str(destination),
+                 "--identity", "1234", "--journal", ".catalog.gubid.import-1.journal",
+                 "--build-root", str(root / "build"), "--build-name", "native-capacity",
+                 "--cc", CC, "--ar", AR], text=True, capture_output=True)
+            self.assertEqual(capacity.returncode, 0, capacity.stderr)
+            self.assertEqual(json.loads(capacity.stdout)["node_count"], 1)
+            self.assertEqual(destination.read_bytes(), before)
             result = subprocess.run(command,
                                     text=True, capture_output=True)
             self.assertNotEqual(result.returncode, 0)
@@ -382,6 +390,7 @@ class NativeBuildTests(unittest.TestCase):
         order = _source_order()
         self.assertEqual(len(order), len(set(order)))
         self.assertTrue(set(NATIVE_CATALOG_LIBRARIES) <= set(order))
+        self.assertTrue({25, 44} <= set(order))
 
     @unittest.skipUnless(CC and AR and os.name == "posix", "POSIX C toolchain required")
     def test_cli_compiles_native_program_to_c(self):
