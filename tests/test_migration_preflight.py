@@ -11,11 +11,12 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
+from gubid.catalog_interchange import catalog_records_json, decode_catalog_record, write_catalog_sqlite
 from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.migration import (
     BITMAP_CAPACITY, MAX_INLINE, OVERFLOW_CAPACITY, ROUTING_CAPACITY, CatalogSnapshot, catalog_snapshot,
+    encode_catalog_row,
     iter_catalog_snapshot, migration_preflight, verify_catalog_snapshot,
 )
 from gubid.native_catalog import (
@@ -42,6 +43,48 @@ class MigrationPreflightTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "source.sqlite"
         initialize(self.path)
+
+    def test_structured_catalog_record_codec_round_trips_signed_rows(self):
+        examples = [
+            ("metadata", {"singleton": 1, "entry_function_id": None, "language_version": 7, "library_id": 1}),
+            ("raw_nodes", {"id": 1, "kind": -(2**63), "intention": "snow \u2603\0", "activated": 0}),
+            ("integer_constants", {"node_id": 1, "value": -(2**63)}),
+            ("text_constants", {"node_id": 1, "value": "\u00e9\0"}),
+            ("public_functions", {"node_id": 1, "external_id": None}),
+            ("public_functions", {"node_id": 2, "external_id": 2}),
+            ("library_imports", {"local_node_id": 1, "library_id": 2, "external_id": 3,
+                                 "source": 0, "bundle_version": None}),
+            ("library_imports", {"local_node_id": 2, "library_id": 2, "external_id": 3,
+                                 "source": 1, "bundle_version": 7}),
+        ]
+        examples.extend(
+            ("edges", {"id": edge, "source_id": 0, "target_id": 1, "kind": 1,
+                       "position": -(2**63)})
+            for edge in (-(2**63), -(2**63) + 1, -1, 0, 1, 2**63 - 1)
+        )
+        for name, row in examples:
+            with self.subTest(name=name, row=row):
+                record = encode_catalog_row(name, row)
+                self.assertEqual(decode_catalog_record(*record), (name, row))
+        invalid = [
+            ("metadata", {"singleton": True, "entry_function_id": None, "language_version": 7, "library_id": None}),
+            ("edges", {"id": 0, "source_id": 0, "target_id": 1, "kind": 2, "position": 0}),
+            ("raw_nodes", {"id": 1, "kind": 1, "intention": "x", "activated": True}),
+            ("integer_constants", {"node_id": 1, "value": 2**63}),
+            ("text_constants", {"node_id": 1, "value": b"text"}),
+            ("public_functions", {"node_id": 1, "external_id": 0}),
+            ("library_imports", {"local_node_id": 1, "library_id": 2, "external_id": 3,
+                                 "source": 0, "bundle_version": 1}),
+        ]
+        for name, row in invalid:
+            with self.subTest(name=name, row=row), self.assertRaises(ValueError):
+                encode_catalog_row(name, row)
+        with self.assertRaises(ValueError):
+            encode_catalog_row("raw_nodes", {"id": 1})
+        with self.assertRaises(ValueError):
+            decode_catalog_record(9, 3, b"")
+        with self.assertRaises(ValueError):
+            decode_catalog_record(True, 1, b"")
 
     def test_native_commit_adapter_reports_journal_failures(self):
         class FailCommit:

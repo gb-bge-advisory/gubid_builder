@@ -9,7 +9,7 @@ import tempfile
 
 from .database import SCHEMA, SCHEMA_VERSION
 from .interchange import FORMAT, FORMAT_VERSION, ORDER, TABLES
-from .migration import MIN_EDGE_ID, TABLE_NAMES, _preflight
+from .migration import MIN_EDGE_ID, TABLE_NAMES, _preflight, encode_catalog_row
 
 
 def _uint(data):
@@ -86,6 +86,18 @@ def _decode(table, key, data):
     if source == 0 and version != 0:
         raise ValueError("Invalid absent import version")
     return "library_imports", (key, library, external, source, version if source else None)
+
+
+def decode_catalog_record(table, key, data):
+    """Decode one provisional physical catalog record into its structured row."""
+    if (type(table) is not int or table not in TABLE_NAMES or type(key) is not int or
+            not 1 <= key < 2**63 or not isinstance(data, bytes)):
+        raise ValueError("Invalid catalog record")
+    name, values = _decode(table, key, data)
+    row = dict(zip(TABLES[name], values))
+    if encode_catalog_row(name, row) != (table, key, data):
+        raise ValueError("Noncanonical catalog record")
+    return name, row
 
 
 def _load_records(connection, records):

@@ -814,6 +814,14 @@ single-bitmap and journal limits remain; no automatic growth or retry occurs.
 The checks are not complete language semantics, indexes, or a durability
 guarantee, and Windows journal publication remains unsupported.
 
+`encode_catalog_row(table, row)` converts one structured row using the
+interchange table and column names to its provisional physical table, key
+and bytes. It handles all signed edge IDs and validates individual fields.
+`decode_catalog_record(table, key, data)` performs the reverse conversion and
+rejects malformed or noncanonical records. Both operate on one record only:
+they do not check references, graph constraints, language semantics or a
+database transaction. The snapshot encoder uses the same row encoder.
+
 ## Experimental shared-tree file growth
 
 Source library 52 operation 1 validates the current directory-backed shared

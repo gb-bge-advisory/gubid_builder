@@ -4,6 +4,7 @@ from contextlib import closing
 import sqlite3
 
 from .database import _check_version, _uri, _validate_connection
+from .interchange import TABLES
 from .spec import NodeKind
 
 
@@ -110,6 +111,70 @@ def _signed(value):
     return (1, _number(-value - 1)) if value < 0 else (0, _number(value))
 
 
+def encode_catalog_row(table, row):
+    """Encode one structured provisional catalog row as (physical table, key, bytes)."""
+    if not isinstance(table, str) or table not in TABLES or not isinstance(row, dict) or set(row) != set(TABLES[table]):
+        raise ValueError("Invalid catalog row fields")
+    values = tuple(row[name] for name in TABLES[table])
+    if table == "metadata":
+        singleton, *fields = values
+        if type(singleton) is not int or singleton != 1:
+            raise ValueError("Invalid metadata key")
+        result = bytearray(b"GUBIDM01" + bytes(32))
+        for index, value in enumerate(fields):
+            if value is not None:
+                if index == 2:
+                    _number(value, positive=True)
+                sign, magnitude = _signed(value)
+                result[8 + index], result[11 + index] = 1, sign
+                result[16 + index * 8:24 + index * 8] = magnitude
+        return 1, 1, bytes(result)
+    if table == "edges":
+        edge, source, target, kind, position = values
+        sign, magnitude = _signed(edge)
+        position_sign, position_magnitude = _signed(position)
+        if type(kind) is not int or kind not in (1, 2) or (source == 0 and kind != 1):
+            raise ValueError("Invalid edge kind")
+        payload = (b"GUBIDE01" + bytes((sign, position_sign)) + bytes(6) + magnitude +
+                   _number(source) + _number(target, positive=True) + _number(kind) + position_magnitude)
+        physical, key = ((9, 1) if edge == MIN_EDGE_ID else (9, 2) if edge == 0 else
+                         (8, -edge) if edge < 0 else (3, edge))
+        return physical, key, payload
+    key = values[0]
+    _number(key, positive=True)
+    if table == "raw_nodes":
+        _, kind, intention, activated = values
+        sign, magnitude = _signed(kind)
+        if type(activated) is not int or activated not in (0, 1):
+            raise ValueError("Invalid node activation")
+        if not isinstance(intention, str):
+            raise ValueError("Invalid node intention")
+        text = intention.encode("utf-8")
+        return 2, key, (b"GUBIDN01" + bytes((sign, activated)) + bytes(6) +
+                        magnitude + _number(len(text)) + text)
+    if table == "integer_constants":
+        sign, magnitude = _signed(values[1])
+        return 4, key, b"GUBIDI01" + bytes((sign,)) + bytes(7) + magnitude
+    if table == "text_constants":
+        if not isinstance(values[1], str):
+            raise ValueError("Invalid text constant")
+        text = values[1].encode("utf-8")
+        return 5, key, b"GUBIDT01" + _number(len(text)) + text
+    if table == "public_functions":
+        external_id = values[1]
+        if external_id is not None:
+            _number(external_id, positive=True)
+        sign, magnitude = _signed(external_id if external_id is not None else 0)
+        return 6, key, b"GUBIDP01" + bytes((int(external_id is not None), sign)) + bytes(6) + magnitude
+    _, library_id, external_id, source, version = values
+    if type(source) is not int or source not in (0, 1) or (source == 0 and version is not None) or (
+            source == 1 and (type(version) is not int or version <= 0)):
+        raise ValueError("Invalid import source or bundle version")
+    return 7, key, (b"GUBIDL01" + bytes((source, source)) + bytes(6) +
+                    _number(library_id, positive=True) + _number(external_id, positive=True) +
+                    _number(version if version is not None else 0))
+
+
 def catalog_snapshot(path):
     """Encode an experimental catalog snapshot in memory without writing a destination."""
     return tuple(iter_catalog_snapshot(path))
@@ -196,14 +261,8 @@ def _edge_records(connection, table):
         f"SELECT id, source_id, target_id, kind, position FROM edges WHERE {condition} ORDER BY id {order}",
         parameters,
     ):
-        edge_sign, edge_mag = _signed(edge_id)
-        position_sign, position_mag = _signed(position)
-        if kind not in (1, 2) or (source == 0 and kind != 1):
-            raise ValueError("Invalid edge kind")
-        record = (b"GUBIDE01" + bytes((edge_sign, position_sign)) + bytes(6) + edge_mag +
-                  _number(source) + _number(target, positive=True) + _number(kind) + position_mag)
-        key = edge_id if table == 3 else -edge_id if table == 8 else 1 if edge_id == MIN_EDGE_ID else 2
-        yield table, key, record
+        yield encode_catalog_row("edges", dict(zip(TABLES["edges"],
+                                                   (edge_id, source, target, kind, position))))
 
 
 def iter_catalog_snapshot(path):
@@ -217,61 +276,34 @@ def iter_catalog_snapshot(path):
 
 
 def _encode_catalog_records(connection):
-    metadata = bytearray(b"GUBIDM01" + bytes(32))
     values = connection.execute(
         "SELECT entry_function_id, language_version, library_id FROM metadata WHERE singleton = 1"
     ).fetchone()
     if values is None:
         raise ValueError("Missing singleton metadata")
-    for index, value in enumerate(values):
-        if value is not None:
-            if index == 2:
-                _number(value, positive=True)
-            sign, magnitude = _signed(value)
-            metadata[8 + index], metadata[11 + index] = 1, sign
-            metadata[16 + index * 8:24 + index * 8] = magnitude
-    yield 1, 1, bytes(metadata)
+    yield encode_catalog_row("metadata", dict(zip(TABLES["metadata"], (1, *values))))
 
     for node_id, kind, intention, activated in connection.execute(
         "SELECT id, kind, intention, activated FROM raw_nodes ORDER BY id"
     ):
-        _number(node_id, positive=True)
-        sign, magnitude = _signed(kind)
-        if type(activated) is not int or activated not in (0, 1):
-            raise ValueError("Invalid node activation")
-        text = intention.encode("utf-8")
-        record = b"GUBIDN01" + bytes((sign, activated)) + bytes(6) + magnitude + _number(len(text)) + text
-        yield 2, node_id, record
+        yield encode_catalog_row("raw_nodes", dict(zip(TABLES["raw_nodes"],
+                                                       (node_id, kind, intention, activated))))
 
     yield from _edge_records(connection, 3)
 
     for node_id, value in connection.execute("SELECT node_id, value FROM integer_constants ORDER BY node_id"):
-        _number(node_id, positive=True)
-        sign, magnitude = _signed(value)
-        yield 4, node_id, b"GUBIDI01" + bytes((sign,)) + bytes(7) + magnitude
+        yield encode_catalog_row("integer_constants", {"node_id": node_id, "value": value})
     for node_id, value in connection.execute("SELECT node_id, value FROM text_constants ORDER BY node_id"):
-        _number(node_id, positive=True)
-        text = value.encode("utf-8")
-        yield 5, node_id, b"GUBIDT01" + _number(len(text)) + text
+        yield encode_catalog_row("text_constants", {"node_id": node_id, "value": value})
     for node_id, external_id in connection.execute(
         "SELECT node_id, external_id FROM public_functions ORDER BY node_id"
     ):
-        _number(node_id, positive=True)
-        if external_id is not None:
-            _number(external_id, positive=True)
-        sign, magnitude = _signed(external_id if external_id is not None else 0)
-        yield 6, node_id, (b"GUBIDP01" + bytes((int(external_id is not None), sign)) +
-                           bytes(6) + magnitude)
+        yield encode_catalog_row("public_functions", {"node_id": node_id, "external_id": external_id})
     for node_id, library_id, external_id, source, version in connection.execute(
         "SELECT local_node_id, library_id, external_id, source, bundle_version "
         "FROM library_imports ORDER BY local_node_id"
     ):
-        _number(node_id, positive=True)
-        if source not in (0, 1) or (source == 0 and version is not None) or (
-                source == 1 and (type(version) is not int or version <= 0)):
-            raise ValueError("Invalid import source or bundle version")
-        yield 7, node_id, (b"GUBIDL01" + bytes((source, source)) + bytes(6) +
-                           _number(library_id, positive=True) + _number(external_id, positive=True) +
-                           _number(version if version is not None else 0))
+        yield encode_catalog_row("library_imports", dict(zip(
+            TABLES["library_imports"], (node_id, library_id, external_id, source, version))))
     yield from _edge_records(connection, 8)
     yield from _edge_records(connection, 9)

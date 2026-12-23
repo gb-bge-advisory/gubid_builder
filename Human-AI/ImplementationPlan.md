@@ -255,6 +255,8 @@
   file without requiring the original snapshot or replacing an existing path.
   `apply_native_catalog_edits` stages ordered physical record puts and
   deletes, then validates and journals the final graph in a private write set.
+  `encode_catalog_row` and `decode_catalog_record` convert individual
+  structured rows and provisional physical records.
   Production-ready creation, publication, transactional import and recovery
   remain open.
 - The helper can inspect node intention graphs and resolve explicitly supplied

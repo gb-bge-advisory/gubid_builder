@@ -142,6 +142,8 @@ not approved decisions.
   `apply_native_catalog_edits` stages encoded physical puts/deletes privately
   and validates the final graph before journaled commit. Supply the exact final
   node count and recover after errors; this is not full semantic validation.
+  `encode_catalog_row` and `decode_catalog_record` translate individual rows
+  and provisional physical records; neither validates the surrounding graph.
 
 ## Described node shapes
 
