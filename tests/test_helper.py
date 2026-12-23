@@ -892,6 +892,18 @@ class HelperTests(unittest.TestCase):
         incomplete = next(item for item in function["exception_constructs"] if item["node_id"] == clause["node_id"])
         self.assertEqual((incomplete["reference_ids"], incomplete["contained_ids"], incomplete["activated"]),
                          ([], [applied["aliases"]["handler"]], 0))
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.executemany("INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (?, ?, ?, 2, -5)",
+                             [(-8, clause["node_id"], BUILTINS["io_exception"]),
+                              (-9, clause["node_id"], BUILTINS["other_io_exception"])])
+        function = next(item for item in inspect_function(self.path, applied["aliases"]["main"])["functions"]
+                        if item["node_id"] == applied["aliases"]["main"])
+        incomplete = next(item for item in function["exception_constructs"] if item["node_id"] == clause["node_id"])
+        self.assertEqual((incomplete["reference_ids"], incomplete["contained_ids"], incomplete["activated"]),
+                         ([BUILTINS["other_io_exception"], BUILTINS["io_exception"]],
+                          [applied["aliases"]["handler"]], 0))
+        self.assertEqual([(edge["edge_id"], edge["position"]) for edge in incomplete["edges"][:2]],
+                         [(-9, -5), (-8, -5)])
 
     def test_ensure_builtins_expands_dependencies_idempotently_and_rolls_back(self):
         requested = [BUILTINS["bit_and_int64"], BUILTINS["try_statement"], BUILTINS["io_exception"]]

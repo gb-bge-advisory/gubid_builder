@@ -272,7 +272,8 @@ or define execution order for ties. Calls still require exactly one target.
 Each function's `exception_constructs` also lists contained throws, catch
 lists, catches, expression tries and statement-try calls, with activation,
 intention, ordered reference IDs and ordered containment IDs. These raw
-arrays preserve missing or ambiguous draft edges; they do not prove exception
+arrays and the ordered `edges` entries (ID, target, kind and signed position)
+preserve missing or ambiguous draft edges; they do not prove exception
 reachability, handler selection or valid exception semantics.
 The `recursive_groups` array lists sorted strongly connected groups of local
 function IDs, including a one-function group for a self-call. It describes

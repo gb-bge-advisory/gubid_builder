@@ -1111,6 +1111,15 @@ def _inspect_function_snapshot(node_id, max_nodes, max_edges, connect, owned):
                     record_edge(edge)
                     yield edge, target, position
 
+        def inspection_edges(identifier):
+            with closing(connection.execute(
+                "SELECT id, target_id, kind, position FROM edges "
+                "WHERE source_id = ? ORDER BY position, id", (identifier,)
+            )) as cursor:
+                for edge, target, kind, position in cursor:
+                    record_edge(edge)
+                    yield {"edge_id": edge, "target_id": target, "kind": kind, "position": position}
+
         if node(node_id)["kind"] != K.FUNCTION_DEFINITION:
             raise ValueError(f"Node {node_id} is not a function definition")
         functions, imports, pending_functions, seen_functions = [], {}, [node_id], set()
@@ -1191,12 +1200,12 @@ def _inspect_function_snapshot(node_id, max_nodes, max_edges, connect, owned):
                                   "activated": item["activated"], "import": binding,
                                   "argument_lists": argument_lists})
                 if item["kind"] in (K.THROW, K.CATCH, K.CATCH_LIST, K.TRY_CATCH_FINALLY) or is_statement_try:
-                    edges = children(current)
+                    edges = list(inspection_edges(current))
                     exceptions.append({
                         "node_id": current, "kind": item["kind"], "activated": item["activated"],
-                        "intention": item["intention"],
-                        "reference_ids": [target for target, role in edges if role == REFERENCE],
-                        "contained_ids": [target for target, role in edges if role == CONTAINMENT],
+                        "intention": item["intention"], "edges": edges,
+                        "reference_ids": [edge["target_id"] for edge in edges if edge["kind"] == REFERENCE],
+                        "contained_ids": [edge["target_id"] for edge in edges if edge["kind"] == CONTAINMENT],
                     })
                 if current != blocks[0] and item["kind"] == K.FUNCTION_DEFINITION:
                     continue
