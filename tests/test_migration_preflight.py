@@ -33,7 +33,7 @@ from gubid.native_catalog import (
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
     migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
     plan_native_migration, publish_verified_native_catalog, _grow_native_catalog, _native_node_edges, _native_nodes_edges,
-    inspect_native_nodes,
+    inspect_native_nodes, search_native_nodes,
     _validate_catalog_semantics,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, validate_native_catalog_semantics,
     verify_native_catalog,
@@ -1636,7 +1636,8 @@ class MigrationPreflightTests(unittest.TestCase):
                      for edge in edge_ids}
         node_rows = {key: {"id": key, "kind": 7, "intention": str(key), "activated": 1}
                      for key in (2, 5, 10)}
-        state = {"buffers": {}, "sets": set(), "repeat": False, "bad_read": False}
+        state = {"buffers": {}, "sets": set(), "repeat": False, "bad_read": False,
+                 "invalid": False, "validations": 0}
         handles = iter(range(10, 1000))
 
         class Runtime:
@@ -1656,7 +1657,10 @@ class MigrationPreflightTests(unittest.TestCase):
                 if (library, operation) == (6, 17):
                     del state["buffers"][args[0]]
                     return 0, 0
-                if (library, operation) == (49, 1):
+                if (library, operation) in ((49, 1), (57, 1)):
+                    state["validations"] += 1
+                    if state["invalid"]:
+                        return 17, 0
                     return 0, len(edge_rows) + len(node_rows)
                 if (library, operation) == (48, 7):
                     state["buffers"][args[4]] = encode_catalog_row("edges", edge_rows[edge_ids[0]])[2]
@@ -1707,6 +1711,27 @@ class MigrationPreflightTests(unittest.TestCase):
                 list(scan("edges", **bounds))
             self.assertFalse(state["buffers"])
             self.assertFalse(state["sets"])
+        for table_count in (9, 10):
+            with self.subTest(table_count=table_count):
+                state["validations"] = 0
+                rows, next_lower = search_native_nodes(runtime, 1, 4, max_results=1,
+                                                       table_count=table_count)
+                self.assertEqual([row["id"] for row in rows], [2])
+                self.assertEqual(next_lower, 5)
+                self.assertEqual(state["validations"], 1)
+                state["invalid"] = True
+                try:
+                    for read in (
+                        lambda: search_native_nodes(runtime, 1, 4, max_results=1,
+                                                    lower=5, upper=5, table_count=table_count),
+                        lambda: inspect_native_nodes(runtime, 1, 4, [2], table_count=table_count),
+                    ):
+                        with self.assertRaises(NativeCatalogError):
+                            read()
+                        self.assertFalse(state["buffers"])
+                        self.assertFalse(state["sets"])
+                finally:
+                    state["invalid"] = False
 
     def test_native_graph_queries_order_filter_and_bound_results(self):
         state = {"closed": 0}

@@ -997,6 +997,9 @@ generation. They return the same source, imports, signatures and other
 requested metadata as the corresponding SQLite compiler APIs.
 Staging counts nodes to size its workspace, then validates the native graph
 once before copying any records; the lock must remain held throughout.
+Native node search and inspection similarly count nodes without a separate
+validation pass, then validate before reading results. Inspection still
+validates again for its independent edge scan.
 `native-compile-c NATIVE --profile executable|library --identity ID --journal
 PRIOR --build-root DIR --build-name FRESH` outputs the generated C in a fresh
 POSIX process. It does not link, resolve dependencies, or produce a binary;

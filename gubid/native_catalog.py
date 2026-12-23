@@ -1628,7 +1628,7 @@ def inspect_native_nodes(call, cache, capacity, node_ids, *, max_nodes=None, max
     if not requested:
         return []
     unique = list(dict.fromkeys(requested))
-    count = count_native_catalog_nodes(call, cache, capacity, **options)
+    count, _ = _scan_native_node_count(call, cache, capacity, set(), **options)
     tables = ["raw_nodes", "integer_constants", "text_constants", "public_functions", "library_imports"]
     if table_count == 10:
         tables.append("bytes_constants")
@@ -1682,7 +1682,7 @@ def search_native_nodes(call, cache, capacity, *, lower=None, upper=None, kind=N
                          intention=intention, max_results=max_results)
     options = _layout_options(table_count)
     _limit(max_record_bytes)
-    count = count_native_catalog_nodes(call, cache, capacity, **options)
+    count, _ = _scan_native_node_count(call, cache, capacity, set(), **options)
     records = iter_native_catalog_rows(call, cache, capacity, count, "raw_nodes", lower=lower, upper=upper,
                                        max_record_bytes=max_record_bytes, **options)
     return node_search_page(records, kind=kind, activated=activated, intention=intention,
