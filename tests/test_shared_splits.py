@@ -96,8 +96,16 @@ class SharedSplitsTests(unittest.TestCase):
         merge_args = (*common, 1, 1, root, leaf, right, overflow, ownership, merged, work)
         self.assertNotEqual(self.call(50, 3, *merge_args)[0], 0)
         self.assertEqual(self.contents(write_set, len(before)), before)
+        self.assertEqual(self.call(50, 4, *merge_args), (0, 0))
+        self.assertEqual(self.contents(write_set, len(before)), before)
         self.assertNotEqual(self.call(45, 3, *common, 1, 1, *work_buffers, work)[1], 0)
-        self.assertEqual(self.call(50, 3, *merge_args), (0, 7))
+        self.assertEqual(self.call(50, 4, *merge_args), (0, 7))
+        self.assertEqual(self.call(50, 1, *common, 1, 3, source, 0, 2100, 2,
+                                   *work_buffers, left, right, merged, envelope,
+                                   work, page, indexes, images), (0, 7))
+        self.assertNotEqual(self.call(45, 3, *common, 1, 3, *work_buffers, work)[1], 0)
+        left_neighbor_args = (*common, 1, 3, root, leaf, right, overflow, ownership, merged, work)
+        self.assertEqual(self.call(50, 4, *left_neighbor_args), (0, 7))
         self.assertEqual(self.call(45, 1, *common, *work_buffers, work), (0, 2))
         self.assertEqual(self.call(25, 2, work), (0, 1))
         inline_output = self.buffer(2100)
@@ -108,6 +116,8 @@ class SharedSplitsTests(unittest.TestCase):
         self.assertEqual(self.contents(output, 5000), b"z" * 5000)
         before = self.contents(write_set, self.call(6, 11, write_set)[1])
         self.assertNotEqual(self.call(50, 3, *merge_args)[0], 0)
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        self.assertEqual(self.call(50, 4, *merge_args), (0, 0))
         self.assertEqual(self.contents(write_set, len(before)), before)
         journal = self.open_journal("shared-merge-temp")
         commit = self.loaded[45].gubid_lib_45_fn_4

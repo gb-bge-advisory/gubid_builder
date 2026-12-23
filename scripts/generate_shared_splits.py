@@ -320,7 +320,75 @@ def build():
                       (body.block, cleanup.block)))
         return v(right_id), s.position
 
-    g.function(3, ("int64",) * 12, "int64", "Merge shared adjacent leaves and release the right page.", merge)
+    merge_fn, merge_args = g.function(
+        3, ("int64",) * 12, "int64", "Merge shared adjacent leaves and release the right page.", merge)
+
+    def fits(block, args):
+        s = Steps(block)
+        total = s.declare(c(RECORD_HEADER), "Measure the compacted pair.")
+        for page_id, buffer in ((1, 3), (2, 4)):
+            s.edge(call(18, 4, a(args, 0), a(args, page_id), a(args, buffer)))
+            key = s.declare(call(13, 7, a(args, buffer), c(0)), "Visit live keys.")
+            keys = s.loop(op("less", c(0), v(key)))
+            keys.edge(g.assign(total, op("add", v(total),
+                                         op("add", c(SLOT + 8), call(13, 3, a(args, buffer), v(key))))))
+            keys.edge(g.assign(key, call(13, 7, a(args, buffer), v(key))))
+        return le(v(total), c(PAGE_SIZE)), s.position
+
+    fits_fn, fits_args = g.function(None, ("int64",) * 5, "int64", "Check whether adjacent leaves fit.", fits)
+
+    def merge_neighbor(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Select a fitting shared-tree neighbor.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in (1, 2, *range(5, 12))))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state, "bounds_exception")
+        for index in (1, 5, 6, 7, 8, 10, 11):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(PAGE_SIZE)), state, "bounds_exception")
+        s.edge(call(45, 1, a(args, 0), a(args, 1), a(args, 2),
+                    a(args, 5), a(args, 6), a(args, 8), a(args, 9), a(args, 11)))
+        root = s.declare(call(44, 4, a(args, 1), a(args, 3)), "Find the selected table root.")
+        s.require(op("less", c(0), v(root)), state, "bounds_exception")
+        s.edge(call(18, 4, a(args, 0), v(root), a(args, 5)))
+        child = s.declare(call(14, 3, a(args, 5), a(args, 4)), "Find the target leaf.")
+        count = s.declare(call(14, 2, a(args, 5)), "Count routes.")
+        cursor = s.declare(c(0), "Find the target route.")
+        selected = s.declare(c(-1), "Record the target route.")
+        scan = s.loop(op("less", v(cursor), v(count)))
+        match, _ = scan.branch(eq(call(9, 14, a(args, 5), op("add", entry(v(cursor)), c(8))), v(child)))
+        match.edge(g.assign(selected, v(cursor)))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        s.require(le(c(0), v(selected)), state, "binary_format_exception")
+        candidate = s.declare(c(0), "Prefer the right neighbor, then the left.")
+        has_right, _ = s.branch(op("less", op("add", v(selected), c(1)), v(count)))
+        right_id = has_right.declare(call(9, 14, a(args, 5),
+                                          op("add", entry(op("add", v(selected), c(1))), c(8))),
+                                     "Read the right leaf.")
+        right_fits = has_right.declare(g.call(fits_fn, fits_args,
+                                               (a(args, 0), v(child), v(right_id), a(args, 6), a(args, 7))),
+                                       "Check the right pair.")
+        choose_right, _ = has_right.branch(eq(v(right_fits), c(1)))
+        choose_right.edge(g.assign(candidate, a(args, 4)))
+        no_right, _ = s.branch(eq(v(candidate), c(0)))
+        has_left, _ = no_right.branch(op("less", c(0), v(selected)))
+        previous = has_left.declare(op("subtract", v(selected), c(1)), "Select the left route.")
+        left_id = has_left.declare(call(9, 14, a(args, 5), op("add", entry(v(previous)), c(8))),
+                                   "Read the left leaf.")
+        left_fits = has_left.declare(g.call(fits_fn, fits_args,
+                                             (a(args, 0), v(left_id), v(child), a(args, 6), a(args, 7))),
+                                     "Check the left pair.")
+        choose_left, _ = has_left.branch(eq(v(left_fits), c(1)))
+        choose_left.edge(g.assign(candidate, call(9, 14, a(args, 5), entry(v(previous)))))
+        result = s.declare(c(0), "Return zero when neither neighbor fits.")
+        found, _ = s.branch(op("less", c(0), v(candidate)))
+        found.edge(g.assign(result, g.call(merge_fn, merge_args,
+                                            (*(a(args, i) for i in range(4)), v(candidate),
+                                             *(a(args, i) for i in range(5, 12))))))
+        return v(result), s.position
+
+    g.function(4, ("int64",) * 12, "int64", "Merge a fitting adjacent shared-tree leaf.", merge_neighbor)
     document = g.document()
     document["metadata"][0]["library_id"] = 50
     return document

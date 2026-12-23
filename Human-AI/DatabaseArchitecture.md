@@ -383,7 +383,7 @@ replacement, automatic splitting and free-page exhaustion.
 
 Windows cross-compilation is not native runtime validation. Library 50
 does not split full routing pages, mutate overflow values or grow the file.
-Automatic merge selection and general transactional allocation remain open.
+Automatic deletion-and-merge and general transactional allocation remain open.
 
 Library 50 operation 3 merges the leaf selected by a positive key with its
 immediate right neighbor and frees the right page in the shared bitmap.
@@ -395,8 +395,10 @@ records must fit in one leaf and the selected leaf must have a right
 neighbor. The operation validates shared ownership before and after the
 change and uses a private write set, so errors leave staged changes intact
 although work buffers may change. The caller must hold the exclusive lock.
-It preserves overflow references, but does not choose a neighbor or merge
-automatically after deletion.
+It preserves overflow references. Operation 4 takes the same arguments,
+selects a fitting right neighbor or, failing that, a fitting left neighbor,
+and returns the released page ID, or zero when neither fits. It can be
+called after a deletion, but the deletion and merge are not one atomic edit.
 
 ## Experimental growing code-table puts
 

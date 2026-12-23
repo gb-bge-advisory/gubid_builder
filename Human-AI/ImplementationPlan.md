@@ -175,8 +175,9 @@
   remain open; SQLite remains authoritative.
 - Experimental source library 50 stages inline shared-tree puts and
   size-aware leaf splits using free bitmap pages, plus explicit adjacent leaf
-  merges with page reclamation. These use atomic write-set updates and
-  ownership checks. Automatic merges and larger trees remain unfinished.
+  merges with page reclamation and fitting-neighbor selection. These use
+  atomic write-set updates and ownership checks. Atomic deletion-and-merge
+  and larger trees remain unfinished.
 - Experimental source library 51 applies shared inline puts and overflow
   insertion, replacement and deletion to code-table records and full signed-ID
   edges. Overflow insertion and overflow-to-inline replacement can split a
