@@ -408,7 +408,10 @@ signed edge and endpoint, export uniqueness, the reserved special-key range
 and containment cycles across all three edge trees. It returns the total
 record count, counting each edge once. It counts nodes with a shared-tree
 count operation, then lists node IDs in sorted order and searches them by
-binary search. Listing still performs individual validated tree scans.
+binary search. Listing uses a temporary 1024-byte buffer for batches of up to
+64 key/length pairs, checks their order and the final count, and releases the
+buffer on success or failure. Each batch still validates the shared tree and
+measures value lengths.
 The cycle check makes two logical passes over signed edges,
 then uses an in-memory adjacency index and zero-degree queue. Besides the
 caller's 17-byte-per-node workspace, it allocates a temporary buffer of

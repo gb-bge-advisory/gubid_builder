@@ -38,9 +38,11 @@ def build():
     g.imports.append({"local_node_id": function, "library_id": 45,
                       "external_id": 4, "source": 0, "bundle_version": None})
     imports[(45, 4)] = function, definitions
-    # Resolve this late import after generating the existing graph.
+    # Resolve these late imports after generating the existing graph.
     count_placeholders = (-1, tuple(range(-2, -11, -1)))
+    scan_placeholders = (-11, tuple(range(-12, -23, -1)))
     imports[(45, 11)] = count_placeholders
+    imports[(45, 14)] = scan_placeholders
 
     def c(number):
         return g.constant(number)
@@ -137,14 +139,31 @@ def build():
                           state, "binary_format_exception")
             return v(low)
 
-        index = s.declare(c(0), "List all node IDs.")
-        key = s.declare(call(46, 5, *query(2, c(0))), "Find the first node.")
-        list_nodes = s.loop(op("less", c(0), v(key)))
-        list_nodes.require(op("less", v(index), v(nodes)), state, "binary_format_exception")
-        list_nodes.edge(call(9, 15, a(args, 8), slot(v(index)), v(key)))
-        list_nodes.edge(g.assign(index, op("add", v(index), c(1))))
-        list_nodes.edge(g.assign(key, call(46, 5, *query(2, v(key)))))
-        s.require(eq(v(index), v(nodes)), state, "binary_format_exception")
+        batch = s.declare(g.native_call(6, 10, c(1024)), "Allocate the node key batch.")
+        listing, release_batch = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        index = listing.declare(c(0), "List all node IDs.")
+        key = listing.declare(c(0), "Continue after the last listed node ID.")
+        count = listing.declare(call(45, 14, *query(2, v(key)), v(batch)), "Read the first node key batch.")
+        listing.require(eq(op("less", v(count), c(0)), c(0)), state, "binary_format_exception")
+        batches = listing.loop(op("less", c(0), v(count)))
+        batches.require(eq(op("less", c(64), v(count)), c(0)), state, "binary_format_exception")
+        cursor = batches.declare(c(0), "Visit node keys in the batch.")
+        entries = batches.loop(op("less", v(cursor), v(count)))
+        next_key = entries.declare(call(9, 14, v(batch), op("multiply", v(cursor), c(16))),
+                                   "Read the next node key.")
+        entries.require(op("less", v(key), v(next_key)), state, "binary_format_exception")
+        entries.require(op("less", v(index), v(nodes)), state, "binary_format_exception")
+        entries.edge(call(9, 15, a(args, 8), slot(v(index)), v(next_key)))
+        entries.edge(g.assign(key, v(next_key)))
+        entries.edge(g.assign(index, op("add", v(index), c(1))))
+        entries.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        batches.edge(g.assign(count, call(45, 14, *query(2, v(key)), v(batch))))
+        batches.require(eq(op("less", v(count), c(0)), c(0)), state, "binary_format_exception")
+        listing.require(eq(v(index), v(nodes)), state, "binary_format_exception")
+        release_batch.edge(g.native_call(6, 17, v(batch)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (listing.block, release_batch.block)))
         edge = s.declare(g.native_call(6, 10, c(EDGE_SIZE)), "Allocate the edge record.")
         body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
         links = body.declare(c(0), "Count non-root containment edges.")
@@ -256,12 +275,14 @@ def build():
 
     g.function(2, ("int64",) * 14 + ("text",) * 4, "int64",
                "Validate and journal a full signed-edge graph catalog.", commit)
-    function = g.node(K.EXTERNAL_FUNCTION, "Call source library 45:11.")
-    prototype, definitions = g.prototype(("int64",) * 9, "int64")
-    g.edge(function, prototype, 1, 0)
-    g.imports.append({"local_node_id": function, "library_id": 45,
-                      "external_id": 11, "source": 0, "bundle_version": None})
-    references = dict(zip((count_placeholders[0], *count_placeholders[1]), (function, *definitions)))
+    references = {}
+    for operation, placeholders in ((11, count_placeholders), (14, scan_placeholders)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call source library 45:{operation}.")
+        prototype, definitions = g.prototype(("int64",) * len(placeholders[1]), "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 45,
+                          "external_id": operation, "source": 0, "bundle_version": None})
+        references.update(zip((placeholders[0], *placeholders[1]), (function, *definitions)))
     for edge in g.edges:
         edge["target_id"] = references.get(edge["target_id"], edge["target_id"])
     assert all(edge["target_id"] >= 0 for edge in g.edges)

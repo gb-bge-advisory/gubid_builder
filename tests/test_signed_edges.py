@@ -1722,6 +1722,66 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
             self.close_chain(database, cache)
 
+    def test_signed_graph_validation_lists_multiple_node_batches(self):
+        for table_count in (9, 10):
+            with self.subTest(table_count=table_count):
+                directory, bitmap, root, leaf = (self.buffer() for _ in range(4))
+                pages_count = 2 * table_count + 4
+                self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+                self.assertEqual(self.call(25, 1, bitmap, 2, pages_count - 1), (0, 0))
+                for page_id in (pages_count - 1, pages_count):
+                    self.assertEqual(self.call(25, 4, bitmap, page_id), (0, 0))
+                pages = [None] * pages_count
+                pages[1] = self.contents(bitmap)
+                pages[-2:] = [bytes(PAGE_SIZE), bytes(PAGE_SIZE)]
+                for table in range(1, table_count + 1):
+                    root_id, leaf_id = 2 * table + 1, 2 * table + 2
+                    self.assertEqual(self.call(44, 3, directory, table, root_id), (0, 0))
+                    self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
+                    self.assertEqual(self.call(13, 10, leaf), (0, 0))
+                    pages[root_id - 1], pages[leaf_id - 1] = self.contents(root), self.contents(leaf)
+                pages[0] = self.contents(directory)
+                database, cache = self.open_chain(f"node-batches-{table_count}", pages)
+                _, write_set = self.call(18, 1, cache, 16)
+                roots, root, leaf, overflow, ownership, work = (
+                    self.buffer(table_count * 8), self.buffer(), self.buffer(), self.buffer(),
+                    self.buffer(pages_count + 1), self.buffer())
+                left, right, scratch, page, indexes, images = (
+                    self.buffer(), self.buffer(), self.buffer(), self.buffer(),
+                    self.buffer(16), self.buffer(2 * PAGE_SIZE))
+                common = (write_set, directory, roots)
+                buffers = (root, leaf, overflow, ownership)
+                metadata, text, node = (self.buffer(size) for size in (METADATA_SIZE, 1, NODE_HEADER + 1))
+                self.write(text, b"x")
+                self.assertEqual(self.call(36, 1, 0, 0, 0, 0, 0, 0, metadata), (0, 0))
+                self.assertEqual(self.call(27, 14, 1, 1, text, 0, 1, node), (0, 0))
+                metadata_envelope = self.buffer(VALUE_HEADER + METADATA_SIZE)
+                node_envelope = self.buffer(VALUE_HEADER + NODE_HEADER + 1)
+
+                def put(table, key, record, envelope):
+                    return self.call(51, 1, *common, table, key, record, *buffers, left, right, scratch,
+                                     envelope, work, page, indexes, images)
+
+                self.assertEqual(put(1, 1, metadata, metadata_envelope), (0, 0))
+                for node_id in (*range(1, 65), 2**63 - 1):
+                    error, result = put(2, node_id, node, node_envelope)
+                    self.assertEqual(error, 0)
+                    self.assertGreaterEqual(result, 0)
+                    if node_id in (64, 2**63 - 1):
+                        node_count = 64 if node_id == 64 else 65
+                        workspace = self.buffer(node_count * 17)
+                        first = self.buffer(0)
+                        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+                        validator = 49 if table_count == 9 else 57
+                        self.assertEqual(self.call(validator, 1, *common, *buffers, work, workspace),
+                                         (0, node_count + 1))
+                        last = self.buffer(0)
+                        for handle in range(first + 1, last):
+                            self.assertNotEqual(self.call(6, 11, handle)[0], 0)
+                        self.assertEqual(self.contents(write_set, len(before)), before)
+                self.assertEqual(self.call(18, 2, write_set), (0, 0))
+                self.close_chain(database, cache)
+
     def test_signed_graph_cycle_validation_matches_all_three_node_graphs(self):
         directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
         self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
