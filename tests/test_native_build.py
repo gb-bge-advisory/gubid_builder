@@ -208,6 +208,45 @@ class NativeBuildTests(unittest.TestCase):
                 self.assertEqual(output.getvalue(), "")
                 self.assertTrue(errors.getvalue())
 
+    def test_native_graph_preview_cli_forwards_options_and_rejects_errors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path, batch = str(root / "catalog"), root / "batch.json"
+            document = {"format": "gubid-graph-batch", "version": 1, "operations": []}
+            batch.write_text(json.dumps(document), encoding="utf-8")
+            options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
+                       "--capacity", "4", "--max-record-bytes", "128", "--max-changes", "5",
+                       "--build-root", directory, "--build-name", "native-test"]
+            summary = {"graph": {}, "changes": 1, "puts": 1, "deletes": 0,
+                       "original_nodes": 2, "final_nodes": 3}
+            for failure in (False, True):
+                output, errors = io.StringIO(), io.StringIO()
+                with redirect_stdout(output), redirect_stderr(errors), \
+                     patch("gubid.__main__._build_native_runtime", return_value=1), \
+                     patch("gubid.native_catalog._require_posix_publication"), \
+                     patch("gubid.native_catalog.RecoveredNativeCatalog",
+                           return_value=nullcontext(SimpleNamespace(cache=2))) as recovered, \
+                     patch("gubid.native_catalog.preview_native_graph_batch", return_value=summary,
+                           side_effect=ValueError("Invalid catalog") if failure else None) as preview:
+                    self.assertEqual(main(["native-graph-preview", path, str(batch), *options]), 2 if failure else 0)
+                preview.assert_called_once_with(1, document, 2, 4, max_record_bytes=128,
+                                                max_changes=5, table_count=10)
+                self.assertEqual(recovered.call_args.kwargs["journal_name"], "journal")
+                if failure:
+                    self.assertEqual(output.getvalue(), "")
+                    self.assertIn("Invalid catalog", errors.getvalue())
+                else:
+                    self.assertEqual(json.loads(output.getvalue()),
+                                     {"format": "gubid-native-graph-preview", "version": 1,
+                                      "source": path, **summary})
+            for content, flags in (({**document, "operations": "invalid"}, []),
+                                   (document, ["--max-changes", "-1"])):
+                batch.write_text(json.dumps(content), encoding="utf-8")
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                     patch("gubid.__main__._build_native_runtime") as build:
+                    self.assertEqual(main(["native-graph-preview", path, str(batch), *options, *flags]), 2)
+                build.assert_not_called()
+
     def test_native_edges_cli_forwards_options_and_rejects_errors(self):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "catalog")

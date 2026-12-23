@@ -119,13 +119,13 @@ def main(argv=None):
                  "library-intentions", "stdlib-source", "graph-apply", "function-inspect", "node-inspect", "nodes-inspect", "nodes-search",
                  "migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply",
                  "native-get", "native-scan", "native-edges", "native-node-inspect", "native-nodes-inspect", "native-nodes-search",
-                 "native-graph-apply", "native-graph-plan", "native-edit-plan", "native-resize", "native-capacity", "native-compile-c", "native-validate", "native-function-inspect",
+                 "native-graph-apply", "native-graph-preview", "native-graph-plan", "native-edit-plan", "native-resize", "native-capacity", "native-compile-c", "native-validate", "native-function-inspect",
                  "native-intention-graph"):
         command = commands.add_parser(name)
         command.add_argument("path", help=("Path to the compiled library" if name == "library-intentions"
-                                           else "Path to the native catalog" if name in ("native-export", "native-apply", "native-get", "native-scan", "native-edges", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-graph-plan", "native-edit-plan", "native-resize", "native-capacity", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph")
+                                           else "Path to the native catalog" if name in ("native-export", "native-apply", "native-get", "native-scan", "native-edges", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-graph-preview", "native-graph-plan", "native-edit-plan", "native-resize", "native-capacity", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph")
                                            else "Path to the SQLite code database"))
-        if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply", "native-get", "native-scan", "native-edges", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-resize", "native-capacity", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph"):
+        if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply", "native-get", "native-scan", "native-edges", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-graph-preview", "native-resize", "native-capacity", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph"):
             command.add_argument("--table-count", type=int, choices=(9, 10), default=9,
                                  help="Native catalog layout (default: 9; use 10 for byte constants)")
         if name in ("nodes-search", "native-nodes-search"):
@@ -201,7 +201,7 @@ def main(argv=None):
                 command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
                                      help="C compiler executable")
                 command.add_argument("--ar", default="ar", help="Archiver executable")
-        elif name in ("native-export", "native-get", "native-scan", "native-edges", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph"):
+        elif name in ("native-export", "native-get", "native-scan", "native-edges", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-preview", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph"):
             if name == "native-export":
                 command.add_argument("--output", required=True, help="New SQLite destination file")
             elif name == "native-get":
@@ -218,6 +218,9 @@ def main(argv=None):
                 command.add_argument("--direction", choices=("outgoing", "incoming"), default="outgoing")
                 command.add_argument("--kind", type=int, choices=(1, 2), help="Filter by containment (1) or reference (2)")
                 command.add_argument("--max-edges", type=int, help="Maximum matching edges; reject excess")
+            elif name == "native-graph-preview":
+                command.add_argument("batch", help="Graph-batch JSON path, or - for standard input")
+                command.add_argument("--max-changes", type=int, help="Maximum changed physical records")
             elif name == "native-node-inspect":
                 command.add_argument("node_id", type=int, help="Node ID")
                 command.add_argument("--max-edges", type=int, help="Maximum total incoming and outgoing edges")
@@ -538,6 +541,37 @@ def main(argv=None):
                              else "gubid-native-edit-result")
             print(json.dumps({"format": result_format, "version": 1,
                               "source": path, **summary}, indent=2, ensure_ascii=False))
+            return 0
+        if args.command == "native-graph-preview":
+            from .helper import _validate_batch_document
+            from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
+                                         _limit, _require_posix_publication, preview_native_graph_batch)
+
+            path = os.path.abspath(args.path)
+            directory, name = os.path.split(path)
+            _catalog_names(directory, (name, args.journal))
+            _cache_arguments(1, args.cache_capacity, args.identity)
+            _limit(args.max_record_bytes)
+            if not 1 <= args.capacity < 2**63:
+                raise ValueError("Capacity must be a positive int64")
+            if args.max_changes is not None and not 0 <= args.max_changes < 2**63:
+                raise ValueError("Maximum changes must be a nonnegative signed 64-bit integer")
+            if args.batch == "-":
+                document = json.load(sys.stdin)
+            else:
+                with open(args.batch, encoding="utf-8") as source:
+                    document = json.load(source)
+            _validate_batch_document(document)
+            _require_posix_publication()
+            runtime = _build_native_runtime(args)
+            with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
+                                        directory_path=directory, database_name=name,
+                                        journal_name=args.journal) as recovered:
+                result = preview_native_graph_batch(
+                    runtime, document, recovered.cache, args.capacity, max_record_bytes=args.max_record_bytes,
+                    max_changes=args.max_changes, table_count=args.table_count)
+            print(json.dumps({"format": "gubid-native-graph-preview", "version": 1,
+                              "source": path, **result}, indent=2, ensure_ascii=False))
             return 0
         if args.command == "native-edges":
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,

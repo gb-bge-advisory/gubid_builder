@@ -1417,6 +1417,31 @@ def _prepare_native_graph_batch(runtime, document, cache, capacity, *, max_recor
     return graph_result, edits, node_count, original_nodes, profile
 
 
+def preview_native_graph_batch(runtime, document, cache, capacity, *, max_record_bytes=None,
+                               max_changes=None, table_count=9):
+    """Preview graph edits in SQLite; the caller must keep the recovered view exclusively locked.
+
+    This does not stage native pages or establish that a native commit will succeed.
+    """
+    options = _layout_options(table_count)
+    _limit(max_record_bytes)
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    if max_changes is not None and (type(max_changes) is not int or not 0 <= max_changes < 2**63):
+        raise ValueError("Maximum changes must be a nonnegative signed 64-bit integer")
+    graph, edits, node_count, original_nodes, _ = _prepare_native_graph_batch(
+        runtime, document, cache, capacity, max_record_bytes=max_record_bytes,
+        max_changes=max_changes, **options)
+    if max_record_bytes is not None and any(
+        edit["op"] == "put" and len(edit["data"]) > max_record_bytes for edit in edits
+    ):
+        raise ValueError("Native catalog record exceeds size limit")
+    return {"graph": graph, "changes": len(edits),
+            "puts": sum(edit["op"] == "put" for edit in edits),
+            "deletes": sum(edit["op"] == "delete" for edit in edits),
+            "original_nodes": original_nodes, "final_nodes": node_count}
+
+
 def apply_native_graph_batch(runtime, document, cache, journal, transaction, capacity, *,
                              directory_path, database_name, temporary_name, journal_name,
                              max_record_bytes=None, max_changes=None, table_count=9):

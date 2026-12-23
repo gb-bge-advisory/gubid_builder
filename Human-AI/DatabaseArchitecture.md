@@ -1059,6 +1059,17 @@ native graph editor or a performance-qualified compiler backend. Large edits
 may exceed the bounded write set or available free pages. `--table-count 10`
 is required for byte literals.
 
+`native-graph-preview NATIVE BATCH.json` validates the original locked native
+view, applies the batch to its in-memory SQLite copy, runs its requested
+structural and optional compiler checks and migration preflight, and reports
+provisional graph IDs, node counts and physical put/delete counts. It does not
+stage or validate the final native page transaction, check free pages, reserve
+IDs or journal paths, or prove that a later commit will succeed. It materializes
+the catalog and inherits the same memory and record/change limits as graph
+staging; record limits do not bound input, SQLite or diff memory. It uses the exact supplied recovery journal and may modify the catalog
+while recovering that journal before previewing; it does not apply the proposed
+batch to the native file. POSIX and trusted-directory requirements still apply.
+
 For `native-apply` and `native-graph-apply`, optional repeated
 `--growth-pages N` enables the bounded growth retry described above; it
 requires an explicit, distinct `--recovery-journal`.

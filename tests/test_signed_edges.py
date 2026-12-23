@@ -29,7 +29,8 @@ from gubid.native_catalog import (
     import_snapshot_to_new_native, inspect_native_capacity, inspect_native_node, inspect_native_nodes,
     iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
     native_incoming_edges, native_outgoing_edges, plan_native_migration, search_native_nodes, stage_new_native_catalog,
-    publish_verified_native_catalog, shrink_native_catalog, validate_native_catalog_semantics, verify_native_catalog,
+    preview_native_graph_batch, publish_verified_native_catalog, shrink_native_catalog,
+    validate_native_catalog_semantics, verify_native_catalog,
 )
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
@@ -282,8 +283,38 @@ class SignedEdgesTests(unittest.TestCase):
                 ) as view:
                     unchanged = self.root / f"{prefix}-unchanged.sqlite"
                     export_native_catalog_sqlite(runtime, view.cache, 32, unchanged, table_count=table_count)
+                    before_preview = (self.root / prefix).read_bytes()
+                    preview = preview_native_graph_batch(runtime, graph, view.cache, 32, table_count=table_count)
+                    self.assertEqual((preview["original_nodes"], preview["final_nodes"]), (0, 1))
+                    self.assertEqual((preview["changes"], preview["puts"], preview["deletes"]), (2, 2, 0))
+                    self.assertEqual((self.root / prefix).read_bytes(), before_preview)
+                    with self.assertRaisesRegex(ValueError, "change count"):
+                        preview_native_graph_batch(runtime, graph, view.cache, 32, max_changes=1,
+                                                   table_count=table_count)
+                    with self.assertRaisesRegex(ValueError, "size limit"):
+                        preview_native_graph_batch(runtime, graph, view.cache, 32, max_record_bytes=100,
+                                                   table_count=table_count)
+                    invalid = {"format": "gubid-graph-batch", "version": 1, "operations": [],
+                               "profile": "executable", "semantic": True}
+                    with self.assertRaises(ValueError):
+                        preview_native_graph_batch(runtime, invalid, view.cache, 32, table_count=table_count)
+                    self.assertEqual((self.root / prefix).read_bytes(), before_preview)
                 self.assertEqual(export_json(unchanged), export_json(source))
+                batch = self.root / f"{prefix}-preview.json"
+                batch.write_text(json.dumps(graph), encoding="utf-8")
+                output, errors = io.StringIO(), io.StringIO()
+                with redirect_stdout(output), redirect_stderr(errors), \
+                     patch("gubid.__main__._build_native_runtime", return_value=runtime):
+                    self.assertEqual(main([
+                        "native-graph-preview", str(self.root / prefix), str(batch), "--identity", "123",
+                        "--journal", failure.exception.journal_name, "--table-count", str(table_count),
+                        "--capacity", "32", "--build-root", str(self.root), "--build-name", "unused"]), 0)
+                self.assertEqual(errors.getvalue(), "")
+                self.assertEqual({key: value for key, value in json.loads(output.getvalue()).items()
+                                  if key not in ("format", "version", "source")}, preview)
+                self.assertEqual((self.root / prefix).read_bytes(), before_preview)
                 expected = apply_batch(source, graph)
+                self.assertEqual(preview["graph"], expected)
                 options["recovery_journal_name"] = failure.exception.journal_name
                 if table_count == 10:
                     batch = self.root / f"{prefix}-batch.json"
