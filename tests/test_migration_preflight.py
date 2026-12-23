@@ -37,6 +37,7 @@ from gubid.native_catalog import (
     get_native_catalog_rows, grow_native_catalog,
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
     migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
+    preview_structured_native_catalog_edits,
     plan_native_migration, publish_verified_native_catalog, _grow_native_catalog, _native_node_edges, _native_nodes_edges,
     inspect_native_capacity, inspect_native_function, inspect_native_intention_graph, inspect_native_nodes,
     search_native_nodes,
@@ -2119,6 +2120,8 @@ class MigrationPreflightTests(unittest.TestCase):
                             state["staged"] = 2
                         return 0, deleted
                 if (library, operation) == (49, 1):
+                    if state["failure"] == "validate":
+                        return 12, 0
                     return 0, 5
                 raise AssertionError((library, operation))
 
@@ -2146,6 +2149,21 @@ class MigrationPreflightTests(unittest.TestCase):
         self.assertEqual(edge_delete[5], 0)
         self.assertFalse(state["buffers"])
         self.assertFalse(state["sets"])
+        for failure in (None, "validate", "capacity"):
+            state.update(failure=failure, staged=0, calls=[], commit=0)
+            preview_edits = [{"op": "delete", "table": "edges", "key": 0}]
+            with patch("gubid.native_catalog._native_edit_node_counts", return_value=(5, 5)):
+                if failure is None:
+                    preview = preview_structured_native_catalog_edits(runtime, preview_edits, 1, 4)
+                    self.assertEqual(preview, {"original_nodes": 5, "final_nodes": 5,
+                                               "puts": 0, "deleted": 1, "missing": 0, "staged_pages": 2})
+                    self.assertTrue(any(call[:2] == (49, 1) for call in state["calls"]))
+                else:
+                    with self.assertRaises(ValueError):
+                        preview_structured_native_catalog_edits(runtime, preview_edits, 1, 4)
+            self.assertEqual(state["commit"], 0)
+            self.assertFalse(state["buffers"])
+            self.assertFalse(state["sets"])
         for failure in ("copy", "capacity", "commit", "wrong_count"):
             state.update(failure=failure, staged=0, calls=[], commit=0)
             with self.subTest(failure=failure), self.assertRaises(ValueError):
@@ -2171,6 +2189,17 @@ class MigrationPreflightTests(unittest.TestCase):
             apply_native_catalog_edits(runtime, edits, 1, 2, 3, 4, 5,
                                        semantic_profile="executable", **paths)
         self.assertEqual(state["commit"], 1)
+        self.assertFalse(state["buffers"])
+        self.assertFalse(state["sets"])
+        state.update(failure=None, staged=0, calls=[], commit=0)
+        with CatalogSnapshot(executable) as snapshot, \
+             patch("gubid.native_catalog.iter_native_catalog", side_effect=lambda *a, **k: snapshot.records()), \
+             patch("gubid.native_catalog._native_edit_node_counts", return_value=(5, 5)):
+            preview = preview_structured_native_catalog_edits(
+                runtime, [{"op": "delete", "table": "edges", "key": 0}], 1, 4,
+                semantic_profile="executable")
+        self.assertEqual(preview["staged_pages"], 2)
+        self.assertEqual(state["commit"], 0)
         self.assertFalse(state["buffers"])
         self.assertFalse(state["sets"])
         state.update(failure=None, staged=0, calls=[], commit=0)

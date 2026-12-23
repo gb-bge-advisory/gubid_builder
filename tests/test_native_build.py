@@ -208,6 +208,47 @@ class NativeBuildTests(unittest.TestCase):
                 self.assertEqual(output.getvalue(), "")
                 self.assertTrue(errors.getvalue())
 
+    def test_native_edit_preview_cli_forwards_options_and_rejects_errors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path, batch = str(root / "catalog"), root / "batch.json"
+            document = {"format": "gubid-native-edits", "version": 1, "edits": [
+                {"op": "put", "table": "bytes_constants", "row": {"node_id": 1, "value": "00ff"}}]}
+            batch.write_text(json.dumps(document), encoding="utf-8")
+            options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
+                       "--capacity", "4", "--max-record-bytes", "128", "--max-edits", "5",
+                       "--semantic-profile", "library", "--build-root", directory, "--build-name", "native-test"]
+            summary = {"original_nodes": 2, "final_nodes": 2, "puts": 1,
+                       "deleted": 0, "missing": 0, "staged_pages": 2}
+            for failure in (False, True):
+                output, errors = io.StringIO(), io.StringIO()
+                with redirect_stdout(output), redirect_stderr(errors), \
+                     patch("gubid.__main__._build_native_runtime", return_value=1), \
+                     patch("gubid.native_catalog._require_posix_publication"), \
+                     patch("gubid.native_catalog.RecoveredNativeCatalog",
+                           return_value=nullcontext(SimpleNamespace(cache=2))) as recovered, \
+                     patch("gubid.native_catalog.NativeCatalogJournal") as journal, \
+                     patch("gubid.native_catalog.preview_structured_native_catalog_edits", return_value=summary,
+                           side_effect=ValueError("Invalid catalog") if failure else None) as preview:
+                    self.assertEqual(main(["native-edit-preview", path, str(batch), *options]), 2 if failure else 0)
+                preview.assert_called_once_with(
+                    1, [{"op": "put", "table": "bytes_constants", "row": {"node_id": 1, "value": b"\x00\xff"}}],
+                    2, 4, max_record_bytes=128, max_edits=5, semantic_profile="library", table_count=10)
+                self.assertEqual(recovered.call_args.kwargs["journal_name"], "journal")
+                journal.assert_not_called()
+                if failure:
+                    self.assertEqual(output.getvalue(), "")
+                    self.assertIn("Invalid catalog", errors.getvalue())
+                else:
+                    self.assertEqual(json.loads(output.getvalue()),
+                                     {"format": "gubid-native-edit-preview", "version": 1,
+                                      "source": path, **summary})
+            for flags in (["--max-edits", "-1"], ["--max-record-bytes", "1"]):
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                     patch("gubid.__main__._build_native_runtime") as build:
+                    self.assertEqual(main(["native-edit-preview", path, str(batch), *options, *flags]), 2)
+                build.assert_not_called()
+
     def test_native_graph_preview_cli_forwards_options_and_rejects_errors(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

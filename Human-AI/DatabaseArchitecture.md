@@ -1049,6 +1049,17 @@ details as the graph-specific error. Validation of the staged graph and any
 requested compiler subset occurs after staging, so a separate growth commit
 can persist even when later validation rejects the edit.
 
+`native-edit-preview NATIVE EDITS.json` accepts the same structured edit
+document as `native-apply`, stages the edits into a private native write set,
+validates the final graph and optionally checks the compiler subset, then
+discards the set without publishing it. It reports original and final node
+counts, puts, deletes, missing deletes and staged-page count. It requires the
+same free-page and write-set capacity for staging, does not grow the file or
+reserve capacity, and cannot prove that a later journaled commit will succeed.
+The exact supplied prior journal may be recovered, which can modify the catalog;
+preview creates no new journal. A later write can invalidate the result. It
+inherits POSIX, locking, trusted-directory and record-size limits.
+
 `native-graph-apply NATIVE BATCH.json` wraps this in a fresh POSIX process
 with the same identity, journal, transaction, build, capacity and layout
 options as `native-apply`; `-` reads the batch from stdin. `--max-changes`

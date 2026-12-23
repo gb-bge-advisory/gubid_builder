@@ -285,6 +285,9 @@
   `apply_structured_native_catalog_edits` accepts logical rows and signed
   edge IDs, can derive the final node count from a validated original view,
   and uses the same validated private commit.
+  `native-edit-preview` stages and validates structured edits without
+  publishing them, subject to current free-page and write-set limits;
+  recovery can write the catalog and later commits are not guaranteed.
   `native-resize` explicitly adds free pages or removes a contiguous free
   tail using validated journaled growth or shrinkage; it does not relocate
   allocated pages or establish crash durability. `native-capacity` reports

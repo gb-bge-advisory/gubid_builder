@@ -45,6 +45,8 @@ not approved decisions.
   `native-graph-preview` reports that staged result without staging native
   pages; recovery can still write the catalog, and IDs and commit feasibility
   are not guaranteed.
+  `native-edit-preview` stages and validates structured native edits without
+  publishing them. It requires current capacity; recovery can still write.
   The Python `apply_native_graph_batch_with_growth` retries free-page
   exhaustion with separate journaled growth while retaining the lock. Growth
   can persist if the edit fails, and exact-journal recovery remains mandatory.

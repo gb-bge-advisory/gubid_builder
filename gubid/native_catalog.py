@@ -1251,7 +1251,7 @@ def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capa
     partial results on failure; after any error close, reopen and recover.
     """
     _limit(max_record_bytes)
-    options = _layout_options(table_count)
+    _layout_options(table_count)
     if semantic_profile not in (None, "executable", "library"):
         raise ValueError("Semantic profile must be executable, library or None")
     if type(capacity) is not int or not 1 <= capacity < 2**63:
@@ -1259,6 +1259,16 @@ def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capa
     if type(transaction) is not int or not 1 <= transaction < 2**63:
         raise ValueError("Transaction must be a positive int64")
     _texts((directory_path, database_name, temporary_name, journal_name))
+    return _execute_native_catalog_edits(
+        runtime, edits, cache, capacity, node_count, max_record_bytes=max_record_bytes,
+        semantic_profile=semantic_profile, table_count=table_count,
+        commit=(journal, transaction, directory_path, database_name, temporary_name, journal_name))
+
+
+def _execute_native_catalog_edits(runtime, edits, cache, capacity, node_count, *, max_record_bytes,
+                                  semantic_profile, table_count, commit):
+    """Stage on a stable locked view; publish only when commit arguments are supplied."""
+    options = _layout_options(table_count)
     with NativeCatalogWorkspace(runtime, cache, node_count, **options) as work, ExitStack() as stack:
         write_set = _invoke(runtime, 18, 1, cache, capacity)
         stack.callback(_invoke, runtime, 18, 2, write_set)
@@ -1304,12 +1314,13 @@ def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capa
                 max_record_bytes=max_record_bytes, read_buffer=getattr(runtime, "read_buffer", None), **options,
             )
             _validate_catalog_semantics(records, semantic_profile, **options)
-        if not staged:
-            if (semantic_profile is None and
-                    _invoke(runtime, 57 if table_count == 10 else 49, 1, *common, *buffers,
-                            work.bitmap, work.cycle_workspace) < 0):
+        if semantic_profile is None and (not staged or commit is None):
+            if _invoke(runtime, 57 if table_count == 10 else 49, 1, *common, *buffers,
+                       work.bitmap, work.cycle_workspace) < 0:
                 raise ValueError("Invalid native catalog record count")
+        if not staged or commit is None:
             return summary
+        journal, transaction, directory_path, database_name, temporary_name, journal_name = commit
         indexes = _invoke(runtime, 6, 10, staged * 8)
         stack.callback(_invoke, runtime, 6, 17, indexes)
         images = _invoke(runtime, 6, 10, staged * 4096)
@@ -1387,6 +1398,30 @@ def apply_structured_native_catalog_edits(runtime, edits, cache, journal, transa
         temporary_name=temporary_name, journal_name=journal_name, max_record_bytes=max_record_bytes,
         semantic_profile=semantic_profile, **options,
     )
+
+
+def preview_structured_native_catalog_edits(runtime, edits, cache, capacity, *, max_record_bytes=None,
+                                            max_edits=None, semantic_profile=None, table_count=9):
+    """Stage and validate structured edits without publishing them.
+
+    The caller must keep the recovered view exclusively locked and stable.
+    Staging can fail on capacity; success does not guarantee a later commit.
+    On failure discard the view and recover the exact prior journal before reuse.
+    """
+    options = _layout_options(table_count)
+    _limit(max_record_bytes)
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    if semantic_profile not in (None, "executable", "library"):
+        raise ValueError("Semantic profile must be executable, library or None")
+    if max_edits is not None and (type(max_edits) is not int or max_edits < 0):
+        raise ValueError("Maximum edits must be a nonnegative integer")
+    records = list(_encode_structured_native_edits(edits, max_edits=max_edits, **options))
+    original, final = _native_edit_node_counts(runtime, cache, capacity, records, **options)
+    summary = _execute_native_catalog_edits(
+        runtime, records, cache, capacity, final, max_record_bytes=max_record_bytes,
+        semantic_profile=semantic_profile, table_count=table_count, commit=None)
+    return {"original_nodes": original, "final_nodes": final, **summary}
 
 
 def _prepare_native_graph_batch(runtime, document, cache, capacity, *, max_record_bytes=None,

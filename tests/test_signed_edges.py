@@ -29,7 +29,7 @@ from gubid.native_catalog import (
     import_snapshot_to_new_native, inspect_native_capacity, inspect_native_node, inspect_native_nodes,
     iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
     native_incoming_edges, native_outgoing_edges, plan_native_migration, search_native_nodes, stage_new_native_catalog,
-    preview_native_graph_batch, publish_verified_native_catalog, shrink_native_catalog,
+    preview_native_graph_batch, preview_structured_native_catalog_edits, publish_verified_native_catalog, shrink_native_catalog,
     validate_native_catalog_semantics, verify_native_catalog,
 )
 from gubid.spec import NodeKind
@@ -403,7 +403,43 @@ class SignedEdgesTests(unittest.TestCase):
                 ) as view:
                     structured_actual = self.root / f"{prefix}-structured-actual.sqlite"
                     export_native_catalog_sqlite(runtime, view.cache, 32, structured_actual, table_count=table_count)
+                    before_preview = (self.root / prefix).read_bytes()
+                    preview_edits = [
+                        {"op": "put", "table": "raw_nodes",
+                         "row": {"id": node_id, "kind": int(NodeKind.TEXT_CONSTANT),
+                                 "intention": "preview", "activated": 1}},
+                        {"op": "delete", "table": "edges", "key": -1},
+                    ]
+                    preview = preview_structured_native_catalog_edits(
+                        runtime, preview_edits, view.cache, 32, table_count=table_count)
+                    self.assertEqual((preview["original_nodes"], preview["final_nodes"]), (2, 2))
+                    self.assertEqual((preview["puts"], preview["deleted"], preview["missing"]), (1, 0, 1))
+                    self.assertGreater(preview["staged_pages"], 0)
+                    with self.assertRaisesRegex(ValueError, "edit count"):
+                        preview_structured_native_catalog_edits(
+                            runtime, preview_edits, view.cache, 32, max_edits=1, table_count=table_count)
+                    invalid = [{"op": "put", "table": "text_constants",
+                                "row": {"node_id": node_id + 1, "value": "dangling"}}]
+                    with self.assertRaises(ValueError):
+                        preview_structured_native_catalog_edits(runtime, invalid, view.cache, 32,
+                                                                table_count=table_count)
+                    self.assertEqual((self.root / prefix).read_bytes(), before_preview)
                 self.assertEqual(export_json(structured_actual), export_json(source))
+                if table_count == 10:
+                    batch = self.root / f"{prefix}-edit-preview.json"
+                    batch.write_text(json.dumps({"format": "gubid-native-edits", "version": 1,
+                                                 "edits": preview_edits}), encoding="utf-8")
+                    output, errors = io.StringIO(), io.StringIO()
+                    with redirect_stdout(output), redirect_stderr(errors), \
+                         patch("gubid.__main__._build_native_runtime", return_value=runtime):
+                        status = main([
+                            "native-edit-preview", str(self.root / prefix), str(batch), "--identity", "123",
+                            "--journal", structured_result["journal_name"], "--table-count", "10",
+                            "--capacity", "32", "--build-root", str(self.root), "--build-name", "unused"])
+                    self.assertEqual(status, 0, errors.getvalue())
+                    self.assertEqual({key: value for key, value in json.loads(output.getvalue()).items()
+                                      if key not in ("format", "version", "source")}, preview)
+                    self.assertEqual((self.root / prefix).read_bytes(), before_preview)
                 if table_count == 10:
                     invalid = [{"op": "put", "table": "text_constants",
                                 "row": {"node_id": node_id + 1, "value": "z" * 50000}}]
