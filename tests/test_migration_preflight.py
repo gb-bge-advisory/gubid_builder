@@ -18,7 +18,7 @@ from gubid.migration import (
 )
 from gubid.native_catalog import (
     NativeCatalogCapacityError, NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace,
-    bootstrap_native_catalog, export_native_catalog_sqlite, import_catalog_snapshot,
+    bootstrap_native_catalog, export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
@@ -65,7 +65,10 @@ class MigrationPreflightTests(unittest.TestCase):
         class Recovery:
             gubid_lib_10_fn_13 = Fail()
 
-        runtime = NativeCatalogRuntime({45: Bootstrap(), 10: Recovery()})
+        class Growth:
+            gubid_lib_53_fn_1 = Fail()
+
+        runtime = NativeCatalogRuntime({45: Bootstrap(), 10: Recovery(), 53: Growth()})
         paths = {"directory_path": "/tmp", "database_name": "database",
                  "temporary_name": "temporary", "journal_name": "journal"}
         with self.assertRaises(NativeCatalogError) as failure:
@@ -75,6 +78,9 @@ class MigrationPreflightTests(unittest.TestCase):
             runtime.open_recovered("/tmp/database", 1, 123, directory_path="/tmp",
                                    database_name="database", journal_name="journal")
         self.assertEqual((failure.exception.library, failure.exception.operation), (10, 13))
+        with self.assertRaises(NativeCatalogError) as failure:
+            runtime.grow_catalog(*range(1, 16), **paths)
+        self.assertEqual((failure.exception.library, failure.exception.operation), (53, 1))
         with self.assertRaisesRegex(ValueError, "NUL-free"):
             runtime.open_recovered("invalid\0path", 1, 123, directory_path="/tmp",
                                    database_name="database", journal_name="journal")
@@ -236,6 +242,60 @@ class MigrationPreflightTests(unittest.TestCase):
                                      b"".join(i.to_bytes(8, "little") for i in range(1, 10)))
                 self.assertFalse(state["sets"])
                 self.assertFalse(state["buffers"])
+
+    def test_native_growth_owns_temporary_resources(self):
+        state = {"buffers": {}, "sets": set(), "failure": None, "pages": 24}
+        handles = iter(range(10, 200))
+
+        class Runtime:
+            def __call__(self, library, operation, *args):
+                if (library, operation) == (11, 6):
+                    return 0, state["pages"]
+                if (library, operation) == (18, 1):
+                    state["sets"].add(9)
+                    return 0, 9
+                if (library, operation) == (18, 2):
+                    state["sets"].remove(args[0])
+                    return 0, 0
+                if (library, operation) == (6, 10):
+                    if state["failure"] == "allocate" and len(state["buffers"]) == 15:
+                        return 13, 0
+                    handle = next(handles)
+                    state["buffers"][handle] = args[0]
+                    return 0, handle
+                if (library, operation) == (6, 17):
+                    del state["buffers"][args[0]]
+                    return 0, 0
+                raise AssertionError((library, operation))
+
+            def grow_catalog(self, *args, **kwargs):
+                self.actual = (args[3], state["buffers"][args[5]], state["buffers"][args[6]],
+                               state["buffers"][args[14]])
+                if state["failure"] == "commit":
+                    raise NativeCatalogError(53, 1, 12)
+                return 3 + (state["failure"] == "wrong_count")
+
+        runtime = Runtime()
+        paths = {"directory_path": "/tmp", "database_name": "database",
+                 "temporary_name": "temporary", "journal_name": "journal"}
+        for invalid in (0, -1, True, BITMAP_CAPACITY + 1):
+            with self.assertRaises(ValueError):
+                grow_native_catalog(runtime, 1, 2, 3, invalid, 4, **paths)
+        for failure in ("allocate", "commit", "wrong_count", None):
+            with self.subTest(failure=failure):
+                state["failure"] = failure
+                if failure:
+                    with self.assertRaises(ValueError):
+                        grow_native_catalog(runtime, 1, 2, 3, 3, 4, **paths)
+                else:
+                    self.assertEqual(grow_native_catalog(runtime, 1, 2, 3, 3, 4, **paths), 3)
+                    self.assertEqual(runtime.actual, (27, 16, 5 * 4096, 68))
+                self.assertFalse(state["sets"])
+                self.assertFalse(state["buffers"])
+        state["pages"] = BITMAP_CAPACITY + 2
+        with self.assertRaisesRegex(ValueError, "bitmap capacity"):
+            grow_native_catalog(runtime, 1, 2, 3, 1, 4, **paths)
+        self.assertFalse(state["buffers"])
 
     def test_native_import_releases_owned_resources_after_commit_or_failure(self):
         state = {"buffers": set(), "set_released": False, "records_closed": False,

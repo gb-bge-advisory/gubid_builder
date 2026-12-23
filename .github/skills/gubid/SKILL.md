@@ -106,6 +106,8 @@ not approved decisions.
   rebuild it when the page or node count changes and close it before runtime cleanup.
   `bootstrap_native_catalog` manages temporary resources to journal nine empty
   tables into a caller-locked header-only file; callers own paths and recovery.
+  `grow_native_catalog` journals validated single-bitmap growth, but does not
+  choose space or retry inserts; rebuild workspaces after page-count changes.
   `import_catalog_snapshot` stages and journals a pinned snapshot into a
   pre-bootstrapped empty locked view; callers own paths, handles and recovery,
   must reopen and verify, and must not treat it as no-overwrite publication.

@@ -746,6 +746,18 @@ as library 52. Linux tests reject a cross-tree cycle before publication and
 reopen successfully grown and shrunk signed-edge catalogs. They inherit all
 library 52 and 49 limitations and do not check complete language semantics.
 
+`grow_native_catalog(runtime, cache, journal, transaction, additional_pages,
+node_count, ...)` manages a private empty write set and distinct validation
+and journal buffers, and calls library 53 operation 1. It checks the
+single-bitmap size bound and returns the number of pages appended. The exact
+node count, exclusively locked stable cache, private locked journal and trusted
+paths remain caller responsibilities. After a successful growth the caller
+must rebuild any page-count-dependent workspaces; after any failure it must
+close, reopen and recover before access because the result may be uncertain.
+Cleanup errors can replace the original exception. It does not choose a
+growth size, retry inserts, handle multiple bitmaps, or establish durability.
+Windows journal publication remains unsupported.
+
 ## Experimental shared-tree overflow values
 
 Source library 54 operation 1 stages a nonempty overflow value across one or

@@ -13,7 +13,8 @@ from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
     NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace, bootstrap_native_catalog,
-    export_native_catalog_sqlite, import_catalog_snapshot, iter_native_catalog, verify_native_catalog,
+    export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot, iter_native_catalog,
+    verify_native_catalog,
 )
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
@@ -251,12 +252,27 @@ class SignedEdgesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_catalog_snapshot(source, scan())
         self.assertEqual(catalog_records_json(scan()), original_json)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        workspace.close()
+        old_pages = self.call(11, 6, cache)[1]
+        growth_journal = runtime.create_locked_file(str(self.root / "snapshot-growth-temp"))
+        self.assertEqual(grow_native_catalog(
+            runtime, cache, growth_journal, 5305, 2, 3, directory_path=str(self.root),
+            database_name="snapshot-import", temporary_name="snapshot-growth-temp",
+            journal_name="snapshot-growth-journal"), 2)
+        self.assertEqual(self.call(6, 2, growth_journal)[0], 0)
+        self.close_chain(database, cache)
+        database = runtime.open_recovered(
+            str(self.root / "snapshot-import"), scratch, 123, directory_path=str(self.root),
+            database_name="snapshot-import", journal_name="snapshot-growth-journal")
+        error, cache = self.call(11, 1, database, 1, 123, scratch)
+        self.assertEqual(error, 0)
+        self.assertEqual(self.call(11, 6, cache), (0, old_pages + 2))
+        self.assertEqual(verify_native_catalog(runtime, pinned, cache, 16), len(recovered))
         restored = self.root / "catalog-restored.sqlite"
         export_native_catalog_sqlite(runtime, cache, 16, restored)
         self.assertEqual(export_json(restored), original_json)
-        self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
-        workspace.close()
 
     def test_signed_edges_and_ordered_scans(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/signed-edges.json").read_text(encoding="utf-8"))

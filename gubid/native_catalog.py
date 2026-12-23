@@ -142,6 +142,27 @@ class NativeCatalogRuntime:
             raise NativeCatalogError(45, 5, error)
         return result.value
 
+    def grow_catalog(self, write_set, journal, transaction, new_pages, scratch, indexes,
+                     images, directory, roots, root, leaf, overflow, ownership, bitmap,
+                     cycle_workspace, *, directory_path, database_name, temporary_name,
+                     journal_name):
+        """Validate and journal growth of a nine-table catalog."""
+        integers = (write_set, journal, transaction, new_pages, scratch, indexes, images,
+                    directory, roots, root, leaf, overflow, ownership, bitmap, cycle_workspace)
+        if any(type(value) is not int or not -(2**63) <= value < 2**63 for value in integers):
+            raise ValueError("Native catalog arguments must be signed int64 integers")
+        storage, views = _texts((directory_path, database_name, temporary_name, journal_name))
+        function = self.libraries[53].gubid_lib_53_fn_1
+        function.argtypes = [ctypes.c_int64] * len(integers) + [_Bytes] * len(views) + [
+            ctypes.POINTER(ctypes.c_int64)
+        ]
+        function.restype = ctypes.c_int64
+        result = ctypes.c_int64()
+        error = function(*integers, *views, ctypes.byref(result))
+        if error:
+            raise NativeCatalogError(53, 1, error)
+        return result.value
+
     def open_recovered(self, path, scratch, identity, *, directory_path,
                        database_name, journal_name):
         """Open, exclusively lock and recover an existing native database."""
@@ -273,6 +294,40 @@ def bootstrap_native_catalog(runtime, cache, journal, transaction, free_pages, *
         )
         if result != free_pages:
             raise ValueError("Native catalog bootstrap free-page count changed")
+        return result
+
+
+def grow_native_catalog(runtime, cache, journal, transaction, additional_pages, node_count, *,
+                        directory_path, database_name, temporary_name, journal_name):
+    """Journal free-page growth of a locked, stable, validated catalog.
+
+    The caller owns the cache, locked database and private journal. Any
+    failure can leave an uncertain outcome: close, reopen and recover before
+    access. Node count must be exact and growth must fit the single bitmap.
+    """
+    from .migration import BITMAP_CAPACITY
+
+    if type(additional_pages) is not int or not 1 <= additional_pages <= BITMAP_CAPACITY:
+        raise ValueError("Invalid native catalog growth")
+    with NativeCatalogWorkspace(runtime, cache, node_count) as work, ExitStack() as stack:
+        current_pages = _invoke(runtime, 11, 6, cache)
+        new_pages = current_pages + additional_pages
+        if new_pages > BITMAP_CAPACITY + 2:
+            raise ValueError("Native catalog growth exceeds bitmap capacity")
+        write_set = _invoke(runtime, 18, 1, cache, 1)
+        stack.callback(_invoke, runtime, 18, 2, write_set)
+        indexes = _invoke(runtime, 6, 10, 16)
+        stack.callback(_invoke, runtime, 6, 17, indexes)
+        images = _invoke(runtime, 6, 10, (2 + additional_pages) * 4096)
+        stack.callback(_invoke, runtime, 6, 17, images)
+        result = runtime.grow_catalog(
+            write_set, journal, transaction, new_pages, work.scratch, indexes, images,
+            work.directory, work.roots, work.root, work.leaf, work.overflow, work.ownership,
+            work.bitmap, work.cycle_workspace, directory_path=directory_path,
+            database_name=database_name, temporary_name=temporary_name, journal_name=journal_name,
+        )
+        if result != additional_pages:
+            raise ValueError("Native catalog growth count changed")
         return result
 
 
