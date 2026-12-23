@@ -98,6 +98,8 @@ not approved decisions.
   restricted validated journal commit.
   The caller must use matching runtimes and handles and follow lock, path and
   recovery rules; Windows journal publication remains unsupported.
+  `NativeCatalogWorkspace` allocates and frees the view's distinct buffers;
+  rebuild it when the page or node count changes and close it before runtime cleanup.
 
 ## Described node shapes
 

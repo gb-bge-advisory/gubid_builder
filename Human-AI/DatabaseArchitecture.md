@@ -602,6 +602,18 @@ cannot protect an untrusted directory. These methods do not orchestrate a
 complete import or prove crash durability. On Windows the no-journal path can
 open, but bootstrap publication and recovery of an existing journal fail closed.
 
+`NativeCatalogWorkspace(call, cache, node_count)` owns distinct positioned
+buffers for a nine-table staged or scanned view. It obtains the page count from
+the caller's active cache and sizes the root list, ownership bytes, cycle
+workspace and page/batch buffers for that view. It is a context manager; close
+it before its positioned runtime is cleaned up. Construction failures release
+previous allocations, and closing attempts to release every buffer even if one
+release fails. Cleanup errors can replace another exception. Do not free or
+modify its handles independently or use them after close. The caller must
+hold the lock and supply the exact final node count; rebuild the workspace if
+the page or node count changes. This only manages memory, not locks, files,
+write sets, journal buffers, durability or concurrent mutation.
+
 ## Experimental shared-tree file growth
 
 Source library 52 operation 1 validates the current directory-backed shared

@@ -135,6 +135,55 @@ def _limit(max_record_bytes):
         raise ValueError("Maximum record size must be a nonnegative integer")
 
 
+class NativeCatalogWorkspace:
+    """Own distinct work buffers for one stable nine-table catalog view."""
+
+    def __init__(self, call, cache, node_count):
+        if type(node_count) is not int or not 0 <= node_count <= (2**63 - 1) // 17:
+            raise ValueError("Node count must fit the native cycle workspace")
+        page_count = _invoke(call, 11, 6, cache)
+        if not 1 <= page_count < 2**63:
+            raise ValueError("Invalid native catalog page count")
+        self._call, self._handles, self._closed = call, [], False
+        sizes = {
+            "directory": 4096, "roots": 72, "root": 4096, "leaf": 4096,
+            "overflow": 4096, "ownership": page_count, "left": 4096, "right": 4096,
+            "scratch": 4096, "bitmap": 4096, "page": 4096, "indexes": 16,
+            "images": 8192, "cycle_workspace": 17 * node_count,
+        }
+        try:
+            for name, size in sizes.items():
+                handle = _invoke(call, 6, 10, size)
+                self._handles.append(handle)
+                setattr(self, name, handle)
+        except BaseException:
+            self.close()
+            raise
+
+    def __enter__(self):
+        if self._closed:
+            raise RuntimeError("Native catalog workspace is closed")
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+
+    def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        error = None
+        while self._handles:
+            handle = self._handles.pop()
+            try:
+                _invoke(self._call, 6, 17, handle)
+            except BaseException as failure:
+                if error is None:
+                    error = failure
+        if error is not None:
+            raise error
+
+
 def stage_new_native_catalog(call, records, cache, capacity, directory, roots, root,
                              leaf, overflow, ownership, left, right, scratch, bitmap,
                              page, indexes, images, cycle_workspace, *, max_record_bytes=None,

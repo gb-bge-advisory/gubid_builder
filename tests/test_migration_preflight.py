@@ -16,8 +16,8 @@ from gubid.migration import (
     iter_catalog_snapshot, migration_preflight, verify_catalog_snapshot,
 )
 from gubid.native_catalog import (
-    NativeCatalogCapacityError, NativeCatalogError, NativeCatalogRuntime, iter_native_catalog,
-    stage_native_catalog, stage_new_native_catalog,
+    NativeCatalogCapacityError, NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace,
+    iter_native_catalog, stage_native_catalog, stage_new_native_catalog,
 )
 from gubid.spec import NodeKind
 from scripts.generate_allocation_bitmap import CAPACITY as GENERATED_BITMAP_CAPACITY
@@ -76,6 +76,51 @@ class MigrationPreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "NUL-free"):
             runtime.open_recovered("invalid\0path", 1, 123, directory_path="/tmp",
                                    database_name="database", journal_name="journal")
+
+    def test_native_workspace_sizes_and_releases_partial_allocations(self):
+        allocated, sizes = {}, []
+        state = {"fail_after": None, "release_failure": None}
+
+        def call(library, operation, *args):
+            if (library, operation) == (11, 6):
+                return 0, 24
+            if (library, operation) == (6, 10):
+                if state["fail_after"] == len(sizes):
+                    return 13, 0
+                handle = len(sizes) + 1
+                sizes.append(args[0])
+                allocated[handle] = args[0]
+                return 0, handle
+            if (library, operation) == (6, 17):
+                if args[0] == state["release_failure"]:
+                    return 16, 0
+                del allocated[args[0]]
+                return 0, 0
+            self.fail(f"unexpected operation {library}:{operation}")
+
+        with NativeCatalogWorkspace(call, 1, 3) as workspace:
+            self.assertEqual(allocated[workspace.roots], 72)
+            self.assertEqual(allocated[workspace.ownership], 24)
+            self.assertEqual(allocated[workspace.images], 8192)
+            self.assertEqual(allocated[workspace.cycle_workspace], 51)
+            self.assertEqual(len(set(allocated)), 14)
+        self.assertFalse(allocated)
+        workspace.close()
+        with self.assertRaises(RuntimeError):
+            workspace.__enter__()
+        state["fail_after"] = len(sizes) + 3
+        with self.assertRaises(NativeCatalogError):
+            NativeCatalogWorkspace(call, 1, 3)
+        self.assertFalse(allocated)
+        state["fail_after"] = None
+        workspace = NativeCatalogWorkspace(call, 1, 3)
+        state["release_failure"] = workspace.root
+        with self.assertRaises(NativeCatalogError):
+            workspace.close()
+        self.assertEqual(list(allocated), [workspace.root])
+        allocated.clear()
+        with self.assertRaisesRegex(ValueError, "Node count"):
+            NativeCatalogWorkspace(call, 1, True)
 
     def test_native_scan_errors_release_buffers_and_reject_unstable_views(self):
         records = {(1, 1): b"meta", (2, 5): b"node", (9, 2): b"edge"}
