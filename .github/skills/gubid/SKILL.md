@@ -619,6 +619,9 @@ references, obsolete pages and final ownership before committing.
 their images on a private write-set copy, leaving the original unchanged on
 pre-replacement failure. Head references, old-page reclamation and final
 ownership and graph validation remain caller responsibilities.
+`release_bitmap_directory` retires a caller-specified chain and stages its
+bitmap releases on a private copy. Callers must remove references and validate
+the replacement, ownership and graph before commit.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full

@@ -172,6 +172,43 @@ def read_bitmap_directory(runtime, write_set, first_page, *, max_pages, max_rang
         return result, tuple(ordered)
 
 
+def release_bitmap_directory(runtime, write_set, first_page, *, max_pages, max_ranges,
+                             max_write_set_bytes):
+    """Release every page of a caller-retired chain on a private write-set copy.
+
+    The caller must retire all references to the chain and independently
+    verify final ownership and graph semantics before committing.
+    """
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    _invoke(runtime, 18, 3, write_set)
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private = buffer(size)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        descriptors, pages = read_bitmap_directory(runtime, private, first_page,
+                                                   max_pages=max_pages, max_ranges=max_ranges)
+        sequence, descriptor = buffer(len(descriptors)), buffer(32)
+        verify, bitmap, target = (buffer(4096) for _ in range(3))
+        indexes, images = buffer(8), buffer(4096)
+        ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
+        resources.callback(_invoke, runtime, 7, 10, ids)
+        runtime.write_buffer(sequence, descriptors)
+        for page_id in pages:
+            _invoke(runtime, 18, 6, private, page_id)
+            _invoke(runtime, 64, 3, private, sequence, descriptor, ids, verify, page_id,
+                    bitmap, target, indexes, images)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return len(pages)
+
+
 @contextmanager
 def _directory_workspace(runtime, write_set, roots, first_page, *, other_pages,
                          max_directory_pages, max_ranges, max_file_pages, max_owned_pages):

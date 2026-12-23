@@ -2316,6 +2316,16 @@ after an unexpected failure during the final replacement. Each claim repeats
 bitmap-range validation and uses a private staging copy; it is not
 performance-qualified.
 
+`release_bitmap_directory` discovers a complete old chain, removes any of its
+staged page images and stages bitmap releases on a private write-set copy.
+Only after all releases succeed does it replace the original set. It uses
+explicit page, range and write-set byte limits and returns the number of
+released directory pages. The caller must first retire every reference to the
+old chain and then validate the new directory, remaining ownership and graph
+semantics before commit. Failures before replacement leave the original set
+unchanged; cache may change. Discard the set after an unexpected replacement
+failure. This does not update a catalog head or guarantee crash durability.
+
 `gubid.native_bitmap_directory.read_bitmap_directory` reads a bounded
 staged-or-original chain using libraries 18, 61 and 69. It checks page bounds
 and cycles, enforces caller-supplied positive page and range limits, validates
