@@ -94,7 +94,7 @@ not approved decisions.
   `stage_new_native_catalog` creates a private write set and releases it on
   failure; on success the caller owns the returned set.
   `NativeCatalogRuntime` adapts caller-loaded shared libraries and supports
-  checked bulk buffer writes, create-only locked header initialization,
+  checked bulk buffer reads and writes, create-only locked header initialization,
   restricted bootstrap, recovered open and the restricted validated journal
   commit. Header initialization may leave a partial file on failure and does
   not sync the directory or publish a complete catalog.

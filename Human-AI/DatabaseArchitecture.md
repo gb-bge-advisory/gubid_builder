@@ -578,8 +578,16 @@ functions. Its `write_buffer` method uses the positioned runtime's checked
 bulk-copy operation and can be passed as the staging callback. Supply matching
 library implementations and the same loaded positioned runtime that owns the
 handles; this class does not build, load, authenticate or keep file handles
-safe. It changes ctypes function signatures and is not thread-safe. It does
-not reduce the scanner's per-byte read overhead. `create_header_file(path,
+safe. It changes ctypes function signatures and is not thread-safe. Its
+`read_buffer` method copies a checked positioned-buffer range into
+Python-owned bytes through a dedicated C helper. The caller must use the
+matching positioned runtime and keep the buffer alive and unchanged during
+the copy. `iter_native_catalog` accepts this optional bulk-read callback and
+checks its returned type and length; without it, the scanner retains its
+per-byte fallback. Verification and export use the callback when provided by
+the dispatch object. The C helper takes a raw destination pointer; native
+callers must provide a writable, nonoverlapping region of the requested size.
+`create_header_file(path,
 identity)` exclusively creates a file, locks it, initializes one header page
 and requests file sync, returning the locked handle to the caller. It rejects
 existing files and invalid identities. Failure after creation may leave an

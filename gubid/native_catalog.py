@@ -47,6 +47,20 @@ class NativeCatalogRuntime:
         if error:
             raise NativeCatalogError(6, 20, error)
 
+    def read_buffer(self, buffer, size):
+        """Copy a positioned buffer into Python-owned bytes."""
+        if (type(buffer) is not int or not 1 <= buffer < 2**63 or
+                type(size) is not int or not 0 <= size < 2**63):
+            raise ValueError("Invalid native buffer or size")
+        function = self.libraries[6].gubid_positioned_buffer_read
+        function.argtypes = [ctypes.c_int64, ctypes.c_int64, ctypes.c_int64, ctypes.c_void_p]
+        function.restype = ctypes.c_int64
+        storage = (ctypes.c_ubyte * size)()
+        error = function(buffer, 0, size, storage)
+        if error:
+            raise NativeCatalogError(6, "buffer_read", error)
+        return bytes(storage)
+
     def create_header_file(self, path, identity):
         """Create and sync a header-only file, returning its exclusively locked handle.
 
@@ -267,7 +281,7 @@ def verify_native_catalog(call, snapshot, cache, capacity, *, max_record_bytes=N
         records = iter_native_catalog(
             call, write_set, work.directory, work.roots, work.root, work.leaf,
             work.overflow, work.ownership, work.bitmap, work.cycle_workspace,
-            max_record_bytes=max_record_bytes,
+            max_record_bytes=max_record_bytes, read_buffer=getattr(call, "read_buffer", None),
         )
         with closing(records):
             return snapshot.verify(records)
@@ -307,7 +321,7 @@ def export_native_catalog_sqlite(call, cache, capacity, path, *, max_record_byte
         records = iter_native_catalog(
             call, write_set, work.directory, work.roots, work.root, work.leaf,
             work.overflow, work.ownership, work.bitmap, work.cycle_workspace,
-            max_record_bytes=max_record_bytes,
+            max_record_bytes=max_record_bytes, read_buffer=getattr(call, "read_buffer", None),
         )
         with closing(records):
             write_catalog_sqlite(records, path)
@@ -406,7 +420,8 @@ def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,
 
 
 def iter_native_catalog(call, write_set, directory, roots, root, leaf, overflow,
-                        ownership, bitmap, cycle_workspace, *, max_record_bytes=None):
+                        ownership, bitmap, cycle_workspace, *, max_record_bytes=None,
+                        read_buffer=None):
     """Validate and scan a stable nine-table view as ordered provisional records.
 
     ``call(library_id, operation_id, *int64_args)`` returns (error, result).
@@ -415,6 +430,8 @@ def iter_native_catalog(call, write_set, directory, roots, root, leaf, overflow,
     until this iterator is exhausted or closed. The callable must use the
     same loaded GUBID runtimes as those handles. No native file is opened here.
     Discard partial results if iteration or final count verification fails.
+    An optional read_buffer(handle, size) returns exactly size bytes; without
+    it, the iterator reads each byte through the integer-call interface.
     """
     _limit(max_record_bytes)
 
@@ -444,7 +461,12 @@ def iter_native_catalog(call, write_set, directory, roots, root, leaf, overflow,
             try:
                 if invoke(45, 8, *query, output, 0) != size:
                     raise ValueError("Native catalog record size changed during scan")
-                data = bytes(invoke(6, 12, output, index) for index in range(size))
+                if read_buffer is None:
+                    data = bytes(invoke(6, 12, output, index) for index in range(size))
+                else:
+                    data = read_buffer(output, size)
+                    if not isinstance(data, bytes) or len(data) != size:
+                        raise ValueError("Invalid native catalog buffer read")
             finally:
                 invoke(6, 17, output)
             count += 1

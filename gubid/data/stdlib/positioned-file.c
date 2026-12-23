@@ -361,6 +361,14 @@ int64_t gubid_lib_6_fn_12(int64_t id, int64_t index, int64_t *result) {
     return 0;
 }
 
+int64_t gubid_positioned_buffer_read(int64_t id, int64_t start, int64_t count,
+                                     unsigned char *destination) {
+    byte_buffer *item = find_buffer(id);
+    if (!buffer_range(item, start, count) || (count && !destination)) return BOUNDS;
+    if (count) memcpy(destination, item->data + (size_t)start, (size_t)count);
+    return 0;
+}
+
 int64_t gubid_lib_6_fn_13(int64_t id, int64_t index, int64_t value, int64_t *result) {
     byte_buffer *item = find_buffer(id);
     if (!buffer_range(item, index, 1)) return BOUNDS;

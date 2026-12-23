@@ -361,6 +361,17 @@ class MigrationPreflightTests(unittest.TestCase):
         self.assertEqual(list(scan()), [(table, key, data)
                                         for (table, key), data in sorted(records.items())])
         self.assertFalse(buffers)
+        self.assertEqual(list(scan(read_buffer=lambda handle, size: buffers[handle])),
+                         [(table, key, data) for (table, key), data in sorted(records.items())])
+        for result in (b"", "not bytes"):
+            with self.assertRaisesRegex(ValueError, "buffer read"):
+                list(scan(read_buffer=lambda handle, size: result))
+            self.assertFalse(buffers)
+        with self.assertRaisesRegex(RuntimeError, "copy failed"):
+            def failed_copy(handle, size):
+                raise RuntimeError("copy failed")
+            list(scan(read_buffer=failed_copy))
+        self.assertFalse(buffers)
         with self.assertRaisesRegex(ValueError, "size limit"):
             list(scan(max_record_bytes=3))
         with self.assertRaisesRegex(ValueError, "nonnegative integer"):

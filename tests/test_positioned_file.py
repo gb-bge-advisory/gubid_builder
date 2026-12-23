@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 from gubid.build import build
+from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
 from gubid.spec import BUILTINS, NodeKind, RESERVED_NODE_ID_MAX
 from test_bytes import ByteValue, GraphBuilder, contents, value
 
@@ -554,6 +555,26 @@ raise AssertionError('injected crash did not occur')
         self.assertEqual(self.call(11, args(handle))[0], 16)
         self.assertEqual(self.call(17, args(handle))[0], 16)
         self.assertNotEqual(self.call(10, args(0))[1].value, handle)
+
+    def test_native_bulk_buffer_read_checks_range_and_lifetime(self):
+        args = lambda *values: [(ctypes.c_int64, item) for item in values]
+        _, allocated = self.call(10, args(4))
+        handle = allocated.value
+        self.assertEqual(self.call(20, [*args(handle, 0), (ByteValue, value(b"a\x00bc"))])[0], 0)
+        runtime = NativeCatalogRuntime({6: self.library})
+        self.assertEqual(runtime.read_buffer(handle, 4), b"a\x00bc")
+        self.assertEqual(runtime.read_buffer(handle, 0), b"")
+        with self.assertRaises(NativeCatalogError):
+            runtime.read_buffer(handle, 5)
+        for size in (-1, True, 2**63):
+            with self.assertRaises(ValueError):
+                runtime.read_buffer(handle, size)
+        function = self.library.gubid_positioned_buffer_read
+        self.assertEqual(function(handle, 0, 1, None), 16)
+        self.assertEqual(function(handle, 2**63 - 1, 1, None), 16)
+        self.assertEqual(self.call(17, args(handle))[0], 0)
+        with self.assertRaises(NativeCatalogError):
+            runtime.read_buffer(handle, 0)
 
     def test_buffered_positioned_io_and_partial_read(self):
         args = lambda *values: [(ctypes.c_int64, item) for item in values]
