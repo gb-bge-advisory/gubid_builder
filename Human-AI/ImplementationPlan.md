@@ -275,7 +275,7 @@
   recursive groups and ordered argument bindings, and `graph-apply`
   applies structurally checked edits atomically, including call, initialized
   local, typed function, variable-reference, argument-reference, assignment,
-  if, while and cleanup builders,
+  if, while, cleanup, throw and try/catch/finally builders,
   optional call-statement attachment, bidirectional edge shifts and activation
   flag updates, optionally checking the executable compiler subset. See `Architecture.md`;
   additional higher-level builders and complete semantic validation remain future work.

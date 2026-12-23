@@ -59,7 +59,7 @@ def apply_batch(path, document):
             maximum = connection.execute("SELECT COALESCE(MAX(id), 0) FROM raw_nodes").fetchone()[0]
             next_id = max(maximum, RESERVED_NODE_ID_MAX) + 1
             aliases, created = {}, []
-            calls, locals_, controls, functions = {}, {}, {}, {}
+            calls, locals_, controls, functions, tries = {}, {}, {}, {}, {}
 
             def allocate():
                 nonlocal next_id
@@ -70,6 +70,34 @@ def apply_batch(path, document):
                 return node_id
 
             for operation in operations:
+                if operation["op"] in ("throw", "try"):
+                    name = operation["op"]
+                    required = (("op", "as", "exception", "result_type") if name == "throw" else
+                                ("op", "as", "body", "catches", "finally"))
+                    _fields(operation, required, ("intention",))
+                    alias = operation["as"]
+                    if not isinstance(alias, str) or not alias or alias in aliases:
+                        raise ValueError("Node aliases must be unique nonempty strings")
+                    intention = operation.get("intention", "")
+                    if not isinstance(intention, str):
+                        raise ValueError("Invalid node intention")
+                    node = allocate()
+                    nodes = [(node, K.THROW if name == "throw" else K.TRY_CATCH_FINALLY, intention)]
+                    if name == "try":
+                        clauses = operation["catches"]
+                        if not isinstance(clauses, list) or not clauses:
+                            raise ValueError("Try catches must be a nonempty list")
+                        for clause in clauses:
+                            _fields(clause, ("type", "value"))
+                        catch_list = allocate()
+                        catch_nodes = [allocate() for _ in clauses]
+                        nodes.extend([(catch_list, K.CATCH_LIST, ""),
+                                      *((item, K.CATCH, "") for item in catch_nodes)])
+                        tries[node] = (catch_list, catch_nodes)
+                    connection.executemany("INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)", nodes)
+                    aliases[alias] = node
+                    created.extend(item[0] for item in nodes)
+                    continue
                 if operation["op"] == "function":
                     _fields(operation, ("op", "as", "body_as", "return_as", "return_argument_as",
                                         "result_type", "arguments"), ("intention",))
@@ -273,7 +301,24 @@ def apply_batch(path, document):
                 name = operation["op"]
                 if name == "node":
                     continue
-                if name == "function":
+                if name == "throw":
+                    node = aliases[operation["as"]]
+                    exception = typed_reference(operation["exception"], K.EXCEPTION_TYPE, "an exception type")
+                    result = typed_reference(operation["result_type"], K.BUILTIN_TYPE, "a built-in type")
+                    add_edge(node, exception, REFERENCE, 0)
+                    add_edge(node, result, REFERENCE, 1)
+                elif name == "try":
+                    node = aliases[operation["as"]]
+                    catch_list, catch_nodes = tries[node]
+                    add_edge(node, reference(operation["body"]), CONTAINMENT, 0)
+                    add_edge(node, catch_list, CONTAINMENT, 1)
+                    add_edge(node, reference(operation["finally"]), CONTAINMENT, 2)
+                    for index, (catch, clause) in enumerate(zip(catch_nodes, operation["catches"])):
+                        add_edge(catch_list, catch, CONTAINMENT, index)
+                        add_edge(catch, typed_reference(clause["type"], K.EXCEPTION_TYPE,
+                                                        "an exception type"), REFERENCE, 0)
+                        add_edge(catch, reference(clause["value"]), CONTAINMENT, 1)
+                elif name == "function":
                     function = aliases[operation["as"]]
                     (prototype, returns, argument_list, body, ghost, ghost_prototype,
                      ghost_returns, ghost_arguments, return_definition, ghost_argument,

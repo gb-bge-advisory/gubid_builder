@@ -219,6 +219,44 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True).stdout, "42\n")
 
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_exception_builders_create_ordered_catches_and_rollback(self):
+        operations = [
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "return",
+             "return_argument_as": "return_argument", "result_type": BUILTINS["int64_type"],
+             "arguments": []},
+            {"op": "call", "as": "done", "function": "return",
+             "arguments": [{"definition": "return_argument", "value": "guarded"}],
+             "block": "body", "position": 0},
+            {"op": "try", "as": "guarded", "body": "failure",
+             "catches": [{"type": BUILTINS["io_exception"], "value": "caught"},
+                         {"type": BUILTINS["exception"], "value": "fallback"}],
+             "finally": "cleanup"},
+            {"op": "throw", "as": "failure", "exception": BUILTINS["not_found_exception"],
+             "result_type": BUILTINS["int64_type"]},
+            {"op": "node", "id": BUILTINS["io_exception"], "kind": int(K.EXCEPTION_TYPE)},
+            {"op": "node", "id": BUILTINS["not_found_exception"], "kind": int(K.EXCEPTION_TYPE)},
+            {"op": "node", "id": BUILTINS["exception"], "kind": int(K.EXCEPTION_TYPE)},
+            {"op": "node", "as": "caught", "kind": int(K.INTEGER_CONSTANT), "value": 42},
+            {"op": "node", "as": "fallback", "kind": int(K.INTEGER_CONSTANT), "value": 99},
+            {"op": "node", "as": "cleanup", "kind": int(K.INTEGER_CONSTANT), "value": 0},
+            {"op": "entry", "node": "main"},
+        ]
+        original = export_json(self.path)
+        invalid = [dict(operation) for operation in operations]
+        invalid[2] = {**invalid[2], "catches": []}
+        with self.assertRaisesRegex(ValueError, "nonempty"):
+            apply_batch(self.path, self.batch(invalid))
+        self.assertEqual(export_json(self.path), original)
+        invalid[2] = {**operations[2], "catches": [{"type": "caught", "value": "fallback"}]}
+        with self.assertRaisesRegex(ValueError, "exception type"):
+            apply_batch(self.path, self.batch(invalid))
+        self.assertEqual(export_json(self.path), original)
+        apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        _, executable = build(self.path, "exception-builders", cc=CC, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "42\n")
+
     def test_call_builder_supports_forward_aliases_and_semantic_rollback(self):
         operations = [
             {"op": "remove_edge", "id": self.right_edge()},

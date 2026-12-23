@@ -158,7 +158,7 @@ fields are `intention`, `activated` and `value` for a typed constant.
 Node references may use numeric IDs or aliases, even before their creating
 operation. Aliases are temporary batch references, not program identifiers.
 Nodes from `node`, `function`, `call`, `if`, `while`, `cleanup`, `local`, `local_ref`,
-`argument_ref` and `assign` are created before other operations, which then
+`argument_ref`, `assign`, `throw` and `try` are created before other operations, which then
 execute in order.
 The response contains the allocated node and edge IDs.
 
@@ -194,6 +194,20 @@ definition; it does not add a return call, entry point or export. Use
 `argument_ref` and `call` to populate the body and invoke the return ghost.
 Semantic validation checks supported types, signatures, control flow and
 scope; the whole batch rolls back if any check fails.
+
+`throw` and `try` build typed exception expressions:
+
+```json
+{"op":"throw", "as":"failure", "exception":10, "result_type":1}
+{"op":"try", "as":"guarded", "body":"failure",
+ "catches":[{"type":8, "value":"fallback"}], "finally":"cleanup"}
+```
+
+Exception types and result types reference existing or batch-created nodes.
+The ordered, nonempty catches each specify an exception type and handler
+expression; `finally` is always an expression. All three expressions can use
+forward aliases. Semantic checking enforces supported result types and
+matching body/handler types. These builders do not add exception payloads.
 
 The higher-level `call` operation constructs a call, its argument list and
 argument nodes, in the supplied order. For example:
