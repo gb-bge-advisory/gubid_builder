@@ -2333,9 +2333,9 @@ class NativeGraphReadSnapshot:
         index = (self._incoming if incoming else self._outgoing).get(node_id, ())
         start = 0 if cursor is None else bisect_left(index, (cursor,))
         endpoint = "source_id" if incoming else "target_id"
-        records = ({name: index[position][1][name] for name in ("id", endpoint, "kind", "position")}
-                   for position in range(start, len(index)))
-        return edge_page(records, incoming, kind, max_results, max_scanned_edges)
+        records = (index[position][1] for position in range(start, len(index)))
+        rows, next_cursor = edge_page(records, incoming, kind, max_results, max_scanned_edges)
+        return [{name: row[name] for name in ("id", endpoint, "kind", "position")} for row in rows], next_cursor
 
 
 def _native_nodes_edges(records, node_ids, max_edges):
