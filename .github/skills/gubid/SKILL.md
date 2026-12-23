@@ -43,6 +43,8 @@ not approved decisions.
   `native-validate` checks the executable or library compiler subset and
   emits JSON rather than C; it still compiles in memory and is not full
   semantic or durability validation.
+  `native-function-inspect` uses full-catalog staging to provide the SQLite
+  static function and call-graph view; its result and memory use are unbounded.
 - Specialized types or alternative representations may coexist when they
   provide a real long-term benefit, such as a demonstrated performance/memory
   tradeoff. Avoid unnecessary alternatives that evade design decisions.

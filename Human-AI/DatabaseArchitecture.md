@@ -927,6 +927,16 @@ a trusted fresh process and `--table-count 10` when byte literals are present.
 The command has the same POSIX, memory and recovery limitations as the native
 compiler bridge, and `--max-record-bytes` limits individual records only.
 
+`inspect_native_function` and `native-function-inspect NATIVE FUNCTION_ID
+--identity ID --journal PRIOR --build-root DIR --build-name FRESH` return the
+same static call graph, bindings, intentions and recursion groups as SQLite
+`function-inspect`. They validate and copy the complete locked catalog into
+in-memory SQLite; neither the catalog nor result size is bounded. The helper
+does not prove execution, resolve external implementations or perform complete
+semantic validation. `--max-record-bytes` limits individual records only, and
+byte literals require `--table-count 10`. Exact-journal recovery, continuous
+locking and POSIX process limitations remain the same as `native-compile-c`.
+
 `encode_catalog_row(table, row)` converts one structured row using the
 interchange table and column names to its provisional physical table, key
 and bytes. It handles all signed edge IDs and validates individual fields.

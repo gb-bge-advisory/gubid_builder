@@ -833,9 +833,20 @@ def inspect_function(path, node_id):
 
     Binding IDs are arrays so incomplete or ambiguous draft graphs remain inspectable.
     """
+    return _inspect_function_snapshot(node_id, lambda: sqlite3.connect(_uri(path, "ro"), uri=True), True)
+
+
+def _inspect_function_connection(connection, node_id):
+    """Inspect a function using an existing stable caller-owned connection."""
+    return _inspect_function_snapshot(node_id, lambda: connection, False)
+
+
+def _inspect_function_snapshot(node_id, connect, owned):
     _integer(node_id, "Function node ID", 1)
-    with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
-        connection.execute("BEGIN")
+    connection = connect()
+    with closing(connection) if owned else nullcontext(connection):
+        if owned:
+            connection.execute("BEGIN")
         _check_version(connection)
         nodes, outgoing = {}, {}
 

@@ -17,6 +17,7 @@ from gubid.catalog_interchange import (
 from gubid.compiler import compile_executable, compile_library
 from gubid.database import initialize
 from gubid.example import create_example, create_library_example
+from gubid.helper import inspect_function
 from gubid.interchange import export_json
 from gubid.migration import (
     BITMAP_CAPACITY, MAX_INLINE, OVERFLOW_CAPACITY, ROUTING_CAPACITY, CatalogSnapshot, catalog_snapshot,
@@ -33,7 +34,7 @@ from gubid.native_catalog import (
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
     migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
     plan_native_migration, publish_verified_native_catalog, _grow_native_catalog, _native_node_edges, _native_nodes_edges,
-    inspect_native_nodes, search_native_nodes,
+    inspect_native_function, inspect_native_nodes, search_native_nodes,
     _validate_catalog_semantics,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, validate_native_catalog_semantics,
     verify_native_catalog,
@@ -329,6 +330,15 @@ class MigrationPreflightTests(unittest.TestCase):
                                                              include_dependencies=True))
                 self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
                 if profile == "executable":
+                    with closing(sqlite3.connect(path)) as connection:
+                        entry = connection.execute("SELECT entry_function_id FROM metadata").fetchone()[0]
+                    calls.clear()
+                    self.assertEqual(inspect_native_function(None, 1, 4, entry), inspect_function(path, entry))
+                    self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
+                    calls.clear()
+                    with self.assertRaisesRegex(ValueError, "missing node"):
+                        inspect_native_function(None, 1, 4, 2**62)
+                    self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
                     calls.clear()
                     with self.assertRaises(ValueError):
                         compile_native_library(None, 1, 4)
@@ -350,6 +360,34 @@ class MigrationPreflightTests(unittest.TestCase):
                         compile_staged.assert_not_called()
                     self.assertEqual(calls, [("workspace", 3), (18, 1), ("records-close",),
                                              (18, 2), ("workspace-close",)])
+                    calls.clear()
+                    with patch("gubid.native_catalog.iter_native_catalog",
+                               side_effect=lambda *a, **k: corrupt_records()), \
+                         patch("gubid.helper._inspect_function_connection") as inspect_staged:
+                        with self.assertRaisesRegex(ValueError, "Invalid native catalog graph"):
+                            inspect_native_function(None, 1, 4, entry)
+                        inspect_staged.assert_not_called()
+                    self.assertEqual(calls, [("workspace", 3), (18, 1), ("records-close",),
+                                             (18, 2), ("workspace-close",)])
+                    calls.clear()
+                    for invalid in (0, True, 2**63):
+                        with self.assertRaises(ValueError):
+                            inspect_native_function(None, 1, 4, invalid)
+                    self.assertEqual(calls, [])
+
+        with closing(sqlite3.connect(executable)) as connection, connection:
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                               (2000001, int(NodeKind.BYTES_CONSTANT)))
+            connection.execute("INSERT INTO bytes_constants VALUES (?, ?)", (2000001, b"\x00\xff"))
+        with CatalogSnapshot(executable, table_count=10) as snapshot, \
+             patch("gubid.native_catalog._scan_native_node_count", return_value=(3, set())), \
+             patch("gubid.native_catalog.NativeCatalogWorkspace", Workspace), \
+             patch("gubid.native_catalog._invoke", side_effect=invoke), \
+             patch("gubid.native_catalog.iter_native_catalog", side_effect=lambda *a, **k: snapshot.records()):
+            calls.clear()
+            self.assertEqual(inspect_native_function(None, 1, 4, entry, table_count=10),
+                             inspect_function(executable, entry))
+            self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
 
     def test_structured_catalog_record_codec_round_trips_signed_rows(self):
         examples = [

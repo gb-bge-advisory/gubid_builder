@@ -1132,6 +1132,16 @@ def compile_native_library(call, cache, capacity, *, bundle_version=None, includ
                                            include_dependencies=include_dependencies)
 
 
+def inspect_native_function(call, cache, capacity, node_id, *, max_record_bytes=None, table_count=9):
+    """Inspect a stable locked native function through an in-memory staging copy."""
+    from .helper import _inspect_function_connection, _integer
+
+    _integer(node_id, "Function node ID", 1)
+    with _native_staging_connection(call, cache, capacity, max_record_bytes=max_record_bytes,
+                                    table_count=table_count) as connection:
+        return _inspect_function_connection(connection, node_id)
+
+
 def apply_native_catalog_edits(runtime, edits, cache, journal, transaction, capacity, node_count, *,
                                directory_path, database_name, temporary_name, journal_name,
                                max_record_bytes=None, semantic_profile=None, table_count=9):
