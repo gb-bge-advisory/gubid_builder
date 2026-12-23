@@ -79,7 +79,7 @@ class VectorTests(unittest.TestCase):
     def test_source_is_reproducible_and_publishes_intentions(self):
         self.assertEqual(json.loads(SOURCE.read_text()), generate())
         document = json.loads(self.manifests["shared"].read_text())
-        self.assertEqual(document["exports"], list(range(1, 24)))
+        self.assertEqual(document["exports"], list(range(1, 26)))
         self.assertEqual(document["requirements"][0]["library_id"], 5)
         intentions = read_library(self.shared_artifact)
         self.assertEqual(intentions["library_id"], 7)
@@ -204,12 +204,17 @@ class VectorTests(unittest.TestCase):
             for index, value in enumerate(model):
                 self.assertEqual(self.call(4, handle, index, value), (0, 0))
             for value in (-(2**63), -9, -1, 0, 3, 9, 2**63 - 1):
-                self.assertEqual(self.call(21, handle, value), (0, bisect.bisect_left(model, value)))
-                self.assertEqual(self.call(22, handle, value), (0, bisect.bisect_right(model, value)))
+                lower, upper = bisect.bisect_left(model, value), bisect.bisect_right(model, value)
+                self.assertEqual(self.call(21, handle, value), (0, lower))
+                self.assertEqual(self.call(22, handle, value), (0, upper))
+                self.assertEqual(self.call(24, handle, value), (0, upper - lower))
+                self.assertEqual(self.call(25, handle, value), (0, lower if lower < upper else -1))
             self.assertEqual([self.call(3, handle, index)[1] for index in range(len(model))], model)
         self.assertEqual(self.call(10, handle), (0, 0))
         self.assertEqual(self.call(21, handle, 0)[0], 16)
         self.assertEqual(self.call(22, handle, 0)[0], 16)
+        self.assertEqual(self.call(24, handle, 0)[0], 16)
+        self.assertEqual(self.call(25, handle, 0)[0], 16)
 
     def test_is_sorted_matches_adjacent_comparisons(self):
         rng = random.Random(589)

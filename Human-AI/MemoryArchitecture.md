@@ -84,6 +84,8 @@ numeric-buffer dependency are both deployed beside the built executable.
 | 21 | lower_bound | handle, value | first index with an element >= value, or length |
 | 22 | upper_bound | handle, value | first index with an element > value, or length |
 | 23 | is_sorted | handle | 1 if nondecreasing, otherwise 0 |
+| 24 | sorted_count | handle, value | matching element count using binary search |
+| 25 | sorted_index_of | handle, value | first matching index using binary search, or -1 |
 
 Empty pop, minimum and maximum, and invalid indexes raise bounds exception 16;
 sum raises overflow 7 if any intermediate addition overflows, even if a
@@ -91,7 +93,8 @@ later element would bring the mathematical sum back into range. Allocation and s
 errors propagate from the numeric-buffer library, and checked length addition
 can raise overflow 7. A failed resize leaves the old buffer unchanged. Copy
 supports overlapping ranges. Bounds searches use binary search and require a
-vector sorted in nondecreasing signed-int64 order; they do not check ordering
+vector sorted in nondecreasing signed-int64 order; `sorted_count` and
+`sorted_index_of` have the same precondition. None checks ordering
 and their result is unspecified for unsorted input. `is_sorted` checks this
 precondition in linear time and stops at the first inversion. These operations
 do not mutate the vector. Handles are the same untyped numeric handles as

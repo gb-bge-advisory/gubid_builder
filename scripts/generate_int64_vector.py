@@ -175,6 +175,7 @@ class Graph:
         expression, position = body(block, arguments)
         self.edge(block, self.call(ghost, ghost_args, (expression,)), 1, position)
         self.exports.append({"node_id": function, "external_id": external})
+        return function, arguments
 
     def document(self):
         return {
@@ -365,10 +366,12 @@ def build():
         graph.edge(block, graph.loop(graph.less(graph.local_value(left), graph.local_value(right)), body), 1, 2)
         return graph.local_value(left), 3
 
-    graph.function(21, 2, "Find the first sorted position not less than a value.",
-                   lambda block, args: sorted_bound(block, args, False))
-    graph.function(22, 2, "Find the first sorted position greater than a value.",
-                   lambda block, args: sorted_bound(block, args, True))
+    lower_function, lower_args = graph.function(
+        21, 2, "Find the first sorted position not less than a value.",
+        lambda block, args: sorted_bound(block, args, False))
+    upper_function, upper_args = graph.function(
+        22, 2, "Find the first sorted position greater than a value.",
+        lambda block, args: sorted_bound(block, args, True))
 
     def is_sorted(block, args):
         length = graph.declare(block, 0, graph.buffer_call(2, value(args, 0)), "Capture the vector length.")
@@ -387,6 +390,29 @@ def build():
         return graph.local_value(result), 4
 
     graph.function(23, 1, "Check whether vector elements are in nondecreasing signed order.", is_sorted)
+
+    def sorted_count(block, args):
+        upper = graph.call(upper_function, upper_args, (value(args, 0), value(args, 1)))
+        lower = graph.call(lower_function, lower_args, (value(args, 0), value(args, 1)))
+        return graph.binary("subtract", upper, lower), 0
+
+    def sorted_index(block, args):
+        index = graph.declare(
+            block, 0, graph.call(lower_function, lower_args, (value(args, 0), value(args, 1))),
+            "Find the first position where the value can occur.")
+        length = graph.declare(block, 1, graph.buffer_call(2, value(args, 0)), "Capture the vector length.")
+        result = graph.declare(block, 2, graph.constant(-1), "Return minus one unless a matching element exists.")
+        in_bounds = graph.node(K.BLOCK, "Check the candidate only when it is inside the vector.")
+        matches = graph.node(K.BLOCK)
+        graph.edge(matches, graph.assign(result, graph.local_value(index)), 1, 0)
+        item = graph.buffer_call(3, value(args, 0), graph.local_value(index))
+        graph.edge(in_bounds, graph.branch(graph.equal(item, value(args, 1)), matches), 1, 0)
+        graph.edge(block, graph.branch(graph.less(graph.local_value(index), graph.local_value(length)),
+                                       in_bounds), 1, 3)
+        return graph.local_value(result), 4
+
+    graph.function(24, 2, "Count a value in a nondecreasing vector using binary search.", sorted_count)
+    graph.function(25, 2, "Find the first matching index in a nondecreasing vector, or minus one.", sorted_index)
     return graph.document()
 
 
