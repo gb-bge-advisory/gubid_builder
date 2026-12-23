@@ -27,6 +27,37 @@ CC, AR = shutil.which("cc"), shutil.which("ar")
 
 
 class NativeBuildTests(unittest.TestCase):
+    def test_native_validate_reports_profile_and_preserves_failures(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "catalog")
+            options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
+                       "--capacity", "4", "--max-record-bytes", "128",
+                       "--build-root", directory, "--build-name", "native-test"]
+            for profile in ("executable", "library"):
+                for invalid in (False, True):
+                    with self.subTest(profile=profile, invalid=invalid):
+                        output, errors = io.StringIO(), io.StringIO()
+                        failure = ValueError("Invalid catalog") if invalid else None
+                        with redirect_stdout(output), redirect_stderr(errors), \
+                             patch("gubid.__main__._build_native_runtime", return_value=1), \
+                             patch("gubid.native_catalog._require_posix_publication"), \
+                             patch("gubid.native_catalog.RecoveredNativeCatalog",
+                                   return_value=nullcontext(SimpleNamespace(cache=2))) as recovered, \
+                             patch("gubid.native_catalog.validate_native_catalog_semantics",
+                                   side_effect=failure) as validate:
+                            self.assertEqual(main(["native-validate", path, "--profile", profile] + options),
+                                             2 if invalid else 0)
+                        validate.assert_called_once_with(1, 2, 4, profile=profile,
+                                                         max_record_bytes=128, table_count=10)
+                        self.assertEqual(recovered.call_args.kwargs["journal_name"], "journal")
+                        if invalid:
+                            self.assertEqual(output.getvalue(), "")
+                            self.assertIn("Invalid catalog", errors.getvalue())
+                        else:
+                            self.assertEqual(json.loads(output.getvalue()), {
+                                "format": "gubid-native-validation", "version": 1,
+                                "source": path, "profile": profile})
+
     def test_native_read_commands_validate_even_empty_results(self):
         batch = json.dumps({"format": "gubid-native-lookup", "version": 1, "keys": []})
         with tempfile.TemporaryDirectory() as directory:
@@ -139,6 +170,13 @@ class NativeBuildTests(unittest.TestCase):
                  "--build-name", "native-compile-migrate", "--cc", CC, "--ar", AR],
                 text=True, capture_output=True)
             self.assertEqual(migrated.returncode, 0, migrated.stderr)
+            validated = subprocess.run(
+                [sys.executable, "-m", "gubid", "native-validate", str(root / "program"),
+                 "--identity", "1234", "--journal", ".program.import-1.journal", "--capacity", "32",
+                 "--build-root", str(root / "build"), "--build-name", "native-validate",
+                 "--cc", CC, "--ar", AR], text=True, capture_output=True)
+            self.assertEqual(validated.returncode, 0, validated.stderr)
+            self.assertEqual(json.loads(validated.stdout)["profile"], "executable")
             generated = subprocess.run(
                 [sys.executable, "-m", "gubid", "native-compile-c", str(root / "program"),
                  "--identity", "1234", "--journal", ".program.import-1.journal", "--capacity", "32",
@@ -482,14 +520,15 @@ class NativeBuildTests(unittest.TestCase):
     def test_native_compile_rejects_invalid_capacity_before_building(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            result = subprocess.run(
-                [sys.executable, "-m", "gubid", "native-compile-c", str(root / "catalog"),
-                 "--capacity", "0", "--identity", "1", "--journal", "journal",
-                 "--build-root", str(root / "build"), "--build-name", "native-test"],
-                text=True, capture_output=True)
-            self.assertEqual(result.returncode, 2, result.stderr)
-            self.assertEqual(result.stdout, "")
-            self.assertFalse((root / "build").exists())
+            for command in ("native-compile-c", "native-validate"):
+                result = subprocess.run(
+                    [sys.executable, "-m", "gubid", command, str(root / "catalog"),
+                     "--capacity", "0", "--identity", "1", "--journal", "journal",
+                     "--build-root", str(root / "build"), "--build-name", "native-test"],
+                    text=True, capture_output=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertFalse((root / "build").exists())
 
     def test_native_graph_apply_rejects_bad_batch_before_building(self):
         with tempfile.TemporaryDirectory() as directory:

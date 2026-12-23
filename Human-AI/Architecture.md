@@ -156,6 +156,8 @@ Its full-catalog memory use, exact-journal recovery requirements and platform
 limits are described in `DatabaseArchitecture.md`; it is not a backend switch.
 `native-compile-c` similarly generates executable or library C through an
 in-memory SQLite staging copy; it does not link the generated source.
+`native-validate` exposes the same compiler-subset check as JSON without
+emitting C, subject to the same recovery, platform and memory limits.
 
 `python -m gubid function-inspect DB FUNCTION_ID` returns JSON with the
 function's ID-based signature, contained calls, intentions, activation and

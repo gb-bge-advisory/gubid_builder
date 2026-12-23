@@ -119,12 +119,12 @@ def main(argv=None):
                  "library-intentions", "stdlib-source", "graph-apply", "function-inspect", "node-inspect", "nodes-inspect", "nodes-search",
                  "migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply",
                  "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search",
-                 "native-graph-apply", "native-compile-c"):
+                 "native-graph-apply", "native-compile-c", "native-validate"):
         command = commands.add_parser(name)
         command.add_argument("path", help=("Path to the compiled library" if name == "library-intentions"
-                                           else "Path to the native catalog" if name in ("native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-compile-c")
+                                           else "Path to the native catalog" if name in ("native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-compile-c", "native-validate")
                                            else "Path to the SQLite code database"))
-        if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-compile-c"):
+        if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-compile-c", "native-validate"):
             command.add_argument("--table-count", type=int, choices=(9, 10), default=9,
                                  help="Native catalog layout (default: 9; use 10 for byte constants)")
         if name in ("nodes-search", "native-nodes-search"):
@@ -193,7 +193,7 @@ def main(argv=None):
                 command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
                                      help="C compiler executable")
                 command.add_argument("--ar", default="ar", help="Archiver executable")
-        elif name in ("native-export", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-compile-c"):
+        elif name in ("native-export", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-compile-c", "native-validate"):
             if name == "native-export":
                 command.add_argument("--output", required=True, help="New SQLite destination file")
             elif name == "native-get":
@@ -212,7 +212,7 @@ def main(argv=None):
                 command.add_argument("node_ids", type=int, nargs="+", help="Node IDs in request order")
                 command.add_argument("--max-nodes", type=int, help="Maximum number of requested nodes")
                 command.add_argument("--max-edges", type=int, help="Maximum incoming and outgoing edges per node")
-            elif name == "native-compile-c":
+            elif name in ("native-compile-c", "native-validate"):
                 command.add_argument("--profile", choices=("executable", "library"), default="executable")
             command.add_argument("--journal", required=True, help="Exact native catalog journal filename")
             command.add_argument("--identity", type=int, required=True, help="Native database identity")
@@ -434,10 +434,11 @@ def main(argv=None):
             print(json.dumps({"format": "gubid-native-nodes-search", "version": 1, "nodes": rows,
                               "next_lower": next_lower}, indent=2, ensure_ascii=False))
             return 0
-        if args.command == "native-compile-c":
+        if args.command in ("native-compile-c", "native-validate"):
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
                                          _limit, _require_posix_publication,
-                                         compile_native_executable, compile_native_library)
+                                         compile_native_executable, compile_native_library,
+                                         validate_native_catalog_semantics)
 
             path = os.path.abspath(args.path)
             directory, name = os.path.split(path)
@@ -451,10 +452,19 @@ def main(argv=None):
             with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
                                         directory_path=directory, database_name=name,
                                         journal_name=args.journal) as recovered:
-                compiler = compile_native_executable if args.profile == "executable" else compile_native_library
-                source = compiler(runtime, recovered.cache, args.capacity, max_record_bytes=args.max_record_bytes,
-                                  table_count=args.table_count)[0]
-            sys.stdout.write(source)
+                if args.command == "native-validate":
+                    validate_native_catalog_semantics(runtime, recovered.cache, args.capacity, profile=args.profile,
+                                                      max_record_bytes=args.max_record_bytes,
+                                                      table_count=args.table_count)
+                else:
+                    compiler = compile_native_executable if args.profile == "executable" else compile_native_library
+                    source = compiler(runtime, recovered.cache, args.capacity, max_record_bytes=args.max_record_bytes,
+                                      table_count=args.table_count)[0]
+            if args.command == "native-validate":
+                print(json.dumps({"format": "gubid-native-validation", "version": 1,
+                                  "source": path, "profile": args.profile}, indent=2, ensure_ascii=False))
+            else:
+                sys.stdout.write(source)
             return 0
         if args.command in ("native-get", "native-scan"):
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,

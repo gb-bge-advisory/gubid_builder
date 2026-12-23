@@ -918,6 +918,14 @@ otherwise callers must provide the exact count. It validates the graph once
 before loading records. It materializes the catalog
 in memory, may perform multiple full scans, and does not link external
 dependencies or establish complete semantics or durability.
+`native-validate NATIVE --profile executable|library --identity ID --journal
+PRIOR --build-root DIR --build-name FRESH` exposes this check as a versioned
+JSON success result without emitting C. The executable profile is the default.
+The compiler still generates C internally, and this is not complete semantic
+validation. Recovery can modify the catalog; use the exact pending journal name,
+a trusted fresh process and `--table-count 10` when byte literals are present.
+The command has the same POSIX, memory and recovery limitations as the native
+compiler bridge, and `--max-record-bytes` limits individual records only.
 
 `encode_catalog_row(table, row)` converts one structured row using the
 interchange table and column names to its provisional physical table, key

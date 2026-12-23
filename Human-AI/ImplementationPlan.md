@@ -288,6 +288,8 @@
   `native-compile-c` generates executable or library C from the same
   full-catalog in-memory staging path; dependency resolution and linking
   remain separate.
+  `native-validate` exposes the same compiler-subset check as a JSON success
+  result without emitting C, with identical recovery and platform limits.
   An optional compiler-subset check loads the staged view into in-memory
   SQLite before commit; a read-only variant checks an existing locked view.
   Neither is native semantic validation.

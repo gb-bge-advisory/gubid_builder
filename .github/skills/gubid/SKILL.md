@@ -40,6 +40,9 @@ not approved decisions.
   complete catalog and is not a native compiler backend.
   `native-compile-c` generates executable or library C through the same
   staging approach; it does not resolve or link dependencies.
+  `native-validate` checks the executable or library compiler subset and
+  emits JSON rather than C; it still compiles in memory and is not full
+  semantic or durability validation.
 - Specialized types or alternative representations may coexist when they
   provide a real long-term benefit, such as a demonstrated performance/memory
   tradeoff. Avoid unnecessary alternatives that evade design decisions.
