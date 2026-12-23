@@ -40,6 +40,7 @@ class GraphCatalogTests(unittest.TestCase):
         cls.graph_manifests = {}
         cls.catalog_manifests = {}
         cls.validation_manifests = {}
+        cls.byte_validation_manifests = {}
         for linkage in ("static", "shared"):
             page = cls.all_manifests[linkage]["page"]
             _, _, _, utf8 = build_library(
@@ -67,10 +68,11 @@ class GraphCatalogTests(unittest.TestCase):
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[page, cls.write_manifests[linkage], manifests[27], manifests[36], manifests[39],
                            cls.root_directory_manifests[linkage], cls.directory_tree_manifests[linkage], catalog])
-            _, _, byte_validation_artifact, _ = build_library(
+            _, _, byte_validation_artifact, byte_validation = build_library(
                 cls.root / "byte-catalog-validation.sqlite", f"byte-catalog-validation-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[manifests[27], cls.directory_tree_manifests[linkage], catalog])
+            cls.byte_validation_manifests[linkage] = byte_validation
             cls.validation_manifests[linkage] = validation
             if linkage == "shared":
                 cls.loaded[46] = ctypes.CDLL(str(artifact))

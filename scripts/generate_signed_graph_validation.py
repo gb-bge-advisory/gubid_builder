@@ -86,14 +86,14 @@ def build():
             self.edge(g.loop(condition, body.block))
             return body
 
-    def validate(block, args):
+    def validate(block, args, table_count):
         s = Steps(block)
         state = s.declare(c(0), "Isolate the cycle-check workspace.")
         cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
         for handle in (v(cache), *(a(args, index) for index in range(8))):
             s.require(eq(eq(a(args, 8), handle), c(0)), state, "bounds_exception")
         checked = s.declare(call(47, 4, *(a(args, i) for i in range(8))), "Validate the base catalog.")
-        s.require(eq(call(44, 2, a(args, 1)), c(9)), state, "binary_format_exception")
+        s.require(eq(call(44, 2, a(args, 1)), c(table_count)), state, "binary_format_exception")
 
         def query(table, key):
             return (a(args, 0), a(args, 1), a(args, 2), c(table), key,
@@ -189,7 +189,12 @@ def build():
         return v(checked), s.position
 
     validate_fn, validate_args = g.function(
-        1, ("int64",) * 9, "int64", "Validate signed-edge graph records and containment cycles.", validate)
+        1, ("int64",) * 9, "int64", "Validate signed-edge graph records and containment cycles.",
+        lambda block, args: validate(block, args, 9))
+
+    g.function(3, ("int64",) * 9, "int64",
+               "Validate nine base tables and signed edges in a ten-table view; do not validate table 10.",
+               lambda block, args: validate(block, args, 10))
 
     def commit(block, args):
         s = Steps(block)

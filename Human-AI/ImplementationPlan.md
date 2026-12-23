@@ -14,8 +14,9 @@
   provisional byte-constant records. Library 55 stores them in an independent
   experimental tree, and library 35 checks its node references and kinds.
   Library 46 can access a caller-created table 10 with checked byte records;
-  library 56 checks its references and kinds without validating the whole graph.
-  Full shared-catalog validation, bootstrap and migration remain open.
+  library 56 checks its references and kinds. Library 57 combines those checks
+  with signed graph validation and a journaled commit for a caller-created
+  ten-table view. Bootstrap, growth, staging and migration remain open.
 - A provisional int64/Add subset supports user functions with int64 arguments and
   generates C99; the example reports overflow as an unhandled runtime error.
   Build data and uniquely named test executables go in separate directories.

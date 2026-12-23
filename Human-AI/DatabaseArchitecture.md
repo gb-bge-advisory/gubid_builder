@@ -263,11 +263,18 @@ view, then validates every table-10 record and its reference to a node of kind
 does not modify the write set, and requires a locked, stable view. Missing
 values on draft nodes are allowed. Its dependencies are libraries 27, 45 and 46.
 
-This is not a full graph validator: library 47's seven-table full validator
-rejects additional tables, while its base-only operation 4 ignores them;
-library 49 requires exactly nine tables. Neither checks table 10 or permits a
-validated ten-table commit. Native bootstrap, migration and structured edits
-still reject bytes.
+Library 49 operation 3 checks the seven base tables and signed-edge graph in
+a ten-table view, but **does not check table 10**; it is not a complete graph
+validator. Library 57 operation 1 composes that check with library 56 to
+validate the ten-table graph, returning the total record count. Operation 2
+uses the same arguments and restrictions as library 49's validated journal
+commit, including caller-held exclusive locks and isolated workspaces.
+Its dependencies are libraries 45, 49 and 56.
+
+Library 47's seven-table full validator still rejects additional tables, while
+its base-only operation 4 ignores them. Library 49 operations 1 and 2 still
+require exactly nine tables. Native bootstrap, migration and structured edits
+still reject bytes; library 57 alone does not provide a migration path.
 
 The catalog inherits fixed-leaf inline mutation and journal restrictions
 from library 45. A POSIX test stages records in all seven tables, commits

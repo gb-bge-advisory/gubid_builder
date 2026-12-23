@@ -54,8 +54,9 @@ not approved decisions.
   byte-record format; library 55 stores it in an independent tree, and library
   35 operation 3 checks node references and kinds. Library 46 offers checked
   low-level access to a caller-created byte table 10; library 56 checks that
-  table's records and node references, but no current shared graph validator
-  validates or commits the whole ten-table graph.
+  table's records and node references. Library 57 validates and journal-commits
+  a caller-created ten-table graph; bootstrap, growth, migration and structured
+  edits remain limited to the nine-table layout.
 - Built-in types and functions have toolchain-known IDs and protected ranges.
   `gubid/data/node-kinds.json` assigns provisional node-kind and built-in IDs;
   long-term identity and registry evolution remain open.

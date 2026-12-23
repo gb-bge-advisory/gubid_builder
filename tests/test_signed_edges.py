@@ -22,6 +22,7 @@ from gubid.native_catalog import (
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
 from scripts.generate_graph_records import EDGE_SIZE, NODE_HEADER
+from scripts.generate_byte_graph_validation import build as generate_byte_validation
 from scripts.generate_growing_catalog import build as generate_growing
 from scripts.generate_metadata_records import SIZE as METADATA_SIZE
 from scripts.generate_page_io import PAGE_SIZE
@@ -50,6 +51,7 @@ class SignedEdgesTests(unittest.TestCase):
         catalog.GraphCatalogTests.setUpClass.__func__(cls)
         import_source(48, cls.root / "signed-edges.sqlite")
         import_source(49, cls.root / "signed-graph-validation.sqlite")
+        import_source(57, cls.root / "byte-graph-validation.sqlite")
         for library, name in ((26, "bitmap-staging"), (50, "shared-splits"), (51, "growing-catalog"),
                               (52, "shared-growth"), (53, "validated-growth"), (54, "shared-overflow")):
             import_source(library, cls.root / f"{name}.sqlite")
@@ -67,6 +69,11 @@ class SignedEdgesTests(unittest.TestCase):
                 libraries=[manifests["page"], cls.write_manifests[linkage], graph,
                            cls.root_directory_manifests[linkage], cls.directory_tree_manifests[linkage],
                            cls.catalog_manifests[linkage], cls.validation_manifests[linkage], signed])
+            _, _, byte_validation_artifact, _ = build_library(
+                cls.root / "byte-graph-validation.sqlite", f"byte-graph-validation-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[cls.directory_tree_manifests[linkage], signed_validation,
+                           cls.byte_validation_manifests[linkage]])
             _, _, _, staging = build_library(
                 cls.root / "bitmap-staging.sqlite", f"signed-bitmap-staging-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
@@ -104,6 +111,7 @@ class SignedEdgesTests(unittest.TestCase):
             if linkage == "shared":
                 cls.loaded[48] = ctypes.CDLL(str(artifact))
                 cls.loaded[49] = ctypes.CDLL(str(validation_artifact))
+                cls.loaded[57] = ctypes.CDLL(str(byte_validation_artifact))
                 cls.loaded[51] = ctypes.CDLL(str(growing_artifact))
                 cls.loaded[52] = ctypes.CDLL(str(growth_artifact))
                 cls.loaded[53] = ctypes.CDLL(str(validated_growth_artifact))
@@ -494,6 +502,80 @@ class SignedEdgesTests(unittest.TestCase):
             verify_scans()
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
+
+    def test_byte_graph_validation_and_commit(self):
+        source = json.loads((base.ROOT / "gubid/data/stdlib/byte-graph-validation.json").read_text(
+            encoding="utf-8"))
+        self.assertEqual(source, generate_byte_validation())
+        directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
+        self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 21), (0, 0))
+        pages = [None] * 22
+        pages[1] = self.contents(bitmap)
+        for table in range(1, 11):
+            root_id, leaf_id = 2 * table + 1, 2 * table + 2
+            self.assertEqual(self.call(44, 3, directory, table, root_id), (0, 0))
+            self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
+            self.assertEqual(self.call(13, 10, leaf), (0, 0))
+            pages[root_id - 1], pages[leaf_id - 1] = self.contents(root), self.contents(leaf)
+        pages[0] = self.contents(directory)
+        database, cache = self.open_chain("byte-graph", pages)
+        _, write_set = self.call(18, 1, cache, 10)
+        roots, root, leaf, overflow, ownership, work = (
+            self.buffer(80), self.buffer(), self.buffer(), self.buffer(), self.buffer(23), self.buffer())
+        common, buffers = (write_set, directory, roots), (root, leaf, overflow, ownership, work)
+        metadata, text, node, byte_record, edge, workspace = (
+            self.buffer(size) for size in (METADATA_SIZE, 1, NODE_HEADER + 1, 17, EDGE_SIZE, 17))
+        self.write(text, b"x")
+        self.assertEqual(self.call(36, 1, 0, 0, 0, 0, 0, 0, metadata), (0, 0))
+        self.assertEqual(self.call(46, 1, *common, 1, 1, metadata, *buffers, scratch)[0], 0)
+        self.assertEqual(self.call(27, 14, NodeKind.TEXT_CONSTANT, 1, text, 0, 1, node), (0, 0))
+        self.assertEqual(self.call(46, 1, *common, 2, 1, node, *buffers, scratch)[0], 0)
+        self.write(text, b"\xff")
+        self.assertEqual(self.call(32, 7, text, 0, 1, byte_record), (0, 0))
+        self.assertEqual(self.call(46, 1, *common, 10, 1, byte_record, *buffers, scratch)[0], 0)
+        self.assertEqual(self.call(49, 3, *common, *buffers, workspace), (0, 2))
+        self.assertNotEqual(self.call(49, 1, *common, *buffers, workspace)[0], 0)
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        self.assertNotEqual(self.call(57, 1, *common, *buffers, workspace)[0], 0)
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        self.write(text, b"x")
+        self.assertEqual(self.call(27, 14, NodeKind.BYTES_CONSTANT, 1, text, 0, 1, node), (0, 0))
+        self.assertEqual(self.call(46, 1, *common, 2, 1, node, *buffers, scratch)[0], 0)
+        self.assertEqual(self.call(27, 6, -1, 1, 1, 1, 0, edge), (0, 0))
+        self.assertEqual(self.call(48, 1, *common, -1, edge, *buffers, scratch)[0], 0)
+        self.assertNotEqual(self.call(57, 1, *common, *buffers, workspace)[0], 0)
+        journal = self.open_journal("byte-graph-temp")
+        commit = self.loaded[57].gubid_lib_57_fn_2
+        commit.argtypes = [ctypes.c_int64] * 14 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        count = self.call(18, 3, write_set)[1]
+        result = ctypes.c_int64(-1)
+        parameters = (write_set, journal, 5701, scratch, self.buffer(count * 8),
+                      self.buffer(count * PAGE_SIZE), directory, roots, *buffers, workspace,
+                      value(str(self.root).encode()), value(b"byte-graph"),
+                      value(b"byte-graph-temp"), value(b"byte-graph-journal"))
+        self.assertNotEqual(commit(*parameters, ctypes.byref(result)), 0)
+        self.assertEqual((self.root / "byte-graph-temp").stat().st_size, 0)
+        self.assertEqual(self.call(27, 6, -1, 0, 1, 1, 0, edge), (0, 0))
+        self.assertEqual(self.call(48, 1, *common, -1, edge, *buffers, scratch)[0], 0)
+        self.assertEqual(self.call(57, 1, *common, *buffers, workspace), (0, 4))
+        error = commit(*parameters, ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.close_chain(database, cache)
+        if not error:
+            handle = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(self.root / "byte-graph").encode()), 1, ctypes.byref(handle)), 0)
+            self.assertEqual(self.call(6, 8, handle.value, 2)[0], 0)
+            error, cache = self.call(11, 1, handle.value, 1, 123, scratch)
+            self.assertEqual(error, 0)
+            _, write_set = self.call(18, 1, cache, 10)
+            self.assertEqual(self.call(57, 1, write_set, directory, roots, *buffers, workspace), (0, 4))
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+            self.close_chain(handle.value, cache)
 
     def test_signed_graph_validation_and_commit(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/signed-graph-validation.json").read_text(
