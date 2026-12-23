@@ -397,8 +397,13 @@ exactly 32 bytes plus the record size for records at most 4008 bytes, or
 exactly 32 bytes for larger records. Operation 2 omits the table ID,
 accepts any signed edge ID, checks that the edge record matches, and routes
 it to the appropriate physical tree in the nine-table layout.
+Operations 3 and 4 delete a code-table key or signed edge, respectively.
+They take the corresponding library 46 or 48 existence-check arguments,
+reclaim overflow pages when necessary, and return 1 if deleted or 0 if
+absent. They check keys and storage structure, not the deleted record's
+contents or remaining graph references.
 
-Both operations return 0 for an in-place put, the new leaf page ID for a
+Put operations 1 and 2 return 0 for an in-place put, the new leaf page ID for a
 split, the first overflow page ID for a larger record, or -1 without changing
 the write set when free pages run out. Larger records need enough space for
 an overflow reference in the existing leaf; overflow insertion does not

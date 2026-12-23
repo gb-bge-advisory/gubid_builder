@@ -74,8 +74,8 @@ class SignedEdgesTests(unittest.TestCase):
             _, _, growing_artifact, _ = build_library(
                 cls.root / "growing-catalog.sqlite", f"growing-catalog-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
-                libraries=[cls.write_manifests[linkage], *cls.graph_manifests[linkage].values(), splits,
-                           overflow_manifest])
+                libraries=[cls.write_manifests[linkage], *cls.graph_manifests[linkage].values(),
+                           cls.catalog_manifests[linkage], signed, splits, overflow_manifest])
             _, _, _, growth = build_library(
                 cls.root / "shared-growth.sqlite", f"signed-shared-growth-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
@@ -328,6 +328,13 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertEqual(self.call(27, 6, edge_id, source_id, target, 1, 0, edge), (0, 0))
             self.assertEqual(self.call(51, 2, *common, edge_id, edge, *work_buffers, left, right, scratch,
                                        edge_envelope, work, page, indexes, images), (0, 0))
+        self.assertEqual(self.call(51, 4, *common, -1, *work_buffers, work), (0, 1))
+        self.assertEqual(self.call(51, 4, *common, -1, *work_buffers, work), (0, 0))
+        self.assertEqual(self.call(49, 1, *common, *work_buffers, work, workspace), (0, 10))
+        self.assertEqual(self.call(27, 6, -1, 1, 2, 1, 0, edge), (0, 0))
+        self.assertEqual(self.call(51, 2, *common, -1, edge, *work_buffers, left, right, scratch,
+                                   edge_envelope, work, page, indexes, images), (0, 0))
+        self.assertNotEqual(self.call(51, 3, *common, 1, 2, *work_buffers, work)[0], 0)
         journal = self.open_journal("growing-catalog-temp")
         grow = self.loaded[53].gubid_lib_53_fn_1
         grow.argtypes = [ctypes.c_int64] * 15 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
@@ -377,6 +384,16 @@ class SignedEdgesTests(unittest.TestCase):
                                           root, leaf, overflow, ownership, root, right, scratch,
                                           overflow_envelope, work, page, indexes, images)[0], 0)
             self.assertEqual(self.contents(write_set, len(before)), before)
+            self.assertEqual(self.call(51, 1, write_set, directory, roots, 2, 6, large_node,
+                                       root, leaf, overflow, ownership, left, right, scratch,
+                                       overflow_envelope, work, page, indexes, images), (0, 23))
+            self.assertEqual(self.call(51, 3, write_set, directory, roots, 2, 6, root, leaf, overflow,
+                                       ownership, work), (0, 1))
+            self.assertEqual(self.call(51, 3, write_set, directory, roots, 2, 6, root, leaf, overflow,
+                                       ownership, work), (0, 0))
+            self.assertEqual(self.call(49, 1, write_set, directory, roots, root, leaf, overflow,
+                                       ownership, work, workspace), (0, 11))
+            self.assertEqual(self.call(25, 2, work), (0, 2))
             self.assertEqual(self.call(51, 1, write_set, directory, roots, 2, 6, large_node,
                                        root, leaf, overflow, ownership, left, right, scratch,
                                        overflow_envelope, work, page, indexes, images), (0, 23))

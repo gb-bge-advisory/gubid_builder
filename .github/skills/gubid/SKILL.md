@@ -268,8 +268,8 @@ the resulting nine-table graph before a restricted commit. Library 47 rejects
 that layout except for its explicitly partial operation 4. Allocation,
 splitting, migration and native Windows journal publication remain open.
 Library 50 stages inline puts and automatic leaf splits using free shared
-bitmap pages. Library 51 checks typed catalog records and signed edges before
-using those puts or library 54's multi-page overflow insertion. Library 52
+bitmap pages. Library 51 checks typed catalog records and signed edges on
+put and reclaims overflow pages on deletion. Library 52
 journals bounded shared-tree growth with free
 appended pages; library 53 validates the signed-edge graph before growth.
 Neither retries inserts. Routing-page splits and overflow mutations remain

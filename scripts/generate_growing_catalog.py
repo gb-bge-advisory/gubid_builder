@@ -12,8 +12,8 @@ def build():
     imports = {}
     for library, operations in (
         (18, ((9, 1),)), (27, ((7, 1), (8, 1), (13, 1))), (32, ((2, 1), (4, 1))),
-        (36, ((2, 1),)), (39, ((2, 1), (6, 1))), (50, ((2, 20),)),
-        (54, ((1, 18), (3, 18), (4, 14), (5, 10))),
+        (36, ((2, 1),)), (39, ((2, 1), (6, 1))), (46, ((3, 10), (4, 10))), (48, ((3, 9), (4, 9))),
+        (50, ((2, 20),)), (54, ((1, 18), (2, 10), (3, 18), (4, 14), (5, 10))),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -117,39 +117,66 @@ def build():
 
     g.function(1, ("int64",) * 18, "int64", "Stage a checked code-table put with automatic splitting.", put)
 
+    def resolve_edge(s, edge_id):
+        table = s.declare(c(3), "Use table 3 for positive edges.")
+        key = s.declare(edge_id, "Use the positive ID directly.")
+        minimum, nonminimum = s.branch(eq(edge_id, c(MIN_ID)))
+        minimum.edge(g.assign(table, c(9)))
+        minimum.edge(g.assign(key, c(1)))
+        zero, nonzero = nonminimum.branch(eq(edge_id, c(0)))
+        zero.edge(g.assign(table, c(9)))
+        zero.edge(g.assign(key, c(2)))
+        negative, _ = nonzero.branch(op("less", edge_id, c(0)))
+        negative.edge(g.assign(table, c(8)))
+        negative.edge(g.assign(key, op("subtract", c(0), edge_id)))
+        return v(table), v(key)
+
     def put_edge(block, args):
         s = Steps(block)
         state = s.declare(c(0), "Check the edge and map its signed ID.")
         isolate(s, args, state, 5)
         s.edge(call(27, 7, a(args, 4)))
         s.require(eq(call(27, 8, a(args, 4)), a(args, 3)), state, "binary_format_exception")
-        table = s.declare(c(3), "Use table 3 for positive edges.")
-        key = s.declare(a(args, 3), "Use the positive ID directly.")
-        minimum, nonminimum = s.branch(eq(a(args, 3), c(MIN_ID)))
-        minimum.edge(g.assign(table, c(9)))
-        minimum.edge(g.assign(key, c(1)))
-        zero, nonzero = nonminimum.branch(eq(a(args, 3), c(0)))
-        zero.edge(g.assign(table, c(9)))
-        zero.edge(g.assign(key, c(2)))
-        negative, _ = nonzero.branch(op("less", a(args, 3), c(0)))
-        negative.edge(g.assign(table, c(8)))
-        negative.edge(g.assign(key, op("subtract", c(0), a(args, 3))))
+        table, key = resolve_edge(s, a(args, 3))
         length = s.declare(g.native_call(6, 11, a(args, 4)), "Measure the checked record.")
         s.require(eq(g.native_call(6, 11, a(args, 12)), op("add", c(VALUE_HEADER), v(length))),
                   state, "bounds_exception")
-        existing = s.declare(call(54, 5, *(a(args, i) for i in range(3)), v(table), v(key),
+        existing = s.declare(call(54, 5, *(a(args, i) for i in range(3)), table, key,
                                   *(a(args, i) for i in (5, 6, 7, 8, 13))),
                              "Check whether the existing value uses overflow pages.")
         result = s.declare(c(0), "Return the inline insertion result.")
         replace_inline, insert_inline = s.branch(eq(v(existing), c(1)))
-        replace_inline.edge(call(54, 4, *(a(args, i) for i in range(3)), v(table), v(key), a(args, 4),
+        replace_inline.edge(call(54, 4, *(a(args, i) for i in range(3)), table, key, a(args, 4),
                                  c(0), v(length), *(a(args, i) for i in (5, 6, 7, 8, 11, 13))))
-        insert_inline.edge(g.assign(result, call(50, 2, *(a(args, i) for i in range(3)), v(table), v(key),
+        insert_inline.edge(g.assign(result, call(50, 2, *(a(args, i) for i in range(3)), table, key,
                                                  a(args, 4), c(0), v(length),
                                                  *(a(args, i) for i in range(5, 17)))))
         return v(result), s.position
 
     g.function(2, ("int64",) * 17, "int64", "Stage any signed-ID edge with automatic splitting.", put_edge)
+
+    def delete(block, args, signed):
+        s = Steps(block)
+        if signed:
+            table, key = resolve_edge(s, a(args, 3))
+            exists = s.declare(call(48, 3, *(a(args, i) for i in range(9))), "Check the signed edge.")
+            query = (*(a(args, i) for i in range(3)), table, key, *(a(args, i) for i in range(4, 9)))
+        else:
+            exists = s.declare(call(46, 3, *(a(args, i) for i in range(10))), "Check the code-table key.")
+            query = tuple(a(args, i) for i in range(10))
+        result = s.declare(c(0), "Return whether a record was deleted.")
+        present, _ = s.branch(eq(v(exists), c(1)))
+        overflow = present.declare(call(54, 5, *query), "Check whether overflow pages must be reclaimed.")
+        external, inline = present.branch(eq(v(overflow), c(1)))
+        external.edge(call(54, 2, *query))
+        inline.edge(call(48 if signed else 46, 4, *(a(args, i) for i in range(9 if signed else 10))))
+        present.edge(g.assign(result, c(1)))
+        return v(result), s.position
+
+    g.function(3, ("int64",) * 10, "int64", "Delete a checked code-table key and reclaim overflow pages.",
+               lambda block, args: delete(block, args, False))
+    g.function(4, ("int64",) * 9, "int64", "Delete a signed edge and reclaim overflow pages.",
+               lambda block, args: delete(block, args, True))
     document = g.document()
     document["metadata"][0]["library_id"] = 51
     return document

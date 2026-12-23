@@ -503,7 +503,7 @@ class NodeStoreTests(unittest.TestCase):
                   "root-directory", "directory-tree")),
                 ("growing-catalog", "growing-catalog",
                  ("write-set", "graph-records", "constant-records", "metadata-records", "binding-records",
-                  "shared-splits", "shared-overflow")),
+                  "graph-catalog", "signed-edges", "shared-splits", "shared-overflow")),
                 ("shared-growth", "shared-growth",
                  ("page", "cache", "write-set", "bitmap", "root-directory", "directory-tree")),
                 ("validated-growth", "validated-growth", ("signed-graph-validation", "shared-growth")),

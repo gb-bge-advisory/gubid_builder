@@ -178,9 +178,10 @@
   updates and ownership checks. Higher-level catalog integration, larger
   trees, overflow mutations and growth remain unfinished.
 - Experimental source library 51 applies shared inline puts and overflow
-  insertion to checked code-table records and full signed-ID edges. It does
-  not enforce graph-wide integrity per edit; library 49 validates before its
-  restricted commit.
+  insertion, replacement and deletion to code-table records and full signed-ID
+  edges. It validates records on put, not on deletion, and does not enforce
+  graph-wide integrity per edit; library 49 validates before its restricted
+  commit.
 - Experimental source library 52 journals bounded shared-tree file growth
   with zero-filled free pages, preserving staged edits. It does not enforce
   graph semantics, retry insertion automatically or support multiple bitmaps.
