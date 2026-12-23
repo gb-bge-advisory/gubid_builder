@@ -27,6 +27,7 @@ class ConstantStoreTests(unittest.TestCase):
     buffer = base.TwoLevelTests.buffer
     call = base.TwoLevelTests.call
     contents = base.TwoLevelTests.contents
+    read_locked = base.TwoLevelTests.read_locked
     tearDown = base.TwoLevelTests.tearDown
     write = base.TwoLevelTests.write
     open_chain = reader.OverflowReaderTests.open_chain
@@ -100,6 +101,21 @@ class ConstantStoreTests(unittest.TestCase):
     def tearDownClass(cls):
         base.TwoLevelTests.tearDownClass.__func__(cls)
 
+    def reopen_after_failed_commit(self, database, cache, name, journal_name, scratch):
+        self.assertEqual(self.call(11, 8, cache)[0], 12)
+        self.close_chain(database, cache)
+        recover = self.loaded[10].gubid_lib_10_fn_13
+        recover.argtypes = [Value, ctypes.c_int64, ctypes.c_int64, Value, Value, Value,
+                            ctypes.POINTER(ctypes.c_int64)]
+        recover.restype = ctypes.c_int64
+        handle = ctypes.c_int64()
+        self.assertEqual(recover(value(str(self.root / name).encode()), scratch, 123,
+                                 value(str(self.root).encode()), value(name.encode()),
+                                 value(journal_name.encode()), ctypes.byref(handle)), 0)
+        error, cache = self.call(11, 1, handle.value, 1, 123, scratch)
+        self.assertEqual(error, 0)
+        return handle.value, cache
+
     def test_typed_stores_validate_and_stage_records(self):
         for library, kind in ((33, "integer"), (34, "text")):
             with self.subTest(kind=kind):
@@ -115,7 +131,8 @@ class ConstantStoreTests(unittest.TestCase):
                 database, cache = self.open_chain(
                     f"{kind}-constant-store",
                     [self.contents(routing), self.contents(leaf), self.contents(bitmap)] + [bytes(PAGE_SIZE)] * 6)
-                _, write_set = self.call(18, 1, cache, 6)
+                new_error, write_set = self.call(18, 1, cache, 6)
+                self.assertEqual(new_error, 0)
                 root, leaf, overflow, ownership, left, right, work, target, indexes, images = (
                     self.buffer(), self.buffer(), self.buffer(), self.buffer(10), self.buffer(), self.buffer(),
                     self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
@@ -148,6 +165,7 @@ class ConstantStoreTests(unittest.TestCase):
                 self.assertNotEqual(self.call(library, 1, write_set, 2, self.buffer(INTEGER_SIZE), *insert)[0], 0)
                 self.assertNotEqual(self.call(library, 5, write_set, 1, self.buffer(INTEGER_SIZE), *insert)[0], 0)
                 self.assertEqual(self.contents(write_set, size), before)
+                original = self.read_locked(database) if os.name == "nt" else None
                 journal = self.open_journal(f"{kind}-constant-temp")
                 commit = self.loaded[24].gubid_lib_24_fn_34
                 commit.argtypes = [ctypes.c_int64] * 12 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
@@ -177,13 +195,65 @@ class ConstantStoreTests(unittest.TestCase):
                                                result, 3, work), (0, length))
                     self.assertEqual(self.contents(result, length), self.contents(replacement, length))
                 else:
-                    _, write_set = self.call(18, 1, cache, 6)
+                    self.assertEqual(self.read_locked(database), original)
+                    self.assertFalse((self.root / f"{kind}-constant-journal").exists())
+                    database, cache = self.reopen_after_failed_commit(
+                        database, cache, name, f"{kind}-constant-journal", scratch)
+                    error, write_set = self.call(18, 1, cache, 6)
+                    self.assertEqual(error, 0)
                     self.assertEqual(self.call(library, 1, write_set, 1, record, *insert), (0, 1))
                 self.assertEqual(self.call(library, 4, write_set, 1, root, leaf, right, overflow, ownership,
                                            scratch, 3, work), (0, 1))
                 self.assertEqual(self.call(library, 9, write_set, *common), (0, 0))
                 self.assertEqual(self.call(18, 2, write_set), (0, 0))
                 self.close_chain(database, cache)
+
+    def test_failed_publication_requires_recovered_cache_before_restaging(self):
+        name, published = "failed-typed-store", "failed-typed-store-journal"
+        routing, leaf, bitmap, scratch = (self.buffer() for _ in range(4))
+        self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 2), (0, 0))
+        database, cache = self.open_chain(name, [self.contents(routing), self.contents(leaf),
+                                                  self.contents(bitmap)])
+        original = self.read_locked(database)
+        error, write_set = self.call(18, 1, cache, 2)
+        self.assertEqual(error, 0)
+        root, leaf, overflow, ownership, left, right, work, target, indexes, images = (
+            self.buffer(), self.buffer(), self.buffer(), self.buffer(4), self.buffer(), self.buffer(),
+            self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
+        insert = (root, leaf, overflow, ownership, left, right, scratch, 3, work, target, indexes, images)
+        record = self.buffer(METADATA_SIZE)
+        self.assertEqual(self.call(36, 1, 1, 12, 1, 7, 0, 0, record), (0, 0))
+        self.assertEqual(self.call(37, 1, write_set, 1, record, *insert), (0, 1))
+        conflict = self.root / published
+        conflict.write_bytes(b"existing")
+        journal = self.open_journal("failed-typed-store-temp")
+        commit = self.loaded[24].gubid_lib_24_fn_34
+        commit.argtypes = [ctypes.c_int64] * 12 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        count = self.call(18, 3, write_set)[1]
+        outcome = ctypes.c_int64(-1)
+        self.assertNotEqual(commit(
+            write_set, journal, 3702, scratch, self.buffer(count * 8), self.buffer(count * PAGE_SIZE),
+            root, leaf, overflow, ownership, 3, work, value(str(self.root).encode()), value(name.encode()),
+            value(b"failed-typed-store-temp"), value(published.encode()), ctypes.byref(outcome)), 0)
+        self.assertEqual(self.call(11, 8, cache)[0], 12)
+        self.assertEqual(self.read_locked(database), original)
+        self.assertEqual(conflict.read_bytes(), b"existing")
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        conflict.unlink()
+        database, cache = self.reopen_after_failed_commit(database, cache, name, published, scratch)
+        error, write_set = self.call(18, 1, cache, 2)
+        self.assertEqual(error, 0)
+        self.assertEqual(self.call(37, 1, write_set, 1, record, *insert), (0, 1))
+        output = self.buffer(METADATA_SIZE)
+        self.assertEqual(self.call(37, 2, write_set, 1, root, leaf, overflow, ownership, output, 3, work),
+                         (0, METADATA_SIZE))
+        self.assertEqual(self.contents(output, METADATA_SIZE), self.contents(record, METADATA_SIZE))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
 
     def test_constant_references_and_node_kinds(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/constant-validation.json").read_text(encoding="utf-8"))
@@ -273,6 +343,7 @@ class ConstantStoreTests(unittest.TestCase):
         self.assertNotEqual(self.call(37, 1, write_set, 2, record, *insert)[0], 0)
         self.assertNotEqual(self.call(37, 5, write_set, 1, self.buffer(METADATA_SIZE), *insert)[0], 0)
         self.assertEqual(self.contents(write_set, size), before)
+        original = self.read_locked(database) if os.name == "nt" else None
         journal = self.open_journal("metadata-singleton-temp")
         commit = self.loaded[24].gubid_lib_24_fn_34
         commit.argtypes = [ctypes.c_int64] * 12 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
@@ -296,7 +367,13 @@ class ConstantStoreTests(unittest.TestCase):
             self.assertEqual(self.call(6, 8, database, 2)[0], 0)
             error, cache = self.call(11, 1, database, 1, 123, scratch)
             self.assertEqual(error, 0)
-        _, write_set = self.call(18, 1, cache, 2)
+        if error:
+            self.assertEqual(self.read_locked(database), original)
+            self.assertFalse((self.root / "metadata-singleton-journal").exists())
+            database, cache = self.reopen_after_failed_commit(
+                database, cache, "metadata-singleton", "metadata-singleton-journal", scratch)
+        new_error, write_set = self.call(18, 1, cache, 2)
+        self.assertEqual(new_error, 0)
         if error:
             self.assertEqual(self.call(37, 1, write_set, 1, record, *insert), (0, 1))
         self.assertEqual(self.call(37, 2, write_set, 1, root, leaf, overflow, ownership,
@@ -390,6 +467,7 @@ class ConstantStoreTests(unittest.TestCase):
                 self.assertNotEqual(self.call(library, 1, write_set, 1, record, *insert)[0], 0)
                 self.assertNotEqual(self.call(library, 5, write_set, 1, self.buffer(size), *insert)[0], 0)
                 self.assertEqual(self.contents(write_set, len(before)), before)
+                original = self.read_locked(database) if os.name == "nt" else None
                 journal = self.open_journal(f"{kind}-store-temp")
                 commit = self.loaded[24].gubid_lib_24_fn_34
                 commit.argtypes = [ctypes.c_int64] * 12 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
@@ -414,7 +492,13 @@ class ConstantStoreTests(unittest.TestCase):
                     self.assertEqual(self.call(6, 8, database, 2)[0], 0)
                     error, cache = self.call(11, 1, database, 1, 123, scratch)
                     self.assertEqual(error, 0)
-                _, write_set = self.call(18, 1, cache, 2)
+                if error:
+                    self.assertEqual(self.read_locked(database), original)
+                    self.assertFalse((self.root / f"{kind}-store-journal").exists())
+                    database, cache = self.reopen_after_failed_commit(
+                        database, cache, name, f"{kind}-store-journal", scratch)
+                new_error, write_set = self.call(18, 1, cache, 2)
+                self.assertEqual(new_error, 0)
                 if error:
                     self.assertEqual(self.call(library, 1, write_set, 1, record, *insert), (0, 1))
                 self.assertEqual(self.call(library, 2, write_set, 1, root, leaf, overflow, ownership,
