@@ -112,6 +112,8 @@ not approved decisions.
   `catch_list_as` and individual catch nodes using each catch's `as`.
   Calls can expose the argument list with `arguments_as` and arguments with
   their own `as`; return shorthand uses `arguments_as` and `argument_as`.
+  Unary and binary builders also accept `arguments_as` and operand aliases
+  (`argument_as`, or `left_as` and `right_as`).
   Int64 vector library 7 offers binary-search bounds, counts and first matches
   for nondecreasing vectors; callers must check sortedness when needed. It
   also provides an in-place, non-stable heapsort and checked range removal and

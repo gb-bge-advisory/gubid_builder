@@ -1023,7 +1023,8 @@ class HelperTests(unittest.TestCase):
             {"op": "remove_edge", "id": self.right_edge()},
             {"op": "edge", "source": self.base + 17, "target": "sum", "kind": 1, "position": 1},
             {"op": "binary", "as": "sum", "operator": "add",
-             "left": self.base + 18, "right": "operand", "intention": "Compute the new second operand."},
+             "left": self.base + 18, "right": "operand", "intention": "Compute the new second operand.",
+             "arguments_as": "args", "left_as": "left_argument", "right_as": "right_argument"},
             {"op": "node", "as": "operand", "kind": int(K.INTEGER_CONSTANT), "value": 22},
         ]
         before = export_json(self.path)
@@ -1038,8 +1039,16 @@ class HelperTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unknown node alias"):
             apply_batch(self.path, self.batch(invalid))
         self.assertEqual(export_json(self.path), before)
-        result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        invalid = [dict(item) for item in operations]
+        invalid[2]["right_as"] = "left_argument"
+        with self.assertRaisesRegex(ValueError, "aliases"):
+            apply_batch(self.path, self.batch(invalid))
+        self.assertEqual(export_json(self.path), before)
+        result = apply_batch(self.path, self.batch([
+            {"op": "intention", "node": "right_argument", "value": "Right operand."}, *operations
+        ], profile="executable", semantic=True))
         self.assertIn(result["aliases"]["sum"], result["nodes"])
+        self.assertTrue({"args", "left_argument", "right_argument"} <= set(result["aliases"]))
         self.assertEqual(len(result["edges"]), 9)
         _, executable = build(self.path, "binary-builder", cc=CC, output_root=self.root / "build")
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
@@ -1120,9 +1129,12 @@ class HelperTests(unittest.TestCase):
         before = export_json(self.path)
         for operator in ("negate", "absolute", "not", "evaluate_bool", "bit_not"):
             unary = {"op": "unary", "as": "result", "operator": operator,
-                     "value": "operand", "intention": "Checked unary operation."}
+                     "value": "operand", "intention": "Checked unary operation.",
+                     "arguments_as": "args", "argument_as": "argument"}
             call = {"op": "call", "as": "result", "function": BUILTINS[f"{operator}_int64"],
-                    "arguments": [{"definition": BUILTINS[f"{operator}_value_argument"], "value": "operand"}],
+                    "arguments_as": "args",
+                    "arguments": [{"as": "argument", "definition": BUILTINS[f"{operator}_value_argument"],
+                                   "value": "operand"}],
                     "intention": "Checked unary operation."}
             tail = [{"op": "node", "as": "operand", "kind": int(K.INTEGER_CONSTANT), "value": -3}]
             with self.subTest(operator=operator):

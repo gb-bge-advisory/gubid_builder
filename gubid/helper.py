@@ -139,7 +139,8 @@ def _validate_batch_document(document, *, max_operations=None):
             expanded.append(call)
             continue
         if isinstance(operation, dict) and operation.get("op") == "unary":
-            _fields(operation, ("op", "as", "operator", "value"), ("intention",))
+            _fields(operation, ("op", "as", "operator", "value"),
+                    ("intention", "arguments_as", "argument_as"))
             operator = operation["operator"]
             if not isinstance(operator, str) or operator not in ("negate", "absolute", "not", "evaluate_bool",
                                                                 "bit_not"):
@@ -150,12 +151,17 @@ def _validate_batch_document(document, *, max_operations=None):
             }
             if "intention" in operation:
                 call["intention"] = operation["intention"]
+            if "arguments_as" in operation:
+                call["arguments_as"] = operation["arguments_as"]
+            if "argument_as" in operation:
+                call["arguments"][0]["as"] = operation["argument_as"]
             expanded.append(call)
             continue
         if not isinstance(operation, dict) or operation.get("op") != "binary":
             expanded.append(operation)
             continue
-        _fields(operation, ("op", "as", "operator", "left", "right"), ("intention",))
+        _fields(operation, ("op", "as", "operator", "left", "right"),
+                ("intention", "arguments_as", "left_as", "right_as"))
         operator = operation["operator"]
         if not isinstance(operator, str) or operator not in (
             "add", "subtract", "multiply", "divide", "remainder",
@@ -173,6 +179,11 @@ def _validate_batch_document(document, *, max_operations=None):
         }
         if "intention" in operation:
             call["intention"] = operation["intention"]
+        if "arguments_as" in operation:
+            call["arguments_as"] = operation["arguments_as"]
+        for index, name in enumerate(("left_as", "right_as")):
+            if name in operation:
+                call["arguments"][index]["as"] = operation[name]
         expanded.append(call)
     return expanded, profile, semantic
 

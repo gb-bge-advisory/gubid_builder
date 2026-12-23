@@ -482,6 +482,9 @@ operators are `add`, `subtract`, `multiply`, `divide`, `remainder`, `less`,
 Boolean operations use the short-circuit rules in `IntegerSubset.md`; bitwise
 calls evaluate both operands. Operands
 accept forward node aliases and `intention` is optional.
+Optional `arguments_as`, `left_as` and `right_as` expose the argument list
+and operand argument nodes. `unary` likewise supports `arguments_as` and
+`argument_as`.
 The relevant built-in function and argument-definition nodes must already exist
 or be created in the batch; this builder neither creates them nor changes their
 semantics. Request compiler-subset checking to validate types and language version.
