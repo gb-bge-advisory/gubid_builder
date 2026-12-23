@@ -531,12 +531,13 @@ static int checked_journal_names(file_handle *db, file_handle *item, gubid_text 
 }
 #endif
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(GUBID_TEST_WINDOWS_COMPONENT)
 static int safe_windows_component(gubid_text name) {
     if (!name.length || name.data[name.length - 1] == '.') return 0;
-    size_t base = 0;
+    size_t start = name.data[0] == '.' ? 1 : 0;
+    if (start == name.length || name.data[start] == '.') return 0;
+    size_t base = start;
     while (base < name.length && name.data[base] != '.') base++;
-    if (!base) return 0;
     for (size_t i = 0; i < name.length; i++) {
         unsigned char c = name.data[i];
         if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
@@ -544,20 +545,22 @@ static int safe_windows_component(gubid_text name) {
             return 0;
     }
     char prefix[5] = {0};
-    if (base <= 4) {
-        for (size_t i = 0; i < base; i++) {
-            unsigned char c = name.data[i];
+    if (base - start <= 4) {
+        for (size_t i = 0; i < base - start; i++) {
+            unsigned char c = name.data[start + i];
             prefix[i] = (char)(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
         }
         if (!strcmp(prefix, "CON") || !strcmp(prefix, "PRN") ||
             !strcmp(prefix, "AUX") || !strcmp(prefix, "NUL") ||
-            (base == 4 && (!strncmp(prefix, "COM", 3) || !strncmp(prefix, "LPT", 3)) &&
+            (base - start == 4 && (!strncmp(prefix, "COM", 3) || !strncmp(prefix, "LPT", 3)) &&
              prefix[3] >= '1' && prefix[3] <= '9'))
             return 0;
     }
     return 1;
 }
+#endif
 
+#ifdef _WIN32
 static int windows_join(const wchar_t *directory, gubid_text name, wchar_t **out) {
     if (!safe_windows_component(name)) return INVALID_PATH;
     size_t length = wcslen(directory);

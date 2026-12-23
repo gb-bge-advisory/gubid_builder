@@ -317,7 +317,8 @@ commits do not enforce tree invariants.
 Windows journal publication remains unsupported. See
 `Human-AI/DatabaseArchitecture.md` for its safety and failure requirements.
 Windows journal discovery can detect an absent journal and has native Windows
-tests. Existing journals still fail closed.
+tests. It now accepts generated single-dot-prefixed names; those new cases
+still need native Windows testing. Existing journals still fail closed.
 Library 20 provides provisional checksummed overflow-page fragments; library
 21 validates, reads and checks ownership of chains through a cache or write
 set, including proposed appended images, under the caller's lock; library 22

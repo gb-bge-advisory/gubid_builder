@@ -230,10 +230,12 @@ determined, or if the filesystem cannot supply 128-bit file IDs; recovery and
 publication remain unsupported. The file-ID query requires Windows 8 or later.
 Windows database and
 journal names are restricted to ASCII letters, digits, underscores, hyphens
-and dots, excluding leading/trailing dots and reserved device basenames. The
-directory may use UTF-8. These checks assume a trusted, stable directory.
-Native Windows tests cover absent and existing journals, name checks and a
-Unicode directory; existing-journal recovery remains unsupported.
+and dots. A single leading dot is permitted for generated journal names;
+trailing dots, multiple leading dots and reserved device basenames remain
+rejected. The directory may use UTF-8. These checks assume a trusted, stable
+directory. Earlier native Windows tests cover absent and existing journals,
+name checks and a Unicode directory; the expanded dot-name cases require
+native Windows validation. Existing-journal recovery remains unsupported.
 
 ## Experimental GUBID page I/O
 

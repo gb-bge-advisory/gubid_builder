@@ -284,8 +284,11 @@ sys.exit(0 if code == 0 else 1)
                 self.assertEqual(discover(db_name="other")[0], 12)
                 self.assertEqual(discover(db_name="missing")[0], 10)
                 for name in ("", ".", "..", "sub/file", "file:stream", "NUL", "con.txt",
-                             "COM1", "LPT9", "a.", "a "):
+                             "COM1", "LPT9", "a.", "a ", "..journal", ".con", ".LPT9.log"):
                     self.assertEqual(discover(name=name)[0], 14)
+                for name in (".db.bootstrap.journal", ".db.import-1.journal", ".journal"):
+                    code, result = discover(name=name)
+                    self.assertEqual((code, result.value), (0, 0))
                 self.assertEqual(discover(name="db")[0], 12)
                 self.assertEqual(discover(name="DB")[0], 12 if (root / "DB").exists() else 0)
                 self.assertEqual(discover(handle=-1)[0], 16)
@@ -345,6 +348,32 @@ sys.exit(0 if code == 0 else 1)
             self.assertEqual((code, result.value), (0, 0))
             (root / "journal.db").write_bytes(b"preimage")
             self.assertEqual(self.call(25, arguments)[0], 12)
+
+    @unittest.skipIf(os.name == "nt", "Windows discovery exercises the native component check")
+    def test_windows_component_rules_accept_generated_journal_names(self):
+        source_dir = Path(__file__).resolve().parents[1] / "gubid/data/stdlib"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, binary = root / "component.c", root / "component.so"
+            source.write_text(
+                '#define GUBID_TEST_WINDOWS_COMPONENT\n#include "positioned-file.c"\n'
+                'int test_component(gubid_text name) { return safe_windows_component(name); }\n',
+                encoding="utf-8")
+            flags = ["-dynamiclib"] if sys.platform == "darwin" else ["-shared", "-fPIC"]
+            subprocess.run([CC, "-std=c99", *flags, "-Wall", "-Wextra", "-Werror",
+                            "-I", str(source_dir), str(source), "-o", str(binary)],
+                           capture_output=True, text=True, check=True)
+            library = ctypes.CDLL(str(binary))
+            check = library.test_component
+            check.argtypes = [ByteValue]
+            check.restype = ctypes.c_int
+            for name in (b"db", b".db.bootstrap.journal", b".db.import-1.journal", b".journal"):
+                with self.subTest(name=name):
+                    self.assertEqual(check(value(name)), 1)
+            for name in (b"", b".", b"..", b"..journal", b"../journal", b".con",
+                         b".LPT9.log", b"con.txt", b"file:stream", b"a.", b"a "):
+                with self.subTest(name=name):
+                    self.assertEqual(check(value(name)), 0)
 
     @unittest.skipIf(os.name == "nt", "Handle-bound publication is unsupported on Windows")
     def test_locked_publication_concurrent_writers_do_not_replace(self):
