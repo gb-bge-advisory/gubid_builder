@@ -1158,6 +1158,9 @@ The same optional `--max-catalog-records` limit is available for
 `native-intention-graph`, and their Python APIs. It limits original records
 before copying, not graph validation work, record sizes, result size or total
 memory. Recovery can still modify the catalog before the limit is checked.
+These commands and their Python APIs also accept `--max-catalog-bytes` /
+`max_catalog_bytes`, with the same original-payload and memory limitations as
+graph staging.
 
 `native-graph-preview NATIVE BATCH.json` validates the original locked native
 view, applies the batch to its in-memory SQLite copy, runs its requested

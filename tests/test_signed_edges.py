@@ -563,7 +563,9 @@ class SignedEdgesTests(unittest.TestCase):
                     snapshot, directory_path=str(self.root), destination_name=f"native-compile-{profile}",
                     identity=160 if profile == "executable" else 161,
                     first_transaction=8000 if profile == "executable" else 8100, capacity=32, growth_steps=3)
-                record_count = len(tuple(snapshot.records()))
+                records = tuple(snapshot.records())
+                record_count = len(records)
+                total_bytes = sum(len(data) for _, _, data in records)
                 self.assertEqual(migrate_snapshot_to_native(runtime, snapshot, **plan["options"]), record_count)
             with RecoveredNativeCatalog(
                 runtime, str(self.root / f"native-compile-{profile}"), 1,
@@ -573,7 +575,7 @@ class SignedEdgesTests(unittest.TestCase):
             ) as view:
                 if profile == "executable":
                     result = compile_native_executable(runtime, view.cache, 32, include_signatures=True,
-                                                       max_catalog_records=record_count)
+                                                       max_catalog_records=record_count, max_catalog_bytes=total_bytes)
                     self.assertEqual(result, compile_executable(source, include_signatures=True))
                     graph = {"format": "gubid-graph-batch", "version": 1, "operations": [
                         {"op": "binary", "as": "sum", "operator": "add", "left": "a", "right": "b"},
@@ -587,13 +589,18 @@ class SignedEdgesTests(unittest.TestCase):
                 else:
                     result = compile_native_library(runtime, view.cache, 32, include_signatures=True,
                                                     include_dependencies=True, bundle_version=7,
-                                                    max_catalog_records=record_count)
+                                                    max_catalog_records=record_count, max_catalog_bytes=total_bytes)
                     self.assertEqual(result, compile_library(source, bundle_version=7,
                                                              include_signatures=True, include_dependencies=True))
                 with self.assertRaisesRegex(ValueError, "size limit"):
                     compile_native_executable(runtime, view.cache, 32, max_record_bytes=0)
                 with self.assertRaisesRegex(ValueError, "record count exceeds"):
                     compile_native_executable(runtime, view.cache, 32, max_catalog_records=record_count - 1)
+                with self.assertRaisesRegex(ValueError, "total record size exceeds"):
+                    compile_native_executable(runtime, view.cache, 32, max_catalog_bytes=total_bytes - 1)
+                with self.assertRaisesRegex(ValueError, "total record size exceeds"):
+                    validate_native_catalog_semantics(runtime, view.cache, 32, profile=profile,
+                                                      max_catalog_bytes=total_bytes - 1)
             output = self.root / f"compiled-{profile}"
             options = ["-shared", "-fPIC"] if profile == "library" else []
             built = subprocess.run([base.CC, "-std=c99", "-Wall", "-Wextra", "-Werror", *options,

@@ -260,6 +260,7 @@ def main(argv=None):
             command.add_argument("--max-record-bytes", type=int, help="Maximum record allocation")
             if name in ("native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph"):
                 command.add_argument("--max-catalog-records", type=int, help="Maximum original catalog records")
+                command.add_argument("--max-catalog-bytes", type=int, help="Maximum original record payload bytes")
             command.add_argument("--build-root", required=True, help="Trusted build output directory")
             command.add_argument("--build-name", required=True, help="Fresh native library build name")
             command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
@@ -715,7 +716,7 @@ def main(argv=None):
         if args.command in ("native-compile-c", "native-validate", "native-function-inspect",
                             "native-intention-graph"):
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
-                                         _catalog_record_limit, _limit, _require_posix_publication,
+                                         _catalog_byte_limit, _catalog_record_limit, _limit, _require_posix_publication,
                                          compile_native_executable, compile_native_library,
                                          inspect_native_function, inspect_native_intention_graph,
                                          validate_native_catalog_semantics)
@@ -726,6 +727,7 @@ def main(argv=None):
             _cache_arguments(1, args.cache_capacity, args.identity)
             _limit(args.max_record_bytes)
             _catalog_record_limit(args.max_catalog_records)
+            _catalog_byte_limit(args.max_catalog_bytes)
             if not 1 <= args.capacity < 2**63:
                 raise ValueError("Capacity must be a positive int64")
             if (args.command in ("native-function-inspect", "native-intention-graph")
@@ -747,22 +749,26 @@ def main(argv=None):
                                                            args.library, max_nodes=args.max_nodes,
                                                            max_edges=args.max_edges, max_record_bytes=args.max_record_bytes,
                                                            max_catalog_records=args.max_catalog_records,
+                                                           max_catalog_bytes=args.max_catalog_bytes,
                                                            table_count=args.table_count)
                 elif args.command == "native-function-inspect":
                     result = inspect_native_function(runtime, recovered.cache, args.capacity, args.node_id,
                                                      max_nodes=args.max_nodes, max_edges=args.max_edges,
                                                      max_record_bytes=args.max_record_bytes,
                                                      max_catalog_records=args.max_catalog_records,
+                                                     max_catalog_bytes=args.max_catalog_bytes,
                                                      table_count=args.table_count)
                 elif args.command == "native-validate":
                     validate_native_catalog_semantics(runtime, recovered.cache, args.capacity, profile=args.profile,
                                                       max_record_bytes=args.max_record_bytes,
                                                       max_catalog_records=args.max_catalog_records,
+                                                      max_catalog_bytes=args.max_catalog_bytes,
                                                       table_count=args.table_count)
                 else:
                     compiler = compile_native_executable if args.profile == "executable" else compile_native_library
                     source = compiler(runtime, recovered.cache, args.capacity, max_record_bytes=args.max_record_bytes,
                                       max_catalog_records=args.max_catalog_records,
+                                      max_catalog_bytes=args.max_catalog_bytes,
                                       table_count=args.table_count)[0]
             if args.command in ("native-function-inspect", "native-intention-graph"):
                 print(json.dumps(result, indent=2, ensure_ascii=False))
