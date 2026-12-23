@@ -269,8 +269,9 @@ that layout except for its explicitly partial operation 4. Allocation,
 splitting, migration and native Windows journal publication remain open.
 Library 50 stages inline puts and automatic leaf splits using free shared
 bitmap pages. Library 51 checks typed catalog records and signed edges before
-using those puts. Neither grows files, splits routing pages or mutates
-overflow values.
+using those puts. Library 52 journals bounded shared-tree growth with free
+appended pages; it does not enforce graph semantics or retry inserts.
+Routing-page splits and overflow mutations remain open.
 Library 31 validates edge endpoints against a separately locked node store;
 its second operation also rejects containment cycles using a caller workspace.
 It does not provide a shared transaction or semantic validation.

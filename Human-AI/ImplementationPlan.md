@@ -180,6 +180,9 @@
 - Experimental source library 51 applies those puts to checked code-table
   records and full signed-ID edges. It does not enforce graph-wide integrity
   per edit; library 49 validates before its restricted commit.
+- Experimental source library 52 journals bounded shared-tree file growth
+  with zero-filled free pages, preserving staged edits. It does not enforce
+  graph semantics, retry insertion automatically or support multiple bitmaps.
 - Experimental source library 31 validates node and edge records and their
   staged endpoint references and containment cycles across two caller-locked
   stores; it does not provide a shared graph transaction.

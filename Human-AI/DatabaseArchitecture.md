@@ -95,6 +95,7 @@ Libraries 48 and 49 add a separate full-signed-edge representation and
 validated commit over nine shared trees.
 Library 50 stages shared-tree inline puts and leaf splits using free pages.
 Library 51 applies those puts to checked code-table records and signed edges.
+Library 52 journals restricted growth with new shared free pages.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -402,6 +403,38 @@ graph with library 49. Linux tests exercise typed node splitting, free-page
 exhaustion, signed edge placement and subsequent graph validation. Windows
 has cross-compilation only. This is not file growth, overflow support or
 SQLite migration.
+
+## Experimental shared-tree file growth
+
+Source library 52 operation 1 validates the current directory-backed shared
+view, expands its single bitmap to cover a contiguous zero-filled free tail,
+and journals the growth together with the staged pages. Arguments are
+`(write set, journal, transaction ID, new page count, scratch, indexes,
+images, directory, roots, root, leaf, overflow, ownership, bitmap work,
+directory path, database name, temporary name, published name)`. All buffer
+handles, the write set and cache must be distinct; sizes for directory and
+validation work follow library 45, and scratch is one page. If `n` pages
+are staged, `b` is 1 when the bitmap is already staged and 0 otherwise, and
+`d` is the number of appended pages, indexes must be `(n + 2 - b) * 8` bytes
+and images `(n + 2 - b + d) * 4096` bytes. Growth must fit the current
+bitmap's range capacity and the journal's limits.
+
+The bitmap range must end at the current file end. The operation copies the
+write set privately, stages the enlarged bitmap, prepares the header and
+zero-filled appended images, then delegates to library 18's growth journal.
+It returns the number of appended free pages. Before journal commit,
+validation and staging errors leave the original write set unchanged;
+work buffers can change. Once commit starts, the cache and original write
+set can be invalidated even on failure, and the journal's uncertain-outcome,
+locking, trusted-path and recovery rules apply. This lower-level operation
+checks shared page ownership, not graph semantics; a caller must validate a
+graph and hold the lock and staged view stable throughout the operation.
+
+Linux tests cover staged records, already-staged bitmap pages, insufficient
+capacity and repeated growth with reopen. Windows has only
+cross-compilation; native journal publication remains unsupported. Automatic
+growth on insert, multiple bitmaps, shrinkage, overflow mutation, complete
+semantic validation and migration remain unfinished.
 
 ## Experimental binding record codecs
 
