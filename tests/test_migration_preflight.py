@@ -1,4 +1,4 @@
-from contextlib import closing
+from contextlib import closing, contextmanager
 from copy import deepcopy
 import json
 import os
@@ -1735,12 +1735,19 @@ class MigrationPreflightTests(unittest.TestCase):
                         inspect_native_nodes(runtime, 1, 4, [1], max_edges=2, table_count=table_count)
                 self.assertFalse(state["buffers"])
                 self.assertFalse(state["sets"])
+                state["validations"] = 0
+                with patch("gubid.native_catalog._read_validated_native_rows", return_value=[node]):
+                    self.assertEqual(native_outgoing_edges(runtime, 1, 4, 3, 2, table_count=table_count), [])
+                self.assertEqual(state["validations"], 1)
+                self.assertFalse(state["buffers"])
+                self.assertFalse(state["sets"])
                 state["invalid"] = True
                 try:
                     for read in (
                         lambda: search_native_nodes(runtime, 1, 4, max_results=1,
                                                     lower=5, upper=5, table_count=table_count),
                         lambda: inspect_native_nodes(runtime, 1, 4, [2], table_count=table_count),
+                        lambda: native_outgoing_edges(runtime, 1, 4, 3, 2, table_count=table_count),
                     ):
                         with self.assertRaises(NativeCatalogError):
                             read()
@@ -1750,7 +1757,7 @@ class MigrationPreflightTests(unittest.TestCase):
                     state["invalid"] = False
 
     def test_native_graph_queries_order_filter_and_bound_results(self):
-        state = {"closed": 0}
+        state = {"closed": 0, "views": 0}
         rows = [
             {"id": 0, "source_id": 0, "target_id": 3, "kind": 1, "position": 5},
             {"id": -1, "source_id": 0, "target_id": 3, "kind": 1, "position": -2},
@@ -1765,11 +1772,21 @@ class MigrationPreflightTests(unittest.TestCase):
             finally:
                 state["closed"] += 1
 
-        def lookup(call, cache, capacity, count, table, key, **kwargs):
-            return {"id": key} if key in (2, 3, 4) else None
+        @contextmanager
+        def view(*args, **kwargs):
+            state["views"] += 1
+            try:
+                yield (), ()
+            finally:
+                state["views"] -= 1
 
-        with patch("gubid.native_catalog.iter_native_catalog_rows", side_effect=scan), \
-             patch("gubid.native_catalog.get_native_catalog_row", side_effect=lookup):
+        def lookup(call, common, buffers, requests, max_record_bytes, **kwargs):
+            key = requests[0][2]
+            return [{"id": key} if key in (2, 3, 4) else None]
+
+        with patch("gubid.native_catalog._validated_native_read", side_effect=view), \
+             patch("gubid.native_catalog._iter_validated_native_rows", side_effect=scan), \
+             patch("gubid.native_catalog._read_validated_native_rows", side_effect=lookup):
             outgoing = native_outgoing_edges(None, 1, 4, 3, 2)
             self.assertEqual([edge["id"] for edge in outgoing], [1, 2, 3])
             self.assertEqual([edge["id"] for edge in native_outgoing_edges(
@@ -1792,6 +1809,7 @@ class MigrationPreflightTests(unittest.TestCase):
                 native_outgoing_edges(None, 1, 4, 3, 0, kind=True)
             with self.assertRaises(ValueError):
                 native_outgoing_edges(None, 1, 4, 3, 0, max_edges=True)
+            self.assertEqual(state["views"], 0)
 
     def test_native_edits_are_atomic_and_handle_signed_edge_keys(self):
         state = {"buffers": {}, "sets": set(), "staged": 0, "calls": [], "failure": None,

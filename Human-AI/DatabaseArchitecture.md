@@ -1118,7 +1118,8 @@ virtual root. `native_incoming_edges` returns incoming edges ordered by
 source, position and signed ID. Both support an optional kind filter and
 maximum result count, reject missing non-root nodes and require the caller's
 stable exclusive lock and exact node count. They scan all edges and sort
-matching results in memory; no adjacency index exists yet, so set a result
+matching results in memory after one full-graph validation shared by node
+lookup and edge scanning; no adjacency index exists yet, so set a result
 limit for untrusted or large graphs. They validate graph storage, not full
 language semantics or durability.
 

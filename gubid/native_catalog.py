@@ -1542,28 +1542,34 @@ def _iter_validated_native_rows(call, common, buffers, table, physical, lower, u
 
 def _native_graph_edges(call, cache, capacity, node_count, node_id, incoming, kind, max_edges,
                         max_record_bytes, table_count):
+    from .migration import encode_catalog_key
+
     options = _layout_options(table_count)
     if (type(node_id) is not int or not (1 if incoming else 0) <= node_id < 2**63 or
             (kind is not None and (type(kind) is not int or kind not in (1, 2))) or
             (max_edges is not None and (type(max_edges) is not int or max_edges < 0))):
         raise ValueError("Invalid native graph edge query")
-    if node_id and get_native_catalog_row(
-        call, cache, capacity, node_count, "raw_nodes", node_id, max_record_bytes=max_record_bytes, **options,
-    ) is None:
-        raise ValueError(f"Node {node_id} does not exist")
+    _limit(max_record_bytes)
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
     selected = []
-    records = iter_native_catalog_rows(
-        call, cache, capacity, node_count, "edges", max_record_bytes=max_record_bytes, **options,
-    )
-    with closing(records):
-        for row in records:
-            if row["target_id" if incoming else "source_id"] != node_id:
-                continue
-            if kind is not None and row["kind"] != kind:
-                continue
-            if max_edges is not None and len(selected) >= max_edges:
-                raise ValueError("Native graph edge result exceeds limit")
-            selected.append(row)
+    with _validated_native_read(call, cache, capacity, node_count, **options) as (common, buffers):
+        if node_id:
+            request = ("raw_nodes", *encode_catalog_key("raw_nodes", node_id, **options))
+            if _read_validated_native_rows(call, common, buffers, [request], max_record_bytes, **options)[0] is None:
+                raise ValueError(f"Node {node_id} does not exist")
+        physical, _ = encode_catalog_key("edges", 0, **options)
+        records = _iter_validated_native_rows(call, common, buffers, "edges", physical, None, None,
+                                              max_record_bytes, **options)
+        with closing(records):
+            for row in records:
+                if row["target_id" if incoming else "source_id"] != node_id:
+                    continue
+                if kind is not None and row["kind"] != kind:
+                    continue
+                if max_edges is not None and len(selected) >= max_edges:
+                    raise ValueError("Native graph edge result exceeds limit")
+                selected.append(row)
     if incoming:
         selected.sort(key=lambda row: (row["source_id"], row["position"], row["id"]))
         return [{name: row[name] for name in ("id", "source_id", "kind", "position")} for row in selected]
