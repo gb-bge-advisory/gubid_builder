@@ -188,6 +188,8 @@ native adjacency snapshot and additionally requires `--max-nodes` and
 Direction defaults to outgoing; kind, inclusive cursor and `max_scanned_edges`
 are optional. The scan budget counts adjacent edges from the cursor, including
 nonmatching kinds and the first unread match; exceeding it fails the batch.
+The SQLite `edges --page` command accepts the corresponding
+`--max-scanned-edges` option; it is rejected without `--page`.
 Results preserve request order and include the request, edges and next cursor.
 Limits apply to request count and the sum of requested page sizes. Errors
 produce no partial JSON. These limits do not bound input/output bytes, SQLite

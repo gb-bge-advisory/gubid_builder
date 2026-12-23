@@ -251,6 +251,7 @@ def main(argv=None):
             command.add_argument("--max-edges", type=int, help="Maximum matching edges; reject excess")
             command.add_argument("--page", action="store_true", help="Return a page with a continuation cursor")
             command.add_argument("--cursor", nargs="+", type=int, help="Inclusive continuation cursor")
+            command.add_argument("--max-scanned-edges", type=int, help="Maximum adjacent records consumed with --page")
         elif name == "import":
             command.add_argument("json_path", help="Path to interchange JSON")
         elif name == "build":
@@ -1197,10 +1198,13 @@ def main(argv=None):
         if args.command == "edges":
             if args.cursor is not None and not args.page:
                 raise ValueError("A cursor requires --page")
+            if args.max_scanned_edges is not None and not args.page:
+                raise ValueError("A scanned edge limit requires --page")
             if args.page:
                 edges, cursor = graph_edges_page(args.path, args.source_id,
                                                  incoming=args.direction == "incoming", kind=args.kind,
-                                                 max_results=args.max_edges, cursor=args.cursor)
+                                                 max_results=args.max_edges, cursor=args.cursor,
+                                                 max_scanned_edges=args.max_scanned_edges)
                 print(json.dumps({"format": "gubid-edges-page", "version": 1,
                                   "node_id": args.source_id, "direction": args.direction,
                                   "edges": edges, "next_cursor": cursor}, indent=2))

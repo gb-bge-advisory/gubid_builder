@@ -51,7 +51,8 @@ not approved decisions.
   snapshot with required request and total-page-size limits. Native also
   requires node and edge count limits; these limits do not bound input/output
   bytes, native validation or total memory. Per-page `max_scanned_edges`
-  counts adjacent records consumed after the cursor, including nonmatches.
+  counts adjacent records consumed after the cursor, including nonmatches;
+  SQLite `edges --page` also accepts `--max-scanned-edges`.
   `graph-query-batch` and `native-graph-query-batch` also mix node searches and
   edge pages in one snapshot; native retains node summaries and supports
   `--max-node-intention-bytes`. Node requests

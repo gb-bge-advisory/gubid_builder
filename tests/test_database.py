@@ -194,6 +194,15 @@ class DatabaseTests(unittest.TestCase):
         pages = json.loads(result.stdout)["pages"]
         self.assertEqual([([edge["id"] for edge in page["edges"]], page["next_cursor"]) for page in pages],
                          [([0], [0, 2]), ([-1], None), ([2], None)])
+        single = [sys.executable, "-m", "gubid", "edges", str(self.path), "1",
+                  "--page", "--max-edges", "1", "--kind", "1", "--max-scanned-edges"]
+        success = subprocess.run([*single, "2"], capture_output=True, text=True, check=True)
+        self.assertEqual([edge["id"] for edge in json.loads(success.stdout)["edges"]], [2])
+        failed = subprocess.run([*single, "1"], capture_output=True, text=True)
+        self.assertEqual((failed.returncode, failed.stdout), (2, ""))
+        failed = subprocess.run([sys.executable, "-m", "gubid", "edges", str(self.path),
+                                 "1", "--max-scanned-edges", "2"], capture_output=True, text=True)
+        self.assertEqual((failed.returncode, failed.stdout), (2, ""))
         bad_documents = [
             {**document, "requests": [*document["requests"], {"node_id": 1, "max_results": 1}]},
             {**document, "requests": [{"node_id": 1, "max_results": True}]},
