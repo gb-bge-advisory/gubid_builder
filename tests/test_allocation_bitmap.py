@@ -121,6 +121,21 @@ class AllocationBitmapTests(unittest.TestCase):
         self.assertEqual(self.call(25, 6, page), (0, 116))
         self.assertEqual(self.call(25, 6, page), (0, 0))
 
+    def test_validation_counts_mixed_bytes_across_full_bitmap(self):
+        page = self.buffer()
+        self.assertEqual(self.call(25, 1, page, 2, CAPACITY), (0, 0))
+        rng = random.Random(932)
+        data = bytes(rng.randrange(256) for _ in range(CAPACITY // 8))
+        for offset, byte in enumerate(data, 32):
+            self.assertEqual(self.call(6, 13, page, offset, byte), (0, 0))
+        free = sum(8 - byte.bit_count() for byte in data)
+        self.assertEqual(self.call(9, 15, page, 24, free), (0, 0))
+        self.assertEqual(self.call(9, 8, page), (0, 0))
+        self.assertEqual(self.call(25, 2, page), (0, free))
+        self.assertEqual(self.call(9, 15, page, 24, free + 1), (0, 0))
+        self.assertEqual(self.call(9, 8, page), (0, 0))
+        self.assertEqual(self.call(25, 2, page)[0], 17)
+
     def test_resize_preserves_range_and_requires_free_removed_pages(self):
         page = self.buffer()
         self.assertEqual(self.call(25, 1, page, 10, 7), (0, 0))

@@ -1,6 +1,6 @@
 """Generate experimental checksummed allocation-bitmap pages."""
 
-from gubid.spec import NodeKind as K
+from gubid.spec import BUILTINS, NodeKind as K
 from scripts.generate_page_io import Graph, MAX_PAGES, PAGE_SIZE, print_document
 
 
@@ -11,6 +11,11 @@ CAPACITY = (PAGE_SIZE - HEADER - 4) * 8
 
 def build():
     g = Graph()
+    g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["bit_and_int64"])
+    for side in ("left", "right"):
+        definition = BUILTINS[f"bit_and_{side}_argument"]
+        g.node(K.ARGUMENT_DEFINITION, node_id=definition)
+        g.edge(definition, BUILTINS["int64_type"], 2, 0)
     imports = {}
     for operation, count in ((8, 1), (9, 1), (14, 2), (15, 3)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call page-library operation {operation}.")
@@ -98,16 +103,23 @@ def build():
         all_free.require(le(op("add", v(first_bit), c(8)), v(count)), state, "binary_format_exception")
         all_free.edge(g.assign(free, op("add", v(free), c(8))))
         mixed.require(op("less", v(first_bit), v(count)), state, "binary_format_exception")
-        bit_index = mixed.declare(c(0), "Inspect a partially allocated byte.")
-        remaining = mixed.declare(v(byte), "Consume the byte from least to most significant bit.")
-        bits = mixed.loop(op("less", v(bit_index), c(8)))
-        bit = bits.declare(op("remainder", v(remaining), c(2)), "Read the selected bit.")
-        managed, padding = bits.branch(op("less", op("add", v(first_bit), v(bit_index)), v(count)))
-        unused, _ = managed.branch(eq(v(bit), c(0)))
-        unused.edge(g.assign(free, op("add", v(free), c(1))))
-        padding.require(eq(v(bit), c(1)), state, "binary_format_exception")
-        bits.edge(g.assign(remaining, op("divide", v(remaining), c(2))))
-        bits.edge(g.assign(bit_index, op("add", v(bit_index), c(1))))
+        partial, _ = mixed.branch(op("less", v(count), op("add", v(first_bit), c(8))))
+        width = partial.declare(op("subtract", v(count), v(first_bit)), "Find the number of managed bits.")
+        power = partial.declare(c(1), "Compute the padding boundary.")
+        bit_index = partial.declare(c(0), "Count the managed bits.")
+        shift = partial.loop(op("less", v(bit_index), v(width)))
+        shift.edge(g.assign(power, op("multiply", v(power), c(2))))
+        shift.edge(g.assign(bit_index, op("add", v(bit_index), c(1))))
+        partial.require(le(op("subtract", c(256), v(power)), v(byte)), state, "binary_format_exception")
+        pairs = mixed.declare(op("add", op("bit_and", v(byte), c(85)),
+                                op("bit_and", op("divide", v(byte), c(2)), c(85))),
+                              "Count allocated bits in two-bit groups.")
+        nibbles = mixed.declare(op("add", op("bit_and", v(pairs), c(51)),
+                                  op("bit_and", op("divide", v(pairs), c(4)), c(51))),
+                                "Count allocated bits in four-bit groups.")
+        allocated = mixed.declare(op("bit_and", op("add", v(nibbles), op("divide", v(nibbles), c(16))), c(15)),
+                                  "Count allocated bits in the byte.")
+        mixed.edge(g.assign(free, op("add", v(free), op("subtract", c(8), v(allocated)))))
         scan.edge(g.assign(position, op("add", v(position), c(1))))
         s.require(eq(v(free), v(available)), state, "binary_format_exception")
         return v(free), s.position
@@ -254,6 +266,7 @@ def build():
                "Grow the bitmap range with all newly added pages free.", grow_free)
     document = g.document()
     document["metadata"][0]["library_id"] = 25
+    document["metadata"][0]["language_version"] = 11
     return document
 
 

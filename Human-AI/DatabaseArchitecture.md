@@ -1949,8 +1949,9 @@ Source library 25 uses library 9 and bundle 7 positioned buffers. Import with
 one means allocated, zero means free. A page covers 1 to 32480 consecutive
 page IDs beginning at 2 or above; padding bits are always allocated. The
 entire bitmap and free count are validated on each operation. Validation
-processes uniform bytes together and inspects mixed bytes bit by bit, including
-the boundary between managed pages and padding; the format is unchanged.
+processes uniform bytes together and counts mixed-byte bits with registry-11
+bitwise operations, including the boundary between managed pages and padding;
+the format is unchanged. Library 25 now requires language registry 11.
 
 | ID | Operation | Parameters | Result |
 | --- | --- | --- | --- |
