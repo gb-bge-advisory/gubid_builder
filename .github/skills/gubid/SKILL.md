@@ -88,6 +88,9 @@ not approved decisions.
   write-set view using supplied GUBID library dispatch and work buffers. It does
   not open or recover files; discard partial results on failure, maintain the
   lock and stable view throughout, and do not infer durability or readiness.
+  `stage_native_catalog` stages ordered records into an empty native view and
+  validates the resulting graph. Discard its entire write set on any failure;
+  it does not bootstrap, commit, grow files, or establish migration readiness.
 
 ## Described node shapes
 

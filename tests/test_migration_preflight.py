@@ -15,7 +15,9 @@ from gubid.migration import (
     BITMAP_CAPACITY, MAX_INLINE, OVERFLOW_CAPACITY, ROUTING_CAPACITY, CatalogSnapshot, catalog_snapshot,
     iter_catalog_snapshot, migration_preflight, verify_catalog_snapshot,
 )
-from gubid.native_catalog import NativeCatalogError, iter_native_catalog
+from gubid.native_catalog import (
+    NativeCatalogCapacityError, NativeCatalogError, iter_native_catalog, stage_native_catalog,
+)
 from gubid.spec import NodeKind
 from scripts.generate_allocation_bitmap import CAPACITY as GENERATED_BITMAP_CAPACITY
 from scripts.generate_node_store import MAX_INLINE as GENERATED_MAX_INLINE
@@ -89,6 +91,65 @@ class MigrationPreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "count changed"):
             list(scan())
         self.assertFalse(buffers)
+
+    def test_native_staging_validates_order_and_releases_temporary_buffers(self):
+        state = {"buffers": {}, "staged": [], "capacity": False, "dirty": False,
+                 "occupied": False, "wrong_count": False}
+        next_handle = iter(range(100, 1000))
+
+        def call(library, operation, *args):
+            if (library, operation) == (18, 3):
+                return 0, int(state["dirty"])
+            if (library, operation) == (45, 9):
+                return 0, int(state["occupied"])
+            if (library, operation) == (6, 10):
+                handle = next(next_handle)
+                state["buffers"][handle] = bytearray(args[0])
+                return 0, handle
+            if (library, operation) == (6, 13):
+                state["buffers"][args[0]][args[1]] = args[2]
+                return 0, 0
+            if (library, operation) == (6, 17):
+                del state["buffers"][args[0]]
+                return 0, 0
+            if (library, operation) in ((51, 1), (51, 2)):
+                if state["capacity"]:
+                    return 0, -1
+                identity = args[3:5] if operation == 1 else (args[3],)
+                source = args[5] if operation == 1 else args[4]
+                state["staged"].append((identity, bytes(state["buffers"][source])))
+                return 0, 0
+            if (library, operation) == (49, 1):
+                return 0, len(state["staged"]) + int(state["wrong_count"])
+            self.fail(f"unexpected operation {library}:{operation}")
+
+        def stage(records):
+            return stage_native_catalog(call, records, *range(1, 16))
+
+        records = [(1, 1, b"metadata"), (3, 5, b"positive"), (8, 7, b"negative"),
+                   (9, 1, b"minimum"), (9, 2, b"zero")]
+        self.assertEqual(stage(iter(records)), 5)
+        self.assertEqual(state["staged"], [((1, 1), b"metadata"), ((5,), b"positive"),
+                                          ((-7,), b"negative"), ((-(2**63),), b"minimum"),
+                                          ((0,), b"zero")])
+        self.assertFalse(state["buffers"])
+        for flag, error in (("capacity", NativeCatalogCapacityError),
+                            ("dirty", ValueError), ("occupied", ValueError),
+                            ("wrong_count", ValueError)):
+            with self.subTest(flag=flag):
+                state["staged"].clear()
+                state[flag] = True
+                with self.assertRaises(error):
+                    stage(iter(records))
+                state[flag] = False
+                self.assertFalse(state["buffers"])
+        state["staged"].clear()
+        with self.assertRaisesRegex(ValueError, "unordered"):
+            stage(iter([records[0], records[0]]))
+        self.assertEqual(len(state["staged"]), 1)
+        self.assertFalse(state["buffers"])
+        with self.assertRaisesRegex(ValueError, "special edge"):
+            stage(iter([(9, 3, b"bad")]))
 
     def test_sizes_signed_edges_and_does_not_change_source(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:

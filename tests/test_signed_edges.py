@@ -11,7 +11,7 @@ from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
 from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
-from gubid.native_catalog import iter_native_catalog
+from gubid.native_catalog import iter_native_catalog, stage_native_catalog
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
 from scripts.generate_graph_records import EDGE_SIZE, NODE_HEADER
@@ -207,21 +207,10 @@ class SignedEdgesTests(unittest.TestCase):
         left, right, scratch, page, indexes, images = (
             self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
         common, work_buffers = (write_set, directory, roots), (root, leaf, overflow, ownership)
-        for table, key, encoded in snapshot:
-            data = self.buffer(len(encoded))
-            self.write(data, encoded)
-            envelope = self.buffer(VALUE_HEADER + len(encoded) if len(encoded) <= 4008 else VALUE_HEADER)
-            if table in (3, 8, 9):
-                edge_id = key if table == 3 else -key if table == 8 else MIN_ID if key == 1 else 0
-                result = self.call(51, 2, *common, edge_id, data, *work_buffers, left, right, scratch,
-                                   envelope, work, page, indexes, images)
-            else:
-                result = self.call(51, 1, *common, table, key, data, *work_buffers, left, right, scratch,
-                                   envelope, work, page, indexes, images)
-            self.assertEqual(result[0], 0)
-            self.assertNotEqual(result[1], -1)
         workspace = self.buffer(3 * 17)
-        self.assertEqual(self.call(49, 1, *common, *work_buffers, work, workspace), (0, len(snapshot)))
+        self.assertEqual(stage_native_catalog(
+            self.call, pinned.records(), *common, *work_buffers, left, right, scratch,
+            work, page, indexes, images, workspace), len(snapshot))
         journal = self.open_journal("snapshot-import-temp")
         commit = self.loaded[49].gubid_lib_49_fn_2
         commit.argtypes = [ctypes.c_int64] * 14 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]

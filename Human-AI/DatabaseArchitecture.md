@@ -538,6 +538,30 @@ file, build or load libraries, establish a migration transaction, prove
 durability, or validate complete language semantics. Successful Windows
 journal publication is still unsupported; SQLite remains authoritative.
 
+`stage_native_catalog(call, records, write_set, directory, roots, root, leaf,
+overflow, ownership, left, right, scratch, bitmap, page, indexes, images,
+cycle_workspace)` provides the complementary staging step. It requires an
+empty write set and empty physical tables, and consumes strictly ordered,
+unique `(table, positive key, bytes)` records. It maps the three physical edge
+tables back to signed IDs, stages each record through library 51, and invokes
+library 49's nine-table graph validation after the input ends. It returns the
+validated record count; `max_record_bytes` can limit individual allocations.
+`NativeCatalogCapacityError` reports insufficient free pages; other GUBID
+operation failures raise `NativeCatalogError`.
+
+The caller supplies all handles, the cycle workspace sized for the final
+node count, and a stable locked view with adequate bitmap, tree, journal and
+write-set capacity. The function neither bootstraps nor commits the database,
+owns the input iterator, grows the file, retries allocation, or validates
+complete language semantics. **On any failure, discard the entire write
+set:** earlier records may have been staged, although temporary record buffers
+are released. Cleanup errors can replace the original error. Validation and
+the current byte-by-byte source copy are deliberately expensive; this is not
+a production import or a durability guarantee. The Linux round trip stages a
+pinned SQLite snapshot, commits and reopens it using the existing experimental
+journal, then scans and verifies it. Windows successful publication and
+automatic recovery remain unsupported.
+
 ## Experimental shared-tree file growth
 
 Source library 52 operation 1 validates the current directory-backed shared
