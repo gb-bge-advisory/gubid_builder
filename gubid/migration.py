@@ -115,6 +115,13 @@ def _signed(value):
     return (1, _number(-value - 1)) if value < 0 else (0, _number(value))
 
 
+def encode_byte_constant_record(value):
+    """Encode arbitrary bytes using the provisional native byte-record codec."""
+    if not isinstance(value, bytes):
+        raise ValueError("Byte constant value must be bytes")
+    return b"GUBIDB01" + _number(len(value)) + value
+
+
 def encode_catalog_key(table, key):
     """Map a logical interchange-table key to a provisional physical key."""
     if not isinstance(table, str) or table not in TABLES:

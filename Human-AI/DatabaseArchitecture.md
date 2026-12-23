@@ -1153,11 +1153,16 @@ Negative `n` stores `-(n + 1)`, including the minimum signed int64.
 Text records contain `GUBIDT01`, an eight-byte nonnegative little-endian
 byte length, and exactly that many valid UTF-8 bytes; empty text and NUL
 characters are valid.
+Byte records contain `GUBIDB01`, an eight-byte nonnegative little-endian
+length, and exactly that many arbitrary bytes. Empty and non-UTF-8 values are
+valid. Python's `encode_byte_constant_record` and `decode_byte_constant_record`
+implement the same provisional representation.
 
 Operations 1 and 2 encode and decode integers; 3 encodes text from a source
 buffer slice; 4 validates text and returns its Unicode scalar count; 5
 returns its byte length; 6 copies a checked byte slice, which need not lie
-on scalar boundaries. Encoding requires an exactly sized output; text input
+on scalar boundaries. Operations 7 and 8 encode and validate byte records,
+and 9 copies a checked byte slice. Encoding requires an exactly sized output; text input
 and output must be distinct handles, as must the record and destination for
 copying. Invalid arguments are checked before mutation. These codecs do not
 provide uniqueness, referential integrity, transactions or migration.

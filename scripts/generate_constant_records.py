@@ -1,4 +1,4 @@
-"""Generate codecs for integer and UTF-8 text code-table constants."""
+"""Generate codecs for integer, UTF-8 text and byte code-table constants."""
 
 from gubid.spec import NodeKind as K
 from scripts.generate_page_io import Graph, print_document
@@ -6,6 +6,7 @@ from scripts.generate_page_io import Graph, print_document
 
 INTEGER_MAGIC = b"GUBIDI01"
 TEXT_MAGIC = b"GUBIDT01"
+BYTES_MAGIC = b"GUBIDB01"
 INTEGER_SIZE = 24
 TEXT_HEADER = 16
 
@@ -170,6 +171,58 @@ def build():
         return a(args, 4), s.position
 
     g.function(6, ("int64",) * 5, "int64", "Copy a checked slice of a text constant's bytes.", text_copy)
+
+    def bytes_check(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Validate the byte constant record.")
+        size = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the record.")
+        s.require(le(c(TEXT_HEADER), v(size)), state, "binary_format_exception")
+        magic_check(s, a(args, 0), BYTES_MAGIC, state)
+        length = s.declare(call(9, 14, a(args, 0), c(8)), "Read the byte length.")
+        s.require(eq(v(length), op("subtract", v(size), c(TEXT_HEADER))), state, "binary_format_exception")
+        return v(length), s.position
+
+    bytes_fn, bytes_args = g.function(
+        8, ("int64",), "int64", "Validate a byte constant and return its length.", bytes_check)
+
+    def write_bytes(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Validate source and destination before writing.")
+        s.require(different(a(args, 0), a(args, 3)), state, "bounds_exception")
+        source = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the source.")
+        s.require(le(c(0), a(args, 1)), state, "bounds_exception")
+        s.require(le(a(args, 1), v(source)), state, "bounds_exception")
+        s.require(le(c(0), a(args, 2)), state, "bounds_exception")
+        s.require(le(a(args, 2), op("subtract", v(source), a(args, 1))), state, "bounds_exception")
+        target = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the destination.")
+        s.require(le(c(TEXT_HEADER), v(target)), state, "bounds_exception")
+        s.require(eq(a(args, 2), op("subtract", v(target), c(TEXT_HEADER))), state, "bounds_exception")
+        s.edge(g.native_call(6, 14, a(args, 3), c(0), c(TEXT_HEADER), c(0)))
+        magic_write(s, a(args, 3), BYTES_MAGIC)
+        s.edge(call(9, 15, a(args, 3), c(8), a(args, 2)))
+        s.edge(g.native_call(6, 15, a(args, 0), a(args, 1), a(args, 3), c(TEXT_HEADER), a(args, 2)))
+        return c(0), s.position
+
+    g.function(7, ("int64",) * 4, "int64", "Encode a byte constant.", write_bytes)
+
+    def bytes_copy(block, args):
+        s = Steps(block)
+        length = s.declare(g.call(bytes_fn, bytes_args, (a(args, 0),)), "Validate the byte record.")
+        state = s.declare(c(0), "Validate the copy before writing.")
+        s.require(different(a(args, 0), a(args, 2)), state, "bounds_exception")
+        s.require(le(c(0), a(args, 1)), state, "bounds_exception")
+        s.require(le(a(args, 1), v(length)), state, "bounds_exception")
+        s.require(le(c(0), a(args, 4)), state, "bounds_exception")
+        s.require(le(a(args, 4), op("subtract", v(length), a(args, 1))), state, "bounds_exception")
+        target = s.declare(g.native_call(6, 11, a(args, 2)), "Measure the destination.")
+        s.require(le(c(0), a(args, 3)), state, "bounds_exception")
+        s.require(le(a(args, 3), v(target)), state, "bounds_exception")
+        s.require(le(a(args, 4), op("subtract", v(target), a(args, 3))), state, "bounds_exception")
+        s.edge(g.native_call(6, 15, a(args, 0), op("add", c(TEXT_HEADER), a(args, 1)),
+                             a(args, 2), a(args, 3), a(args, 4)))
+        return a(args, 4), s.position
+
+    g.function(9, ("int64",) * 5, "int64", "Copy a checked slice of a byte constant.", bytes_copy)
     document = g.document()
     document["metadata"][0]["library_id"] = 32
     return document

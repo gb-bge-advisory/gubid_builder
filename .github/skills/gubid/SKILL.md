@@ -50,6 +50,8 @@ not approved decisions.
   Schema 7 stores byte literals as blobs; registry 8 compiles them and JSON
   and graph batches use even-length hex. Native migration and staging reject
   byte literals until the native catalog gains a bytes-constant tree.
+  Library 32 operations 7-9 and Python codecs support the provisional native
+  byte-record format but do not store or validate graph references to it.
 - Built-in types and functions have toolchain-known IDs and protected ranges.
   `gubid/data/node-kinds.json` assigns provisional node-kind and built-in IDs;
   long-term identity and registry evolution remain open.

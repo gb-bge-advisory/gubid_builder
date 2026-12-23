@@ -4,8 +4,10 @@ import random
 import unittest
 
 from gubid.build import build_library
+from gubid.catalog_interchange import decode_byte_constant_record
+from gubid.migration import encode_byte_constant_record
 from gubid.stdlib import import_source
-from scripts.generate_constant_records import INTEGER_SIZE, TEXT_HEADER, build as generate
+from scripts.generate_constant_records import BYTES_MAGIC, INTEGER_SIZE, TEXT_HEADER, build as generate
 import tests.test_two_level as base
 
 
@@ -42,7 +44,7 @@ class ConstantRecordTests(unittest.TestCase):
     def test_integer_round_trip_and_corruption(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/constant-records.json").read_text(encoding="utf-8"))
         self.assertEqual(source, generate())
-        self.assertEqual(json.loads(self.constant_manifests["shared"].read_text())["exports"], list(range(1, 7)))
+        self.assertEqual(json.loads(self.constant_manifests["shared"].read_text())["exports"], list(range(1, 10)))
         record = self.buffer(INTEGER_SIZE)
         rng = random.Random(32)
         numbers = [-(2**63), -100, -1, 0, 1, 100, 2**63 - 1]
@@ -98,6 +100,38 @@ class ConstantRecordTests(unittest.TestCase):
         stored = self.buffer(TEXT_HEADER + 3)
         self.assertEqual(self.call(13, 4, page, 123, stored, 0), (0, TEXT_HEADER + 3))
         self.assertEqual(self.call(32, 4, stored), (0, 1))
+
+    def test_bytes_record_validation_copy_and_failure_atomicity(self):
+        data = b"\x00\xff\x80\x00"
+        source, record, target = self.buffer(6), self.buffer(TEXT_HEADER + len(data)), self.buffer(10)
+        self.write(source, data, 1)
+        self.assertEqual(self.call(32, 7, source, 1, len(data), record), (0, 0))
+        encoded = self.contents(record, TEXT_HEADER + len(data))
+        self.assertEqual(encoded, BYTES_MAGIC + len(data).to_bytes(8, "little") + data)
+        self.assertEqual(encoded, encode_byte_constant_record(data))
+        self.assertEqual(decode_byte_constant_record(encoded), data)
+        self.assertEqual(self.call(32, 8, record), (0, len(data)))
+        self.assertEqual(self.call(32, 9, record, 1, target, 2, 2), (0, 2))
+        self.assertEqual(self.contents(target, 4)[2:], data[1:3])
+        before = self.contents(record, TEXT_HEADER + len(data))
+        for offset, length in ((-1, 4), (1, -1), (3, 4), (1, 3)):
+            self.assertNotEqual(self.call(32, 7, source, offset, length, record)[0], 0)
+            self.assertEqual(self.contents(record, len(before)), before)
+        self.assertNotEqual(self.call(32, 7, record, 0, len(data), record)[0], 0)
+        before_target = self.contents(target, 10)
+        for offset, destination, length in ((-1, 0, 1), (4, 0, 1), (0, 10, 1)):
+            self.assertNotEqual(self.call(32, 9, record, offset, target, destination, length)[0], 0)
+            self.assertEqual(self.contents(target, 10), before_target)
+        self.assertNotEqual(self.call(32, 9, record, 0, record, 0, 1)[0], 0)
+        for offset, value in ((0, 0), (8, 0), (15, 128)):
+            self.assertEqual(self.call(32, 7, source, 1, len(data), record), (0, 0))
+            self.assertEqual(self.call(6, 13, record, offset, value), (0, 0))
+            self.assertNotEqual(self.call(32, 8, record)[0], 0)
+        empty = self.buffer(TEXT_HEADER)
+        self.assertEqual(self.call(32, 7, self.buffer(0), 0, 0, empty), (0, 0))
+        self.assertEqual(self.call(32, 8, empty), (0, 0))
+        self.assertEqual(decode_byte_constant_record(self.contents(empty, TEXT_HEADER)), b"")
+        self.assertNotEqual(self.call(32, 8, self.buffer(TEXT_HEADER - 1))[0], 0)
 
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
     def test_cross_compiles_for_windows(self):

@@ -40,6 +40,14 @@ def _text(data, magic, header):
         raise ValueError("Invalid catalog UTF-8") from error
 
 
+def decode_byte_constant_record(data):
+    """Decode a provisional native byte record without interpreting it as text."""
+    if (not isinstance(data, bytes) or len(data) < 16 or data[:8] != b"GUBIDB01"
+            or _uint(data[8:16]) != len(data) - 16):
+        raise ValueError("Invalid byte constant record")
+    return data[16:]
+
+
 def _decode(table, key, data):
     if table == 1:
         _header(data, b"GUBIDM01", 40, range(14, 16))

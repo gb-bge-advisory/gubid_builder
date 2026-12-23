@@ -11,13 +11,15 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from gubid.catalog_interchange import catalog_records_json, decode_catalog_record, write_catalog_sqlite
+from gubid.catalog_interchange import (
+    catalog_records_json, decode_byte_constant_record, decode_catalog_record, write_catalog_sqlite,
+)
 from gubid.database import initialize
 from gubid.example import create_example, create_library_example
 from gubid.interchange import export_json
 from gubid.migration import (
     BITMAP_CAPACITY, MAX_INLINE, OVERFLOW_CAPACITY, ROUTING_CAPACITY, CatalogSnapshot, catalog_snapshot,
-    encode_catalog_key, encode_catalog_row,
+    encode_byte_constant_record, encode_catalog_key, encode_catalog_row,
     iter_catalog_snapshot, migration_preflight, verify_catalog_snapshot,
 )
 from gubid.native_catalog import (
@@ -67,6 +69,17 @@ class MigrationPreflightTests(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute("DELETE FROM bytes_constants")
         self.assertIn("does not support byte literals", " ".join(migration_preflight(self.path)["issues"]))
+
+    def test_native_byte_record_codec_rejects_malformed_records(self):
+        for value in (b"", b"\x00\x80\xff"):
+            self.assertEqual(decode_byte_constant_record(encode_byte_constant_record(value)), value)
+        for invalid in (b"", b"GUBIDB01" + bytes(8) + b"x",
+                        b"GUBIDB01" + (2**63).to_bytes(8, "little"),
+                        b"BADMAGIC" + bytes(8), "not bytes"):
+            with self.subTest(value=invalid), self.assertRaises(ValueError):
+                decode_byte_constant_record(invalid)
+        with self.assertRaises(ValueError):
+            encode_byte_constant_record("not bytes")
 
     def test_native_semantic_check_supports_executable_and_library_profiles(self):
         executable = self.path.parent / "executable.sqlite"
