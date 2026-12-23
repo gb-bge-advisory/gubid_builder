@@ -1303,6 +1303,15 @@ with that exact published name. Linux tests exercise both layouts, reopen and
 compare their graphs, and reject removal of allocated tail pages. Windows
 publication and durability remain unqualified.
 
+`inspect_native_capacity` and `native-capacity` validate a locked catalog and
+report total pages, free pages, the contiguous removable free tail, bitmap
+headroom and node count. Bitmap headroom is not a guarantee that a growth
+transaction fits the journal or write-set limits. CLI results describe only
+the locked snapshot; another writer can change the tail after the lock is
+released, so `native-resize` always revalidates it. The inspection scans and
+validates the graph and is not performance-qualified. Linux tests cover holes
+versus free tails and real nine- and ten-table catalogs.
+
 ## Experimental shared-tree overflow values
 
 Source library 54 operation 1 stages a nonempty overflow value across one or

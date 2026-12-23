@@ -38,7 +38,8 @@ from gubid.native_catalog import (
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
     migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
     plan_native_migration, publish_verified_native_catalog, _grow_native_catalog, _native_node_edges, _native_nodes_edges,
-    inspect_native_function, inspect_native_intention_graph, inspect_native_nodes, search_native_nodes,
+    inspect_native_capacity, inspect_native_function, inspect_native_intention_graph, inspect_native_nodes,
+    search_native_nodes,
     shrink_native_catalog,
     _validate_catalog_semantics,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, validate_native_catalog_semantics,
@@ -61,6 +62,27 @@ class MigrationPreflightTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "source.sqlite"
         initialize(self.path)
+
+    def test_native_capacity_distinguishes_free_holes_from_free_tail(self):
+        data = bytearray(4096)
+        data[8:16] = (2).to_bytes(8, "little")
+        data[16:24] = (8).to_bytes(8, "little")
+        data[32] = 0b00010111
+        responses = {(44, 8): 2, (18, 4): 0, (25, 2): 4, (11, 6): 10}
+        with patch("gubid.native_catalog._scan_native_node_count", return_value=(2, set())), \
+             patch("gubid.native_catalog._validated_native_read",
+                   return_value=nullcontext(((1, 2, 3), (4, 5, 6, 7, 8)))), \
+             patch("gubid.native_catalog._read_catalog_buffer", return_value=bytes(data)), \
+             patch("gubid.native_catalog._invoke", side_effect=lambda call, lib, op, *args: responses[lib, op]):
+            result = inspect_native_capacity(None, 1, 4)
+            self.assertEqual((result["free_pages"], result["free_tail_pages"], result["node_count"]), (4, 3, 2))
+            responses[18, 4] = 1
+            with self.assertRaisesRegex(ValueError, "staged native bitmap"):
+                inspect_native_capacity(None, 1, 4)
+            responses[18, 4] = 0
+            responses[11, 6] = 11
+            with self.assertRaisesRegex(ValueError, "bitmap range"):
+                inspect_native_capacity(None, 1, 4)
 
     def test_native_shrink_rejects_invalid_arguments_before_opening_workspace(self):
         options = dict(directory_path=str(self.path.parent), database_name="db",

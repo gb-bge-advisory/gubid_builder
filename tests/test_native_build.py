@@ -28,6 +28,29 @@ CC, AR = shutil.which("cc"), shutil.which("ar")
 
 
 class NativeBuildTests(unittest.TestCase):
+    def test_native_capacity_cli_forwards_options_and_rejects_bad_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "catalog")
+            options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
+                       "--capacity", "4", "--build-root", directory, "--build-name", "native-test"]
+            output, errors = io.StringIO(), io.StringIO()
+            with redirect_stdout(output), redirect_stderr(errors), \
+                 patch("gubid.__main__._build_native_runtime", return_value=1), \
+                 patch("gubid.native_catalog._require_posix_publication"), \
+                 patch("gubid.native_catalog.RecoveredNativeCatalog",
+                       return_value=nullcontext(SimpleNamespace(cache=2))) as recovered, \
+                 patch("gubid.native_catalog.inspect_native_capacity",
+                       return_value={"total_pages": 20, "free_tail_pages": 3}) as inspect:
+                self.assertEqual(main(["native-capacity", path, *options]), 0)
+            self.assertEqual(json.loads(output.getvalue())["free_tail_pages"], 3)
+            self.assertEqual(recovered.call_args.kwargs["journal_name"], "journal")
+            inspect.assert_called_once_with(1, 2, 4, table_count=10)
+            self.assertEqual(errors.getvalue(), "")
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                 patch("gubid.__main__._build_native_runtime") as build:
+                self.assertEqual(main(["native-capacity", path, *options, "--capacity", "0"]), 2)
+            build.assert_not_called()
+
     def test_native_resize_cli_forwards_options_and_rejects_invalid_sizes(self):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "catalog")

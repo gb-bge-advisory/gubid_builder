@@ -26,7 +26,8 @@ from gubid.native_catalog import (
     apply_structured_native_catalog_edits, apply_structured_native_catalog_edits_with_growth,
     compile_native_executable, compile_native_library, count_native_catalog_nodes, create_native_catalog,
     export_native_catalog_sqlite, get_native_catalog_row, get_native_catalog_rows, grow_native_catalog, import_catalog_snapshot,
-    import_snapshot_to_new_native, inspect_native_node, inspect_native_nodes, iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
+    import_snapshot_to_new_native, inspect_native_capacity, inspect_native_node, inspect_native_nodes,
+    iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
     native_incoming_edges, native_outgoing_edges, plan_native_migration, search_native_nodes, stage_new_native_catalog,
     publish_verified_native_catalog, shrink_native_catalog, validate_native_catalog_semantics, verify_native_catalog,
 )
@@ -154,6 +155,13 @@ class SignedEdgesTests(unittest.TestCase):
                         identity=123, bootstrap_transaction=8001, import_transaction=8002, free_pages=3, capacity=16)
                 path = self.root / prefix
                 initial_size = path.stat().st_size
+                with RecoveredNativeCatalog(
+                    runtime, str(path), 1, 123, directory_path=str(self.root),
+                    database_name=prefix, journal_name=f"{prefix}-import-journal",
+                ) as view:
+                    stats = inspect_native_capacity(runtime, view.cache, 16, table_count=table_count)
+                    self.assertEqual((stats["total_pages"], stats["free_pages"], stats["free_tail_pages"],
+                                      stats["node_count"]), (initial_size // PAGE_SIZE, 3, 3, 0))
                 if table_count == 10:
                     output, errors = io.StringIO(), io.StringIO()
                     with redirect_stdout(output), redirect_stderr(errors), \
@@ -183,6 +191,8 @@ class SignedEdgesTests(unittest.TestCase):
                     runtime, str(path), 1, 123, directory_path=str(self.root),
                     database_name=prefix, journal_name=f"{prefix}-shrink-journal",
                 ) as view:
+                    stats = inspect_native_capacity(runtime, view.cache, 16, table_count=table_count)
+                    self.assertEqual((stats["free_pages"], stats["free_tail_pages"]), (1, 1))
                     restored = self.root / f"{prefix}-restored.sqlite"
                     export_native_catalog_sqlite(runtime, view.cache, 16, restored, table_count=table_count)
                     self.assertEqual(export_json(restored), export_json(source))
@@ -193,6 +203,17 @@ class SignedEdgesTests(unittest.TestCase):
                                 directory_path=str(self.root), database_name=prefix,
                                 temporary_name=f"{prefix}-invalid-temp", journal_name=f"{prefix}-invalid-journal",
                                 table_count=table_count)
+                if table_count == 10:
+                    output, errors = io.StringIO(), io.StringIO()
+                    with redirect_stdout(output), redirect_stderr(errors), \
+                         patch("gubid.__main__._build_native_runtime", return_value=runtime):
+                        status = main([
+                            "native-capacity", str(path), "--identity", "123", "--table-count", "10",
+                            "--journal", f"{prefix}-invalid-journal", "--build-root", str(self.root),
+                            "--build-name", "unused",
+                        ])
+                    self.assertEqual(status, 0, errors.getvalue())
+                    self.assertEqual(json.loads(output.getvalue())["free_tail_pages"], 1)
                 self.assertEqual(path.stat().st_size, initial_size - 2 * PAGE_SIZE)
                 with RecoveredNativeCatalog(
                     runtime, str(path), 1, 123, directory_path=str(self.root),

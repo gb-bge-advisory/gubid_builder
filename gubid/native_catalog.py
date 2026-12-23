@@ -1658,6 +1658,36 @@ def _validated_native_read(call, cache, capacity, node_count, *, table_count=9):
         yield common, buffers
 
 
+def inspect_native_capacity(call, cache, capacity, *, table_count=9):
+    """Inspect free pages of a stable, exclusively locked, validated native catalog."""
+    from .migration import BITMAP_CAPACITY
+
+    options = _layout_options(table_count)
+    node_count, _ = _scan_native_node_count(call, cache, capacity, set(), **options)
+    with _validated_native_read(call, cache, capacity, node_count, **options) as (common, buffers):
+        bitmap_id = _invoke(call, 44, 8, common[1])
+        present = _invoke(call, 18, 4, common[0], bitmap_id, buffers[4])
+        if present != 0:
+            raise ValueError("Unexpected staged native bitmap")
+        free = _invoke(call, 25, 2, buffers[4])
+        data = _read_catalog_buffer(call, buffers[4], 4096, getattr(call, "read_buffer", None))
+        base = int.from_bytes(data[8:16], "little")
+        count = int.from_bytes(data[16:24], "little")
+        pages = _invoke(call, 11, 6, cache)
+        if (not 2 <= base < pages or not 1 <= count <= BITMAP_CAPACITY or base + count != pages
+                or not 1 <= bitmap_id < pages or not 0 <= free <= count):
+            raise ValueError("Invalid native catalog bitmap range")
+        min_pages = max(base, bitmap_id) + 1
+        tail = 0
+        while pages - tail > min_pages:
+            bit = pages - tail - 1 - base
+            if data[32 + bit // 8] & (1 << (bit % 8)):
+                break
+            tail += 1
+        return {"total_pages": pages, "free_pages": free, "free_tail_pages": tail,
+                "bitmap_headroom_pages": BITMAP_CAPACITY - count, "node_count": node_count}
+
+
 def _read_validated_native_rows(call, common, buffers, requests, max_record_bytes, *, table_count=9):
     from .catalog_interchange import decode_catalog_record
 
