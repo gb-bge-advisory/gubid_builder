@@ -97,6 +97,7 @@ Library 50 stages shared-tree inline puts and leaf splits using free pages.
 Library 51 applies those puts to checked code-table records and signed edges.
 Library 52 journals restricted growth with new shared free pages.
 Library 53 validates a signed-edge catalog before that growth commit.
+Library 54 stages shared overflow values and reclaims their pages.
 
 **Not implemented:** general overflow-chain allocation and general large-value tree integration, a general transactional pager, complete database format, typed records, indexes, query
 execution, SQL, general transactions, database-level locking, full crash recovery, SQLite import/export, or
@@ -449,6 +450,33 @@ commit; subsequent journal failures have the same uncertain-outcome rules
 as library 52. Linux tests reject a cross-tree cycle before publication and
 reopen a successfully grown signed-edge catalog. It inherits all library 52
 and 49 limitations and does not check complete language semantics.
+
+## Experimental shared-tree overflow values
+
+Source library 54 operation 1 stages a nonempty overflow value across one or
+more free bitmap pages. Its arguments are `(write set, directory, roots,
+table ID, key, source, source offset, length, root, leaf, overflow,
+ownership, scratch, envelope, bitmap work, page work, indexes, images)`.
+Page work buffers are 4096 bytes, the envelope is 32 bytes, indexes is 16
+bytes and images is 8192 bytes; directory, roots and ownership follow library
+45. All buffer handles, source, write set and cache must be distinct. It
+returns the first overflow page ID, or zero when free pages run out.
+
+The operation builds the chain and bitmap claims in a private write set,
+stages the leaf reference, validates the complete shared ownership view and
+only then updates the caller's write set. Operation 2 deletes an existing
+overflow value and reclaims its pages using `(write set, directory, roots,
+table ID, key, root, leaf, overflow, ownership, bitmap work)`; it
+returns the reclaimed page count. Both leave the original write set unchanged
+on errors and on allocation failure, though work buffers may change. The
+caller must hold the exclusive lock and keep inputs stable.
+
+Linux tests cover multi-page values, failed allocation, cross-tree ownership,
+delete and reuse, and journaled reopen. Windows has only cross-compilation.
+These operations do not split a full leaf, replace an existing overflow
+value, grow the file, validate typed records or enforce graph semantics.
+Typed catalog puts do not yet use them; higher-level integration, transactional
+replacement and migration remain open.
 
 ## Experimental binding record codecs
 

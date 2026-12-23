@@ -28,7 +28,7 @@ SOURCE_LIBRARIES = {7: "int64-vector.json", 9: "page-io.json", 10: "journal.json
                     43: "multi-tree.json", 44: "root-directory.json", 45: "directory-tree.json",
                     46: "graph-catalog.json", 47: "catalog-validation.json", 48: "signed-edges.json",
                     49: "signed-graph-validation.json", 50: "shared-splits.json", 51: "growing-catalog.json",
-                    52: "shared-growth.json", 53: "validated-growth.json"}
+                    52: "shared-growth.json", 53: "validated-growth.json", 54: "shared-overflow.json"}
 
 
 def import_source(library_id, path):

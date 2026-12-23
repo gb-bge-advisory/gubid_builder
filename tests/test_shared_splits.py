@@ -7,6 +7,7 @@ from gubid.build import build_library
 from gubid.stdlib import import_source
 from scripts.generate_page_io import PAGE_SIZE
 from scripts.generate_shared_splits import build as generate
+from scripts.generate_shared_overflow import build as generate_overflow
 from scripts.generate_value_envelope import HEADER as VALUE_HEADER
 import tests.test_multi_tree as multi
 import tests.test_two_level as base
@@ -29,6 +30,7 @@ class SharedSplitsTests(unittest.TestCase):
         multi.MultiTreeTests.setUpClass.__func__(cls)
         import_source(26, cls.root / "bitmap-staging.sqlite")
         import_source(50, cls.root / "shared-splits.sqlite")
+        import_source(54, cls.root / "shared-overflow.sqlite")
         for linkage in ("static", "shared"):
             manifests = cls.all_manifests[linkage]
             _, _, _, staging = build_library(
@@ -43,8 +45,16 @@ class SharedSplitsTests(unittest.TestCase):
                            cls.write_manifests[linkage], cls.envelope_manifests[linkage], staging,
                            cls.multi_tree_manifests[linkage], cls.root_directory_manifests[linkage],
                            cls.directory_tree_manifests[linkage]])
+            _, _, overflow_artifact, _ = build_library(
+                cls.root / "shared-overflow.sqlite", f"shared-overflow-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[manifests["map"], manifests["routing"], cls.write_manifests[linkage],
+                           cls.overflow_manifests[linkage], cls.envelope_manifests[linkage], staging,
+                           cls.multi_tree_manifests[linkage], cls.root_directory_manifests[linkage],
+                           cls.directory_tree_manifests[linkage]])
             if linkage == "shared":
                 cls.loaded[50] = ctypes.CDLL(str(artifact))
+                cls.loaded[54] = ctypes.CDLL(str(overflow_artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -185,3 +195,112 @@ class SharedSplitsTests(unittest.TestCase):
             self.assertEqual(self.contents(output, 1200), (b"y" if key == 2 else b"x") * 1200)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
+
+    def test_multi_page_overflow_preserves_shared_ownership(self):
+        source = json.loads((base.ROOT / "gubid/data/stdlib/shared-overflow.json").read_text(encoding="utf-8"))
+        self.assertEqual(source, generate_overflow())
+        directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
+        self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 8), (0, 0))
+        for page_id in (7, 8, 9):
+            self.assertEqual(self.call(25, 4, bitmap, page_id), (0, 0))
+        pages = [None] * 9
+        pages[1] = self.contents(bitmap)
+        for table in (1, 2):
+            root_id, leaf_id = 2 * table + 1, 2 * table + 2
+            self.assertEqual(self.call(44, 3, directory, table, root_id), (0, 0))
+            self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
+            self.assertEqual(self.call(13, 10, leaf), (0, 0))
+            pages[root_id - 1], pages[leaf_id - 1] = self.contents(root), self.contents(leaf)
+        pages[0] = self.contents(directory)
+        pages[6:] = [bytes(PAGE_SIZE)] * 3
+        database, cache = self.open_chain("shared-overflow", pages)
+        _, write_set = self.call(18, 1, cache, 6)
+        roots, root, leaf, overflow, ownership, work = (
+            self.buffer(16), self.buffer(), self.buffer(), self.buffer(), self.buffer(10), self.buffer())
+        common, work_buffers = (write_set, directory, roots), (root, leaf, overflow, ownership, work)
+        source = self.buffer(5000)
+        data = bytes(range(250)) * 20
+        self.write(source, data)
+        self.assertNotEqual(self.call(45, 2, *common, 2, 1, source, 0, 1,
+                                      *work_buffers, scratch)[1], 0)
+        envelope, page, indexes, images = (
+            self.buffer(VALUE_HEADER), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
+
+        def put(table, key):
+            return self.call(54, 1, *common, table, key, source, 0, 5000,
+                             root, leaf, overflow, ownership, scratch, envelope, work, page, indexes, images)
+
+        self.assertEqual(put(1, 1), (0, 8))
+        self.assertEqual(self.call(45, 1, *common, *work_buffers), (0, 2))
+        output = self.buffer(5000)
+        self.assertEqual(self.call(45, 8, *common, 1, 1, *work_buffers, output, 0), (0, 5000))
+        self.assertEqual(self.contents(output, 5000), data)
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        self.assertNotEqual(put(1, 1)[0], 0)
+        self.assertEqual(put(2, 2), (0, 0))
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        journal = self.open_journal("shared-overflow-temp")
+        commit = self.loaded[45].gubid_lib_45_fn_4
+        commit.argtypes = [ctypes.c_int64] * 13 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        commit.restype = ctypes.c_int64
+        result = ctypes.c_int64(-1)
+        error = commit(write_set, journal, 5401, scratch, self.buffer(40), self.buffer(5 * PAGE_SIZE),
+                       directory, roots, root, leaf, overflow, ownership, work,
+                       value(str(self.root).encode()), value(b"shared-overflow"),
+                       value(b"shared-overflow-temp"), value(b"shared-overflow-journal"), ctypes.byref(result))
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        if not error:
+            self.assertEqual(result.value, 5)
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.close_chain(database, cache)
+        if not error:
+            handle = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(self.root / "shared-overflow").encode()), 1, ctypes.byref(handle)), 0)
+            database = handle.value
+            self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+            error, cache = self.call(11, 1, database, 1, 123, scratch)
+            self.assertEqual(error, 0)
+            _, write_set = self.call(18, 1, cache, 6)
+            self.assertEqual(self.call(45, 8, write_set, directory, roots, 1, 1,
+                                       *work_buffers, output, 0), (0, 5000))
+            self.assertEqual(self.contents(output, 5000), data)
+            self.assertEqual(self.call(54, 2, write_set, directory, roots, 1, 1, root, leaf, overflow,
+                                       ownership, work), (0, 2))
+            self.assertEqual(self.call(45, 1, write_set, directory, roots, *work_buffers), (0, 1))
+            self.assertEqual(self.call(25, 2, work), (0, 3))
+            before = self.contents(write_set, self.call(6, 11, write_set)[1])
+            self.assertNotEqual(self.call(54, 2, write_set, directory, roots, 1, 1, root, leaf, overflow,
+                                          ownership, work)[0], 0)
+            self.assertEqual(self.contents(write_set, len(before)), before)
+            self.assertEqual(self.call(54, 1, write_set, directory, roots, 1, 1, source, 0, 5000,
+                                       root, leaf, overflow, ownership, scratch, envelope, work,
+                                       page, indexes, images), (0, 8))
+            self.assertEqual(self.call(45, 8, write_set, directory, roots, 1, 1, *work_buffers, output, 0),
+                             (0, 5000))
+            self.assertEqual(self.contents(output, 5000), data)
+            self.assertEqual(self.call(54, 2, write_set, directory, roots, 1, 1, root, leaf, overflow,
+                                       ownership, work), (0, 2))
+            journal = self.open_journal("shared-overflow-temp-2")
+            self.assertEqual(commit(write_set, journal, 5402, scratch, self.buffer(16),
+                                    self.buffer(2 * PAGE_SIZE), directory, roots, root, leaf, overflow,
+                                    ownership, work, value(str(self.root).encode()), value(b"shared-overflow"),
+                                    value(b"shared-overflow-temp-2"), value(b"shared-overflow-journal-2"),
+                                    ctypes.byref(result)), 0)
+            self.assertEqual(result.value, 2)
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+            self.assertEqual(self.call(6, 2, journal)[0], 0)
+            self.close_chain(database, cache)
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(self.root / "shared-overflow").encode()), 1, ctypes.byref(handle)), 0)
+            database = handle.value
+            self.assertEqual(self.call(6, 8, database, 2)[0], 0)
+            error, cache = self.call(11, 1, database, 1, 123, scratch)
+            self.assertEqual(error, 0)
+            _, write_set = self.call(18, 1, cache, 6)
+            self.assertEqual(self.call(45, 1, write_set, directory, roots, *work_buffers), (0, 1))
+            self.assertEqual(self.call(25, 2, work), (0, 3))
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+            self.close_chain(database, cache)

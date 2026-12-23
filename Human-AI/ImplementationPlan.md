@@ -186,6 +186,9 @@
 - Experimental source library 53 validates a nine-table signed-edge graph
   before that restricted growth commit; automatic growth and full language
   semantic checks remain open.
+- Experimental source library 54 stages shared multi-page overflow values
+  and reclaims them on deletion. Typed integration, replacement and leaf
+  splitting for overflow remain open.
 - Experimental source library 31 validates node and edge records and their
   staged endpoint references and containment cycles across two caller-locked
   stores; it does not provide a shared graph transaction.
