@@ -157,7 +157,7 @@ class ControlFlowTests(unittest.TestCase):
             self.edge(right, BUILTINS["int64_type"], 2, 1)
         else:
             right = self.constant(0)
-        if operator in ("not", "evaluate_bool"):
+        if operator in ("not", "evaluate_bool", "bit_not"):
             expression = self.call(f"{operator}_int64", (f"{operator}_value_argument",), (left,))
         else:
             expression = self.call(f"{operator}_int64",
@@ -168,6 +168,77 @@ class ControlFlowTests(unittest.TestCase):
             conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
                          (expression, self.base + 13))
         return left, right
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_bitwise_operations_cover_signed_boundaries_and_registry(self):
+        cases = {
+            "bit_and": ((-1, 0, 0), (-(2**63), -1, -(2**63)), (-6, 3, 2)),
+            "bit_or": ((0, 0, 0), (-(2**63), 2**63 - 1, -1), (-6, 3, -5)),
+            "bit_xor": ((-1, -1, 0), (-(2**63), -1, 2**63 - 1), (-6, 3, -7)),
+            "bit_not": ((0, 0, -1), (-1, 0, 0), (-(2**63), 0, 2**63 - 1)),
+        }
+        for operator, values in cases.items():
+            with self.subTest(operator=operator):
+                self.path = self.root / f"{operator}.sqlite"
+                create_example(self.path)
+                self.next_id = self.base + 100
+                self.nodes, self.edges, self.constants, self.builtins = [], [], [], set()
+                left, right = self.boolean_program(operator)
+                for a, b, expected in values:
+                    with closing(sqlite3.connect(self.path)) as conn, conn:
+                        conn.executemany("UPDATE integer_constants SET value = ? WHERE node_id = ?",
+                                         ((a, left), (b, right)))
+                    self.assertEqual(self.run_program(), f"{expected}\n")
+                with closing(sqlite3.connect(self.path)) as conn, conn:
+                    conn.execute("UPDATE metadata SET language_version = 10")
+                with self.assertRaisesRegex(CompileError, "registry version 11"):
+                    compile_c(self.path)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_bitwise_binary_evaluates_both_operands(self):
+        self.boolean_program("bit_and", throwing=True)
+        source, binary = self.root / "bitwise-error.c", self.root / "bitwise-error"
+        source.write_text(compile_c(self.path), encoding="utf-8")
+        subprocess.run([CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                        str(source), "-o", str(binary)], capture_output=True, text=True, check=True)
+        result = subprocess.run([str(binary)], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("exception 6", result.stderr)
+
+    def test_bitwise_rejects_non_integer_operands(self):
+        _, right = self.boolean_program("bit_or")
+        text = self.next_id
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", (text, int(K.TEXT_CONSTANT)))
+            conn.execute("INSERT INTO text_constants VALUES (?, ?)", (text, "not an integer"))
+            conn.execute("UPDATE edges SET target_id = ? WHERE target_id = ? AND kind = 1", (text, right))
+        with self.assertRaisesRegex(CompileError, "incompatible type"):
+            compile_c(self.path)
+
+    @unittest.skipUnless(MINGW, "Windows cross-compiler required")
+    def test_bitwise_windows_cross_build(self):
+        self.boolean_program("bit_xor")
+        _, executable = build(self.path, "bitwise-windows", cc=MINGW, windows=True,
+                              output_root=self.root / "build")
+        self.assertEqual(executable.read_bytes()[:2], b"MZ")
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_bitwise_through_static_and_shared_libraries(self):
+        left, right = self.boolean_program("bit_xor")
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.executemany("UPDATE integer_constants SET value = ? WHERE node_id = ?",
+                             ((-(2**63), left), (-1, right)))
+        set_library_id(self.path, 100)
+        export_function(self.path, self.base, 7)
+        consumer = self.root / "bitwise-consumer.sqlite"
+        create_consumer_example(consumer)
+        for linkage in ("static", "shared"):
+            _, _, _, manifest = build_library(self.path, f"bitwise-{linkage}", cc=CC, ar=AR,
+                                               output_root=self.root / "build", linkage=linkage)
+            _, executable = build(consumer, f"bitwise-consumer-{linkage}", cc=CC, ar=AR,
+                                  output_root=self.root / "build", libraries=[manifest], linkage=linkage)
+            result = subprocess.run([str(executable)], capture_output=True, text=True, check=True, timeout=10)
+            self.assertEqual(result.stdout, f"{2**63 - 1}\n")
 
     @unittest.skipUnless(CC, "C compiler required")
     def test_boolean_operations_normalize_values_and_check_version(self):

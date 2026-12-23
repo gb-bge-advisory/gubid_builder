@@ -18,6 +18,12 @@ BOOLEAN = {
     "not": ("not_value_argument",),
     "evaluate_bool": ("evaluate_bool_value_argument",),
 }
+BITWISE = {
+    "bit_and": ("&", ("bit_and_left_argument", "bit_and_right_argument")),
+    "bit_or": ("|", ("bit_or_left_argument", "bit_or_right_argument")),
+    "bit_xor": ("^", ("bit_xor_left_argument", "bit_xor_right_argument")),
+    "bit_not": ("~", ("bit_not_value_argument",)),
+}
 ARITHMETIC = {
     "subtract": ("subtract_left_argument", "subtract_right_argument"),
     "multiply": ("multiply_left_argument", "multiply_right_argument"),
@@ -172,6 +178,7 @@ class _Compiler:
         for name in ("if_then_else", "while_loop", "for_loop", "scoped_cleanup",
                      *(f"{name}_int64" for name in COMPARISONS),
                      *(f"{name}_int64" for name in BOOLEAN),
+                     *(f"{name}_int64" for name in BITWISE),
                      *(f"{name}_int64" for name in ARITHMETIC)):
             builtin_kinds[BUILTINS[name]] = K.BUILTIN_FUNCTION
         for name in ("if_condition_argument", "if_then_argument", "if_else_argument",
@@ -182,6 +189,7 @@ class _Compiler:
                      "scoped_body_argument", "scoped_finally_argument",
                      *(argument for arguments in ARITHMETIC.values() for argument in arguments),
                      *(argument for arguments in BOOLEAN.values() for argument in arguments),
+                     *(argument for _, arguments in BITWISE.values() for argument in arguments),
                      *(f"{name}_{side}_argument" for name in COMPARISONS
                        for side in ("left", "right"))):
             builtin_kinds[BUILTINS[name]] = K.ARGUMENT_DEFINITION
@@ -216,6 +224,11 @@ class _Compiler:
             *(BUILTINS[argument] for arguments in BOOLEAN.values() for argument in arguments),
         }:
             raise CompileError("Boolean operations require language registry version 10")
+        if self.language_version < 11 and node_id in {
+            *(BUILTINS[f"{name}_int64"] for name in BITWISE),
+            *(BUILTINS[argument] for _, arguments in BITWISE.values() for argument in arguments),
+        }:
+            raise CompileError("Bitwise operations require language registry version 11")
         builtin_kinds.update({node_id: K.EXCEPTION_TYPE for node_id in self.exception_parents
                               if node_id <= RESERVED_NODE_ID_MAX})
         if node_id <= RESERVED_NODE_ID_MAX and builtin_kinds.get(node_id) != expected:
@@ -374,6 +387,26 @@ class _Compiler:
             self.uses_arithmetic.add(name)
             call = f"gubid_{name}({', '.join(values)}, &{{}})"
             result_type = BUILTINS["int64_type"]
+        elif function_id in {BUILTINS[f"{name}_int64"] for name in BITWISE}:
+            self.leaf(function_id, K.BUILTIN_FUNCTION)
+            name, (operator, argument_names) = next((name, details) for name, details in BITWISE.items()
+                                                    if function_id == BUILTINS[f"{name}_int64"])
+            definitions = [BUILTINS[argument] for argument in argument_names]
+            for definition in definitions:
+                self.typed_definition(definition, K.ARGUMENT_DEFINITION)
+                if self.definition_types[definition] != BUILTINS["int64_type"]:
+                    raise CompileError("Bitwise arguments must be int64")
+            values = self.arguments(argument_list, definitions, depth)
+            bits = f"bits{self.next_temp}"
+            temporary = f"v{self.next_temp}"
+            self.next_temp += 1
+            expression = (f"~(uint64_t){values[0]}" if len(values) == 1 else
+                          f"(uint64_t){values[0]} {operator} (uint64_t){values[1]}")
+            self.lines.append(f"    uint64_t {bits} = {expression};")
+            self.lines.append(
+                f"    int64_t {temporary} = {bits} <= (uint64_t)INT64_MAX ? (int64_t){bits} : "
+                f"INT64_MIN + (int64_t)({bits} - (UINT64_C(1) << 63));")
+            return temporary, BUILTINS["int64_type"]
         elif function_id in {BUILTINS[f"{name}_int64"] for name in COMPARISONS}:
             self.leaf(function_id, K.BUILTIN_FUNCTION)
             name, operator = next((name, operator) for name, operator in COMPARISONS.items()

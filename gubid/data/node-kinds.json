@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "language_version": 10,
+  "language_version": 11,
   "status": "provisional",
   "reserved_node_id_max": 999999,
   "builtins": {
@@ -85,7 +85,18 @@
     "not_int64": 79,
     "not_value_argument": 80,
     "evaluate_bool_int64": 81,
-    "evaluate_bool_value_argument": 82
+    "evaluate_bool_value_argument": 82,
+    "bit_and_int64": 83,
+    "bit_and_left_argument": 84,
+    "bit_and_right_argument": 85,
+    "bit_or_int64": 86,
+    "bit_or_left_argument": 87,
+    "bit_or_right_argument": 88,
+    "bit_xor_int64": 89,
+    "bit_xor_left_argument": 90,
+    "bit_xor_right_argument": 91,
+    "bit_not_int64": 92,
+    "bit_not_value_argument": 93
   },
   "exception_parents": {
     "exception": null,

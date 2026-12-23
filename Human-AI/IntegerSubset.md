@@ -2,7 +2,7 @@
 
 This is the currently implemented subset, not the complete GUBID language.
 The user approved a signed 64-bit first program, overflow errors, return-ghost
-semantics, provisional IDs, and direct C generation. Registry versions 1 to 10
+semantics, provisional IDs, and direct C generation. Registry versions 1 to 11
 and their IDs are **provisional**. The schema records the registry version in metadata;
 the compiler rejects unknown or mismatched versions. Schema 1/2 migrations are
 marked unknown until reviewed; schema 3 retains its language version.
@@ -28,6 +28,7 @@ the source of node-kind and built-in IDs used by the prototype.
   remainder, negation, absolute value and a division-by-zero exception.
 - Registry version 9 adds statement-form `for` calls and their argument IDs.
 - Registry version 10 adds short-circuit int64 Boolean operations.
+- Registry version 11 adds eager bitwise int64 operations.
 - Node IDs 1-999999 are provisionally reserved. Built-in node 1 is the int64
   type, 2 is int64 Add, and 3 and 4 are the left and right Add argument
   definitions. All four must be present in a database that calls Add. The
@@ -85,6 +86,17 @@ remainder has the dividend's sign and satisfies `a = (a / b) * b + a % b`
 mathematically. `INT64_MIN / -1` overflows, while `INT64_MIN % -1` is zero.
 Both division and remainder by zero raise `division_by_zero_exception`
 (ID 49), a direct child of the root exception. These are provisional semantics.
+
+## Bitwise operations (version 11)
+
+`bit_and_int64`, `bit_or_int64` and `bit_xor_int64` take two int64
+arguments; `bit_not_int64` takes one. Arguments are evaluated in order,
+including the right argument even if the left determines the result. Interpret
+each value as its 64-bit two's-complement bit pattern, apply the named
+operation, and interpret the resulting pattern as a signed int64. These
+operations do not raise overflow. They are distinct from the normalized,
+short-circuit Boolean operations. Shift and rotation operations are not yet
+specified or implemented.
 
 ## Variables and control flow (version 5)
 

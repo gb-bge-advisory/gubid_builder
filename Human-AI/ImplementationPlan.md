@@ -420,7 +420,8 @@
    single-edge reordering are available; general tie and scope rules remain
    unresolved.
 2. **Complete immediate language and library foundations.** Broaden checked
-   arithmetic, error propagation across user libraries, and resource handling;
+   arithmetic, extend registry-11 bitwise operations, error propagation across
+   user libraries, and resource handling;
    continue integrating the GUBID vector library, including its checked range
    operations and bulk compaction, and build useful text and serialization facilities.
    Consider specialized types or representations

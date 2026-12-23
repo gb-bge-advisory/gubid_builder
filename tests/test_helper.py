@@ -877,7 +877,8 @@ class HelperTests(unittest.TestCase):
 
     def test_binary_builder_matches_each_explicit_builtin_call(self):
         operators = ("add", "subtract", "multiply", "divide", "remainder", "less", "less_equal",
-                     "equal", "not_equal", "greater", "greater_equal", "and", "or")
+                     "equal", "not_equal", "greater", "greater_equal", "and", "or",
+                     "bit_and", "bit_or", "bit_xor")
         with closing(sqlite3.connect(self.path)) as connection, connection:
             for operator in operators:
                 for name, kind in ((f"{operator}_int64", K.BUILTIN_FUNCTION),
@@ -940,13 +941,13 @@ class HelperTests(unittest.TestCase):
 
     def test_unary_builder_matches_explicit_calls_and_rejects_bad_batches(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:
-            for operator in ("negate", "absolute", "not", "evaluate_bool"):
+            for operator in ("negate", "absolute", "not", "evaluate_bool", "bit_not"):
                 for name, kind in ((f"{operator}_int64", K.BUILTIN_FUNCTION),
                                    (f"{operator}_value_argument", K.ARGUMENT_DEFINITION)):
                     connection.execute("INSERT OR IGNORE INTO raw_nodes (id, kind) VALUES (?, ?)",
                                        (BUILTINS[name], int(kind)))
         before = export_json(self.path)
-        for operator in ("negate", "absolute", "not", "evaluate_bool"):
+        for operator in ("negate", "absolute", "not", "evaluate_bool", "bit_not"):
             unary = {"op": "unary", "as": "result", "operator": operator,
                      "value": "operand", "intention": "Checked unary operation."}
             call = {"op": "call", "as": "result", "function": BUILTINS[f"{operator}_int64"],
@@ -993,6 +994,28 @@ class HelperTests(unittest.TestCase):
         _, executable = build(self.path, "boolean-builders", cc=CC, output_root=self.root / "build")
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True).stdout, "21\n")
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_bitwise_builders_compose_with_forward_aliases(self):
+        definitions = ("bit_and_left_argument", "bit_and_right_argument", "bit_not_value_argument")
+        operations = [
+            {"op": "remove_edge", "id": self.right_edge()},
+            {"op": "edge", "source": self.base + 17, "target": "result", "kind": 1, "position": 1},
+            {"op": "binary", "as": "result", "operator": "bit_and", "left": "inverted", "right": "negative"},
+            {"op": "unary", "as": "inverted", "operator": "bit_not", "value": "zero"},
+            {"op": "node", "as": "zero", "kind": int(K.INTEGER_CONSTANT), "value": 0},
+            {"op": "node", "as": "negative", "kind": int(K.INTEGER_CONSTANT), "value": -3},
+            *({"op": "node", "id": BUILTINS[f"{name}_int64"], "kind": int(K.BUILTIN_FUNCTION)}
+              for name in ("bit_and", "bit_not")),
+            *({"op": "node", "id": BUILTINS[name], "kind": int(K.ARGUMENT_DEFINITION)}
+              for name in definitions),
+            *({"op": "edge", "source": BUILTINS[name], "target": BUILTINS["int64_type"],
+               "kind": 2, "position": 0} for name in definitions),
+        ]
+        apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        _, executable = build(self.path, "bitwise-builders", cc=CC, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "17\n")
 
     @unittest.skipUnless(CC, "C compiler required")
     def test_unary_builder_compiles_checked_arithmetic(self):
