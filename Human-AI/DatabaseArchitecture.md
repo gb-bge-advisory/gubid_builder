@@ -635,6 +635,17 @@ publication protocol, a complete migration command, a durability guarantee
 or approval to switch the compiler. Windows journal publication remains
 unsupported.
 
+`verify_native_catalog(call, snapshot, cache, capacity)` allocates its own
+workspace and read-only write-set view, validates and scans a caller-locked,
+recovered native catalog, and compares it with the supplied pinned snapshot.
+It returns the matching record count and closes the scan, set and buffers on
+success or failure. A mismatch can occur after partial scanning; cleanup
+errors can replace it. The caller still owns the snapshot, cache, file and
+exclusive lock, and must keep the view stable throughout. An optional maximum
+record size bounds individual scan allocations. This checks encoded content
+and selected graph/storage invariants, not complete semantics, durability or
+safety of subsequent mutations.
+
 ## Experimental shared-tree file growth
 
 Source library 52 operation 1 validates the current directory-backed shared

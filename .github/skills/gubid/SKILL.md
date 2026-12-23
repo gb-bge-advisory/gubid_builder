@@ -103,6 +103,8 @@ not approved decisions.
   `import_catalog_snapshot` stages and journals a pinned snapshot into a
   pre-bootstrapped empty locked view; callers own paths, handles and recovery,
   must reopen and verify, and must not treat it as no-overwrite publication.
+  `verify_native_catalog` checks a recovered locked view against the pinned
+  snapshot without asserting durability or complete language semantics.
 
 ## Described node shapes
 

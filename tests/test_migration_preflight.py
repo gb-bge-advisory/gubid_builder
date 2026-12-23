@@ -18,6 +18,7 @@ from gubid.migration import (
 from gubid.native_catalog import (
     NativeCatalogCapacityError, NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace,
     import_catalog_snapshot, iter_native_catalog, stage_native_catalog, stage_new_native_catalog,
+    verify_native_catalog,
 )
 from gubid.spec import NodeKind
 from scripts.generate_allocation_bitmap import CAPACITY as GENERATED_BITMAP_CAPACITY
@@ -178,6 +179,41 @@ class MigrationPreflightTests(unittest.TestCase):
                 self.assertTrue(state["set_released"])
                 self.assertTrue(state["records_closed"])
                 self.assertFalse(state["buffers"])
+
+    def test_native_verification_closes_scan_and_write_set_on_mismatch(self):
+        state = {"buffers": set(), "released": False, "closed": False}
+
+        def call(library, operation, *args):
+            if (library, operation) == (11, 6):
+                return 0, 24
+            if (library, operation) == (18, 1):
+                return 0, 99
+            if (library, operation) == (18, 2):
+                state["released"] = args[0] == 99
+                return 0, 0
+            if (library, operation) == (6, 10):
+                handle = max(state["buffers"], default=0) + 1
+                state["buffers"].add(handle)
+                return 0, handle
+            if (library, operation) == (6, 17):
+                state["buffers"].remove(args[0])
+                return 0, 0
+            self.fail(f"unexpected operation {library}:{operation}")
+
+        def scan(*args, **kwargs):
+            try:
+                yield 1, 1, b"wrong"
+                yield 2, 1, b"not reached"
+            finally:
+                state["closed"] = True
+
+        with CatalogSnapshot(self.path) as snapshot:
+            with patch("gubid.native_catalog.iter_native_catalog", side_effect=scan):
+                with self.assertRaisesRegex(ValueError, "differs"):
+                    verify_native_catalog(call, snapshot, 1, 16)
+        self.assertTrue(state["released"])
+        self.assertTrue(state["closed"])
+        self.assertFalse(state["buffers"])
 
     def test_native_scan_errors_release_buffers_and_reject_unstable_views(self):
         records = {(1, 1): b"meta", (2, 5): b"node", (9, 2): b"edge"}

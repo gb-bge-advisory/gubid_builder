@@ -222,6 +222,29 @@ def import_catalog_snapshot(runtime, snapshot, cache, journal, transaction, capa
         return count
 
 
+def verify_native_catalog(call, snapshot, cache, capacity, *, max_record_bytes=None):
+    """Compare a stable recovered native catalog with the same pinned snapshot.
+
+    The caller must exclusively lock the recovered database and keep the cache
+    and snapshot stable. This validates the staged view and encoded content,
+    not crash durability or complete language semantics.
+    """
+    _limit(max_record_bytes)
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    node_count = snapshot.report["tables"][2]["records"]
+    with NativeCatalogWorkspace(call, cache, node_count) as work, ExitStack() as stack:
+        write_set = _invoke(call, 18, 1, cache, capacity)
+        stack.callback(_invoke, call, 18, 2, write_set)
+        records = iter_native_catalog(
+            call, write_set, work.directory, work.roots, work.root, work.leaf,
+            work.overflow, work.ownership, work.bitmap, work.cycle_workspace,
+            max_record_bytes=max_record_bytes,
+        )
+        with closing(records):
+            return snapshot.verify(records)
+
+
 def stage_new_native_catalog(call, records, cache, capacity, directory, roots, root,
                              leaf, overflow, ownership, left, right, scratch, bitmap,
                              page, indexes, images, cycle_workspace, *, max_record_bytes=None,

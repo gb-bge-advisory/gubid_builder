@@ -13,7 +13,7 @@ from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
     NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace, import_catalog_snapshot,
-    iter_native_catalog,
+    iter_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
@@ -244,7 +244,7 @@ class SignedEdgesTests(unittest.TestCase):
                                      max_record_bytes=0))
         recovered = list(scan())
         self.assertEqual(recovered, list(snapshot))
-        self.assertEqual(pinned.verify(scan()), len(recovered))
+        self.assertEqual(verify_native_catalog(runtime, pinned, cache, 16), len(recovered))
         with self.assertRaises(ValueError):
             verify_catalog_snapshot(source, scan())
         self.assertEqual(catalog_records_json(scan()), original_json)
