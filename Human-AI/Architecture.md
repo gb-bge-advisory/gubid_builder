@@ -165,6 +165,11 @@ execute in order.
 The response contains the allocated node and edge IDs.
 `{"op":"remove_edge","id":ID}` accepts any existing signed-int64 edge ID,
 including zero and negative IDs imported from SQLite or native interchange.
+`{"op":"update_edge","id":ID,...}` changes one or more of `source`,
+`target`, `kind` and `position` while preserving the edge ID. Sources and
+targets accept forward node aliases. As with insertion, the destination
+source/position must not collide with another edge; root edges must be
+containment edges. Final structural and optional compiler checks still apply.
 `{"op":"remove_node","node":ID}` deletes an existing non-reserved node and
 its owned integer, text or byte constant row. It does not delete edges,
 metadata, exports or imports: the completed batch must remove or redirect all

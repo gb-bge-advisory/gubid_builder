@@ -46,6 +46,8 @@ not approved decisions.
   references; final structural validation rejects dangling references.
   `remove_export` and `remove_import` explicitly remove bindings without
   deleting nodes or edges and can be batched with node removal.
+  `update_edge` changes edge fields without replacing its signed ID, checks
+  for position collisions and participates in the same atomic validation.
   `graph-apply` builds single-result typed functions with argument definitions,
   body and return ghost, statement-form `if`, `while` and `cleanup` calls,
   and typed exception hierarchies, `throw` and ordered `try`/catch/finally expressions;

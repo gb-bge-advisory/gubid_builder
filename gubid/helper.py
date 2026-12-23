@@ -454,6 +454,32 @@ def apply_batch(path, document):
                     edge_id = _integer(operation["id"], "Edge ID", -(2**63))
                     if not connection.execute("DELETE FROM edges WHERE id = ?", (edge_id,)).rowcount:
                         raise ValueError(f"Edge {edge_id} does not exist")
+                elif name == "update_edge":
+                    _fields(operation, ("op", "id"), ("source", "target", "kind", "position"))
+                    if not set(operation).intersection(("source", "target", "kind", "position")):
+                        raise ValueError("Edge update requires at least one field")
+                    edge_id = _integer(operation["id"], "Edge ID", -(2**63))
+                    row = connection.execute(
+                        "SELECT source_id, target_id, kind, position FROM edges WHERE id = ?", (edge_id,)
+                    ).fetchone()
+                    if row is None:
+                        raise ValueError(f"Edge {edge_id} does not exist")
+                    source = reference(operation["source"], allow_root=True) if "source" in operation else row[0]
+                    target = reference(operation["target"]) if "target" in operation else row[1]
+                    kind = operation.get("kind", row[2])
+                    position = operation.get("position", row[3])
+                    if type(kind) is not int or kind not in (CONTAINMENT, REFERENCE) or (source == 0 and kind != CONTAINMENT):
+                        raise ValueError("Invalid edge kind for source")
+                    if type(position) is not int or not -(2**63) <= position < 2**63:
+                        raise ValueError("Edge position must be a signed 64-bit integer")
+                    if connection.execute(
+                        "SELECT 1 FROM edges WHERE source_id = ? AND position = ? AND id != ?",
+                        (source, position, edge_id),
+                    ).fetchone():
+                        raise ValueError(f"Node {source} already has an edge at position {position}")
+                    connection.execute(
+                        "UPDATE edges SET source_id = ?, target_id = ?, kind = ?, position = ? WHERE id = ?",
+                        (source, target, kind, position, edge_id))
                 elif name == "remove_node":
                     _fields(operation, ("op", "node"))
                     node = reference(operation["node"])

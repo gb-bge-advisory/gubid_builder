@@ -72,6 +72,37 @@ class HelperTests(unittest.TestCase):
             self.assertEqual(connection.execute(
                 "SELECT COUNT(*) FROM edges WHERE id IN (?, ?, ?, ?)", ids).fetchone()[0], 0)
 
+    def test_graph_batch_updates_edge_without_changing_its_signed_id(self):
+        edge = -(2**63)
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute(
+                "INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (?, 0, ?, 1, -100)",
+                (edge, self.base))
+            connection.execute(
+                "INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (0, 0, ?, 1, -99)",
+                (self.base,))
+        before = export_json(self.path)
+        for operation in ({"op": "update_edge", "id": edge, "position": -99},
+                          {"op": "update_edge", "id": edge, "kind": 2},
+                          {"op": "update_edge", "id": edge, "position": True},
+                          {"op": "update_edge", "id": edge},
+                          {"op": "update_edge", "id": -7, "position": 3},
+                          {"op": "update_edge", "id": edge, "source": self.base},
+                          {"op": "update_edge", "id": edge, "target": 2**62}):
+            with self.subTest(operation=operation), self.assertRaises(ValueError):
+                apply_batch(self.path, self.batch([operation]))
+            self.assertEqual(export_json(self.path), before)
+        result = apply_batch(self.path, self.batch([
+            {"op": "update_edge", "id": edge, "target": "replacement", "position": -98},
+            {"op": "update_edge", "id": 0, "position": -97},
+            {"op": "node", "as": "replacement", "kind": int(K.INTEGER_CONSTANT), "value": 7},
+        ]))
+        with closing(sqlite3.connect(self.path)) as connection:
+            self.assertEqual(connection.execute(
+                "SELECT source_id, target_id, kind, position FROM edges WHERE id = ?", (edge,)).fetchone(),
+                (0, result["aliases"]["replacement"], 1, -98))
+            self.assertEqual(connection.execute("SELECT position FROM edges WHERE id = 0").fetchone(), (-97,))
+
     def test_graph_batch_removes_nodes_and_owned_constants_without_cascading_edges(self):
         created = apply_batch(self.path, self.batch([
             {"op": "node", "as": "integer", "kind": int(K.INTEGER_CONSTANT), "value": 7},
