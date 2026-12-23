@@ -2293,6 +2293,17 @@ updates. Locally valid pages can have overlapping ranges or repeated bitmap
 IDs across pages. No catalog, resize, graph or crash-durability guarantee is
 provided; SQLite remains authoritative.
 
+`gubid.native_bitmap_directory.read_bitmap_directory` reads a bounded
+staged-or-original chain using libraries 18, 61 and 69. It checks page bounds
+and cycles, enforces caller-supplied positive page and range limits, validates
+each page and the concatenated sequence, and returns descriptor bytes and
+ordered directory page IDs. Temporary native buffers and vectors are released.
+The caller must hold the file lock and keep the cache and write set stable;
+the helper may update cache state and holds the returned descriptors in Python
+memory. Limits bound directory page and descriptor counts, not elapsed time or
+all runtime memory. It does not check complete file coverage, bitmap bits,
+ownership of the directory pages, graph semantics or commit any pages.
+
 ## Experimental multi-bitmap transaction validation
 
 Source library 68 combines staged restricted-tree inventory, multi-bitmap

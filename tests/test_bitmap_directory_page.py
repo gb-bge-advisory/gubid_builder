@@ -3,11 +3,14 @@ import json
 import unittest
 
 from gubid.build import build_library
+from gubid.native_bitmap_directory import read_bitmap_directory
+from gubid.native_catalog import NativeCatalogRuntime
 from gubid.stdlib import import_source
 from scripts.generate_bitmap_directory_page import CAPACITY, HEADER, build as generate
 from scripts.generate_bitmap_range_descriptor import SIZE
 from scripts.generate_page_io import MAX_PAGES, PAGE_SIZE
 import tests.test_bitmap_range_sequence as sequence
+import tests.test_bitmap_range_verifier as verifier
 import tests.test_two_level as base
 
 
@@ -18,12 +21,15 @@ class BitmapDirectoryPageTests(unittest.TestCase):
     contents = sequence.BitmapRangeSequenceTests.contents
     write = sequence.BitmapRangeSequenceTests.write
     work = sequence.BitmapRangeSequenceTests.work
+    database = verifier.BitmapRangeVerifierTests.database
+    read_locked = base.TwoLevelTests.read_locked
     tearDown = sequence.BitmapRangeSequenceTests.tearDown
 
     @classmethod
     def setUpClass(cls):
         sequence.BitmapRangeSequenceTests.setUpClass.__func__(cls)
         import_source(69, cls.root / "bitmap-directory-page.sqlite")
+        import_source(18, cls.root / "write-set.sqlite")
         for linkage in ("static", "shared"):
             directory = cls.root / "build" / "compiled-data"
             dependencies = [cls.all_manifests[linkage]["page"], cls.sequence_manifests[linkage]]
@@ -34,6 +40,11 @@ class BitmapDirectoryPageTests(unittest.TestCase):
                                           for name in ("vector", "bitmap", "descriptor")])
             if linkage == "shared":
                 cls.loaded[69] = ctypes.CDLL(str(artifact))
+                _, _, artifact, _ = build_library(
+                    cls.root / "write-set.sqlite", "bitmap-directory-write-set-shared",
+                    cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
+                    libraries=[cls.all_manifests["shared"]["cache"], cls.all_manifests["shared"]["journal"]])
+                cls.loaded[18] = ctypes.CDLL(str(artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -112,6 +123,43 @@ class BitmapDirectoryPageTests(unittest.TestCase):
         combined, scratch, ids = self.work([(2, 1, 2), (3, 1, 3)])
         self.write(combined, b"".join(decoded))
         self.assertNotEqual(self.call(61, 1, combined, scratch, ids)[0], 0)
+
+    def test_bounded_staged_chain_reader(self):
+        _, before, file_id, cache = self.database(10, [(2, 4, 6), (6, 4, 3)])
+        page = self.buffer()
+        source, scratch, ids = self.work([(2, 4, 6)])
+        self.assertEqual(self.call(69, 1, page, source, scratch, ids, 5), (0, 1))
+        self.assertEqual(self.call(9, 6, file_id, 4, page), (0, 0))
+        before = self.read_locked(file_id)
+        self.assertEqual(self.call(11, 4, cache, page), (0, 0))
+        _, write_set = self.call(18, 1, cache, 2)
+
+        def stage(page_id, records, next_page):
+            source, scratch, ids = self.work(records)
+            self.assertEqual(self.call(69, 1, page, source, scratch, ids, next_page), (0, len(records)))
+            self.assertEqual(self.call(18, 5, write_set, page_id, page)[0], 0)
+            return self.contents(source, len(records) * SIZE)
+
+        expected = self.contents(source, SIZE) + stage(5, [(6, 4, 3)], 0)
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        self.assertEqual(read_bitmap_directory(runtime, write_set, 4, max_pages=2, max_ranges=2),
+                         (expected, (4, 5)))
+        for kwargs in ({"max_pages": 1, "max_ranges": 2}, {"max_pages": 2, "max_ranges": 1},
+                       {"max_pages": 0, "max_ranges": 2}, {"max_pages": True, "max_ranges": 2}):
+            with self.assertRaises(ValueError):
+                read_bitmap_directory(runtime, write_set, 4, **kwargs)
+        stage(5, [(6, 4, 3)], 4)
+        with self.assertRaisesRegex(ValueError, "cycle"):
+            read_bitmap_directory(runtime, write_set, 4, max_pages=3, max_ranges=3)
+        stage(5, [(6, 4, 3)], 10)
+        with self.assertRaisesRegex(ValueError, "outside"):
+            read_bitmap_directory(runtime, write_set, 4, max_pages=3, max_ranges=3)
+        stage(5, [(6, 4, 6)], 0)
+        saved = self.contents(write_set, self.call(6, 11, write_set)[1])
+        with self.assertRaises(ValueError):
+            read_bitmap_directory(runtime, write_set, 4, max_pages=2, max_ranges=2)
+        self.assertEqual(self.contents(write_set, len(saved)), saved)
+        self.assertEqual(self.read_locked(file_id), before)
 
     @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
     def test_windows_cross_build(self):
