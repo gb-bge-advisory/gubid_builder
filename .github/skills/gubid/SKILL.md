@@ -612,6 +612,9 @@ it does not commit or reserve anything.
 `commit_bitmap_directory` composes that discovery with library 68's journal
 commit and a staged-page budget. Its native errors name the exact journal for
 recovery; callers must handle uncertain outcomes and retain the same locks.
+`stage_bitmap_directory` atomically stages a validated descriptor sequence in
+caller-selected directory pages. Callers must coordinate allocation, head
+references, obsolete pages and final ownership before committing.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full

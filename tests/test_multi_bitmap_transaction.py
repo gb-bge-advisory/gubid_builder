@@ -7,7 +7,8 @@ import unittest
 
 from gubid.build import build_library
 from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, commit_bitmap_directory,
-                                           read_bitmap_directory, validate_bitmap_directory)
+                                           read_bitmap_directory, stage_bitmap_directory,
+                                           validate_bitmap_directory)
 from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
 from gubid.stdlib import import_source
 from scripts.generate_multi_bitmap_transaction import build as generate
@@ -257,14 +258,38 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(18, 5, ws, leaf_id, leaf), (0, 1))
             self.write(overflow, self.fragment(0, b"abc"))
             self.assertEqual(self.call(18, 5, ws, overflow_id, overflow), (0, 1))
-        for page_id, record, next_page in ((6, records[0], 11), (11, records[1], 0)):
-            source, descriptor, ids = self.work([record])
-            self.assertEqual(self.call(69, 1, root, source, descriptor, ids, next_page), (0, 1))
-            self.assertEqual(self.call(18, 5, ws, page_id, root), (0, 1))
         roots = self.buffer(16)
         self.write(roots, (2).to_bytes(8, "little") + (4).to_bytes(8, "little"))
         trees = [ws, roots, self.buffer(), self.buffer(), self.buffer(), self.buffer(12)]
         runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        source, _, _ = self.work(records)
+        descriptors = self.contents(source, 64)
+        stage_limits = dict(max_pages=2, max_ranges=2, ranges_per_page=1)
+        before_stage = self.contents(ws, self.call(6, 11, ws)[1])
+        for data, pages, overrides in (
+            (descriptors, (11, 6), {}), (descriptors, (6, 6), {}),
+            (descriptors, (6, 12), {}), (descriptors[:-1], (6, 11), {}),
+            (descriptors, (6, 11), {"max_pages": 1}),
+            (descriptors, (6, 11), {"max_ranges": 1}),
+            (descriptors, (6, 11), {"ranges_per_page": 0}),
+            (b"", (), {}),
+            (descriptors[:32] * 2, (6, 11), {}),
+        ):
+            with self.assertRaises(ValueError):
+                stage_bitmap_directory(runtime, ws, data, pages, **(stage_limits | overrides))
+            self.assertEqual(self.contents(ws, len(before_stage)), before_stage)
+        _, small_ws = self.call(18, 1, cache, 1)
+        small_before = self.contents(small_ws, self.call(6, 11, small_ws)[1])
+        with self.assertRaises(NativeCatalogError):
+            stage_bitmap_directory(runtime, small_ws, descriptors, (6, 11), **stage_limits)
+        self.assertEqual(self.contents(small_ws, len(small_before)), small_before)
+        self.assertEqual(stage_bitmap_directory(runtime, small_ws, descriptors, (6,), max_pages=1,
+                                                max_ranges=2, ranges_per_page=2), 1)
+        self.assertEqual(read_bitmap_directory(runtime, small_ws, 6, max_pages=1, max_ranges=2),
+                         (descriptors, (6,)))
+        self.assertEqual(self.call(18, 2, small_ws), (0, 0))
+        self.assertEqual(stage_bitmap_directory(runtime, ws, descriptors, (6, 11), **stage_limits), 2)
+        self.assertEqual(stage_bitmap_directory(runtime, ws, descriptors, (6, 11), **stage_limits), 0)
         limits = dict(max_directory_pages=2, max_ranges=2, max_file_pages=12, max_owned_pages=8)
         expected = {"ordinary_pages": 8, "bitmap_ranges": 2, "directory_pages": (6, 11)}
         self.assertEqual(validate_bitmap_directory(runtime, ws, roots, 6, **limits), expected)

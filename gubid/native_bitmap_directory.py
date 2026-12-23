@@ -16,6 +16,67 @@ class BitmapDirectoryCommitError(NativeCatalogError):
                      "if required before further access",)
 
 
+def stage_bitmap_directory(runtime, write_set, descriptors, page_ids, *,
+                           max_pages, max_ranges, ranges_per_page=126):
+    """Atomically stage a caller-planned chain and return newly staged pages.
+
+    Page IDs must be strictly increasing and allocated to this directory by
+    the caller. The caller coordinates bitmap claims, references and removal
+    of obsolete directory pages, and validates ownership before committing.
+    """
+    for value, name in ((max_pages, "maximum pages"), (max_ranges, "maximum ranges")):
+        if type(value) is not int or not 1 <= value < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    if type(ranges_per_page) is not int or not 1 <= ranges_per_page <= 126:
+        raise ValueError("Invalid bitmap directory ranges per page")
+    if not isinstance(descriptors, bytes) or len(descriptors) % 32:
+        raise ValueError("Invalid bitmap directory descriptors")
+    count = len(descriptors) // 32
+    if not 1 <= count <= max_ranges:
+        raise ValueError("Bitmap directory range limit exceeded")
+    expected_pages = (count + ranges_per_page - 1) // ranges_per_page
+    if (not isinstance(page_ids, (tuple, list)) or len(page_ids) != expected_pages or
+            expected_pages > max_pages or expected_pages > (2**63 - 1) // 4096):
+        raise ValueError("Invalid bitmap directory page count")
+    page_ids = tuple(page_ids)
+    cache = _invoke(runtime, 18, 9, write_set)
+    physical_pages = _invoke(runtime, 11, 6, cache)
+    previous = 1
+    for page_id in page_ids:
+        if type(page_id) is not int or not previous < page_id < physical_pages:
+            raise ValueError("Invalid bitmap directory page IDs")
+        previous = page_id
+    with ExitStack() as resources:
+        def buffer(size):
+            handle = _invoke(runtime, 6, 10, size)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        def vector(size):
+            handle = _invoke(runtime, 7, 1, size)
+            resources.callback(_invoke, runtime, 7, 10, handle)
+            return handle
+
+        sequence, scratch, ids = buffer(len(descriptors)), buffer(32), vector(count)
+        runtime.write_buffer(sequence, descriptors)
+        _invoke(runtime, 61, 1, sequence, scratch, ids)
+        page, indexes, images = buffer(4096), buffer(expected_pages * 8), buffer(expected_pages * 4096)
+        runtime.write_buffer(indexes, b"".join(page_id.to_bytes(8, "little") for page_id in page_ids))
+        for index in range(expected_pages):
+            start = index * ranges_per_page * 32
+            part = descriptors[start:start + ranges_per_page * 32]
+            with ExitStack() as temporary:
+                segment = _invoke(runtime, 6, 10, len(part))
+                temporary.callback(_invoke, runtime, 6, 17, segment)
+                segment_ids = _invoke(runtime, 7, 1, len(part) // 32)
+                temporary.callback(_invoke, runtime, 7, 10, segment_ids)
+                runtime.write_buffer(segment, part)
+                next_page = page_ids[index + 1] if index + 1 < expected_pages else 0
+                _invoke(runtime, 69, 1, page, segment, scratch, segment_ids, next_page)
+            _invoke(runtime, 6, 15, page, 0, images, index * 4096, 4096)
+        return _invoke(runtime, 18, 12, write_set, indexes, images)
+
+
 def read_bitmap_directory(runtime, write_set, first_page, *, max_pages, max_ranges):
     """Return (descriptor bytes, directory page IDs) from a stable locked view.
 

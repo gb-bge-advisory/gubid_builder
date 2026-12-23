@@ -2293,6 +2293,16 @@ updates. Locally valid pages can have overlapping ranges or repeated bitmap
 IDs across pages. No catalog, resize, graph or crash-durability guarantee is
 provided; SQLite remains authoritative.
 
+`stage_bitmap_directory` validates a complete descriptor sequence, partitions
+it into nonempty pages (at most 126 descriptors each), and stages the sorted
+caller-supplied page IDs in one library 18 atomic batch. Explicit page and
+range limits bound the batch; its result counts newly staged pages. The caller
+must choose and allocate the directory pages, maintain the authoritative head
+reference, remove or release obsolete pages, and validate final ownership
+and references before commit. This does not claim pages, resize the file or
+modify the catalog. Input or batch validation failure leaves the write set
+unchanged; scratch and cache may change.
+
 `gubid.native_bitmap_directory.read_bitmap_directory` reads a bounded
 staged-or-original chain using libraries 18, 61 and 69. It checks page bounds
 and cycles, enforces caller-supplied positive page and range limits, validates

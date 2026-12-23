@@ -191,8 +191,9 @@
   staged-or-original chains and validates the assembled sequence; another
   composes that reader with tree and bitmap ownership validation, including
   directory pages. A bounded wrapper can also journal that validated staged
-  view using library 68. Directory allocation, complete root/reference
-  discovery, catalog integration and durability qualification remain open.
+  view using library 68; another atomically stages caller-planned directory
+  pages. Directory allocation, complete root/reference discovery, catalog
+  integration and durability qualification remain open.
 - Experimental source library 26 atomically stages a bitmap claim with its
   reused page image, or stages a bitmap release, through library 18. Callers
   still own reference updates, ownership validation and the journal commit.
