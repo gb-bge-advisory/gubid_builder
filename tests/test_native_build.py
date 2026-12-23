@@ -15,6 +15,7 @@ from gubid.__main__ import _bounded_native_scan, _native_edits, _native_lookup_k
 from gubid.native_build import NATIVE_CATALOG_LIBRARIES, _source_order, build_native_catalog_libraries
 from gubid.database import initialize
 from gubid.interchange import export_json
+from gubid.helper import apply_batch
 from gubid.spec import NodeKind
 from tests.test_journal import PAGE_SIZE, journal_image
 
@@ -229,6 +230,26 @@ class NativeBuildTests(unittest.TestCase):
                                    (3, int(NodeKind.BYTES_CONSTANT)))
                 connection.execute("INSERT INTO bytes_constants VALUES (?, ?)", (3, b"\x00\xffA"))
             self.assertEqual(export_json(restored), export_json(source))
+            graph = {"format": "gubid-graph-batch", "version": 1, "operations": [
+                {"op": "node", "as": "fresh", "kind": int(NodeKind.BYTES_CONSTANT),
+                 "value": "aabb", "intention": "native cli graph"},
+                {"op": "edge", "source": 0, "target": "fresh", "kind": 1, "position": 3}]}
+            result = subprocess.run(
+                [sys.executable, "-m", "gubid", "native-graph-apply", str(native), "-",
+                 "--identity", "1234", "--temporary", ".byte-catalog.graph.tmp",
+                 "--journal", ".byte-catalog.import-1.journal", "--transaction", "4", "--table-count", "10",
+                 "--max-changes", "3", "--build-root", str(root / "build"), "--build-name", "native-byte-graph",
+                 "--cc", CC, "--ar", AR], input=json.dumps(graph), text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            summary = json.loads(result.stdout)
+            self.assertEqual(summary["format"], "gubid-native-graph-batch-result")
+            self.assertEqual((summary["changes"], summary["puts"]), (3, 3))
+            self.assertEqual(summary["graph"], apply_batch(source, graph))
+            command[command.index("--output") + 1] = str(root / "graph-restored.sqlite")
+            command[command.index("--build-name") + 1] = "native-byte-graph-export"
+            result = subprocess.run(command, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(export_json(root / "graph-restored.sqlite"), export_json(source))
 
     def test_native_apply_rejects_bad_batch_before_building(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -386,6 +407,25 @@ class NativeBuildTests(unittest.TestCase):
                  "--max-results", "0", "--identity", "1", "--journal", "journal",
                  "--build-root", str(root / "build"), "--build-name", "native-test"],
                 text=True, capture_output=True)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertFalse((root / "build").exists())
+
+    def test_native_graph_apply_rejects_bad_batch_before_building(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            command = [sys.executable, "-m", "gubid", "native-graph-apply", str(root / "catalog"), "-",
+                       "--identity", "1", "--temporary", "temporary", "--journal", "journal",
+                       "--transaction", "1", "--build-root", str(root / "build"), "--build-name", "native-test"]
+            documents = ({"format": "gubid-graph-batch", "version": 1, "operations": "invalid"},
+                         {"format": "gubid-graph-batch", "version": 1, "operations": [],
+                          "profile": "draft", "semantic": True})
+            for document in documents:
+                result = subprocess.run(command, input=json.dumps(document), text=True, capture_output=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertFalse((root / "build").exists())
+            valid = {"format": "gubid-graph-batch", "version": 1, "operations": []}
+            result = subprocess.run([*command, "--max-changes", "-1"], input=json.dumps(valid),
+                                    text=True, capture_output=True)
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertFalse((root / "build").exists())
 

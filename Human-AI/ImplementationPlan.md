@@ -281,6 +281,10 @@
   `apply_structured_native_catalog_edits` accepts logical rows and signed
   edge IDs, can derive the final node count from a validated original view,
   and uses the same validated private commit.
+  `apply_native_graph_batch` and `native-graph-apply` reuse graph-helper
+  builders through an in-memory SQLite staging copy and one bounded native
+  commit; this is an expensive compatibility bridge, not a native compiler
+  backend or a replacement for SQLite.
   An optional compiler-subset check loads the staged view into in-memory
   SQLite before commit; a read-only variant checks an existing locked view.
   Neither is native semantic validation.

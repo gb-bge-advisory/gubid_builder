@@ -44,7 +44,7 @@ def _apply_batch_connection(connection, document):
     return _apply_batch(document, lambda: connection, False)
 
 
-def _apply_batch(document, connect, owned):
+def _validate_batch_document(document):
     _fields(document, ("format", "version", "operations"), ("profile", "semantic"))
     if document["format"] != "gubid-graph-batch" or type(document["version"]) is not int or document["version"] != 1:
         raise ValueError("Unsupported graph batch format")
@@ -54,6 +54,11 @@ def _apply_batch(document, connect, owned):
         raise ValueError("Invalid graph batch options")
     if semantic and profile not in ("executable", "library"):
         raise ValueError("Semantic validation requires an executable or library profile")
+    return operations, profile, semantic
+
+
+def _apply_batch(document, connect, owned):
+    operations, profile, semantic = _validate_batch_document(document)
 
     with (closing(connect()) if owned else nullcontext(connect())) as connection:
         connection.execute("BEGIN IMMEDIATE")

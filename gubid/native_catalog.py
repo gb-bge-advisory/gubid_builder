@@ -1226,6 +1226,68 @@ def apply_structured_native_catalog_edits(runtime, edits, cache, journal, transa
     )
 
 
+def apply_native_graph_batch(runtime, document, cache, journal, transaction, capacity, *,
+                             directory_path, database_name, temporary_name, journal_name,
+                             max_record_bytes=None, max_changes=None, table_count=9):
+    """Apply a graph-helper batch through an in-memory staging copy and one native commit.
+
+    The caller must continuously hold the recovered native catalog's exclusive
+    lock and own the private journal. Any failure requires closing and
+    recovering before further access; no staged graph edit is committed early.
+    """
+    import sqlite3
+    from .catalog_interchange import _load_records
+    from .helper import _apply_batch_connection
+    from .migration import _encode_catalog_records, _preflight
+
+    options = _layout_options(table_count)
+    _limit(max_record_bytes)
+    if max_changes is not None and (type(max_changes) is not int or not 0 <= max_changes < 2**63):
+        raise ValueError("Maximum changes must be a nonnegative signed 64-bit integer")
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    if type(transaction) is not int or not 1 <= transaction < 2**63:
+        raise ValueError("Transaction must be a positive int64")
+    _texts((directory_path, database_name, temporary_name, journal_name))
+
+    count = count_native_catalog_nodes(runtime, cache, capacity, **options)
+    with closing(sqlite3.connect(":memory:")) as connection:
+        connection.execute("PRAGMA temp_store=MEMORY")
+        with NativeCatalogWorkspace(runtime, cache, count, **options) as work, ExitStack() as stack:
+            write_set = _invoke(runtime, 18, 1, cache, capacity)
+            stack.callback(_invoke, runtime, 18, 2, write_set)
+            records = iter_native_catalog(
+                runtime, write_set, work.directory, work.roots, work.root, work.leaf,
+                work.overflow, work.ownership, work.bitmap, work.cycle_workspace,
+                max_record_bytes=max_record_bytes, read_buffer=getattr(runtime, "read_buffer", None), **options,
+            )
+            with closing(records):
+                _load_records(connection, records, **options)
+        before = {(table, key): data for table, key, data in _encode_catalog_records(connection, **options)}
+        graph_result = _apply_batch_connection(connection, document)
+        report = _preflight(connection, **options)
+        if report["issues"]:
+            raise ValueError("; ".join(report["issues"]))
+        after = {(table, key): data for table, key, data in _encode_catalog_records(connection, **options)}
+        node_count = connection.execute("SELECT COUNT(*) FROM raw_nodes").fetchone()[0]
+
+    deleted = sorted(before.keys() - after.keys())
+    changed = sorted(key for key, data in after.items() if before.get(key) != data)
+    if max_changes is not None and len(deleted) + len(changed) > max_changes:
+        raise ValueError("Native graph change count exceeds limit")
+    edits = ([{"op": "delete", "table": table, "key": key} for table, key in deleted] +
+             [{"op": "put", "table": table, "key": key, "data": after[table, key]}
+              for table, key in changed])
+    profile = document.get("profile", "draft") if document.get("semantic", False) else None
+    summary = apply_native_catalog_edits(
+        runtime, edits, cache, journal, transaction, capacity, node_count,
+        directory_path=directory_path, database_name=database_name,
+        temporary_name=temporary_name, journal_name=journal_name, max_record_bytes=max_record_bytes,
+        semantic_profile=profile, **options,
+    )
+    return {"graph": graph_result, "changes": len(edits), **summary}
+
+
 def _count_native_catalog_nodes(call, cache, capacity, targets, *, table_count=9):
     options = _layout_options(table_count)
     if type(capacity) is not int or not 1 <= capacity < 2**63:

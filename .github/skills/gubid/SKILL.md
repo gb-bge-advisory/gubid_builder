@@ -35,6 +35,9 @@ not approved decisions.
   `nodes-search` and `native-nodes-search` page node summaries by kind,
   activation and literal intention substring. Pages are independent snapshots,
   and native search performs full validation and unindexed scanning.
+  `native-graph-apply` accepts graph-helper batches through an in-memory
+  SQLite staging copy and one bounded native commit. It materializes the
+  complete catalog and is not a native compiler backend.
 - Specialized types or alternative representations may coexist when they
   provide a real long-term benefit, such as a demonstrated performance/memory
   tradeoff. Avoid unnecessary alternatives that evade design decisions.

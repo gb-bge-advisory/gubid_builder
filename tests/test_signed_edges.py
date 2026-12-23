@@ -9,12 +9,12 @@ from contextlib import closing
 from gubid.build import build_library
 from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
 from gubid.database import DEFAULT_LANGUAGE_VERSION, initialize
-from gubid.helper import inspect_node, search_nodes
+from gubid.helper import apply_batch, inspect_node, search_nodes
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
     NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
-    apply_native_catalog_edits, apply_structured_native_catalog_edits, count_native_catalog_nodes, create_native_catalog,
+    apply_native_catalog_edits, apply_native_graph_batch, apply_structured_native_catalog_edits, count_native_catalog_nodes, create_native_catalog,
     export_native_catalog_sqlite, get_native_catalog_row, get_native_catalog_rows, grow_native_catalog, import_catalog_snapshot,
     import_snapshot_to_new_native, inspect_native_node, inspect_native_nodes, iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
     native_incoming_edges, native_outgoing_edges, plan_native_migration, search_native_nodes, stage_new_native_catalog,
@@ -470,6 +470,37 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertEqual(row["value"], MIN_ID)
             with self.assertRaises(ValueError):
                 validate_native_catalog_semantics(runtime, unchanged.cache, 16, profile="executable")
+            byte_batch = {"format": "gubid-graph-batch", "version": 1, "operations": [
+                {"op": "node", "as": "value", "kind": int(NodeKind.BYTES_CONSTANT), "value": "00ff"}]}
+            with NativeCatalogJournal(runtime, str(self.root / "planned-graph-invalid-temp")) as journal:
+                with self.assertRaisesRegex(ValueError, "does not support byte literals"):
+                    apply_native_graph_batch(
+                        runtime, byte_batch, unchanged.cache, journal.handle, 5704, 16,
+                        directory_path=str(self.root), database_name="planned-published",
+                        temporary_name="planned-graph-invalid-temp", journal_name="planned-graph-invalid-journal")
+        with RecoveredNativeCatalog(
+            runtime, str(self.root / "planned-published"), 1, 126, directory_path=str(self.root),
+            database_name="planned-published", journal_name="planned-graph-invalid-journal",
+        ) as view:
+            graph = {"format": "gubid-graph-batch", "version": 1, "operations": [
+                {"op": "node", "as": "value", "kind": int(NodeKind.INTEGER_CONSTANT), "value": MIN_ID},
+                {"op": "remove_edge", "id": MIN_ID},
+                {"op": "update_edge", "id": 0, "position": 1}]}
+            expected_result = apply_batch(restored, graph)
+            with NativeCatalogJournal(runtime, str(self.root / "planned-graph-temp")) as journal:
+                result = apply_native_graph_batch(
+                    runtime, graph, view.cache, journal.handle, 5705, 16, directory_path=str(self.root),
+                    database_name="planned-published", temporary_name="planned-graph-temp",
+                    journal_name="planned-graph-journal")
+            self.assertEqual(result["graph"], expected_result)
+            self.assertEqual((result["changes"], result["puts"], result["deleted"]), (4, 3, 1))
+        with RecoveredNativeCatalog(
+            runtime, str(self.root / "planned-published"), 1, 126, directory_path=str(self.root),
+            database_name="planned-published", journal_name="planned-graph-journal",
+        ) as view:
+            final = self.root / "planned-graph-result.sqlite"
+            export_native_catalog_sqlite(runtime, view.cache, 16, final)
+            self.assertEqual(export_json(final), export_json(restored))
 
     def test_signed_edges_and_ordered_scans(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/signed-edges.json").read_text(encoding="utf-8"))
@@ -687,9 +718,45 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertEqual(list(iter_native_catalog_rows(runtime, cache, 1, 2, "bytes_constants",
                                                            table_count=10)),
                              [{"node_id": 2, "value": b"\x00\xff" * 2500}, {"node_id": 3, "value": b"\x00Z"}])
+            expected_graph = self.root / "byte-graph-expected.sqlite"
+            export_native_catalog_sqlite(runtime, cache, 1, expected_graph, table_count=10)
+            graph = {"format": "gubid-graph-batch", "version": 1, "operations": [
+                {"op": "node", "as": "value", "kind": int(NodeKind.BYTES_CONSTANT),
+                 "value": "00ff80", "intention": "native graph"},
+                {"op": "edge", "source": 0, "target": "value", "kind": 1, "position": 5}]}
+            with NativeCatalogJournal(runtime, str(self.root / "byte-graph-limit-temp")) as journal:
+                with self.assertRaisesRegex(ValueError, "change count exceeds limit"):
+                    apply_native_graph_batch(
+                        runtime, graph, cache, journal.handle, 6016, 16, directory_path=directory_path,
+                        database_name="byte-managed", temporary_name="byte-graph-limit-temp",
+                        journal_name="byte-graph-limit-journal", max_changes=1, table_count=10)
+            self.close_chain(database, cache)
+            database = runtime.open_recovered(
+                str(self.root / "byte-managed"), scratch, 124, directory_path=directory_path,
+                database_name="byte-managed", journal_name="byte-graph-limit-journal")
+            error, cache = self.call(11, 1, database, 1, 124, scratch)
+            self.assertEqual(error, 0)
+            self.assertEqual(count_native_catalog_nodes(runtime, cache, 1, table_count=10), 2)
+            expected_result = apply_batch(expected_graph, graph)
+            with NativeCatalogJournal(runtime, str(self.root / "byte-graph-temp")) as journal:
+                result = apply_native_graph_batch(
+                    runtime, graph, cache, journal.handle, 6017, 16, directory_path=directory_path,
+                    database_name="byte-managed", temporary_name="byte-graph-temp", journal_name="byte-graph-journal",
+                    max_changes=3, table_count=10)
+            self.assertEqual(result["graph"], expected_result)
+            self.assertEqual((result["changes"], result["puts"], result["deleted"]), (3, 3, 0))
+            self.close_chain(database, cache)
+            database = runtime.open_recovered(
+                str(self.root / "byte-managed"), scratch, 124, directory_path=directory_path,
+                database_name="byte-managed", journal_name="byte-graph-journal")
+            error, cache = self.call(11, 1, database, 1, 124, scratch)
+            self.assertEqual(error, 0)
+            actual_graph = self.root / "byte-graph-actual.sqlite"
+            export_native_catalog_sqlite(runtime, cache, 16, actual_graph, table_count=10)
+            self.assertEqual(export_json(actual_graph), export_json(expected_graph))
             with NativeCatalogJournal(runtime, str(self.root / "byte-noop-temp")) as journal:
                 self.assertEqual(apply_native_catalog_edits(
-                    runtime, [], cache, journal.handle, 6015, 16, 2, directory_path=directory_path,
+                    runtime, [], cache, journal.handle, 6015, 16, 3, directory_path=directory_path,
                     database_name="byte-managed", temporary_name="byte-noop-temp", journal_name="byte-noop-journal",
                     table_count=10), {"puts": 0, "deleted": 0, "missing": 0, "staged_pages": 0})
             self.assertEqual((self.root / "byte-noop-temp").stat().st_size, 0)

@@ -965,6 +965,31 @@ commit; close, inspect, reopen and recover with the correct journal before
 reuse. Use trusted directories and a fresh build name. This experimental
 command does not establish crash durability or authorize a backend switch.
 
+`apply_native_graph_batch` applies the existing versioned `graph-apply` batch
+format to a recovered, exclusively locked native catalog. It validates and
+loads the complete native graph into an in-memory SQLite staging database,
+runs the same graph builders and optional compiler-subset validation, computes
+physical record differences, and submits all deletions and puts to one
+validated bounded native journal commit. It returns the graph builder's
+aliases and report alongside change and staged-page counts. The original
+catalog is not edited if staging, validation or the change limit fails. As
+with other native commits, close and recover after errors because failures
+during publication or commit have uncertain outcomes.
+
+`native-graph-apply NATIVE BATCH.json` wraps this in a fresh POSIX process
+with the same identity, journal, transaction, build, capacity and layout
+options as `native-apply`; `-` reads the batch from stdin. `--max-changes`
+bounds changed physical records, not graph operations, input size, scanned
+records, staging copies or total memory. The native graph and both encoded
+snapshots are materialized in memory; this is a compatibility bridge, not a
+native graph editor or a performance-qualified compiler backend. Large edits
+may exceed the bounded write set or available free pages; no automatic growth
+or retry is provided. `--table-count 10` is required for byte literals.
+JOURNAL defaults to the recovery name and must identify any pending journal
+exactly; the same trusted-directory, temporary-file, platform, recovery and
+uncertain-outcome limitations as `native-apply` apply. SQLite remains the
+authoritative compiler database.
+
 `python -m gubid native-get NATIVE BATCH.json --identity ID --journal PRIOR
 --build-root BUILD_DIR --build-name FRESH_NAME` reads a batch of logical keys
 from a recovered, exclusively locked view. The input (or `-` for stdin) is

@@ -149,6 +149,12 @@ change under concurrent edits. Matching is literal, without normalization.
 native view with the recovery and performance limits described in
 `DatabaseArchitecture.md`.
 
+The experimental `native-graph-apply` command accepts the same graph batch
+format as `graph-apply`, staging it through an in-memory SQLite copy and
+committing the changed records in one bounded native journal transaction.
+Its full-catalog memory use, exact-journal recovery requirements and platform
+limits are described in `DatabaseArchitecture.md`; it is not a backend switch.
+
 `python -m gubid function-inspect DB FUNCTION_ID` returns JSON with the
 function's ID-based signature, contained calls, intentions, activation and
 imports. It follows explicit calls to local functions and groups calls by
