@@ -1179,8 +1179,8 @@ replace, measure, find next, find floor and validate all stored records.
 Replacement uses a private write-set copy, and large text or bytes can use overflow
 pages subject to the same bounded capacity and tree restrictions as nodes.
 
-These stores do not check that a corresponding node exists, its kind, or whether
-another constant store has the same ID. Their writes and graph edits cannot
+These stores do not themselves check that a corresponding node exists, its kind,
+or whether another constant store has the same ID. Their writes and graph edits cannot
 be committed atomically together. Whole-store validation repeatedly scans the
 tree and allocates an entire record, so it is not performance-qualified.
 These stores are not a complete code database or a SQLite migration path.
@@ -1188,11 +1188,12 @@ These stores are not a complete code database or a SQLite migration path.
 ## Experimental constant reference validation
 
 Source library 35 takes the seven store-validation arguments from library 29
-followed by the seven from library 33 (operation 1) or 34 (operation 2).
-Build it with the manifests for libraries 18, 27, 29, 33 and 34. It validates
+followed by the seven from library 33 (operation 1), 34 (operation 2), or
+55 (operation 3). Build it with the manifests for libraries 18, 27, 29, 33,
+34 and 55. It validates
 both stores, then requires each constant's key to reference a node of kind
-`INTEGER_CONSTANT` or `TEXT_CONSTANT`, respectively, and returns the constant
-count. Missing values on constant nodes are permitted for drafts. This is
+`INTEGER_CONSTANT`, `TEXT_CONSTANT`, or `BYTES_CONSTANT`, respectively, and
+returns the constant count. Missing values on constant nodes are permitted for drafts. This is
 stricter than the SQLite structural validator, which checks existence but
 not the node kind. All write sets, caches and work-buffer handles must be
 distinct; the caller must lock and stabilize both views throughout the call.

@@ -81,7 +81,8 @@ class ConstantStoreTests(unittest.TestCase):
             _, _, validation_artifact, _ = build_library(
                 cls.root / "constant-validation.sqlite", f"constant-validation-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
-                libraries=[cls.write_manifests[linkage], graph_records, stores[29], stores[33], stores[34]])
+                libraries=[cls.write_manifests[linkage], graph_records, stores[29], stores[33], stores[34],
+                           stores[55]])
             _, _, metadata_validation_artifact, _ = build_library(
                 cls.root / "metadata-validation.sqlite", f"metadata-validation-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
@@ -262,7 +263,7 @@ class ConstantStoreTests(unittest.TestCase):
         source = json.loads((base.ROOT / "gubid/data/stdlib/constant-validation.json").read_text(encoding="utf-8"))
         self.assertEqual(source, generate_validation())
         stores = []
-        for name in ("validation-nodes", "validation-integers", "validation-text"):
+        for name in ("validation-nodes", "validation-integers", "validation-text", "validation-bytes"):
             routing, leaf, bitmap = self.buffer(), self.buffer(), self.buffer()
             self.assertEqual(self.call(14, 1, routing, 2), (0, 0))
             self.assertEqual(self.call(13, 10, leaf), (0, 0))
@@ -283,7 +284,7 @@ class ConstantStoreTests(unittest.TestCase):
         def validate(store):
             return (store[2], store[3], store[4], store[5], store[6], 3, store[10])
 
-        nodes, integers, texts = stores
+        nodes, integers, texts, byte_values = stores
         integer = self.buffer(INTEGER_SIZE)
         input_buffer, text = self.buffer(1), self.buffer(TEXT_HEADER + 1)
         self.write(input_buffer, b"x")
@@ -291,17 +292,38 @@ class ConstantStoreTests(unittest.TestCase):
         self.assertEqual(self.call(32, 3, input_buffer, 0, 1, text), (0, 0))
         self.assertEqual(self.call(33, 1, integers[2], 1, integer, *insert(integers)), (0, 1))
         self.assertEqual(self.call(34, 1, texts[2], 2, text, *insert(texts)), (0, 1))
+        byte_record = self.buffer(TEXT_HEADER + 1)
+        self.write(input_buffer, b"\xff")
+        self.assertEqual(self.call(32, 7, input_buffer, 0, 1, byte_record), (0, 0))
+        self.write(input_buffer, b"x")
+        self.assertEqual(self.call(35, 3, *validate(nodes), *validate(byte_values)), (0, 0))
+        self.assertEqual(self.call(55, 1, byte_values[2], 3, byte_record, *insert(byte_values)), (0, 1))
         snapshots = [self.contents(store[2], self.call(6, 11, store[2])[1]) for store in stores]
         self.assertNotEqual(self.call(35, 1, *validate(nodes), *validate(integers))[0], 0)
         self.assertNotEqual(self.call(35, 2, *validate(nodes), *validate(texts))[0], 0)
+        self.assertNotEqual(self.call(35, 3, *validate(nodes), *validate(byte_values))[0], 0)
         for store, before in zip(stores, snapshots):
             self.assertEqual(self.contents(store[2], len(before)), before)
         node = self.buffer(NODE_HEADER + 1)
-        for node_id, kind in ((1, NodeKind.TEXT_CONSTANT), (2, NodeKind.TEXT_CONSTANT)):
+        for node_id, kind in ((1, NodeKind.TEXT_CONSTANT), (2, NodeKind.TEXT_CONSTANT),
+                              (3, NodeKind.TEXT_CONSTANT)):
             self.assertEqual(self.call(27, 14, kind, 1, input_buffer, 0, 1, node), (0, 0))
             self.assertEqual(self.call(29, 1, nodes[2], node_id, node, *insert(nodes)), (0, 1))
         self.assertNotEqual(self.call(35, 1, *validate(nodes), *validate(integers))[0], 0)
         self.assertEqual(self.call(35, 2, *validate(nodes), *validate(texts)), (0, 1))
+        self.assertNotEqual(self.call(35, 3, *validate(nodes), *validate(byte_values))[0], 0)
+        self.assertEqual(self.call(27, 14, NodeKind.BYTES_CONSTANT, 1, input_buffer, 0, 1, node), (0, 0))
+        self.assertEqual(self.call(29, 5, nodes[2], 3, node, *insert(nodes)), (0, 1))
+        self.assertEqual(self.call(35, 3, *validate(nodes), *validate(byte_values)), (0, 1))
+        invalid_bytes = self.buffer(TEXT_HEADER + 1)
+        self.assertEqual(self.call(24, 35, byte_values[2], 3, invalid_bytes, 0, TEXT_HEADER + 1,
+                                   byte_values[3], byte_values[4], byte_values[5], byte_values[6], byte_values[9],
+                                   self.buffer(32 + TEXT_HEADER + 1), 3, byte_values[10]), (0, 2))
+        self.assertNotEqual(self.call(35, 3, *validate(nodes), *validate(byte_values))[0], 0)
+        self.assertEqual(self.call(24, 35, byte_values[2], 3, byte_record, 0, TEXT_HEADER + 1,
+                                   byte_values[3], byte_values[4], byte_values[5], byte_values[6], byte_values[9],
+                                   self.buffer(32 + TEXT_HEADER + 1), 3, byte_values[10]), (0, 2))
+        self.assertEqual(self.call(35, 3, *validate(nodes), *validate(byte_values)), (0, 1))
         self.assertEqual(self.call(27, 14, NodeKind.INTEGER_CONSTANT, 1, input_buffer, 0, 1, node), (0, 0))
         self.assertEqual(self.call(29, 5, nodes[2], 1, node, *insert(nodes)), (0, 1))
         self.assertEqual(self.call(35, 1, *validate(nodes), *validate(integers)), (0, 1))
@@ -315,6 +337,7 @@ class ConstantStoreTests(unittest.TestCase):
                                    self.buffer(32 + INTEGER_SIZE), 3, integers[10]), (0, 2))
         self.assertEqual(self.call(35, 1, *validate(nodes), *validate(integers)), (0, 1))
         self.assertNotEqual(self.call(35, 1, *validate(nodes), *validate(nodes))[0], 0)
+        self.assertNotEqual(self.call(35, 3, *validate(nodes), *validate(nodes))[0], 0)
         for database, cache, write_set, *_ in stores:
             self.assertEqual(self.call(18, 2, write_set), (0, 0))
             self.close_chain(database, cache)

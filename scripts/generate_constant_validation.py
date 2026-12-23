@@ -19,7 +19,7 @@ def build():
     imports = {}
     for library, operations in (
         (18, ((9, 1),)), (27, ((3, 1),)), (29, ((2, 9), (6, 8), (9, 7))),
-        (33, ((7, 8), (9, 7))), (34, ((7, 8), (9, 7))),
+        (33, ((7, 8), (9, 7))), (34, ((7, 8), (9, 7))), (55, ((7, 8), (9, 7))),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -102,7 +102,8 @@ def build():
         scan.edge(g.assign(key, call(library, 7, a(args, 7), v(key), *(a(args, i) for i in range(8, 14)))))
         return v(count), s.position
 
-    for operation, library, kind in ((1, 33, K.INTEGER_CONSTANT), (2, 34, K.TEXT_CONSTANT)):
+    for operation, library, kind in ((1, 33, K.INTEGER_CONSTANT), (2, 34, K.TEXT_CONSTANT),
+                                     (3, 55, K.BYTES_CONSTANT)):
         g.function(operation, ("int64",) * 14, "int64", "Validate constant records and matching node kinds.",
                    lambda block, args, library=library, kind=kind: validate(block, args, library, kind))
     document = g.document()
