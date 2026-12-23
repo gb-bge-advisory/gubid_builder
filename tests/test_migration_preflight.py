@@ -17,6 +17,7 @@ from gubid.migration import (
 )
 from gubid.native_catalog import (
     NativeCatalogCapacityError, NativeCatalogError, iter_native_catalog, stage_native_catalog,
+    stage_new_native_catalog,
 )
 from gubid.spec import NodeKind
 from scripts.generate_allocation_bitmap import CAPACITY as GENERATED_BITMAP_CAPACITY
@@ -94,10 +95,16 @@ class MigrationPreflightTests(unittest.TestCase):
 
     def test_native_staging_validates_order_and_releases_temporary_buffers(self):
         state = {"buffers": {}, "staged": [], "capacity": False, "dirty": False,
-                 "occupied": False, "wrong_count": False}
+                 "occupied": False, "wrong_count": False, "sets": set()}
         next_handle = iter(range(100, 1000))
 
         def call(library, operation, *args):
+            if (library, operation) == (18, 1):
+                state["sets"].add(99)
+                return 0, 99
+            if (library, operation) == (18, 2):
+                state["sets"].remove(args[0])
+                return 0, 0
             if (library, operation) == (18, 3):
                 return 0, int(state["dirty"])
             if (library, operation) == (45, 9):
@@ -154,6 +161,15 @@ class MigrationPreflightTests(unittest.TestCase):
             raise RuntimeError("copy failed")
         with self.assertRaisesRegex(RuntimeError, "copy failed"):
             stage_native_catalog(call, iter(records), *range(1, 16), write_buffer=failed_write)
+        self.assertFalse(state["buffers"])
+        state["staged"].clear()
+        write_set, count = stage_new_native_catalog(call, iter(records), 1, 16, *range(2, 16))
+        self.assertEqual((write_set, count, state["sets"]), (99, 5, {99}))
+        call(18, 2, write_set)
+        state["staged"].clear()
+        with self.assertRaisesRegex(ValueError, "unordered"):
+            stage_new_native_catalog(call, iter([records[0], records[0]]), 1, 16, *range(2, 16))
+        self.assertFalse(state["sets"])
         self.assertFalse(state["buffers"])
 
     def test_sizes_signed_edges_and_does_not_change_source(self):

@@ -67,6 +67,32 @@ def _limit(max_record_bytes):
         raise ValueError("Maximum record size must be a nonnegative integer")
 
 
+def stage_new_native_catalog(call, records, cache, capacity, directory, roots, root,
+                             leaf, overflow, ownership, left, right, scratch, bitmap,
+                             page, indexes, images, cycle_workspace, *, max_record_bytes=None,
+                             write_buffer=None):
+    """Create and stage a private write set, releasing it on any failure.
+
+    On success return (write_set, record_count); the caller owns the set and
+    must commit or release it. The caller retains the cache and all other
+    handles and must maintain the exclusive lock and a stable view.
+    """
+    _limit(max_record_bytes)
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    write_set = _invoke(call, 18, 1, cache, capacity)
+    try:
+        count = stage_native_catalog(
+            call, records, write_set, directory, roots, root, leaf, overflow,
+            ownership, left, right, scratch, bitmap, page, indexes, images,
+            cycle_workspace, max_record_bytes=max_record_bytes, write_buffer=write_buffer,
+        )
+    except BaseException:
+        _invoke(call, 18, 2, write_set)
+        raise
+    return write_set, count
+
+
 def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,
                          overflow, ownership, left, right, scratch, bitmap,
                          page, indexes, images, cycle_workspace, *, max_record_bytes=None,

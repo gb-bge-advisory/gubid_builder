@@ -11,7 +11,9 @@ from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
 from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
-from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime, iter_native_catalog, stage_native_catalog
+from gubid.native_catalog import (
+    NativeCatalogError, NativeCatalogRuntime, iter_native_catalog, stage_new_native_catalog,
+)
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
 from scripts.generate_graph_records import EDGE_SIZE, NODE_HEADER
@@ -201,12 +203,11 @@ class SignedEdgesTests(unittest.TestCase):
             self.assertEqual(self.call(6, 8, database, 2)[0], 0)
             error, cache = self.call(11, 1, database, 1, 123, scratch)
             self.assertEqual(error, 0)
-        _, write_set = self.call(18, 1, cache, 16)
         roots, root, leaf, overflow, ownership, work = (
             self.buffer(72), self.buffer(), self.buffer(), self.buffer(), self.buffer(24), self.buffer())
         left, right, scratch, page, indexes, images = (
             self.buffer(), self.buffer(), self.buffer(), self.buffer(), self.buffer(16), self.buffer(2 * PAGE_SIZE))
-        common, work_buffers = (write_set, directory, roots), (root, leaf, overflow, ownership)
+        work_buffers = (root, leaf, overflow, ownership)
         workspace = self.buffer(3 * 17)
         runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
         buffer = self.buffer(3)
@@ -218,9 +219,11 @@ class SignedEdgesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             runtime(6, 12, buffer, 2**63)
         self.assertEqual(self.call(6, 17, buffer), (0, 0))
-        self.assertEqual(stage_native_catalog(
-            runtime, pinned.records(), *common, *work_buffers, left, right, scratch,
-            work, page, indexes, images, workspace, write_buffer=runtime.write_buffer), len(snapshot))
+        write_set, count = stage_new_native_catalog(
+            runtime, pinned.records(), cache, 16, directory, roots, *work_buffers, left, right, scratch,
+            work, page, indexes, images, workspace, write_buffer=runtime.write_buffer)
+        self.assertEqual(count, len(snapshot))
+        common = (write_set, directory, roots)
         journal = self.open_journal("snapshot-import-temp")
         commit = self.loaded[49].gubid_lib_49_fn_2
         commit.argtypes = [ctypes.c_int64] * 14 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]

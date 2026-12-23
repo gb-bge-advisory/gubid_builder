@@ -564,6 +564,14 @@ pinned SQLite snapshot, commits and reopens it using the existing experimental
 journal, then scans and verifies it. Windows successful publication and
 automatic recovery remain unsupported.
 
+`stage_new_native_catalog` accepts the same staging inputs except that a cache
+and positive write-set capacity replace the supplied write set. It creates a
+private write set and releases it on any staging or validation failure; an
+error during release may replace the original exception. On success it
+returns `(write_set, record_count)` and transfers responsibility for committing
+or releasing the set to the caller. It still requires a stable, locked cache
+and empty tables, and does not bootstrap, resize, commit or recover a file.
+
 `NativeCatalogRuntime(libraries)` adapts caller-loaded `ctypes.CDLL` objects
 keyed by numeric library ID to the integer-call interface used by both
 functions. Its `write_buffer` method uses the positioned runtime's checked

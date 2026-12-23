@@ -91,6 +91,8 @@ not approved decisions.
   `stage_native_catalog` stages ordered records into an empty native view and
   validates the resulting graph. Discard its entire write set on any failure;
   it does not bootstrap, commit, grow files, or establish migration readiness.
+  `stage_new_native_catalog` creates a private write set and releases it on
+  failure; on success the caller owns the returned set.
   `NativeCatalogRuntime` adapts caller-loaded shared libraries and supports
   checked bulk buffer writes; the caller must use matching runtimes and handles.
 
