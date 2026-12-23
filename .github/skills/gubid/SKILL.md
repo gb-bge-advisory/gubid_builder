@@ -210,13 +210,16 @@ not approved decisions.
   short-circuit Boolean and/or, eager `bit_and`, `bit_or`, `bit_xor`,
   bit shifts and rotations with checked counts;
   unary `not`, `evaluate_bool` and `bit_not` are also available.
-  Built-in nodes must already exist.
+  Built-in nodes must exist: `ensure_builtins` with numeric `ids` creates known
+  functions and their argument definitions transactionally, including the
+  int64 type needed by numeric arguments. It rejects inactive or incompatible
+  existing nodes and does not change the language version.
   `graph-apply` builds single-result typed functions with argument definitions,
   body and return ghost, statement-form `if`, `while`, `for`, `cleanup` and
   registry-13 `try_statement` calls,
   and typed exception hierarchies, `throw` and ordered `try`/catch/finally expressions;
-  loop builders expose fresh break/continue ghost aliases. Built-in nodes must
-  already exist, and semantic checking is needed for types and control scope.
+  loop builders expose fresh break/continue ghost aliases. Semantic checking
+  is needed for types and control scope.
 - Constants are to be stored in type-specific tables keyed by raw node ID.
   Schema 7 stores byte literals as blobs; registry 8 compiles them and JSON
   and graph batches use even-length hex. The default nine-table native layout

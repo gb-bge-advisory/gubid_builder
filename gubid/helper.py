@@ -32,6 +32,63 @@ def _builtin_kind(node_id):
     return K.BUILTIN_FUNCTION
 
 
+_CONTROL_BUILTIN_ARGUMENTS = {
+    "if_then_else": ("if_condition_argument", "if_then_argument", "if_else_argument"),
+    "while_loop": ("while_condition_argument", "while_body_argument",
+                   "while_break_argument", "while_continue_argument"),
+    "for_loop": ("for_before_argument", "for_after_argument", "for_condition_argument",
+                 "for_body_argument", "for_break_argument", "for_continue_argument"),
+    "scoped_cleanup": ("scoped_body_argument", "scoped_finally_argument"),
+    "try_statement": ("try_body_argument", "try_catches_argument", "try_finally_argument"),
+}
+_CONTROL_ARGUMENTS = {name for arguments in _CONTROL_BUILTIN_ARGUMENTS.values() for name in arguments}
+
+
+def _ensure_builtins(connection, requested, created, created_edges):
+    if not isinstance(requested, list):
+        raise ValueError("Built-in IDs must be a list")
+    names = {node_id: name for name, node_id in BUILTINS.items()}
+    needed = set()
+    for node_id in requested:
+        if type(node_id) is not int or node_id not in names:
+            raise ValueError("Unknown built-in ID")
+        name = names[node_id]
+        needed.add(node_id)
+        if name in _CONTROL_BUILTIN_ARGUMENTS:
+            needed.update(BUILTINS[argument] for argument in _CONTROL_BUILTIN_ARGUMENTS[name])
+        elif name.endswith("_int64"):
+            stem = name[:-len("_int64")]
+            arguments = [argument for argument in (
+                f"{stem}_left_argument", f"{stem}_right_argument", f"{stem}_value_argument"
+            ) if argument in BUILTINS]
+            if arguments not in ([f"{stem}_left_argument", f"{stem}_right_argument"],
+                                 [f"{stem}_value_argument"]):
+                raise ValueError(f"Built-in {node_id} has no supported argument shape")
+            needed.update(BUILTINS[argument] for argument in arguments)
+    if any(_builtin_kind(node_id) == K.ARGUMENT_DEFINITION and names[node_id] not in _CONTROL_ARGUMENTS
+           for node_id in needed):
+        needed.add(BUILTINS["int64_type"])
+    for node_id in sorted(needed):
+        kind, name = _builtin_kind(node_id), names[node_id]
+        typed = kind == K.ARGUMENT_DEFINITION and name not in _CONTROL_ARGUMENTS
+        expected = [(BUILTINS["int64_type"], REFERENCE)] if typed else []
+        row = connection.execute("SELECT kind, activated FROM raw_nodes WHERE id = ?", (node_id,)).fetchone()
+        if row is not None:
+            actual = connection.execute(
+                "SELECT target_id, kind FROM edges WHERE source_id = ? ORDER BY position, id", (node_id,)
+            ).fetchall()
+            if row != (kind, 1) or actual != expected:
+                raise ValueError(f"Existing built-in node {node_id} has an incompatible shape or activation")
+            continue
+        connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", (node_id, kind))
+        created.append(node_id)
+        if typed:
+            edge = connection.execute(
+                "INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, 0)",
+                (node_id, BUILTINS["int64_type"], REFERENCE))
+            created_edges.append(edge.lastrowid)
+
+
 def apply_batch(path, document, *, preview=False, max_operations=None):
     """Apply or preview a versioned graph edit atomically."""
     if type(preview) is not bool:
@@ -132,7 +189,7 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     explicit.add(node_id)
             maximum = connection.execute("SELECT COALESCE(MAX(id), 0) FROM raw_nodes").fetchone()[0]
             next_id = max(maximum, RESERVED_NODE_ID_MAX) + 1
-            aliases, created = {}, []
+            aliases, created, ensured_edges = {}, [], []
             calls, locals_, controls, functions, tries, statement_tries = {}, {}, {}, {}, {}, {}
 
             def allocate():
@@ -144,6 +201,10 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                 return node_id
 
             for operation in operations:
+                if operation["op"] == "ensure_builtins":
+                    _fields(operation, ("op", "ids"))
+                    _ensure_builtins(connection, operation["ids"], created, ensured_edges)
+                    continue
                 if operation["op"] == "exception_type":
                     _fields(operation, ("op", "as"), ("parent", "intention"))
                     alias = operation["as"]
@@ -400,7 +461,7 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     raise ValueError(f"Node {node_id} is not {description}")
                 return node_id
 
-            edges, shifts = [], []
+            edges, shifts = ensured_edges, []
 
             def add_edge(source, target, kind, position):
                 if connection.execute(
@@ -414,7 +475,7 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
 
             for operation in operations:
                 name = operation["op"]
-                if name == "node":
+                if name in ("node", "ensure_builtins"):
                     continue
                 if name == "exception_type":
                     if "parent" in operation:

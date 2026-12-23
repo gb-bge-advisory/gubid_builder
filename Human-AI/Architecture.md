@@ -321,10 +321,19 @@ For byte constants, `value` is an even-length hexadecimal string.
 2 reference), and signed int64 `position`; source 0 denotes the virtual root.
 Node references may use numeric IDs or aliases, even before their creating
 operation. Aliases are temporary batch references, not program identifiers.
-Nodes from `node`, `function`, `call`, `if`, `while`, `for`, `cleanup`, `try_statement`, `local`, `local_ref`,
+Nodes from `node`, `ensure_builtins`, `function`, `call`, `if`, `while`, `for`, `cleanup`, `try_statement`, `local`, `local_ref`,
 `argument_ref`, `assign`, `binary`, `unary`, `return`, `exception_type`, `throw` and `try` are created before other operations, which then
 execute in order.
 The response contains the allocated node and edge IDs.
+`{"op":"ensure_builtins","ids":[83,109]}` creates the requested known
+built-in nodes if absent. For numeric and control functions it also creates
+their argument-definition nodes; numeric definitions reference the int64
+type, which is created if needed. Other requested built-ins are added
+individually. Existing nodes must be active and have the expected kind and
+outgoing shape; incompatible nodes fail the entire batch. The operation is
+idempotent and reports newly created nodes and edges. It does not change the
+recorded language version; semantic compilation still checks version support.
+Native staging's touched-row budget counts the generated rows.
 `{"op":"remove_edge","id":ID}` accepts any existing signed-int64 edge ID,
 including zero and negative IDs imported from SQLite or native interchange.
 `{"op":"update_edge","id":ID,...}` changes one or more of `source`,

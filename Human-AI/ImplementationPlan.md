@@ -417,6 +417,8 @@
   additional higher-level builders and complete semantic validation remain future work.
   Inspection also reports raw contained exception constructs without claiming
   their reachability or validating their semantics.
+  `ensure_builtins` provisions known built-ins and their argument dependencies
+  transactionally without changing the language version.
   SQLite `graph-apply --preview` runs the same checks and rolls back; its
   returned IDs are provisional and it does not reserve a later edit.
 

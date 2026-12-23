@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from gubid.build import build
+from gubid.database import initialize
 from gubid.example import create_consumer_example, create_example
 from gubid.helper import (_apply_batch_connection, _recursive_groups, apply_batch, inspect_function,
                           inspect_node, inspect_nodes, search_nodes)
@@ -856,11 +857,8 @@ class HelperTests(unittest.TestCase):
             *({"op": "node", "as": name, "kind": int(K.BLOCK)} for name in ("protected", "handler", "cleanup")),
             *({"op": "node", "as": name, "kind": int(K.INTEGER_CONSTANT), "value": value}
               for name, value in (("zero", 0), ("two", 2), ("forty", 40))),
-            *({"op": "node", "id": BUILTINS[name], "kind": int(K.EXCEPTION_TYPE)}
-              for name in ("io_exception", "other_io_exception")),
-            {"op": "node", "id": BUILTINS["try_statement"], "kind": int(K.BUILTIN_FUNCTION)},
-            *({"op": "node", "id": BUILTINS[name], "kind": int(K.ARGUMENT_DEFINITION)}
-              for name in ("try_body_argument", "try_catches_argument", "try_finally_argument")),
+            {"op": "ensure_builtins", "ids": [BUILTINS["io_exception"], BUILTINS["other_io_exception"],
+                                              BUILTINS["try_statement"]]},
             {"op": "entry", "node": "main"},
         ]
         original = export_json(self.path)
@@ -894,6 +892,58 @@ class HelperTests(unittest.TestCase):
         incomplete = next(item for item in function["exception_constructs"] if item["node_id"] == clause["node_id"])
         self.assertEqual((incomplete["reference_ids"], incomplete["contained_ids"], incomplete["activated"]),
                          ([], [applied["aliases"]["handler"]], 0))
+
+    def test_ensure_builtins_expands_dependencies_idempotently_and_rolls_back(self):
+        requested = [BUILTINS["bit_and_int64"], BUILTINS["try_statement"], BUILTINS["io_exception"]]
+        document = self.batch([{"op": "ensure_builtins", "ids": requested}])
+        before = export_json(self.path)
+        preview = apply_batch(self.path, document, preview=True)
+        self.assertTrue(preview.pop("preview"))
+        self.assertEqual(export_json(self.path), before)
+        result = apply_batch(self.path, document)
+        self.assertEqual(result, preview)
+        expected = {*requested, *(BUILTINS[name] for name in (
+            "bit_and_left_argument", "bit_and_right_argument",
+            "try_body_argument", "try_catches_argument", "try_finally_argument"))}
+        self.assertEqual(set(result["nodes"]), expected)
+        self.assertEqual(len(result["edges"]), 2)
+        with closing(sqlite3.connect(self.path)) as conn:
+            for name in ("bit_and_left_argument", "bit_and_right_argument"):
+                self.assertEqual(conn.execute(
+                    "SELECT target_id, kind FROM edges WHERE source_id = ?", (BUILTINS[name],)).fetchall(),
+                    [(BUILTINS["int64_type"], 2)])
+            for name in ("try_body_argument", "try_catches_argument", "try_finally_argument"):
+                self.assertEqual(conn.execute(
+                    "SELECT COUNT(*) FROM edges WHERE source_id = ?", (BUILTINS[name],)).fetchone()[0], 0)
+        repeated = apply_batch(self.path, document)
+        self.assertEqual((repeated["nodes"], repeated["edges"]), ([], []))
+        before = export_json(self.path)
+        for invalid in ([True], [999999], "bad", [BUILTINS["try_statement"], 999999]):
+            with self.assertRaises(ValueError):
+                apply_batch(self.path, self.batch([{"op": "ensure_builtins", "ids": invalid}]))
+            self.assertEqual(export_json(self.path), before)
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE raw_nodes SET activated = 0 WHERE id = ?", (BUILTINS["bit_and_left_argument"],))
+        before = export_json(self.path)
+        with self.assertRaisesRegex(ValueError, "incompatible shape or activation"):
+            apply_batch(self.path, self.batch([
+                {"op": "ensure_builtins", "ids": [BUILTINS["bit_or_int64"], BUILTINS["bit_and_int64"]]}]))
+        self.assertEqual(export_json(self.path), before)
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE raw_nodes SET activated = 1 WHERE id = ?", (BUILTINS["bit_and_left_argument"],))
+            conn.execute("DELETE FROM edges WHERE source_id = ?", (BUILTINS["bit_and_left_argument"],))
+        before = export_json(self.path)
+        with self.assertRaisesRegex(ValueError, "incompatible shape or activation"):
+            apply_batch(self.path, document)
+        self.assertEqual(export_json(self.path), before)
+
+        empty = self.root / "empty.sqlite"
+        initialize(empty)
+        result = apply_batch(empty, self.batch([
+            {"op": "ensure_builtins", "ids": [BUILTINS["bit_not_value_argument"]]},
+        ]))
+        self.assertEqual(set(result["nodes"]), {BUILTINS["int64_type"], BUILTINS["bit_not_value_argument"]})
+        self.assertEqual(len(result["edges"]), 1)
 
     def test_call_builder_supports_forward_aliases_and_semantic_rollback(self):
         operations = [

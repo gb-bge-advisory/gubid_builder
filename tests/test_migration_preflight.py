@@ -255,6 +255,25 @@ class MigrationPreflightTests(unittest.TestCase):
                     result = preview_native_graph_batch(None, document, None, 4, max_touched_rows=limit)
                     self.assertEqual(result["changes"], 2)
 
+    def test_graph_preview_ensure_builtins_counts_generated_rows(self):
+        path = Path(self.temp.name) / "ensure-builtins.sqlite"
+        create_example(path)
+        document = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "ensure_builtins", "ids": [BUILTINS["bit_or_int64"]]},
+        ]}
+        for limit in (4, 5):
+            with self.subTest(limit=limit), closing(sqlite3.connect(path)) as connection, \
+                 patch("gubid.native_catalog._native_staging_connection", return_value=nullcontext(connection)):
+                before = list(connection.iterdump())
+                if limit == 4:
+                    with self.assertRaisesRegex(ValueError, "touched-row count"):
+                        preview_native_graph_batch(None, document, None, 4, max_touched_rows=limit)
+                    self.assertEqual(list(connection.iterdump()), before)
+                else:
+                    result = preview_native_graph_batch(None, document, None, 4, max_touched_rows=limit)
+                    self.assertEqual((result["changes"], len(result["graph"]["nodes"]),
+                                      len(result["graph"]["edges"])), (5, 3, 2))
+
     def test_native_graph_scanned_edge_limit_rejects_invalid_values_before_reading(self):
         for limit in (-1, True, 2**63):
             with self.subTest(limit=limit), patch("gubid.native_catalog._scan_native_node_count") as count, \
