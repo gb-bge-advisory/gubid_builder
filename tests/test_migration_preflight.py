@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from gubid.catalog_interchange import catalog_records_json
 from gubid.database import initialize
 from gubid.interchange import export_json
 from gubid.migration import (
@@ -143,6 +144,60 @@ class MigrationPreflightTests(unittest.TestCase):
             connection.execute("INSERT INTO public_functions VALUES (1, -1)")
         with self.assertRaisesRegex(ValueError, "Invalid nonnegative catalog field"):
             catalog_snapshot(self.path)
+
+    def test_catalog_records_round_trip_to_canonical_interchange(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE metadata SET entry_function_id = 1, language_version = ?",
+                               (-(2**63),))
+            connection.executemany("INSERT INTO raw_nodes (id, kind, intention, activated) VALUES (?, ?, ?, ?)", [
+                (1, int(NodeKind.INTEGER_CONSTANT), "integer", 1),
+                (2, int(NodeKind.TEXT_CONSTANT), "\u2603", 0),
+            ])
+            connection.execute("INSERT INTO integer_constants VALUES (1, ?)", (-(2**63),))
+            connection.execute("INSERT INTO text_constants VALUES (2, ?)", ("\u00e9" * 2500,))
+            connection.executemany("INSERT INTO edges VALUES (?, 0, 1, 1, ?)",
+                                   [(value, value) for value in (-(2**63), -1, 0, 1, 2**63 - 1)])
+            connection.executemany("INSERT INTO public_functions VALUES (?, ?)", [(1, None), (2, 19)])
+            connection.executemany("INSERT INTO library_imports VALUES (?, ?, ?, ?, ?)",
+                                   [(1, 1, 2, 0, None), (2, 3, 4, 1, 5)])
+        self.assertEqual(catalog_records_json(reversed(catalog_snapshot(self.path))), export_json(self.path))
+
+    def test_catalog_records_reject_corruption_and_inconsistent_graph(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (1, 100)")
+            connection.execute("INSERT INTO edges VALUES (-1, 0, 1, 1, 0)")
+        records = list(catalog_snapshot(self.path))
+        with self.assertRaises(ValueError):
+            catalog_records_json(records + [records[0]])
+        with self.assertRaisesRegex(ValueError, "metadata"):
+            catalog_records_json(records[1:])
+        edge_index = next(i for i, record in enumerate(records) if record[0] == 8)
+        edge = records[edge_index]
+        for bad in ((8, 2, edge[2]), (8, 1, edge[2][:-1]),
+                    (8, 1, edge[2][:10] + b"\x01" + edge[2][11:])):
+            altered = records.copy()
+            altered[edge_index] = bad
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                catalog_records_json(altered)
+        node_index = next(i for i, record in enumerate(records) if record[0] == 2)
+        altered = records.copy()
+        altered[node_index] = (2, 2, records[node_index][2])
+        with self.assertRaisesRegex(ValueError, "missing target"):
+            catalog_records_json(altered)
+
+    def test_catalog_records_reject_noncanonical_flags_and_utf8(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT INTO raw_nodes (id, kind, intention) VALUES (1, 100, 'x')")
+            connection.execute("INSERT INTO public_functions VALUES (1, NULL)")
+            connection.execute("INSERT INTO library_imports VALUES (1, 1, 2, 0, NULL)")
+        records = list(catalog_snapshot(self.path))
+        for table, offset, replacement in ((1, 11, 1), (2, 32, 255), (6, 9, 1), (7, 9, 1)):
+            altered = records.copy()
+            index = next(i for i, record in enumerate(records) if record[0] == table)
+            table, key, data = records[index]
+            altered[index] = (table, key, data[:offset] + bytes((replacement,)) + data[offset + 1:])
+            with self.subTest(table=table), self.assertRaises(ValueError):
+                catalog_records_json(altered)
 
 
 if __name__ == "__main__":

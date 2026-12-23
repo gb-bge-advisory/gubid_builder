@@ -467,6 +467,16 @@ and reopen on Linux. It does not create or import a native database, stream
 large inputs, prove catalog capacity, or guarantee a stable interchange format.
 Windows journal publication remains unsupported.
 
+`gubid.catalog_interchange.catalog_records_json(records)` performs the reverse
+conversion from supplied provisional record bytes to canonical SQLite JSON
+interchange. It checks record headers, canonical fields, physical key
+placement, UTF-8, SQLite constraints and the same preliminary graph checks.
+It rejects duplicate or inconsistent records and uses an in-memory SQLite
+database; it does not read native files or establish crash safety or semantic
+readiness. A Linux test compares the reopened, graph-validated catalog records
+to the source's canonical interchange. This is not yet a streaming native
+export or migration tool.
+
 ## Experimental shared-tree file growth
 
 Source library 52 operation 1 validates the current directory-backed shared

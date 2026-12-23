@@ -70,6 +70,8 @@ not approved decisions.
   storage lower bounds; it neither migrates data nor establishes readiness.
   `gubid.migration.catalog_snapshot` encodes provisional records in memory,
   but does not write a native database or establish migration readiness.
+  `gubid.catalog_interchange.catalog_records_json` validates supplied
+  provisional records and produces canonical interchange, not native-file export.
 
 ## Described node shapes
 
