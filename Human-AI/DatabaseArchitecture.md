@@ -2258,6 +2258,40 @@ transaction commit or an integrated native catalog. Its marker space is one
 byte per physical page and each count or fill repeats the traversal; it is not
 performance-qualified.
 
+## Experimental multi-bitmap transaction validation
+
+Source library 68 combines staged restricted-tree inventory, multi-bitmap
+ownership checking and, optionally, the fixed-size library 18 journal commit.
+Import with `gubid stdlib-source DB 68` and provide the transitive manifests for
+libraries 7, 11, 18, 66 and 67 when building.
+
+| ID | Parameters | Result |
+| --- | --- | --- |
+| 1 | write set, roots, root scratch, leaf scratch, overflow scratch, markers, sequence, descriptor scratch, bitmap IDs, bitmap scratch, tree IDs, other IDs, inventory, owners | number of ordinary pages |
+| 2 | same parameters, journal file, transaction ID, commit page, indexes, images, directory, database name, temporary name, published name | committed staged-page count |
+
+Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
+other reserved ordinary pages. Inventory must have exactly the combined tree
+and other ID count; owners must have that count plus the number of bitmap
+ranges, and bitmap IDs must have one element per range. All five numeric
+vectors must be distinct. All byte handles, including the borrowed cache,
+write set and commit buffers, must be pairwise distinct; numeric handles
+belong to a separate registry. Workspace sizes and all locking, cache,
+write-set and journal requirements of libraries 18, 66 and 67 still apply.
+
+Both operations validate the supplied trees and allocation ownership before
+operation 2 attempts its commit. Validation can change scratch, output
+vectors and cache, even on failure; roots, sequence, other IDs, file and write
+set are unchanged. Discard scratch outputs after an error. Once commit begins,
+the file, cache and write set may change even if it fails; library 18's
+trusted-directory and exact-journal recovery rules and uncertain-outcome
+handling apply. Windows journal publication remains fail-closed.
+
+The caller must establish that roots and other reserved pages are complete
+and validate graph references and semantics. This is not a persistent bitmap
+directory, catalog integration, resize implementation or production durability
+guarantee. SQLite remains authoritative.
+
 ## Experimental overflow pages
 
 Source library 20 uses library 9 and bundle 7 positioned buffers. Import with

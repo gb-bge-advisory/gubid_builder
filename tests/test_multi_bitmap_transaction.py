@@ -1,0 +1,293 @@
+import ctypes
+import json
+import os
+import subprocess
+import sys
+import unittest
+
+from gubid.build import build_library
+from gubid.stdlib import import_source
+from scripts.generate_multi_bitmap_transaction import build as generate
+from scripts.generate_page_io import PAGE_SIZE
+from tests.test_page_io import Value, value
+import tests.test_page_write_set as writes
+import tests.test_tree_inventory as tree
+import tests.test_two_level as base
+
+
+@unittest.skipUnless(base.CC and base.AR, "C compiler and archiver required")
+class MultiBitmapTransactionTests(unittest.TestCase):
+    buffer = tree.TreeInventoryTests.buffer
+    call = tree.TreeInventoryTests.call
+    contents = tree.TreeInventoryTests.contents
+    read_locked = tree.TreeInventoryTests.read_locked
+    write = tree.TreeInventoryTests.write
+    fragment = tree.TreeInventoryTests.fragment
+    database = tree.TreeInventoryTests.database
+    work = tree.TreeInventoryTests.work
+    vector = tree.TreeInventoryTests.vector
+    values = tree.TreeInventoryTests.values
+    fixture = tree.TreeInventoryTests.fixture
+    tearDown = tree.TreeInventoryTests.tearDown
+    open_journal = writes.PageWriteSetTests.open_journal
+
+    @classmethod
+    def setUpClass(cls):
+        tree.TreeInventoryTests.setUpClass.__func__(cls)
+        import_source(68, cls.root / "transaction.sqlite")
+        cls.transaction_manifests = {}
+        for linkage in ("static", "shared"):
+            directory = cls.root / "build" / "compiled-data"
+            deps = [cls.inventory_manifests[linkage], cls.ownership_manifests[linkage],
+                    directory / f"sequence-vector-{linkage}.library.json",
+                    directory / f"verifier-write-set-{linkage}.library.json",
+                    cls.all_manifests[linkage]["cache"]]
+            _, _, artifact, manifest = build_library(
+                cls.root / "transaction.sqlite", f"transaction-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build",
+                linkage=linkage, libraries=deps)
+            cls.transaction_manifests[linkage] = manifest
+            if linkage == "shared":
+                cls.loaded[68] = ctypes.CDLL(str(artifact))
+
+    @classmethod
+    def tearDownClass(cls):
+        tree.TreeInventoryTests.tearDownClass.__func__(cls)
+
+    def arguments(self, records, tree_args, other=()):
+        sequence, descriptor, maps = self.work(records)
+        count = self.call(67, 1, *tree_args)[1]
+        return [*tree_args, sequence, descriptor, maps, self.buffer(),
+                self.vector([0] * count), self.vector(other),
+                self.vector([0] * (count + len(other))),
+                self.vector([0] * (count + len(other) + len(records)))]
+
+    def test_inventory_and_rejections_preserve_inputs(self):
+        records, before, file_id, _, trees = self.fixture()
+        args = self.arguments(records, trees)
+        ws = args[0]
+        original_set = self.contents(ws, self.call(6, 11, ws)[1])
+        roots = self.contents(args[1], 16)
+        sequence = self.contents(args[6], 64)
+        self.assertEqual(self.call(68, 1, *args), (0, 6))
+        self.assertEqual(self.values(args[10]), [2, 4, 5, 7, 8, 9])
+        self.assertEqual(self.values(args[12]), [2, 4, 5, 7, 8, 9])
+        one_root = self.buffer(8)
+        self.write(one_root, (2).to_bytes(8, "little"))
+        one = list(trees)
+        one[1] = one_root
+        args2 = self.arguments(records, one, [4, 7, 9])
+        self.assertEqual(self.call(68, 1, *args2), (0, 6))
+        for other in ([4, 7, 7], [4, 7, 3], [4, 7, 0], [4, 7, 8]):
+            bad = self.arguments(records, one, other)
+            self.assertEqual(self.call(68, 1, *bad)[0], 17)
+            self.assertEqual(self.values(bad[11]), other)
+        missing = self.arguments(records, one, [4, 7])
+        self.assertEqual(self.call(68, 1, *missing)[0], 17)
+        self.assertEqual(self.values(missing[11]), [4, 7])
+        for index in (8, 10, 12, 13):
+            bad = args.copy()
+            bad[index] = self.vector([])
+            self.assertNotEqual(self.call(68, 1, *bad)[0], 0)
+        self.write(args[1], roots)
+        self.assertEqual(self.contents(ws, len(original_set)), original_set)
+        self.assertEqual(self.contents(args[1], 16), roots)
+        self.assertEqual(self.contents(args[6], 64), sequence)
+        self.assertEqual(self.read_locked(file_id), before)
+        self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/multi-bitmap-transaction.json").read_text()),
+                         generate())
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], [1, 2])
+
+    def test_aliases_before_scratch_mutation(self):
+        records, before, file_id, cache, trees = self.fixture()
+        args = self.arguments(records, trees, ())
+        bytes_indices = (0, 1, 2, 3, 4, 5, 6, 7, 9)
+        vector_indices = (8, 10, 11, 12, 13)
+        originals = {i: self.contents(args[i], self.call(6, 11, args[i])[1]) for i in bytes_indices}
+        vectors = {i: self.values(args[i]) for i in vector_indices}
+        for group in (bytes_indices, vector_indices):
+            for n, first in enumerate(group):
+                for second in group[n + 1:]:
+                    bad = args.copy()
+                    bad[second] = bad[first]
+                    self.assertNotEqual(self.call(68, 1, *bad)[0], 0)
+        for index in bytes_indices[1:]:
+            bad = args.copy()
+            bad[index] = cache
+            self.assertNotEqual(self.call(68, 1, *bad)[0], 0)
+        for i in bytes_indices:
+            self.assertEqual(self.contents(args[i], len(originals[i])), originals[i])
+        for i in vector_indices:
+            self.assertEqual(self.values(args[i]), vectors[i])
+        self.assertEqual(self.read_locked(file_id), before)
+
+    def test_staged_multi_range_tree_and_bitmap_changes(self):
+        records = [(2, 5, 7), (7, 5, 3)]
+        _, before, file_id, cache = self.database(12, records, releases={7: (6,), 3: (11,)})
+        _, ws = self.call(18, 1, cache, 10)
+        root, leaf, overflow, scratch = (self.buffer() for _ in range(4))
+        envelope = self.buffer(32)
+        for root_id, leaf_id, overflow_id in ((2, 5, 9), (4, 8, 10)):
+            self.assertEqual(self.call(14, 1, root, leaf_id), (0, 0))
+            self.assertEqual(self.call(18, 5, ws, root_id, root), (0, 1))
+            self.assertEqual(self.call(13, 10, leaf), (0, 0))
+            self.assertEqual(self.call(23, 2, 3, overflow_id, envelope), (0, 0))
+            self.assertEqual(self.call(13, 5, leaf, 1, envelope, 0, 32, scratch), (0, 1))
+            self.assertEqual(self.call(18, 5, ws, leaf_id, leaf), (0, 1))
+            self.write(overflow, self.fragment(0, b"abc"))
+            self.assertEqual(self.call(18, 5, ws, overflow_id, overflow), (0, 1))
+        roots = self.buffer(16)
+        self.write(roots, (2).to_bytes(8, "little") + (4).to_bytes(8, "little"))
+        trees = [ws, roots, self.buffer(), self.buffer(), self.buffer(), self.buffer(12)]
+        args = self.arguments(records, trees)
+        self.assertEqual(self.call(68, 1, *args), (0, 6))
+        verify, image, bitmap, target = (self.buffer() for _ in range(4))
+        common = [ws, args[6], args[7], args[8], verify]
+        self.assertEqual(self.call(13, 10, image), (0, 0))
+        self.assertEqual(self.call(64, 1, *common, 6, image, bitmap, target,
+                                   self.buffer(16), self.buffer(2 * PAGE_SIZE)), (0, 6))
+        changed = self.contents(ws, self.call(6, 11, ws)[1])
+        self.assertEqual(self.call(68, 1, *args)[0], 17)
+        self.assertEqual(self.contents(ws, len(changed)), changed)
+        self.assertEqual(self.call(18, 4, ws, 2, root), (0, 1))
+        self.assertEqual(self.call(14, 6, root, 0, 1, 6), (0, 0))
+        self.assertEqual(self.call(18, 5, ws, 2, root), (0, 0))
+        args = self.arguments(records, trees)
+        self.assertEqual(self.call(68, 1, *args), (0, 7))
+        self.assertEqual(self.call(64, 1, *common, 11, image, bitmap, target,
+                                   self.buffer(16), self.buffer(2 * PAGE_SIZE)), (0, 11))
+        self.assertEqual(self.call(68, 1, *args)[0], 17)
+        self.assertEqual(self.call(18, 4, ws, 4, root), (0, 1))
+        self.assertEqual(self.call(14, 6, root, 0, 1, 11), (0, 0))
+        self.assertEqual(self.call(18, 5, ws, 4, root), (0, 0))
+        args = self.arguments(records, trees)
+        self.assertEqual(self.call(68, 1, *args), (0, 8))
+        self.assertEqual(self.read_locked(file_id), before)
+
+    def test_numeric_and_byte_registries_may_overlap(self):
+        records, before, file_id, _, trees = self.fixture()
+        args = self.arguments(records, trees)
+        source = self.buffer(64)
+        maps = self.vector([0, 0])
+        for _ in range(10000):
+            if source == maps:
+                break
+            if source < maps:
+                source = self.buffer(64)
+            else:
+                maps = self.vector([0, 0])
+        self.assertEqual(source, maps)
+        self.write(source, self.contents(args[6], 64))
+        args[6], args[8] = source, maps
+        self.assertEqual(self.call(68, 1, *args), (0, 6))
+        self.assertEqual(self.read_locked(file_id), before)
+
+    def commit(self, args, journal, path, count, commit_buffers=None):
+        function = self.loaded[68].gubid_lib_68_fn_2
+        function.argtypes = [ctypes.c_int64] * 19 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        function.restype = ctypes.c_int64
+        scratch, indexes, images = commit_buffers or (
+            self.buffer(), self.buffer(count * 8), self.buffer(count * PAGE_SIZE))
+        result = ctypes.c_int64(-1)
+        error = function(*args, journal, 6801, scratch, indexes, images,
+                         value(str(self.root).encode()), value(path.name.encode()),
+                         value(b"transaction-temp"), value(b"transaction-journal"), ctypes.byref(result))
+        return error, result.value
+
+    def test_commit_validates_first_and_reopens(self):
+        records, before, file_id, cache, trees = self.fixture()
+        path = max(self.root.glob("verifier-db-*"), key=lambda item: int(item.name.rsplit("-", 1)[1]))
+        args = self.arguments(records, trees)
+        journal = self.open_journal("transaction-temp")
+        bad = self.arguments(records, trees, [3])
+        saved = self.contents(trees[0], self.call(6, 11, trees[0])[1])
+        self.assertEqual(self.commit(bad, journal, path, 6)[0], 17)
+        self.assertEqual(self.read_locked(file_id), before)
+        self.assertEqual(self.contents(trees[0], len(saved)), saved)
+        self.assertEqual(self.read_locked(journal), b"")
+        self.assertFalse((self.root / "transaction-journal").exists())
+        buffers = [self.buffer(), self.buffer(48), self.buffer(6 * PAGE_SIZE)]
+        byte_handles = [args[i] for i in (0, 1, 2, 3, 4, 5, 6, 7, 9)] + [cache] + buffers
+        byte_snapshots = {handle: self.contents(handle, self.call(6, 11, handle)[1])
+                          for handle in byte_handles}
+        vector_snapshots = {i: self.values(args[i]) for i in (8, 10, 11, 12, 13)}
+        for index in range(3):
+            for other in [args[i] for i in (0, 1, 2, 3, 4, 5, 6, 7, 9)] + [cache] + buffers[:index]:
+                bad_buffers = buffers.copy()
+                bad_buffers[index] = other
+                self.assertNotEqual(self.commit(args, journal, path, 6, bad_buffers)[0], 0)
+                self.assertEqual(self.contents(trees[0], len(saved)), saved)
+                self.assertEqual(self.read_locked(journal), b"")
+        for handle, snapshot in byte_snapshots.items():
+            self.assertEqual(self.contents(handle, len(snapshot)), snapshot)
+        for i, snapshot in vector_snapshots.items():
+            self.assertEqual(self.values(args[i]), snapshot)
+        self.assertEqual(self.read_locked(file_id), before)
+        error, result = self.commit(args, journal, path, 6)
+        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        self.assertEqual(self.call(18, 2, trees[0]), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if not error:
+            self.assertEqual(result, 6)
+            self.assertEqual(self.call(11, 2, cache), (0, 0))
+            self.assertEqual(self.call(6, 2, file_id)[0], 0)
+            reopened = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+            self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
+            _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
+            _, ws = self.call(18, 1, cache, 1)
+            trees[0] = ws
+            again = self.arguments(records, trees)
+            self.assertEqual(self.call(68, 1, *again), (0, 6))
+            self.assertNotEqual(self.read_locked(reopened.value), before)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux linker required")
+    def test_static_link(self):
+        seen, archives = set(), []
+
+        def collect(path):
+            path = path.resolve()
+            if path in seen:
+                return
+            seen.add(path)
+            doc = json.loads(path.read_text())
+            archives.append(str((path.parent / doc["archive"]).resolve()))
+            for dependency in doc.get("dependencies", []):
+                collect(path.parent / dependency)
+
+        collect(self.transaction_manifests["static"])
+        source, executable = self.root / "transaction-link.c", self.root / "transaction-link"
+        source.write_text(
+            "#include <stdint.h>\n"
+            "extern int64_t gubid_lib_68_fn_1("
+            "int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, "
+            "int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t *);\n"
+            "int main(void) { int64_t result = -1; "
+            "return gubid_lib_68_fn_1(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "
+            "&result) == 0; }\n")
+        subprocess.run([base.CC, str(source), "-Wl,--start-group", *archives,
+                        "-Wl,--end-group", "-o", str(executable)], check=True)
+        subprocess.run([str(executable)], check=True)
+
+    @unittest.skipUnless(base.MINGW and base.MINGW_AR, "Windows cross-compiler required")
+    def test_windows_cross_build(self):
+        for linkage in ("static", "shared"):
+            manifests = {}
+            for name, dependencies in (
+                ("page", ()), ("journal", ("page",)), ("cache", ("page",)),
+                ("records", ("page",)), ("map", ("records",)), ("routing", ("page",)),
+                ("write-set", ("cache", "journal")), ("vector", ()), ("bitmap", ("page",)),
+                ("descriptor", ("page", "bitmap")), ("sequence", ("vector", "page", "bitmap", "descriptor")),
+                ("verifier", ("cache", "write-set", "vector", "page", "bitmap", "descriptor", "sequence")),
+                ("ownership", ("cache", "write-set", "vector", "page", "bitmap", "descriptor", "sequence", "verifier")),
+                ("overflow", ("page",)), ("overflow-reader", ("cache", "write-set", "overflow")),
+                ("envelope", ("page", "overflow-reader")),
+                ("tree-inventory", ("page", "cache", "map", "routing", "write-set", "vector", "envelope")),
+                ("transaction", ("tree-inventory", "ownership", "vector", "write-set", "cache")),
+            ):
+                _, _, artifact, manifests[name] = build_library(
+                    self.root / f"{name}.sqlite", f"transaction-{name}-windows-{linkage}",
+                    cc=base.MINGW, ar=base.MINGW_AR, output_root=self.root / "windows-build",
+                    linkage=linkage, libraries=[manifests[item] for item in dependencies])
+            self.assertTrue(artifact.exists())

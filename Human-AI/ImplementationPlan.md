@@ -182,6 +182,10 @@
 - Experimental source library 67 inventories root, leaf and overflow pages for
   specified staged restricted trees and can feed library 66. Other roots,
   reserved pages, graph semantics and commit still require coordination.
+- Experimental source library 68 combines that inventory and multi-bitmap
+  ownership validation with an optional fixed-size journal commit. Complete
+  root and reservation discovery, graph semantics, persistent bitmap routing,
+  resizing and platform durability qualification remain open.
 - Experimental source library 26 atomically stages a bitmap claim with its
   reused page image, or stages a bitmap release, through library 18. Callers
   still own reference updates, ownership validation and the journal commit.

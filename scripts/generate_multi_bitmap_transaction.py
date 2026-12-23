@@ -1,0 +1,177 @@
+"""Generate fixed-size staged tree and multi-bitmap validation and commit.
+
+1: verify(set, roots, root, leaf, overflow, markers, sequence, descriptor,
+          bitmap_ids, bitmap_page, tree_ids, other_ids, inventory, owners)
+2: commit(the same 14 arguments, journal, transaction_id, commit_page,
+          indexes, images, directory, database_name, temporary_name, published_name)
+
+Tree_ids has exactly the count from library 67:1; other_ids is the caller's
+complete list of other reserved ordinary pages. Inventory has tree_ids plus
+other_ids entries, owners has inventory plus bitmap_ids entries, and
+bitmap_ids has one entry per descriptor. All numeric vectors are distinct.
+All byte handles, including the hidden cache and, for commit, every commit
+buffer, are pairwise distinct; numeric handles use a separate registry.
+
+Keep all handles live and prevent concurrent changes to the exclusively locked
+file, its correctly refreshed bound cache, the active write set, roots,
+sequence, other_ids and workspaces throughout the call and through journal
+completion. The caller establishes the roots are complete, reserves every
+other ordinary page and validates graph/reference semantics independently.
+Validation may mutate scratch buffers, tree_ids, inventory, bitmap_ids, owners
+and cache even on failure; roots, sequence, other_ids, write set and file are
+unchanged. Discard scratch outputs after failure. The commit begins only after
+full validation and inherits library 18:7's POSIX trusted-directory, exact
+journal recovery and uncertain-failure requirements; after a commit attempt
+the write set, cache and file may change even on error. Windows publication
+fails closed. No resize, persistent bitmap directory, integrated catalog,
+graph semantics or platform durability guarantee is provided.
+"""
+
+from gubid.spec import BUILTINS, NodeKind as K
+from scripts.generate_page_io import Graph, print_document
+
+
+def build():
+    g = Graph()
+    g.node(K.BUILTIN_TYPE, node_id=BUILTINS["text_type"])
+    imports = {}
+    for library, operation, count in ((7, 2, 1), (7, 3, 2), (7, 4, 3),
+                                      (11, 6, 1), (18, 9, 1),
+                                      (66, 2, 7), (67, 1, 6), (67, 2, 7)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
+        prototype, definitions = g.prototype(("int64",) * count, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": library,
+                          "external_id": operation, "source": 0, "bundle_version": None})
+        imports[library, operation] = function, definitions
+    function = g.node(K.EXTERNAL_FUNCTION, "Commit a validated fixed-size write set.")
+    prototype, definitions = g.prototype(("int64",) * 6 + ("text",) * 4, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 18, "external_id": 7,
+                      "source": 0, "bundle_version": None})
+    imports[18, 7] = function, definitions
+
+    def c(value): return g.constant(value)
+    def a(args, index): return g.argument_value(args[index])
+    def v(variable): return g.local_value(variable)
+    def op(name, left, right): return g.binary(name, left, right)
+    def eq(left, right): return op("equal", left, right)
+    def le(left, right): return eq(op("less", right, left), c(0))
+
+    def call(library, operation, *values):
+        function, definitions = imports[library, operation]
+        return g.call(function, definitions, values)
+
+    class Steps:
+        def __init__(self, block):
+            self.block, self.position = block, 0
+
+        def edge(self, expression):
+            g.edge(self.block, expression, 1, self.position)
+            self.position += 1
+
+        def declare(self, expression, intention):
+            result = g.declare(self.block, self.position, expression, intention)
+            self.position += 1
+            return result
+
+        def require(self, condition, state, exception="bounds_exception"):
+            yes, no = g.node(K.BLOCK), g.node(K.BLOCK)
+            g.edge(no, g.assign(state, g.fail(exception)), 1, 0)
+            self.edge(g.branch(condition, yes, no))
+
+        def loop(self, condition):
+            body = Steps(g.node(K.BLOCK))
+            self.edge(g.loop(condition, body.block))
+            return body
+
+    def check_aliases(s, args, commit):
+        state = s.declare(c(0), "Reject aliases before any workspace mutation.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set cache.")
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in
+                   ((1, 2, 3, 4, 5, 6, 7, 9, 16, 17, 18) if commit
+                    else (1, 2, 3, 4, 5, 6, 7, 9))))
+        for i, first in enumerate(handles):
+            for second in handles[i + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        vectors = (8, 10, 11, 12, 13)
+        for i, first in enumerate(vectors):
+            for second in vectors[i + 1:]:
+                s.require(eq(eq(a(args, first), a(args, second)), c(0)), state)
+        return state, cache
+
+    def validate(s, args, state, cache):
+        pages = s.declare(call(11, 6, v(cache)), "Measure the locked fixed-size file.")
+        s.require(le(c(2), v(pages)), state, "binary_format_exception")
+        maps = s.declare(call(7, 2, a(args, 8)), "Measure bitmap IDs.")
+        tree_len = s.declare(call(7, 2, a(args, 10)), "Measure tree inventory.")
+        other_len = s.declare(call(7, 2, a(args, 11)), "Measure other reservations.")
+        inventory_len = s.declare(call(7, 2, a(args, 12)), "Measure combined inventory.")
+        owner_len = s.declare(call(7, 2, a(args, 13)), "Measure ownership workspace.")
+        tree_count = s.declare(call(67, 1, *(a(args, i) for i in range(6))),
+                               "Count and validate the specified trees.")
+        s.require(eq(v(tree_len), v(tree_count)), state)
+        available = s.declare(op("subtract", v(pages), c(2)), "Bound sums before addition.")
+        s.require(le(v(tree_count), v(available)), state, "binary_format_exception")
+        remaining = s.declare(op("subtract", v(available), v(tree_count)), "Bound reservations.")
+        s.require(le(v(other_len), v(remaining)), state, "binary_format_exception")
+        total = s.declare(op("add", v(tree_count), v(other_len)), "Count ordinary owners.")
+        s.require(eq(v(inventory_len), v(total)), state)
+        s.require(le(v(maps), op("subtract", v(available), v(total))), state, "binary_format_exception")
+        s.require(eq(v(owner_len), op("add", v(total), v(maps))), state)
+        s.edge(call(67, 2, *(a(args, i) for i in range(6)), a(args, 10)))
+        index = s.declare(c(0), "Copy tree owners into the combined inventory.")
+        loop = s.loop(op("less", v(index), v(tree_count)))
+        loop.edge(call(7, 4, a(args, 12), v(index), call(7, 3, a(args, 10), v(index))))
+        loop.edge(g.assign(index, op("add", v(index), c(1))))
+        s.edge(g.assign(index, c(0)))
+        loop = s.loop(op("less", v(index), v(other_len)))
+        loop.edge(call(7, 4, a(args, 12), op("add", v(tree_count), v(index)),
+                       call(7, 3, a(args, 11), v(index))))
+        loop.edge(g.assign(index, op("add", v(index), c(1))))
+        s.edge(call(66, 2, *(a(args, i) for i in (0, 6, 7, 8, 9, 12, 13))))
+        return v(total)
+
+    contract = (" Requires all byte handles including cache and set pairwise distinct, and all five "
+                "numeric vectors pairwise distinct within their separate registry. Caller keeps all "
+                "handles live, file exclusively locked, cache correctly refreshed, and file, set, "
+                "roots, sequence, other reservations and workspaces stable throughout. Caller proves "
+                "roots and other reserved ordinary pages complete and validates graph references and "
+                "semantics. No resize, persistent bitmap directory or integrated catalog. Scratch "
+                "bytes, cache and output/work vectors may change on validation failure; roots, sequence, "
+                "other reservations, file and set do not. Discard scratch outputs on failure.")
+
+    def verify(block, args):
+        s = Steps(block)
+        state, cache = check_aliases(s, args, False)
+        result = validate(s, args, state, cache)
+        return result, s.position
+
+    g.function(1, ("int64",) * 14, "int64",
+               "Verify(set, roots, root, leaf, overflow, markers, sequence, descriptor, bitmap_ids, "
+               "bitmap_page, tree_ids, other_ids, inventory, owners) returns ordinary inventory count. "
+               "Tree_ids has exactly the 67:1 count, inventory tree plus other count, owners inventory "
+               "plus range count, and bitmap_ids one entry per descriptor." + contract, verify)
+
+    def commit(block, args):
+        s = Steps(block)
+        state, cache = check_aliases(s, args, True)
+        validate(s, args, state, cache)
+        result = s.declare(call(18, 7, a(args, 0), *(a(args, i) for i in range(14, 23))),
+                           "Journal only after the complete staged validation succeeds.")
+        return v(result), s.position
+
+    g.function(2, ("int64",) * 19 + ("text",) * 4, "int64",
+               "Commit takes verify's 14 arguments, journal file, transaction ID, commit page, indexes, "
+               "images, directory, database name, temporary name and published name; returns staged page "
+               "count. Commit buffers are included in byte alias checks even for an empty set. "
+               "After validation succeeds, inherits 18:7 trusted POSIX directory, lock, journal and exact "
+               "recovery requirements and uncertain failure: set, cache or file may change on commit "
+               "failure. Windows publication fails closed; no platform durability guarantee." + contract, commit)
+    document = g.document()
+    document["metadata"][0]["library_id"] = 68
+    return document
+
+
+if __name__ == "__main__":
+    print_document(build())
