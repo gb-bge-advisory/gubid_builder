@@ -298,7 +298,9 @@
   optional `--max-pages` and a no-journal no-op when the tail is empty.
   `apply_native_graph_batch` and `native-graph-apply` reuse graph-helper
   builders through an in-memory SQLite staging copy and one bounded native
-  commit; this is an expensive compatibility bridge, not a native compiler
+  commit. Final encoded records are streamed against the original map rather
+  than retaining two full encoded snapshots; catalog and diff memory remain
+  unbounded. This is an expensive compatibility bridge, not a native compiler
   backend or a replacement for SQLite.
   `native-graph-preview` reports the staged graph result and physical change
   counts; `--stage-native` also validates a private native write set. Recovery

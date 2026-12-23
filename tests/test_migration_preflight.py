@@ -3,6 +3,7 @@ from copy import deepcopy
 import json
 import os
 from pathlib import Path
+import random
 import sqlite3
 import subprocess
 import sys
@@ -39,7 +40,8 @@ from gubid.native_catalog import (
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
     migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
     preview_native_graph_batch, preview_structured_native_catalog_edits,
-    plan_native_migration, publish_verified_native_catalog, _grow_native_catalog, _native_node_edges, _native_nodes_edges,
+    plan_native_migration, publish_verified_native_catalog, _diff_native_graph_records, _grow_native_catalog,
+    _native_node_edges, _native_nodes_edges,
     inspect_native_capacity, inspect_native_function, inspect_native_intention_graph, inspect_native_nodes,
     search_native_nodes,
     shrink_native_catalog,
@@ -84,6 +86,35 @@ class MigrationPreflightTests(unittest.TestCase):
                         apply_native_graph_batch_with_growth(None, document, max_operations=limit, **growth_options)
             prepare.assert_not_called()
             recover.assert_not_called()
+
+    def test_native_graph_record_diff_matches_reference_and_bounds_changes(self):
+        rng = random.Random(123457)
+        keys = [(table, key) for table in range(1, 11) for key in range(1, 12)]
+        for _ in range(100):
+            before = {key: bytes([rng.randrange(4)]) for key in keys if rng.randrange(3)}
+            after = {key: bytes([rng.randrange(4)]) for key in keys if rng.randrange(3)}
+            deleted = sorted(before.keys() - after.keys())
+            changed = sorted(key for key, data in after.items() if before.get(key) != data)
+            expected = ([{"op": "delete", "table": table, "key": key} for table, key in deleted] +
+                        [{"op": "put", "table": table, "key": key, "data": after[table, key]}
+                         for table, key in changed])
+            records = [(table, key, data) for (table, key), data in sorted(after.items())]
+            self.assertEqual(_diff_native_graph_records(before.copy(), iter(records), None), expected)
+            self.assertEqual(_diff_native_graph_records(before.copy(), iter(records), len(expected)), expected)
+            if expected:
+                with self.assertRaisesRegex(ValueError, "change count"):
+                    _diff_native_graph_records(before.copy(), iter(records), len(expected) - 1)
+
+        seen = []
+
+        def records():
+            for key in range(3):
+                seen.append(key)
+                yield 2, key, b"changed"
+
+        with self.assertRaisesRegex(ValueError, "change count"):
+            _diff_native_graph_records({}, records(), 0)
+        self.assertEqual(seen, [0])
 
     def test_native_capacity_distinguishes_free_holes_from_free_tail(self):
         data = bytearray(4096)

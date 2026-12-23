@@ -1424,6 +1424,21 @@ def preview_structured_native_catalog_edits(runtime, edits, cache, capacity, *, 
     return {"original_nodes": original, "final_nodes": final, **summary}
 
 
+def _diff_native_graph_records(before, after, max_changes):
+    """Consume the original record map while comparing a stream of final records."""
+    puts = []
+    for table, key, data in after:
+        if before.pop((table, key), None) != data:
+            puts.append({"op": "put", "table": table, "key": key, "data": data})
+            if max_changes is not None and len(puts) > max_changes:
+                raise ValueError("Native graph change count exceeds limit")
+    if max_changes is not None and len(before) + len(puts) > max_changes:
+        raise ValueError("Native graph change count exceeds limit")
+    deletes = [{"op": "delete", "table": table, "key": key} for table, key in sorted(before)]
+    puts.sort(key=lambda record: (record["table"], record["key"]))
+    return deletes + puts
+
+
 def _prepare_native_graph_batch(runtime, document, cache, capacity, *, max_record_bytes=None,
                                 max_changes=None, table_count=9):
     from .helper import _apply_batch_connection
@@ -1438,16 +1453,10 @@ def _prepare_native_graph_batch(runtime, document, cache, capacity, *, max_recor
         report = _preflight(connection, **options)
         if report["issues"]:
             raise ValueError("; ".join(report["issues"]))
-        after = {(table, key): data for table, key, data in _encode_catalog_records(connection, **options)}
+        with closing(_encode_catalog_records(connection, **options)) as after:
+            edits = _diff_native_graph_records(before, after, max_changes)
         node_count = connection.execute("SELECT COUNT(*) FROM raw_nodes").fetchone()[0]
 
-    deleted = sorted(before.keys() - after.keys())
-    changed = sorted(key for key, data in after.items() if before.get(key) != data)
-    if max_changes is not None and len(deleted) + len(changed) > max_changes:
-        raise ValueError("Native graph change count exceeds limit")
-    edits = ([{"op": "delete", "table": table, "key": key} for table, key in deleted] +
-             [{"op": "put", "table": table, "key": key, "data": after[table, key]}
-              for table, key in changed])
     profile = document.get("profile", "draft") if document.get("semantic", False) else None
     return graph_result, edits, node_count, original_nodes, profile
 

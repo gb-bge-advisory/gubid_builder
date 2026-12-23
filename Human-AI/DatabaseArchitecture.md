@@ -1068,8 +1068,11 @@ records, staging copies or total memory. `--max-operations` on graph apply
 and preview limits top-level batch operations before native recovery or
 staging; the Python graph APIs expose `max_operations` as well. This does not
 bound input bytes, nested arguments, generated records, scanned records or
-staging memory, and JSON parsing precedes the CLI check. The native graph and both encoded
-snapshots are materialized in memory; this is a compatibility bridge, not a
+staging memory, and JSON parsing precedes the CLI check. The native graph,
+original encoded records and changed records are materialized in memory; the
+final encoded records are streamed while consuming the original map. This
+avoids retaining a second full encoded snapshot, but memory is still not
+bounded by the change limit. This is a compatibility bridge, not a
 native graph editor or a performance-qualified compiler backend. Large edits
 may exceed the bounded write set or available free pages. `--table-count 10`
 is required for byte literals.
