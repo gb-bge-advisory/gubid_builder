@@ -97,7 +97,8 @@ def _validate_batch_document(document, *, max_operations=None):
         if not isinstance(operator, str) or operator not in (
             "add", "subtract", "multiply", "divide", "remainder",
             "less", "less_equal", "equal", "not_equal", "greater", "greater_equal", "and", "or",
-            "bit_and", "bit_or", "bit_xor"
+            "bit_and", "bit_or", "bit_xor", "bit_shift_left", "bit_shift_right",
+            "bit_shift_right_arithmetic", "bit_rotate_left", "bit_rotate_right"
         ):
             raise ValueError("Unsupported binary operator")
         call = {

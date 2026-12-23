@@ -241,6 +241,103 @@ class ControlFlowTests(unittest.TestCase):
             self.assertEqual(result.stdout, f"{2**63 - 1}\n")
 
     @unittest.skipUnless(CC, "C compiler required")
+    def test_bit_shifts_and_rotations_cover_boundaries(self):
+        mask = 2**64 - 1
+
+        def signed(value):
+            value &= mask
+            return value if value < 2**63 else value - 2**64
+
+        operators = {
+            "bit_shift_left": lambda value, count: signed(value << count),
+            "bit_shift_right": lambda value, count: signed((value & mask) >> count),
+            "bit_shift_right_arithmetic": lambda value, count: value >> count,
+            "bit_rotate_left": lambda value, count: signed(
+                ((value & mask) << count) | ((value & mask) >> (64 - count))) if count else value,
+            "bit_rotate_right": lambda value, count: signed(
+                ((value & mask) >> count) | ((value & mask) << (64 - count))) if count else value,
+        }
+        for operator, expected in operators.items():
+            with self.subTest(operator=operator):
+                self.path = self.root / f"{operator}.sqlite"
+                create_example(self.path)
+                self.next_id = self.base + 100
+                self.nodes, self.edges, self.constants, self.builtins = [], [], [], set()
+                left, right = self.boolean_program(operator)
+                for value in (-(2**63), -1, -2, 0, 1, 2**63 - 1):
+                    for count in (0, 1, 31, 63):
+                        with closing(sqlite3.connect(self.path)) as conn, conn:
+                            conn.executemany("UPDATE integer_constants SET value = ? WHERE node_id = ?",
+                                             ((value, left), (count, right)))
+                        self.assertEqual(self.run_program(), f"{expected(value, count)}\n")
+                for count in (-(2**63), -1, 64, 2**63 - 1):
+                    with closing(sqlite3.connect(self.path)) as conn, conn:
+                        conn.execute("UPDATE integer_constants SET value = ? WHERE node_id = ?", (count, right))
+                    source, binary = self.root / "shift-error.c", self.root / "shift-error"
+                    source.write_text(compile_c(self.path), encoding="utf-8")
+                    subprocess.run([CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                                    str(source), "-o", str(binary)], capture_output=True, text=True, check=True)
+                    result = subprocess.run([str(binary)], capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("exception 18", result.stderr)
+                with closing(sqlite3.connect(self.path)) as conn, conn:
+                    conn.execute("UPDATE metadata SET language_version = 11")
+                with self.assertRaisesRegex(CompileError, "registry version 12"):
+                    compile_c(self.path)
+
+    @unittest.skipUnless(MINGW, "Windows cross-compiler required")
+    def test_bit_rotation_windows_cross_build(self):
+        self.boolean_program("bit_rotate_left")
+        _, executable = build(self.path, "rotation-windows", cc=MINGW, windows=True,
+                              output_root=self.root / "build")
+        self.assertEqual(executable.read_bytes()[:2], b"MZ")
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_invalid_shift_count_is_catchable(self):
+        left, right = self.boolean_program("bit_shift_left")
+        attempt, catches, clause, fallback, final = range(self.next_id, self.next_id + 5)
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            expression, = conn.execute("SELECT target_id FROM edges WHERE source_id = ? AND kind = 1",
+                                       (self.base + 13,)).fetchone()
+            conn.execute("UPDATE integer_constants SET value = 1 WHERE node_id = ?", (left,))
+            conn.execute("UPDATE integer_constants SET value = 64 WHERE node_id = ?", (right,))
+            conn.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", [
+                (attempt, K.TRY_CATCH_FINALLY), (catches, K.CATCH_LIST), (clause, K.CATCH),
+                (fallback, K.INTEGER_CONSTANT), (final, K.INTEGER_CONSTANT),
+                (BUILTINS["numeric_range_exception"], K.EXCEPTION_TYPE),
+            ])
+            conn.executemany("INSERT INTO integer_constants VALUES (?, ?)", [(fallback, 77), (final, 0)])
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
+                         (attempt, self.base + 13))
+            conn.executemany("INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, ?, ?)", [
+                (attempt, expression, 1, 0), (attempt, catches, 1, 1), (attempt, final, 1, 2),
+                (catches, clause, 1, 0), (clause, BUILTINS["numeric_range_exception"], 2, 0),
+                (clause, fallback, 1, 1),
+            ])
+        self.assertEqual(self.run_program(), "77\n")
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE integer_constants SET value = 1 WHERE node_id = ?", (right,))
+        self.assertEqual(self.run_program(), "2\n")
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_bit_rotation_through_static_and_shared_libraries(self):
+        left, right = self.boolean_program("bit_rotate_right")
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.executemany("UPDATE integer_constants SET value = ? WHERE node_id = ?",
+                             ((-3, left), (1, right)))
+        set_library_id(self.path, 100)
+        export_function(self.path, self.base, 7)
+        consumer = self.root / "rotation-consumer.sqlite"
+        create_consumer_example(consumer)
+        for linkage in ("static", "shared"):
+            _, _, _, manifest = build_library(self.path, f"rotation-{linkage}", cc=CC, ar=AR,
+                                               output_root=self.root / "build", linkage=linkage)
+            _, executable = build(consumer, f"rotation-consumer-{linkage}", cc=CC, ar=AR,
+                                  output_root=self.root / "build", libraries=[manifest], linkage=linkage)
+            result = subprocess.run([str(executable)], capture_output=True, text=True, check=True, timeout=10)
+            self.assertEqual(result.stdout, "-2\n")
+
+    @unittest.skipUnless(CC, "C compiler required")
     def test_boolean_operations_normalize_values_and_check_version(self):
         cases = {
             "and": ((0, -3, 0), (-2, 0, 0), (-2, -3, 1)),

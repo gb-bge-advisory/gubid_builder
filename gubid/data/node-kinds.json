@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "language_version": 11,
+  "language_version": 12,
   "status": "provisional",
   "reserved_node_id_max": 999999,
   "builtins": {
@@ -96,7 +96,22 @@
     "bit_xor_left_argument": 90,
     "bit_xor_right_argument": 91,
     "bit_not_int64": 92,
-    "bit_not_value_argument": 93
+    "bit_not_value_argument": 93,
+    "bit_shift_left_int64": 94,
+    "bit_shift_left_left_argument": 95,
+    "bit_shift_left_right_argument": 96,
+    "bit_shift_right_int64": 97,
+    "bit_shift_right_left_argument": 98,
+    "bit_shift_right_right_argument": 99,
+    "bit_shift_right_arithmetic_int64": 100,
+    "bit_shift_right_arithmetic_left_argument": 101,
+    "bit_shift_right_arithmetic_right_argument": 102,
+    "bit_rotate_left_int64": 103,
+    "bit_rotate_left_left_argument": 104,
+    "bit_rotate_left_right_argument": 105,
+    "bit_rotate_right_int64": 106,
+    "bit_rotate_right_left_argument": 107,
+    "bit_rotate_right_right_argument": 108
   },
   "exception_parents": {
     "exception": null,

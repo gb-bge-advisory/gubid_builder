@@ -104,7 +104,7 @@ An external C compiler builds the executable;
 it prints the result or reports an unhandled error. See
 [IntegerSubset.md](IntegerSubset.md) for precise semantics and limitations.
 Node-kind and built-in IDs in `gubid/data/node-kinds.json` are provisional;
-new databases record registry version 11. Schema 1/2 migrations and version-2 JSON
+new databases record registry version 12. Schema 1/2 migrations and version-2 JSON
 imports have an unknown (`NULL`) registry version and cannot compile until
 their node IDs and meanings are reviewed and the version is explicitly set.
 Version-3 migration retains its recorded language version. Language versions
@@ -114,7 +114,8 @@ require version 4. Scoped initialized locals, comparisons and statement-form
 if/while require version 5; scoped cleanup requires version 6; checked
 arithmetic beyond addition requires version 7; byte literals require version 8;
 statement-form for loops require version 9; short-circuit Boolean operations
-require version 10; bitwise int64 operations require version 11; see
+require version 10; bitwise int64 operations require version 11; checked-count
+shifts and rotations require version 12; see
 [IntegerSubset.md](IntegerSubset.md).
 Full semantic rules, program graph indexes and editing APIs remain future work.
 
@@ -435,8 +436,10 @@ operations; all generated node and edge IDs appear in the result.
 builds the corresponding two-argument built-in call as an expression. Supported
 operators are `add`, `subtract`, `multiply`, `divide`, `remainder`, `less`,
 `less_equal`, `equal`, `not_equal`, `greater`, `greater_equal`, `and`, `or`,
-`bit_and`, `bit_or` and `bit_xor`. Boolean operations use the short-circuit
-rules in `IntegerSubset.md`; bitwise calls evaluate both operands. Operands
+`bit_and`, `bit_or`, `bit_xor`, `bit_shift_left`, `bit_shift_right`,
+`bit_shift_right_arithmetic`, `bit_rotate_left` and `bit_rotate_right`.
+Boolean operations use the short-circuit rules in `IntegerSubset.md`; bitwise
+calls evaluate both operands. Operands
 accept forward node aliases and `intention` is optional.
 The relevant built-in function and argument-definition nodes must already exist
 or be created in the batch; this builder neither creates them nor changes their

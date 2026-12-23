@@ -201,7 +201,8 @@ not approved decisions.
   IDs are provisional, and the preview does not reserve a later edit.
   The `binary` graph operation constructs supported arithmetic/comparison
   calls with forward operand aliases, including all six int64 comparisons
-  short-circuit Boolean and/or, and eager `bit_and`, `bit_or`, `bit_xor`;
+  short-circuit Boolean and/or, eager `bit_and`, `bit_or`, `bit_xor`,
+  bit shifts and rotations with checked counts;
   unary `not`, `evaluate_bool` and `bit_not` are also available.
   Built-in nodes must already exist.
   `graph-apply` builds single-result typed functions with argument definitions,
@@ -409,7 +410,7 @@ open.
 
 ## Current implementation
 
-The Python/SQLite prototype supports schema-7 edges and registry-11 bitwise operations, int64/text/bytes constants,
+The Python/SQLite prototype supports schema-7 edges and registry-12 bit shifts and rotations, int64/text/bytes constants,
 structural profiles, migration, JSON interchange, and C99 generation for a
 narrow int64/text/bytes subset with direct and mutual recursive user calls, scoped initialized
 locals, if/while/for, loop ghosts, typed catches, finally expressions and scoped
@@ -418,7 +419,8 @@ For-loop before-block locals are scoped to the loop; its own break/continue
 ghosts are available only in the body, and continue executes the after block.
 Boolean values are int64 zero/nonzero; and/or short-circuit and return 0 or 1.
 Bitwise int64 operations use 64-bit two's-complement patterns and evaluate
-their operands eagerly; shifts and rotations are not implemented.
+their operands eagerly. Shifts and rotations accept counts 0–63; invalid
+counts raise numeric-range exception 18. Shifts discard bits without overflow.
 Recursion uses the native stack without a checked depth limit or catchable
 stack-exhaustion error; compile-time active-function nesting remains bounded.
 Bundled text-file operations support UTF-8, create-only

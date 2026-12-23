@@ -735,7 +735,9 @@ class SignedEdgesTests(unittest.TestCase):
                      "condition": "condition", "body": "body", "break_as": "stop", "continue_as": "again",
                      "block": RESERVED_NODE_ID_MAX + 6, "position": 0},
                     {"op": "binary", "as": "condition", "operator": "and", "left": "masked", "right": "one"},
-                    {"op": "binary", "as": "masked", "operator": "bit_and", "left": "zero", "right": "mask"},
+                    {"op": "binary", "as": "masked", "operator": "bit_and", "left": "zero", "right": "rotated"},
+                    {"op": "binary", "as": "rotated", "operator": "bit_rotate_right",
+                     "left": "mask", "right": "rotate_count"},
                     {"op": "call", "as": "break_call", "function": "stop", "arguments": [],
                      "block": "body", "position": 0},
                     *({"op": "node", "as": name, "kind": int(NodeKind.BLOCK)}
@@ -743,14 +745,18 @@ class SignedEdgesTests(unittest.TestCase):
                     {"op": "node", "as": "zero", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 0},
                     {"op": "node", "as": "one", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 1},
                     {"op": "node", "as": "mask", "kind": int(NodeKind.INTEGER_CONSTANT), "value": -1},
+                    {"op": "node", "as": "rotate_count", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 1},
                     *({"op": "node", "id": BUILTINS[f"{name}_int64"], "kind": int(NodeKind.BUILTIN_FUNCTION)}
-                      for name in ("and", "bit_and")),
+                      for name in ("and", "bit_and", "bit_rotate_right")),
                     *({"op": "node", "id": BUILTINS[name], "kind": int(NodeKind.ARGUMENT_DEFINITION)}
                       for name in ("and_left_argument", "and_right_argument",
-                                   "bit_and_left_argument", "bit_and_right_argument")),
+                                   "bit_and_left_argument", "bit_and_right_argument",
+                                   "bit_rotate_right_left_argument", "bit_rotate_right_right_argument")),
                     *({"op": "edge", "source": BUILTINS[name], "target": BUILTINS["int64_type"],
                        "kind": 2, "position": 0} for name in ("and_left_argument", "and_right_argument",
-                                                              "bit_and_left_argument", "bit_and_right_argument")),
+                                                              "bit_and_left_argument", "bit_and_right_argument",
+                                                              "bit_rotate_right_left_argument",
+                                                              "bit_rotate_right_right_argument")),
                     {"op": "node", "id": BUILTINS["for_loop"], "kind": int(NodeKind.BUILTIN_FUNCTION)},
                     *({"op": "node", "id": BUILTINS[name], "kind": int(NodeKind.ARGUMENT_DEFINITION)}
                       for name in definitions),

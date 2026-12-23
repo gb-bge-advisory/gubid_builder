@@ -24,6 +24,10 @@ BITWISE = {
     "bit_xor": ("^", ("bit_xor_left_argument", "bit_xor_right_argument")),
     "bit_not": ("~", ("bit_not_value_argument",)),
 }
+BIT_SHIFTS = (
+    "bit_shift_left", "bit_shift_right", "bit_shift_right_arithmetic",
+    "bit_rotate_left", "bit_rotate_right",
+)
 ARITHMETIC = {
     "subtract": ("subtract_left_argument", "subtract_right_argument"),
     "multiply": ("multiply_left_argument", "multiply_right_argument"),
@@ -179,6 +183,7 @@ class _Compiler:
                      *(f"{name}_int64" for name in COMPARISONS),
                      *(f"{name}_int64" for name in BOOLEAN),
                      *(f"{name}_int64" for name in BITWISE),
+                     *(f"{name}_int64" for name in BIT_SHIFTS),
                      *(f"{name}_int64" for name in ARITHMETIC)):
             builtin_kinds[BUILTINS[name]] = K.BUILTIN_FUNCTION
         for name in ("if_condition_argument", "if_then_argument", "if_else_argument",
@@ -190,6 +195,7 @@ class _Compiler:
                      *(argument for arguments in ARITHMETIC.values() for argument in arguments),
                      *(argument for arguments in BOOLEAN.values() for argument in arguments),
                      *(argument for _, arguments in BITWISE.values() for argument in arguments),
+                     *(f"{name}_{side}_argument" for name in BIT_SHIFTS for side in ("left", "right")),
                      *(f"{name}_{side}_argument" for name in COMPARISONS
                        for side in ("left", "right"))):
             builtin_kinds[BUILTINS[name]] = K.ARGUMENT_DEFINITION
@@ -229,6 +235,11 @@ class _Compiler:
             *(BUILTINS[argument] for _, arguments in BITWISE.values() for argument in arguments),
         }:
             raise CompileError("Bitwise operations require language registry version 11")
+        if self.language_version < 12 and node_id in {
+            *(BUILTINS[f"{name}_int64"] for name in BIT_SHIFTS),
+            *(BUILTINS[f"{name}_{side}_argument"] for name in BIT_SHIFTS for side in ("left", "right")),
+        }:
+            raise CompileError("Bit shifts and rotations require language registry version 12")
         builtin_kinds.update({node_id: K.EXCEPTION_TYPE for node_id in self.exception_parents
                               if node_id <= RESERVED_NODE_ID_MAX})
         if node_id <= RESERVED_NODE_ID_MAX and builtin_kinds.get(node_id) != expected:
@@ -387,6 +398,37 @@ class _Compiler:
             self.uses_arithmetic.add(name)
             call = f"gubid_{name}({', '.join(values)}, &{{}})"
             result_type = BUILTINS["int64_type"]
+        elif function_id in {BUILTINS[f"{name}_int64"] for name in BIT_SHIFTS}:
+            self.leaf(function_id, K.BUILTIN_FUNCTION)
+            name = next(name for name in BIT_SHIFTS if function_id == BUILTINS[f"{name}_int64"])
+            definitions = [BUILTINS[f"{name}_{side}_argument"] for side in ("left", "right")]
+            for definition in definitions:
+                self.typed_definition(definition, K.ARGUMENT_DEFINITION)
+                if self.definition_types[definition] != BUILTINS["int64_type"]:
+                    raise CompileError("Bit shift arguments must be int64")
+            value, count = self.arguments(argument_list, definitions, depth)
+            number = self.next_temp
+            self.next_temp += 1
+            bits, shift, temporary = f"bits{number}", f"shift{number}", f"v{number}"
+            self.lines.append(f"    uint64_t {bits} = (uint64_t){value};")
+            self.lines.append(f"    int64_t {shift} = {count};")
+            self.lines.append(
+                f"    if ({shift} < 0 || {shift} > 63) "
+                f"{{ gubid_error = INT64_C({BUILTINS['numeric_range_exception']}); goto {self.error_label}; }}")
+            expression = {
+                "bit_shift_left": f"{bits} << {shift}",
+                "bit_shift_right": f"{bits} >> {shift}",
+                "bit_shift_right_arithmetic": (
+                    f"({bits} >> {shift}) | (({bits} & (UINT64_C(1) << 63)) ? "
+                    f"(UINT64_MAX << (64 - {shift})) : UINT64_C(0))"),
+                "bit_rotate_left": f"({bits} << {shift}) | ({bits} >> (64 - {shift}))",
+                "bit_rotate_right": f"({bits} >> {shift}) | ({bits} << (64 - {shift}))",
+            }[name]
+            self.lines.append(f"    if ({shift} != 0) {bits} = {expression};")
+            self.lines.append(
+                f"    int64_t {temporary} = {bits} <= (uint64_t)INT64_MAX ? (int64_t){bits} : "
+                f"INT64_MIN + (int64_t)({bits} - (UINT64_C(1) << 63));")
+            return temporary, BUILTINS["int64_type"]
         elif function_id in {BUILTINS[f"{name}_int64"] for name in BITWISE}:
             self.leaf(function_id, K.BUILTIN_FUNCTION)
             name, (operator, argument_names) = next((name, details) for name, details in BITWISE.items()
