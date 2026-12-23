@@ -99,6 +99,25 @@ class MultiTreeTests(unittest.TestCase):
         self.assertEqual(self.call(45, 11, *count_arguments), (0, len(keys)))
         self.assertEqual(self.call(43, 14, write_set, roots, 3, root, leaf, overflow, ownership, 2, work),
                          (0, len(keys)))
+        targets = [1, 2, 10, 20, 21, 30, 31, 2**63 - 1]
+        target_buffer, result_buffer = self.buffer(8 * len(targets)), self.buffer(len(targets))
+        self.write(target_buffer, b"".join(target.to_bytes(8, "little") for target in targets))
+        self.assertEqual(self.call(45, 12, *count_arguments, target_buffer, result_buffer), (0, len(keys)))
+        self.assertEqual(self.contents(result_buffer, len(targets)),
+                         bytes(int(target in keys) for target in targets))
+        self.assertEqual(self.call(43, 15, write_set, roots, 3, root, leaf, overflow, ownership, 2, work,
+                                   target_buffer, result_buffer), (0, len(keys)))
+        self.assertEqual(self.call(45, 12, *count_arguments, self.buffer(0), self.buffer(0)), (0, len(keys)))
+        invalid_targets = self.buffer(16)
+        self.write(invalid_targets, (7).to_bytes(8, "little") * 2)
+        self.assertNotEqual(self.call(45, 12, *count_arguments, invalid_targets, self.buffer(2))[0], 0)
+        self.write(invalid_targets, (8).to_bytes(8, "little") + (7).to_bytes(8, "little"))
+        self.assertNotEqual(self.call(45, 12, *count_arguments, invalid_targets, self.buffer(2))[0], 0)
+        self.write(invalid_targets, bytes(8) + (7).to_bytes(8, "little"))
+        self.assertNotEqual(self.call(45, 12, *count_arguments, invalid_targets, self.buffer(2))[0], 0)
+        self.assertNotEqual(self.call(45, 12, *count_arguments, self.buffer(7), self.buffer(1))[0], 0)
+        self.assertNotEqual(self.call(45, 12, *count_arguments, target_buffer, self.buffer(1))[0], 0)
+        self.assertNotEqual(self.call(45, 12, *count_arguments, root, result_buffer)[0], 0)
         for bound in (0, 1, 9, 10, 11, 19, 20, 21, 29, 30, 31, 32, 2**63 - 2, 2**63 - 1):
             with self.subTest(bound=bound):
                 next_index = bisect.bisect_right(keys, bound)

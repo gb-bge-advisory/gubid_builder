@@ -178,6 +178,13 @@ Operation 14 takes `(write set, roots, root ID, root, leaf, overflow, ownership,
 bitmap ID, bitmap work)`, validates the directory-reserving shared view once,
 then sums live records across the selected root's leaves. It counts records,
 not graph nodes specifically, and does not check graph semantics.
+Operation 15 adds distinct target and result buffers. The target buffer holds
+strictly increasing positive int64 keys encoded as little-endian 8-byte values;
+the result buffer has one byte per key, set to 1 when present and 0 otherwise.
+It counts the tree and checks these keys after one shared-view validation,
+reusing a loaded leaf for adjacent targets. Invalid input fails and may leave
+partial result bytes. It checks each selected leaf map and does not establish
+graph semantics or qualify performance.
 
 These operations do not derive or persist the root list, distinguish logical
 tables, check records or references, split or allocate pages, or validate
@@ -235,6 +242,9 @@ Operation 11 takes `(write set, directory, roots, table ID, root, leaf,
 overflow, ownership, bitmap work)` and counts that table's live records using
 library 43 operation 14. It validates the shared tree view but not graph
 semantics; the caller must keep the locked view stable.
+Operation 12 appends the target and result buffers and delegates count and
+membership to library 43 operation 15, with the same ordering, isolation and
+partial-result requirements.
 
 Directory and root-list work buffers may change on failure; failed staging
 does not change the write set. Validation rejects orphaned pages, duplicate
@@ -1236,9 +1246,10 @@ name; recovery may change the database. SQLite remains authoritative.
 locked view and validates the graph with a correctly sized workspace. It
 uses one shared-view validation and leaf-count pass to size the workspace,
 then validates the graph. It no longer needs one full tree validation per
-node for count-only requests. Counting with requested key membership still
-uses the older repeated-key scan. These paths remain expensive and do not
-establish language semantics, performance qualification or durability.
+node. Structured edits also check their distinct requested node keys in one
+shared-view validation, using buffers proportional to the requested keys;
+selected leaf maps are still checked per target. These paths remain expensive
+and do not establish language semantics, performance qualification or durability.
 
 `get_native_catalog_row(call, cache, capacity, node_count, table, key)`
 validates a stable locked nine-table view, maps the logical key, reads and

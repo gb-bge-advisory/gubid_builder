@@ -1766,30 +1766,38 @@ def _scan_native_node_count(call, cache, capacity, targets, *, table_count=9):
     options = _layout_options(table_count)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
+    if any(type(key) is not int or not 1 <= key < 2**63 for key in targets):
+        raise ValueError("Native catalog node targets must be positive int64 values")
+    keys = sorted(targets)
+    if len(keys) > (2**63 - 1) // 8:
+        raise ValueError("Too many native catalog node targets")
     found = set()
     with NativeCatalogWorkspace(call, cache, 0, **options) as work, ExitStack() as stack:
         write_set = _invoke(call, 18, 1, cache, capacity)
         stack.callback(_invoke, call, 18, 2, write_set)
         common = (write_set, work.directory, work.roots)
         buffers = (work.root, work.leaf, work.overflow, work.ownership, work.bitmap)
-        if not targets:
+        if not keys:
             count = _invoke(call, 45, 11, *common, 2, *buffers)
-            if not 0 <= count <= (2**63 - 1) // 17:
-                raise ValueError("Node count must fit the native cycle workspace")
-            return count, found
-        count, key = 0, 0
-        while True:
-            next_key = _invoke(call, 45, 9, *common, 2, key, *buffers)
-            if next_key == 0:
-                break
-            if not key < next_key < 2**63:
-                raise ValueError("Invalid native catalog key order")
-            key = next_key
-            if key in targets:
-                found.add(key)
-            count += 1
-            if count > (2**63 - 1) // 17:
-                raise ValueError("Node count must fit the native cycle workspace")
+        else:
+            target_buffer = _invoke(call, 6, 10, len(keys) * 8)
+            stack.callback(_invoke, call, 6, 17, target_buffer)
+            result_buffer = _invoke(call, 6, 10, len(keys))
+            stack.callback(_invoke, call, 6, 17, result_buffer)
+            encoded = b"".join(key.to_bytes(8, "little") for key in keys)
+            write_buffer = getattr(call, "write_buffer", None)
+            if write_buffer is None:
+                for offset, byte in enumerate(encoded):
+                    _invoke(call, 6, 13, target_buffer, offset, byte)
+            else:
+                write_buffer(target_buffer, encoded)
+            count = _invoke(call, 45, 12, *common, 2, *buffers, target_buffer, result_buffer)
+            results = _read_catalog_buffer(call, result_buffer, len(keys), getattr(call, "read_buffer", None))
+            if any(value not in (0, 1) for value in results):
+                raise ValueError("Invalid native catalog node membership result")
+            found = {key for key, present in zip(keys, results) if present}
+        if not 0 <= count <= (2**63 - 1) // 17:
+            raise ValueError("Node count must fit the native cycle workspace")
     return count, found
 
 

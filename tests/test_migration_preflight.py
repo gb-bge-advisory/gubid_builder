@@ -2032,8 +2032,8 @@ class MigrationPreflightTests(unittest.TestCase):
         self.assertFalse(buffers)
 
     def test_native_node_count_validates_view_and_releases_resources(self):
-        state = {"buffers": {}, "sets": set(), "repeat": False, "invalid": False,
-                 "bad_count": False, "count_calls": 0, "next_calls": 0}
+        state = {"buffers": {}, "sets": set(), "invalid": False, "bad_membership": False,
+                 "bad_count": False, "count_calls": 0, "lookup_calls": 0, "next_calls": 0}
         handles = iter(range(10, 1000))
 
         def call(library, operation, *args):
@@ -2047,19 +2047,28 @@ class MigrationPreflightTests(unittest.TestCase):
                 return 0, 0
             if (library, operation) == (6, 10):
                 handle = next(handles)
-                state["buffers"][handle] = args[0]
+                state["buffers"][handle] = bytearray(args[0])
                 return 0, handle
             if (library, operation) == (6, 17):
                 del state["buffers"][args[0]]
                 return 0, 0
             if (library, operation) == (45, 9):
                 state["next_calls"] += 1
-                previous = args[4]
-                if state["repeat"] and previous:
-                    return 0, previous
-                return 0, next((key for key in (2, 5, 10) if key > previous), 0)
+                raise AssertionError("Node counting must not scan individual keys")
             if (library, operation) == (45, 11):
                 state["count_calls"] += 1
+                return 0, -1 if state["bad_count"] else 3
+            if (library, operation) == (6, 13):
+                state["buffers"][args[0]][args[1]] = args[2]
+                return 0, 0
+            if (library, operation) == (6, 12):
+                return 0, state["buffers"][args[0]][args[1]]
+            if (library, operation) == (45, 12):
+                state["lookup_calls"] += 1
+                targets, results = state["buffers"][args[-2]], state["buffers"][args[-1]]
+                for index in range(len(results)):
+                    key = int.from_bytes(targets[index * 8:index * 8 + 8], "little")
+                    results[index] = 2 if state["bad_membership"] else int(key in (2, 5, 10))
                 return 0, -1 if state["bad_count"] else 3
             if (library, operation) == (49, 1):
                 return (17, 0) if state["invalid"] else (0, 10)
@@ -2067,11 +2076,15 @@ class MigrationPreflightTests(unittest.TestCase):
 
         self.assertEqual(count_native_catalog_nodes(call, 1, 4), 3)
         self.assertEqual((state["count_calls"], state["next_calls"]), (1, 0))
-        self.assertEqual(_scan_native_node_count(call, 1, 4, {5}), (3, {5}))
-        state["repeat"] = True
-        with self.assertRaisesRegex(ValueError, "key order"):
+        self.assertEqual(_scan_native_node_count(call, 1, 4, {2, 3, 5, 11}), (3, {2, 5}))
+        self.assertEqual((state["lookup_calls"], state["next_calls"]), (1, 0))
+        state["bad_membership"] = True
+        with self.assertRaisesRegex(ValueError, "membership result"):
             _scan_native_node_count(call, 1, 4, {5})
-        state["repeat"] = False
+        state["bad_membership"] = False
+        for invalid in (0, -1, True, 2**63):
+            with self.subTest(target=invalid), self.assertRaises(ValueError):
+                _scan_native_node_count(call, 1, 4, {invalid})
         for flag in ("invalid", "bad_count"):
             state[flag] = True
             with self.subTest(flag=flag), self.assertRaises(ValueError):

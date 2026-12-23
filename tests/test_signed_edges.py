@@ -30,6 +30,7 @@ from gubid.native_catalog import (
     import_snapshot_to_new_native, inspect_native_capacity, inspect_native_node, inspect_native_nodes,
     iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
     native_incoming_edges, native_outgoing_edges, plan_native_migration, search_native_nodes, stage_new_native_catalog,
+    _scan_native_node_count,
     preview_native_graph_batch, preview_structured_native_catalog_edits, publish_verified_native_catalog, shrink_native_catalog,
     validate_native_catalog_semantics, verify_native_catalog,
 )
@@ -458,6 +459,10 @@ class SignedEdgesTests(unittest.TestCase):
                     structured_actual = self.root / f"{prefix}-structured-actual.sqlite"
                     export_native_catalog_sqlite(runtime, view.cache, 32, structured_actual, table_count=table_count)
                     before_preview = (self.root / prefix).read_bytes()
+                    existing = {expected["aliases"]["value"], node_id}
+                    self.assertEqual(_scan_native_node_count(
+                        runtime, view.cache, 32, existing | {node_id + 10, 2**63 - 1}, table_count=table_count),
+                        (2, existing))
                     preview_edits = [
                         {"op": "put", "table": "raw_nodes",
                          "row": {"id": node_id, "kind": int(NodeKind.TEXT_CONSTANT),

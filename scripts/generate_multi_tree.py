@@ -411,7 +411,42 @@ def build():
         scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
         return v(total), s.position
 
-    g.function(14, ("int64",) * 9, "int64", "Count live records in a checked shared tree.", count_keys)
+    count_fn, count_args = g.function(
+        14, ("int64",) * 9, "int64", "Count live records in a checked shared tree.", count_keys)
+
+    def count_and_find(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Isolate lookup buffers before validating the shared view.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        for extra in (9, 10):
+            for other in (a(args, 0), v(cache), *(a(args, i) for i in (1, 3, 4, 5, 6, 8))):
+                s.require(eq(eq(a(args, extra), other), c(0)), state, "bounds_exception")
+        s.require(eq(eq(a(args, 9), a(args, 10)), c(0)), state, "bounds_exception")
+        size = s.declare(g.native_call(6, 11, a(args, 9)), "Measure the sorted target buffer.")
+        s.require(eq(op("remainder", v(size), c(8)), c(0)), state, "bounds_exception")
+        targets = s.declare(op("divide", v(size), c(8)), "Count requested target IDs.")
+        s.require(eq(g.native_call(6, 11, a(args, 10)), v(targets)), state, "bounds_exception")
+        total = s.declare(g.call(count_fn, count_args, tuple(a(args, i) for i in range(9))),
+                          "Validate once and count the tree records.")
+        cursor = s.declare(c(0), "Visit sorted target IDs.")
+        previous = s.declare(c(0), "Require positive, strictly increasing IDs.")
+        loaded = s.declare(c(0), "Reuse the current leaf for neighboring targets.")
+        scan = s.loop(op("less", v(cursor), v(targets)))
+        key = scan.declare(call(9, 14, a(args, 9), op("multiply", v(cursor), c(8))),
+                           "Read a requested key.")
+        scan.require(op("less", v(previous), v(key)), state, "numeric_range_exception")
+        child = scan.declare(call(14, 3, a(args, 3), v(key)), "Route to the target leaf.")
+        different, _ = scan.branch(eq(eq(v(child), v(loaded)), c(0)))
+        different.edge(call(18, 4, a(args, 0), v(child), a(args, 4)))
+        different.edge(g.assign(loaded, v(child)))
+        slot = scan.declare(call(13, 2, a(args, 4), v(key)), "Check the target key.")
+        scan.edge(g.native_call(6, 13, a(args, 10), v(cursor), le(c(0), v(slot))))
+        scan.edge(g.assign(previous, v(key)))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        return v(total), s.position
+
+    g.function(15, ("int64",) * 11, "int64",
+               "Count a checked shared tree and find sorted requested keys.", count_and_find)
     document = g.document()
     document["metadata"][0]["library_id"] = 43
     return document

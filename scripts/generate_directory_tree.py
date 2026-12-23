@@ -276,6 +276,28 @@ def build():
                     v(bitmap), a(args, 8)), s.position
 
     g.function(11, ("int64",) * 9, "int64", "Count live records in a checked directory-backed table.", count_keys)
+
+    function = g.node(K.EXTERNAL_FUNCTION, "Call source library 43:15.")
+    prototype, definitions = g.prototype(("int64",) * 11, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 43,
+                      "external_id": 15, "source": 0, "bundle_version": None})
+    imports[(43, 15)] = function, definitions
+
+    def count_and_find(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Isolate lookup buffers before preparing the directory.")
+        isolate(s, args, (1, 2, 4, 5, 6, 7, 8, 9, 10), state)
+        bitmap = s.declare(g.call(prepare_fn, prepare_args,
+                                  (a(args, 0), a(args, 1), a(args, 2), *(a(args, i) for i in range(4, 9)))),
+                           "Prepare the checked directory.")
+        root = s.declare(call(44, 4, a(args, 1), a(args, 3)), "Find the requested table.")
+        s.require(op("less", c(0), v(root)), state, "bounds_exception")
+        return call(43, 15, a(args, 0), a(args, 2), v(root), *(a(args, i) for i in range(4, 8)),
+                    v(bitmap), a(args, 8), a(args, 9), a(args, 10)), s.position
+
+    g.function(12, ("int64",) * 11, "int64",
+               "Count a checked directory-backed table and find sorted requested keys.", count_and_find)
     document = g.document()
     document["metadata"][0]["library_id"] = 45
     return document
