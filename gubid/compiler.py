@@ -179,7 +179,7 @@ class _Compiler:
             BUILTINS["text_type"]: K.BUILTIN_TYPE,
             BUILTINS["bytes_type"]: K.BUILTIN_TYPE,
         }
-        for name in ("if_then_else", "while_loop", "for_loop", "scoped_cleanup",
+        for name in ("if_then_else", "while_loop", "for_loop", "scoped_cleanup", "try_statement",
                      *(f"{name}_int64" for name in COMPARISONS),
                      *(f"{name}_int64" for name in BOOLEAN),
                      *(f"{name}_int64" for name in BITWISE),
@@ -192,6 +192,7 @@ class _Compiler:
                      "for_before_argument", "for_after_argument", "for_condition_argument",
                      "for_body_argument", "for_break_argument", "for_continue_argument",
                      "scoped_body_argument", "scoped_finally_argument",
+                     "try_body_argument", "try_catches_argument", "try_finally_argument",
                      *(argument for arguments in ARITHMETIC.values() for argument in arguments),
                      *(argument for arguments in BOOLEAN.values() for argument in arguments),
                      *(argument for _, arguments in BITWISE.values() for argument in arguments),
@@ -240,6 +241,11 @@ class _Compiler:
             *(BUILTINS[f"{name}_{side}_argument"] for name in BIT_SHIFTS for side in ("left", "right")),
         }:
             raise CompileError("Bit shifts and rotations require language registry version 12")
+        if self.language_version < 13 and node_id in {
+            BUILTINS["try_statement"], BUILTINS["try_body_argument"],
+            BUILTINS["try_catches_argument"], BUILTINS["try_finally_argument"],
+        }:
+            raise CompileError("Statement try/catch requires language registry version 13")
         builtin_kinds.update({node_id: K.EXCEPTION_TYPE for node_id in self.exception_parents
                               if node_id <= RESERVED_NODE_ID_MAX})
         if node_id <= RESERVED_NODE_ID_MAX and builtin_kinds.get(node_id) != expected:
@@ -732,6 +738,62 @@ class _Compiler:
             self.lines.append("    }")
         self.lines.append("    }")
 
+    def try_statement(self, argument_list, ghost, ghost_arguments, depth):
+        body, catches, final = self.control_arguments(argument_list, (
+            "try_body_argument", "try_catches_argument", "try_finally_argument"))
+        self.node(catches, K.CATCH_LIST)
+        clauses = self.children(catches)
+        self.children(catches, (CONTAINMENT,) * len(clauses))
+        if not clauses:
+            raise CompileError("Try requires at least one catch clause")
+        number = self.next_temp
+        self.next_temp += 1
+        handler, handler_error = f"statement_catch_{number}", f"statement_catch_error_{number}"
+        final_error = f"statement_finally_error_{number}"
+        previous_error = f"statement_previous_error_{number}"
+        flow, finish = f"statement_flow_{number}", f"statement_finish_{number}"
+        previous_label = self.error_label
+        frame = {"flow": flow, "finish": finish, "actions": {}}
+        self.lines.extend([
+            "    {", f"    int64_t {previous_error} = 0; int {flow} = 0;",
+            f"    if (0) goto {handler};", f"    if (0) goto {handler_error};",
+            f"    if (0) goto {finish};", f"    if (0) goto {final_error};", "    {",
+        ])
+        self.cleanup_frames.append(frame)
+        self.error_label = handler
+        self.block(body, ghost, ghost_arguments, depth + 1)
+        self.lines.extend(["    }", f"    goto {finish};", f"    {handler}: ;"])
+        self.uses_catch = True
+        for clause in clauses:
+            self.node(clause, K.CATCH)
+            caught, block = self.children(clause, (REFERENCE, CONTAINMENT))
+            self.exception_type(caught)
+            self.lines.extend([f"    if (gubid_is_a(gubid_error, INT64_C({caught}))) {{",
+                               "    gubid_error = 0;", "    {"])
+            self.error_label = handler_error
+            self.block(block, ghost, ghost_arguments, depth + 1)
+            self.lines.extend(["    }", f"    goto {finish};", "    }"])
+        self.lines.extend([f"    {handler_error}: ;",
+                           f"    {previous_error} = gubid_error; gubid_error = 0;",
+                           f"    {finish}: ;", "    {"])
+        self.cleanup_frames.pop()
+        self.error_label = final_error
+        previous_cleanup, self.in_cleanup = self.in_cleanup, True
+        self.block(final, ghost, ghost_arguments, depth + 1)
+        self.in_cleanup = previous_cleanup
+        self.error_label = previous_label
+        self.lines.extend([
+            "    }", f"    {final_error}: ;",
+            f"    if (gubid_error) goto {previous_label};",
+            f"    if ({previous_error}) {{ gubid_error = {previous_error}; goto {previous_label}; }}",
+            f"    (void){flow};",
+        ])
+        for (statement, target_depth), action in frame["actions"].items():
+            self.lines.append(f"    if ({flow} == {action}) {{")
+            self.transfer(statement, target_depth)
+            self.lines.append("    }")
+        self.lines.append("    }")
+
     def block(self, node_id, ghost, ghost_arguments, depth=0, function_body=False, preserve_locals=False):
         if depth > 100:
             raise CompileError("Block nesting exceeds the prototype limit of 100")
@@ -798,10 +860,12 @@ class _Compiler:
             elif self.nodes[target][0] == K.GHOST_FUNCTION:
                 raise CompileError(f"Ghost function {target} is out of scope")
             elif target in (BUILTINS["if_then_else"], BUILTINS["while_loop"], BUILTINS["for_loop"],
-                             BUILTINS["scoped_cleanup"]):
+                             BUILTINS["scoped_cleanup"], BUILTINS["try_statement"]):
                 self.leaf(target, K.BUILTIN_FUNCTION)
                 if target == BUILTINS["scoped_cleanup"]:
                     self.scoped_cleanup(argument_list, ghost, ghost_arguments, depth)
+                elif target == BUILTINS["try_statement"]:
+                    self.try_statement(argument_list, ghost, ghost_arguments, depth)
                 elif target == BUILTINS["if_then_else"]:
                     condition, then, otherwise = self.control_arguments(argument_list, (
                         "if_condition_argument", "if_then_argument", "if_else_argument"))

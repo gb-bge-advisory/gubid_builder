@@ -699,6 +699,31 @@ class ControlFlowTests(unittest.TestCase):
         self.nodes, self.edges, self.constants, self.builtins = [], [], [], set()
         return body, final, break_ghost, continue_ghost
 
+    def wrap_loop_in_try(self):
+        _, body, break_ghost, continue_ghost = self.loop_parts()
+        with closing(sqlite3.connect(self.path)) as conn:
+            argument = conn.execute(
+                "SELECT source_id FROM edges WHERE target_id = ? AND kind = 1", (body,)
+            ).fetchone()[0]
+        self.nodes, self.edges, self.constants, self.builtins = [], [], [], set()
+        wrapper, final, handler, fallback = (self.node(K.BLOCK) for _ in range(4))
+        catches, first, second = self.node(K.CATCH_LIST), self.node(K.CATCH), self.node(K.CATCH)
+        self.builtins.update((BUILTINS[name], K.EXCEPTION_TYPE)
+                             for name in ("io_exception", "exception", "other_io_exception", "overflow_exception"))
+        for index, (clause, caught, block) in enumerate(
+                ((first, "io_exception", handler), (second, "exception", fallback))):
+            self.edge(catches, clause, 1, index)
+            self.edge(clause, BUILTINS[caught], 2, 0)
+            self.edge(clause, block, 1, 1)
+        scope = self.call("try_statement", ("try_body_argument", "try_catches_argument",
+                                            "try_finally_argument"), (body, catches, final), control=True)
+        self.edge(wrapper, scope, 1, 0)
+        self.persist()
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1", (wrapper, argument))
+        self.nodes, self.edges, self.constants, self.builtins = [], [], [], set()
+        return body, final, handler, fallback, break_ghost, continue_ghost
+
     def ghost_call(self, target):
         call, args = self.node(K.FUNCTION_CALL), self.node(K.ARGUMENT_LIST)
         self.edge(call, target, 2, 0)
@@ -1109,6 +1134,197 @@ class ControlFlowTests(unittest.TestCase):
                          (inner, body))
         self.persist()
         self.assertEqual(self.run_program(), "3\n")
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_try_statement_handles_errors_and_runs_finally(self):
+        variable, _, _, _, _, _ = self.program()
+        body, final, handler, fallback, _, _ = self.wrap_loop_in_try()
+        addition = self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                             (self.reference(variable), self.constant(1)))
+        self.edge(final, self.assign(variable, addition), 1, 0)
+        self.edge(handler, self.assign(variable, self.constant(10)), 1, 0)
+        self.edge(fallback, self.assign(variable, self.constant(20)), 1, 0)
+        throwing = self.node(K.THROW)
+        self.edge(throwing, BUILTINS["other_io_exception"], 2, 0)
+        self.edge(throwing, BUILTINS["int64_type"], 2, 1)
+        call = self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                         (throwing, self.constant(0)))
+        self.persist()
+        self.assertEqual(self.run_program(), "42\n")
+        if MINGW:
+            source, binary = self.root / "statement-try-win.c", self.root / "statement-try-win.exe"
+            source.write_text(compile_c(self.path), encoding="utf-8")
+            subprocess.run([MINGW, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                            str(source), "-o", str(binary)], capture_output=True, text=True, check=True)
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, 1, 1)",
+                         (body, call))
+        self.assertEqual(self.run_program(), "11\n")
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 2 AND position = 0",
+                         (BUILTINS["overflow_exception"], throwing))
+        self.assertEqual(self.run_program(), "21\n")
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE metadata SET language_version = 12")
+        with self.assertRaisesRegex(CompileError, "registry version 13"):
+            compile_c(self.path)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_try_statement_finally_runs_for_loop_transfers(self):
+        variable, _, _, limit, _, _ = self.program()
+        body, final, _, _, break_ghost, continue_ghost = self.wrap_loop_in_try()
+        addition = self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                             (self.reference(variable), self.constant(1)))
+        self.edge(final, self.assign(variable, addition), 1, 0)
+        transfer = self.ghost_call(break_ghost)
+        self.edge(body, transfer, 1, 1)
+        self.persist()
+        self.assertEqual(self.run_program(), "2\n")
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 2",
+                         (continue_ghost, transfer))
+            conn.execute("UPDATE integer_constants SET value = 3 WHERE node_id = ?", (limit,))
+        self.assertEqual(self.run_program(), "42\n")
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_try_statement_handler_and_finally_errors_replace_prior_error(self):
+        self.program()
+        body, final, handler, _, _, _ = self.wrap_loop_in_try()
+        first, second, last = (self.node(K.THROW) for _ in range(3))
+        self.builtins.add((BUILTINS["binary_format_exception"], K.EXCEPTION_TYPE))
+        for node, exception in ((first, "other_io_exception"), (second, "binary_format_exception"),
+                                (last, "overflow_exception")):
+            self.edge(node, BUILTINS[exception], 2, 0)
+            self.edge(node, BUILTINS["int64_type"], 2, 1)
+        for block, node, position in ((body, first, 1), (handler, second, 0)):
+            call = self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                             (node, self.constant(0)))
+            self.edge(block, call, 1, position)
+        final_call = self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                               (last, self.constant(0)))
+        self.persist()
+        with self.assertRaises(subprocess.CalledProcessError) as raised:
+            self.run_program()
+        self.assertIn("exception 17", raised.exception.stderr)
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, 1, 0)",
+                         (final, final_call))
+        with self.assertRaises(subprocess.CalledProcessError) as raised:
+            self.run_program()
+        self.assertIn("int64 overflow", raised.exception.stderr)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_try_statement_runs_finally_on_return(self):
+        variable, _, _, _, _, _ = self.program()
+        body, final, _, _, _, _ = self.wrap_loop_in_try()
+        return_call, args, arg = self.node(K.FUNCTION_CALL), self.node(K.ARGUMENT_LIST), self.node(K.ARGUMENT)
+        self.edge(body, return_call, 1, 1)
+        self.edge(return_call, self.base + 6, 2, 0)
+        self.edge(return_call, args, 1, 1)
+        self.edge(args, arg, 1, 0)
+        self.edge(arg, self.base + 10, 2, 0)
+        self.edge(arg, self.reference(variable), 1, 1)
+        throwing = self.node(K.THROW)
+        self.edge(throwing, BUILTINS["overflow_exception"], 2, 0)
+        self.edge(throwing, BUILTINS["int64_type"], 2, 1)
+        call = self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                         (throwing, self.constant(0)))
+        self.persist()
+        self.assertEqual(self.run_program(), "1\n")
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, 1, 0)",
+                         (final, call))
+        with self.assertRaises(subprocess.CalledProcessError) as raised:
+            self.run_program()
+        self.assertIn("int64 overflow", raised.exception.stderr)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_try_statement_handler_transfer_and_unmatched_error(self):
+        variable, _, _, _, _, _ = self.program()
+        body, final, handler, _, break_ghost, _ = self.wrap_loop_in_try()
+        throwing = self.node(K.THROW)
+        self.edge(throwing, BUILTINS["other_io_exception"], 2, 0)
+        self.edge(throwing, BUILTINS["int64_type"], 2, 1)
+        call = self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                         (throwing, self.constant(0)))
+        self.edge(body, call, 1, 1)
+        self.edge(handler, self.ghost_call(break_ghost), 1, 0)
+        addition = self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                             (self.reference(variable), self.constant(1)))
+        self.edge(final, self.assign(variable, addition), 1, 0)
+        self.persist()
+        self.assertEqual(self.run_program(), "2\n")
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute(
+                "UPDATE edges SET target_id = ? WHERE source_id IN "
+                "(SELECT id FROM raw_nodes WHERE kind = ?) AND kind = 2 AND position = 0",
+                (BUILTINS["overflow_exception"], int(K.CATCH)))
+        with self.assertRaises(subprocess.CalledProcessError) as raised:
+            self.run_program()
+        self.assertIn("exception 12", raised.exception.stderr)
+
+    def test_try_statement_rejects_control_transfer_in_finally(self):
+        self.program()
+        _, final, _, _, break_ghost, _ = self.wrap_loop_in_try()
+        self.edge(final, self.ghost_call(break_ghost), 1, 0)
+        self.persist()
+        with self.assertRaisesRegex(CompileError, "cleanup"):
+            compile_c(self.path)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_nested_try_statement_unwinds_both_finally_blocks(self):
+        variable, _, _, _, _, _ = self.program()
+        body, final, handler, _, break_ghost, _ = self.wrap_loop_in_try()
+        inner_body, inner_handler, inner_final = (self.node(K.BLOCK) for _ in range(3))
+        catches, catch = self.node(K.CATCH_LIST), self.node(K.CATCH)
+        self.edge(catches, catch, 1, 0)
+        self.edge(catch, BUILTINS["overflow_exception"], 2, 0)
+        self.edge(catch, inner_handler, 1, 1)
+        inner = self.call("try_statement", ("try_body_argument", "try_catches_argument",
+                                            "try_finally_argument"),
+                          (inner_body, catches, inner_final), control=True)
+        self.edge(handler, inner, 1, 0)
+        for block, exception, position in ((body, "other_io_exception", 1),
+                                           (inner_body, "overflow_exception", 0)):
+            throwing = self.node(K.THROW)
+            self.edge(throwing, BUILTINS[exception], 2, 0)
+            self.edge(throwing, BUILTINS["int64_type"], 2, 1)
+            self.edge(block, self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                                       (throwing, self.constant(0))), 1, position)
+        self.edge(inner_handler, self.ghost_call(break_ghost), 1, 0)
+        for block, increment in ((inner_final, 10), (final, 100)):
+            value = self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                              (self.reference(variable), self.constant(increment)))
+            self.edge(block, self.assign(variable, value), 1, 0)
+        self.persist()
+        self.assertEqual(self.run_program(), "111\n")
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_try_statement_executes_through_static_and_shared_libraries(self):
+        variable, _, _, _, _, _ = self.program()
+        body, final, handler, _, _, _ = self.wrap_loop_in_try()
+        throwing = self.node(K.THROW)
+        self.edge(throwing, BUILTINS["other_io_exception"], 2, 0)
+        self.edge(throwing, BUILTINS["int64_type"], 2, 1)
+        self.edge(body, self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                                  (throwing, self.constant(0))), 1, 1)
+        self.edge(handler, self.assign(variable, self.constant(10)), 1, 0)
+        addition = self.call("add_int64", ("add_left_argument", "add_right_argument"),
+                             (self.reference(variable), self.constant(1)))
+        self.edge(final, self.assign(variable, addition), 1, 0)
+        self.persist()
+        set_library_id(self.path, 100)
+        export_function(self.path, self.base, 7)
+        consumer = self.root / "try-consumer.sqlite"
+        create_consumer_example(consumer)
+        for linkage in ("static", "shared"):
+            with self.subTest(linkage=linkage):
+                _, _, _, manifest = build_library(self.path, f"try-{linkage}", cc=CC, ar=AR,
+                                                   output_root=self.root / "build", linkage=linkage)
+                _, executable = build(consumer, f"try-consumer-{linkage}", cc=CC, ar=AR,
+                                      output_root=self.root / "build", libraries=[manifest], linkage=linkage)
+                self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                                check=True).stdout, "11\n")
 
     def test_control_transfer_from_cleanup_is_rejected(self):
         self.program()

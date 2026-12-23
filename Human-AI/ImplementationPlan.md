@@ -55,6 +55,8 @@
   their provisional scope and cleanup rules.
 - Registry version 10 adds int64 Boolean normalization, not and short-circuit and/or,
   including graph builders; their rules remain provisional.
+- Registry version 13 adds statement try/catch/finally and a graph helper builder,
+  with cleanup on errors and outgoing transfers.
 - Local user functions, including library exports, support direct and mutual
   recursion. Native stack exhaustion remains unchecked and is not catchable.
 - Bundle 5 adds native checked mutable int64 buffers with explicit release and
@@ -406,7 +408,7 @@
   applies structurally checked edits atomically, including call, return, binary
   arithmetic, Boolean and all six comparison builders, unary expression, initialized
   local, typed function, variable-reference, argument-reference, assignment,
-  if, while, for, cleanup, exception-type, throw and try/catch/finally builders,
+  if, while, for, cleanup, statement try, exception-type, throw and expression try builders,
   optional call-statement attachment, bidirectional edge shifts and activation
   flag updates, optionally checking the executable compiler subset. See `Architecture.md`;
   additional higher-level builders and complete semantic validation remain future work.

@@ -104,18 +104,18 @@ An external C compiler builds the executable;
 it prints the result or reports an unhandled error. See
 [IntegerSubset.md](IntegerSubset.md) for precise semantics and limitations.
 Node-kind and built-in IDs in `gubid/data/node-kinds.json` are provisional;
-new databases record registry version 12. Schema 1/2 migrations and version-2 JSON
+new databases record registry version 13. Schema 1/2 migrations and version-2 JSON
 imports have an unknown (`NULL`) registry version and cannot compile until
 their node IDs and meanings are reviewed and the version is explicitly set.
 Version-3 migration retains its recorded language version. Language versions
-1 to 10 are supported; imported library functions require version 2,
+1 to 13 are supported; imported library functions require version 2,
 user-function arguments require version 3, and byte values and their errors
 require version 4. Scoped initialized locals, comparisons and statement-form
 if/while require version 5; scoped cleanup requires version 6; checked
 arithmetic beyond addition requires version 7; byte literals require version 8;
 statement-form for loops require version 9; short-circuit Boolean operations
 require version 10; bitwise int64 operations require version 11; checked-count
-shifts and rotations require version 12; see
+shifts and rotations require version 12; statement try/catch requires version 13; see
 [IntegerSubset.md](IntegerSubset.md).
 Full semantic rules, program graph indexes and editing APIs remain future work.
 
@@ -316,7 +316,7 @@ For byte constants, `value` is an even-length hexadecimal string.
 2 reference), and signed int64 `position`; source 0 denotes the virtual root.
 Node references may use numeric IDs or aliases, even before their creating
 operation. Aliases are temporary batch references, not program identifiers.
-Nodes from `node`, `function`, `call`, `if`, `while`, `for`, `cleanup`, `local`, `local_ref`,
+Nodes from `node`, `function`, `call`, `if`, `while`, `for`, `cleanup`, `try_statement`, `local`, `local_ref`,
 `argument_ref`, `assign`, `binary`, `unary`, `return`, `exception_type`, `throw` and `try` are created before other operations, which then
 execute in order.
 The response contains the allocated node and edge IDs.
@@ -417,6 +417,19 @@ The ordered, nonempty catches each specify an exception type and handler
 expression; `finally` is always an expression. All three expressions can use
 forward aliases. Semantic checking enforces supported result types and
 matching body/handler types. These builders do not add exception payloads.
+
+For statement blocks, `try_statement` attaches a call with a nonempty ordered
+list of typed block handlers:
+
+```json
+{"op":"try_statement", "as":"guarded", "body":"protected",
+ "catches":[{"type":8, "block":"handler"}], "finally":"cleanup",
+ "block":"parent", "position":0}
+```
+
+Block and exception-type references accept forward aliases. The built-in
+`try_statement` and its three argument-definition nodes must already exist
+or be added in the batch. Semantic checking verifies scopes and control flow.
 
 The higher-level `call` operation constructs a call, its argument list and
 argument nodes, in the supplied order. For example:

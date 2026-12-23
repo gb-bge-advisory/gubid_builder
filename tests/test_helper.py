@@ -823,6 +823,52 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True).stdout, "42\n")
 
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_try_statement_builder_handles_blocks_and_rolls_back_invalid_inputs(self):
+        operations = [
+            {"op": "function", "as": "main", "body_as": "main_body", "return_as": "return",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            {"op": "try_statement", "as": "try", "body": "protected",
+             "catches": [{"type": BUILTINS["io_exception"], "block": "handler"}],
+             "finally": "cleanup", "block": "main_body", "position": 1},
+            {"op": "local", "as": "value", "value_as": "value_ref", "type": BUILTINS["int64_type"],
+             "initial": "zero", "block": "main_body", "position": 0},
+            {"op": "return", "as": "done", "ghost": "return", "definition": "result",
+             "value": "value_ref", "block": "main_body", "position": 2},
+            {"op": "throw", "as": "failure", "exception": BUILTINS["other_io_exception"],
+             "result_type": BUILTINS["int64_type"]},
+            {"op": "call", "as": "raise", "function": BUILTINS["add_int64"],
+             "arguments": [{"definition": BUILTINS["add_left_argument"], "value": "failure"},
+                           {"definition": BUILTINS["add_right_argument"], "value": "zero"}],
+             "block": "protected", "position": 0},
+            {"op": "assign", "as": "caught", "variable": "value", "value": "forty",
+             "block": "handler", "position": 0},
+            {"op": "binary", "as": "plus_two", "operator": "add", "left": "value_ref", "right": "two"},
+            {"op": "assign", "as": "cleaned", "variable": "value", "value": "plus_two",
+             "block": "cleanup", "position": 0},
+            *({"op": "node", "as": name, "kind": int(K.BLOCK)} for name in ("protected", "handler", "cleanup")),
+            *({"op": "node", "as": name, "kind": int(K.INTEGER_CONSTANT), "value": value}
+              for name, value in (("zero", 0), ("two", 2), ("forty", 40))),
+            *({"op": "node", "id": BUILTINS[name], "kind": int(K.EXCEPTION_TYPE)}
+              for name in ("io_exception", "other_io_exception")),
+            {"op": "node", "id": BUILTINS["try_statement"], "kind": int(K.BUILTIN_FUNCTION)},
+            *({"op": "node", "id": BUILTINS[name], "kind": int(K.ARGUMENT_DEFINITION)}
+              for name in ("try_body_argument", "try_catches_argument", "try_finally_argument")),
+            {"op": "entry", "node": "main"},
+        ]
+        original = export_json(self.path)
+        for invalid in (
+                {**operations[1], "catches": []},
+                {**operations[1], "catches": [{"type": BUILTINS["io_exception"], "block": "zero"}]},
+                {**operations[1], "position": True}):
+            with self.assertRaises(ValueError):
+                apply_batch(self.path, self.batch([operations[0], invalid, *operations[2:]]))
+            self.assertEqual(export_json(self.path), original)
+        apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        _, executable = build(self.path, "statement-try-builder", cc=CC, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "42\n")
+
     def test_call_builder_supports_forward_aliases_and_semantic_rollback(self):
         operations = [
             {"op": "remove_edge", "id": self.right_edge()},

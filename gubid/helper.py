@@ -133,7 +133,7 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
             maximum = connection.execute("SELECT COALESCE(MAX(id), 0) FROM raw_nodes").fetchone()[0]
             next_id = max(maximum, RESERVED_NODE_ID_MAX) + 1
             aliases, created = {}, []
-            calls, locals_, controls, functions, tries = {}, {}, {}, {}, {}
+            calls, locals_, controls, functions, tries, statement_tries = {}, {}, {}, {}, {}, {}
 
             def allocate():
                 nonlocal next_id
@@ -224,6 +224,31 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     functions[function] = (prototype, returns, argument_list, body, ghost, ghost_prototype,
                                            ghost_returns, ghost_arguments, return_definition,
                                            ghost_argument, definitions)
+                    continue
+                if operation["op"] == "try_statement":
+                    _fields(operation, ("op", "as", "body", "catches", "finally", "block", "position"),
+                            ("intention",))
+                    alias, clauses = operation["as"], operation["catches"]
+                    if not isinstance(alias, str) or not alias or alias in aliases:
+                        raise ValueError("Node aliases must be unique nonempty strings")
+                    intention = operation.get("intention", "")
+                    if not isinstance(intention, str):
+                        raise ValueError("Invalid node intention")
+                    if not isinstance(clauses, list) or not clauses:
+                        raise ValueError("Try catches must be a nonempty list")
+                    for clause in clauses:
+                        _fields(clause, ("type", "block"))
+                    call, argument_list, catch_list = allocate(), allocate(), allocate()
+                    argument_nodes = [allocate() for _ in range(3)]
+                    catch_nodes = [allocate() for _ in clauses]
+                    nodes = [(call, K.FUNCTION_CALL, intention), (argument_list, K.ARGUMENT_LIST, ""),
+                             (catch_list, K.CATCH_LIST, ""),
+                             *((item, K.ARGUMENT, "") for item in argument_nodes),
+                             *((item, K.CATCH, "") for item in catch_nodes)]
+                    connection.executemany("INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)", nodes)
+                    aliases[alias] = call
+                    created.extend(item[0] for item in nodes)
+                    statement_tries[call] = (argument_list, argument_nodes, catch_list, catch_nodes)
                     continue
                 if operation["op"] in ("if", "while", "for", "cleanup"):
                     name = operation["op"]
@@ -413,6 +438,32 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                         add_edge(catch, typed_reference(clause["type"], K.EXCEPTION_TYPE,
                                                         "an exception type"), REFERENCE, 0)
                         add_edge(catch, reference(clause["value"]), CONTAINMENT, 1)
+                elif name == "try_statement":
+                    call = aliases[operation["as"]]
+                    argument_list, argument_nodes, catch_list, catch_nodes = statement_tries[call]
+                    position = operation["position"]
+                    if type(position) is not int or not -(2**63) <= position < 2**63:
+                        raise ValueError("Edge position must be a signed 64-bit integer")
+                    block = typed_reference(operation["block"], K.BLOCK, "a block")
+                    body = typed_reference(operation["body"], K.BLOCK, "a block")
+                    final = typed_reference(operation["finally"], K.BLOCK, "a block")
+                    target = typed_reference(BUILTINS["try_statement"], K.BUILTIN_FUNCTION,
+                                             "the try-statement built-in")
+                    add_edge(call, target, REFERENCE, 0)
+                    add_edge(call, argument_list, CONTAINMENT, 1)
+                    for index, (node, definition, value) in enumerate(zip(
+                            argument_nodes, ("try_body_argument", "try_catches_argument", "try_finally_argument"),
+                            (body, catch_list, final))):
+                        add_edge(argument_list, node, CONTAINMENT, index)
+                        add_edge(node, typed_reference(BUILTINS[definition], K.ARGUMENT_DEFINITION,
+                                                       "a control-flow argument definition"), REFERENCE, 0)
+                        add_edge(node, value, CONTAINMENT, 1)
+                    for index, (catch, clause) in enumerate(zip(catch_nodes, operation["catches"])):
+                        add_edge(catch_list, catch, CONTAINMENT, index)
+                        add_edge(catch, typed_reference(clause["type"], K.EXCEPTION_TYPE,
+                                                        "an exception type"), REFERENCE, 0)
+                        add_edge(catch, typed_reference(clause["block"], K.BLOCK, "a block"), CONTAINMENT, 1)
+                    add_edge(block, call, CONTAINMENT, position)
                 elif name == "function":
                     function = aliases[operation["as"]]
                     (prototype, returns, argument_list, body, ghost, ghost_prototype,

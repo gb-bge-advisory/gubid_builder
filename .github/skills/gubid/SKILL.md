@@ -209,7 +209,8 @@ not approved decisions.
   unary `not`, `evaluate_bool` and `bit_not` are also available.
   Built-in nodes must already exist.
   `graph-apply` builds single-result typed functions with argument definitions,
-  body and return ghost, statement-form `if`, `while`, `for` and `cleanup` calls,
+  body and return ghost, statement-form `if`, `while`, `for`, `cleanup` and
+  registry-13 `try_statement` calls,
   and typed exception hierarchies, `throw` and ordered `try`/catch/finally expressions;
   loop builders expose fresh break/continue ghost aliases. Built-in nodes must
   already exist, and semantic checking is needed for types and control scope.
@@ -413,11 +414,15 @@ open.
 
 ## Current implementation
 
-The Python/SQLite prototype supports schema-7 edges and registry-12 bit shifts and rotations, int64/text/bytes constants,
+The Python/SQLite prototype supports schema-7 edges and registry-13 statement try/catch/finally, int64/text/bytes constants,
 structural profiles, migration, JSON interchange, and C99 generation for a
 narrow int64/text/bytes subset with direct and mutual recursive user calls, scoped initialized
 locals, if/while/for, loop ghosts, typed catches, finally expressions and scoped
 cleanup on exits and errors. Cleanup blocks cannot initiate control transfer.
+Statement try handlers are ordered; errors from handlers bypass later catches.
+Finally runs on outgoing transfers and its errors replace pending actions.
+The `try_statement` graph builder takes `body`, nonempty `catches` of
+`{type, block}`, `finally`, enclosing `block` and `position`.
 For-loop before-block locals are scoped to the loop; its own break/continue
 ghosts are available only in the body, and continue executes the after block.
 Boolean values are int64 zero/nonzero; and/or short-circuit and return 0 or 1.

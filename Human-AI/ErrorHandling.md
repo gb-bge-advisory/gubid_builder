@@ -33,6 +33,11 @@ finally completes before its enclosing statement transfers control. Registry
 version 6 adds scoped statement cleanup during errors and transfers; see
 `IntegerSubset.md`. Cleanup errors replace pending errors or transfers.
 Transfers originating in a cleanup block are not supported.
+Registry version 13 adds statement-form `try_statement` with protected,
+ordered handler and finally blocks. Handler errors bypass later catches;
+finally runs on errors and outgoing control transfers and may replace them
+with its own error. It cannot initiate a control transfer. See
+`IntegerSubset.md` for the precise graph and scope rules.
 
 ## A. Errors as explicit returned values
 
