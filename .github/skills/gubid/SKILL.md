@@ -69,7 +69,9 @@ not approved decisions.
   Source library 49 uses binary search over sorted node IDs during signed-graph
   validation and an in-memory adjacency queue for cycle checks. Its temporary
   buffer uses 16 bytes per node and per non-root containment edge; underlying
-  tree operations remain expensive and not performance-qualified.
+  tree operations remain expensive and not performance-qualified. Library 43
+  skips irrelevant leaf ranges for next/floor queries, but still validates the
+  complete shared view on every query.
 - Specialized types or alternative representations may coexist when they
   provide a real long-term benefit, such as a demonstrated performance/memory
   tradeoff. Avoid unnecessary alternatives that evade design decisions.

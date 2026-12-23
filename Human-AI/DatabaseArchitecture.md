@@ -170,7 +170,10 @@ root. They accept `(write set, roots, root ID, key or bound, root, leaf,
 overflow, ownership, bitmap ID, bitmap work)`, with destination and offset
 appended for copying. Size and copy require an existing key; use existence
 to distinguish absence from an empty value. Copy supports checked overflow
-chains, but failed I/O may partially modify its destination.
+chains, but failed I/O may partially modify its destination. Next and floor
+skip leaf ranges that cannot satisfy the bound and stop at the first qualifying
+leaf in ascending or descending order respectively. They still validate the
+entire shared view before every query; this is not a native cursor or index.
 
 These operations do not derive or persist the root list, distinguish logical
 tables, check records or references, split or allocate pages, or validate

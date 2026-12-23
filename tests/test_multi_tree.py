@@ -1,3 +1,4 @@
+import bisect
 import ctypes
 import json
 import os
@@ -71,6 +72,39 @@ class MultiTreeTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         base.TwoLevelTests.tearDownClass.__func__(cls)
+
+    def test_ordered_bounds_across_sparse_and_empty_leaf_ranges(self):
+        directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
+        self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
+        self.assertEqual(self.call(44, 3, directory, 1, 3), (0, 0))
+        self.assertEqual(self.call(25, 1, bitmap, 2, 6), (0, 0))
+        self.assertEqual(self.call(14, 1, root, 4), (0, 0))
+        for index, pivot, child in ((0, 10, 5), (1, 20, 6), (2, 30, 7)):
+            self.assertEqual(self.call(14, 6, root, index, pivot, child), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        database, cache = self.open_chain(
+            "ordered-bounds", [self.contents(directory), self.contents(bitmap), self.contents(root),
+                               *[self.contents(leaf) for _ in range(4)]])
+        _, write_set = self.call(18, 1, cache, 3)
+        roots, root, leaf, overflow, ownership, work = (
+            self.buffer(8), self.buffer(), self.buffer(), self.buffer(), self.buffer(8), self.buffer())
+        source = self.buffer(1)
+        self.write(source, b"x")
+        keys = [1, 10, 21, 30, 31, 2**63 - 1]
+        for key in keys:
+            self.assertEqual(self.call(45, 2, write_set, directory, roots, 1, key, source, 0, 1,
+                                       root, leaf, overflow, ownership, work, scratch)[0], 0)
+        for bound in (0, 1, 9, 10, 11, 19, 20, 21, 29, 30, 31, 32, 2**63 - 2, 2**63 - 1):
+            with self.subTest(bound=bound):
+                next_index = bisect.bisect_right(keys, bound)
+                expected_next = keys[next_index] if next_index < len(keys) else 0
+                floor_index = bisect.bisect_right(keys, bound) - 1
+                expected_floor = keys[floor_index] if floor_index >= 0 else 0
+                arguments = (write_set, directory, roots, 1, bound, root, leaf, overflow, ownership, work)
+                self.assertEqual(self.call(45, 9, *arguments), (0, expected_next))
+                self.assertEqual(self.call(45, 10, *arguments), (0, expected_floor))
+        self.assertEqual(self.call(18, 2, write_set), (0, 0))
+        self.close_chain(database, cache)
 
     def test_multiple_roots_ownership_and_staged_changes(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/multi-tree.json").read_text(encoding="utf-8"))
