@@ -521,6 +521,11 @@ def _grow_native_catalog(runtime, cache, journal, transaction, additional_pages,
         return result
 
 
+def _require_nine_table_snapshot(snapshot):
+    if getattr(snapshot, "table_count", 9) != 9:
+        raise ValueError("Native snapshot migration currently requires nine tables")
+
+
 def import_catalog_snapshot(runtime, snapshot, cache, journal, transaction, capacity, *,
                             directory_path, database_name, temporary_name, journal_name,
                             max_record_bytes=None):
@@ -530,6 +535,7 @@ def import_catalog_snapshot(runtime, snapshot, cache, journal, transaction, capa
     This does not open or publish a destination, or verify its reopened bytes.
     On commit failure close and reopen for recovery before further access.
     """
+    _require_nine_table_snapshot(snapshot)
     node_count = snapshot.report["tables"][2]["records"]
     with NativeCatalogWorkspace(runtime, cache, node_count) as work, ExitStack() as stack:
         with closing(snapshot.records()) as records:
@@ -565,6 +571,7 @@ def verify_native_catalog(call, snapshot, cache, capacity, *, max_record_bytes=N
     and snapshot stable. This validates the staged view and encoded content,
     not crash durability or complete language semantics.
     """
+    _require_nine_table_snapshot(snapshot)
     _limit(max_record_bytes)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
@@ -594,6 +601,7 @@ def import_snapshot_to_new_native(runtime, snapshot, *, directory_path, database
     """
     from .migration import BITMAP_CAPACITY
 
+    _require_nine_table_snapshot(snapshot)
     _catalog_names(directory_path, (database_name, bootstrap_temporary_name,
                                    bootstrap_journal_name, import_temporary_name,
                                    import_journal_name))
@@ -685,6 +693,7 @@ def import_snapshot_with_growth(runtime, snapshot, *, directory_path, database_n
     Files from failed attempts are deliberately retained for inspection.
     Returns the verified record count and the successful import journal name.
     """
+    _require_nine_table_snapshot(snapshot)
     _validate_import_attempts(directory_path, database_name, recovery_journal_name, attempts)
     _cache_arguments(1, cache_capacity, identity)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
@@ -745,6 +754,7 @@ def plan_native_migration(snapshot, *, directory_path, destination_name, identit
     """Propose bounded migration names and page budgets without touching files."""
     from .migration import BITMAP_CAPACITY
 
+    _require_nine_table_snapshot(snapshot)
     _catalog_names(directory_path, (destination_name,))
     if len(destination_name.encode("utf-8")) > 160:
         raise ValueError("Native catalog destination name is too long for generated names")
@@ -817,6 +827,7 @@ def publish_verified_native_catalog(runtime, snapshot, *, directory_path, privat
     sync. After an error the destination may exist, and either or both names
     may remain; inspect them before retrying. This is not a durability proof.
     """
+    _require_nine_table_snapshot(snapshot)
     _catalog_names(directory_path, (private_name, destination_name, journal_name))
     _cache_arguments(1, cache_capacity, identity)
     if type(capacity) is not int or not 1 <= capacity < 2**63:
@@ -863,6 +874,7 @@ def migrate_snapshot_to_native(runtime, snapshot, *, directory_path, private_nam
     """
     from .migration import BITMAP_CAPACITY
 
+    _require_nine_table_snapshot(snapshot)
     _validate_import_attempts(
         directory_path, private_name, bootstrap_journal_name, attempts,
         extra_names=(destination_name, bootstrap_temporary_name),

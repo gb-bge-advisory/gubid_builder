@@ -59,6 +59,8 @@ not approved decisions.
   writes to its byte table; library 58 validates ten-table file growth and
   shrinkage. Managed bootstrap, workspace, commit and growth support explicit
   `table_count=10`; migration and structured edits remain nine-table only.
+  SQLite preflight and pinned snapshot encoding also accept explicit
+  `table_count=10`, but these do not enable native staging or migration.
 - Built-in types and functions have toolchain-known IDs and protected ranges.
   `gubid/data/node-kinds.json` assigns provisional node-kind and built-in IDs;
   long-term identity and registry evolution remain open.

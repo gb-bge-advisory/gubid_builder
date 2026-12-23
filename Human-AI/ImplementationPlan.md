@@ -19,7 +19,8 @@
   ten-table view. Library 51 supports byte-table splits and overflow values;
   library 58 validates ten-table file growth and shrinkage. Explicit managed
   ten-table bootstrap, commit and growth exist; high-level staging and
-  migration remain open.
+  migration remain open. Opt-in ten-table SQLite preflight and pinned snapshots
+  now include byte records without enabling migration.
 - A provisional int64/Add subset supports user functions with int64 arguments and
   generates C99; the example reports overflow as an unhandled runtime error.
   Build data and uniquely named test executables go in separate directories.

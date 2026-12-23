@@ -473,11 +473,15 @@ per-table minimum leaf and overflow-page counts. UTF-8 byte lengths are used
 for node intentions and text constants. It also reports the cycle workspace
 size and detects when the calculated minimum necessarily exceeds one routing
 page or bitmap. The command exits 1 when it reports issues and 2 on errors.
-Schema-7 byte constants have no native tree yet. Preflight rejects byte
-constant values and byte-literal nodes even when their value is absent; the
-structured and physical staging APIs also reject byte-literal node records.
-SQLite databases without byte literals remain eligible for these experimental
-operations. Adding native support is mandatory before switching backends.
+The default nine-table preflight rejects byte constant values and byte-literal
+nodes even when their value is absent. Python callers may explicitly use
+`migration_preflight(..., table_count=10)` to size byte records and check their
+node kinds. `CatalogSnapshot(..., table_count=10)` and the corresponding
+snapshot/key/row encoders produce ordered ten-table records, including raw
+bytes; their defaults remain nine-table. These checks do not enable migration:
+structured and physical native staging still reject byte-literal nodes and
+table 10, and the CLI remains nine-table. Native integration is mandatory
+before switching backends.
 
 These are necessary checks and lower bounds, not a proof that a catalog fits
 or can be migrated: page fragmentation, write-set limits, runtime failures,

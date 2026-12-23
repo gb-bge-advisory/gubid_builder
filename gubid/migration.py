@@ -24,20 +24,28 @@ TABLE_NAMES = {
 }
 
 
-def migration_preflight(path):
+def _check_table_count(table_count):
+    if type(table_count) is not int or table_count not in (9, 10):
+        raise ValueError("Native catalog requires nine or ten tables")
+
+
+def migration_preflight(path, *, table_count=9):
     """Report necessary checks and lower bounds, without migrating or changing SQLite."""
     with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
         connection.execute("BEGIN")
-        return _preflight(connection)
+        return _preflight(connection, table_count=table_count)
 
 
-def _preflight(connection):
+def _preflight(connection, *, table_count=9):
+    _check_table_count(table_count)
     _check_version(connection)
     issues = _validate_connection(connection, "draft")
     tables = {
         table: {"name": name, "records": 0, "leaf_bytes": 0, "overflow_pages": 0}
         for table, name in TABLE_NAMES.items()
     }
+    if table_count == 10:
+        tables[10] = {"name": "bytes_constants", "records": 0, "leaf_bytes": 0, "overflow_pages": 0}
 
     def add(table, size):
         entry = tables[table]
@@ -64,17 +72,22 @@ def _preflight(connection):
         add(4, 24)
     for _, text in connection.execute("SELECT node_id, value FROM text_constants"):
         add(5, 16 + len(text.encode("utf-8")))
-    if (connection.execute("SELECT 1 FROM bytes_constants LIMIT 1").fetchone() or
-            connection.execute("SELECT 1 FROM raw_nodes WHERE kind = ? LIMIT 1",
-                               (int(NodeKind.BYTES_CONSTANT),)).fetchone()):
+    if table_count == 10:
+        for value, in connection.execute("SELECT value FROM bytes_constants"):
+            add(10, 16 + len(value))
+    elif (connection.execute("SELECT 1 FROM bytes_constants LIMIT 1").fetchone() or
+          connection.execute("SELECT 1 FROM raw_nodes WHERE kind = ? LIMIT 1",
+                             (int(NodeKind.BYTES_CONSTANT),)).fetchone()):
         issues.append("The experimental native catalog does not support byte literals")
     for _, in connection.execute("SELECT node_id FROM public_functions"):
         add(6, 24)
     for _, in connection.execute("SELECT local_node_id FROM library_imports"):
         add(7, 40)
 
-    for table, expected in (("integer_constants", NodeKind.INTEGER_CONSTANT),
-                            ("text_constants", NodeKind.TEXT_CONSTANT)):
+    kinds = [("integer_constants", NodeKind.INTEGER_CONSTANT), ("text_constants", NodeKind.TEXT_CONSTANT)]
+    if table_count == 10:
+        kinds.append(("bytes_constants", NodeKind.BYTES_CONSTANT))
+    for table, expected in kinds:
         for node_id, kind in connection.execute(
             f"SELECT c.node_id, n.kind FROM {table} AS c "
             "JOIN raw_nodes AS n ON n.id = c.node_id WHERE n.kind != ? ORDER BY c.node_id",
@@ -122,11 +135,12 @@ def encode_byte_constant_record(value):
     return b"GUBIDB01" + _number(len(value)) + value
 
 
-def encode_catalog_key(table, key):
+def encode_catalog_key(table, key, *, table_count=9):
     """Map a logical interchange-table key to a provisional physical key."""
+    _check_table_count(table_count)
     if not isinstance(table, str) or table not in TABLES:
         raise ValueError("Invalid catalog table")
-    if table == "bytes_constants":
+    if table == "bytes_constants" and table_count == 9:
         raise ValueError("The experimental native catalog does not support byte literals")
     if table == "edges":
         _signed(key)
@@ -135,15 +149,18 @@ def encode_catalog_key(table, key):
     _number(key, positive=True)
     if table == "metadata" and key != 1:
         raise ValueError("Invalid metadata key")
+    if table == "bytes_constants":
+        return 10, key
     return {"metadata": 1, "raw_nodes": 2, "integer_constants": 4,
             "text_constants": 5, "public_functions": 6, "library_imports": 7}[table], key
 
 
-def encode_catalog_row(table, row):
+def encode_catalog_row(table, row, *, table_count=9):
     """Encode one structured provisional catalog row as (physical table, key, bytes)."""
+    _check_table_count(table_count)
     if not isinstance(table, str) or table not in TABLES or not isinstance(row, dict) or set(row) != set(TABLES[table]):
         raise ValueError("Invalid catalog row fields")
-    if table == "bytes_constants":
+    if table == "bytes_constants" and table_count == 9:
         raise ValueError("The experimental native catalog does not support byte literals")
     values = tuple(row[name] for name in TABLES[table])
     if table == "metadata":
@@ -173,7 +190,7 @@ def encode_catalog_row(table, row):
     _number(key, positive=True)
     if table == "raw_nodes":
         _, kind, intention, activated = values
-        if kind == NodeKind.BYTES_CONSTANT:
+        if kind == NodeKind.BYTES_CONSTANT and table_count == 9:
             raise ValueError("The experimental native catalog does not support byte literals")
         sign, magnitude = _signed(kind)
         if type(activated) is not int or activated not in (0, 1):
@@ -183,6 +200,8 @@ def encode_catalog_row(table, row):
         text = intention.encode("utf-8")
         return 2, key, (b"GUBIDN01" + bytes((sign, activated)) + bytes(6) +
                         magnitude + _number(len(text)) + text)
+    if table == "bytes_constants":
+        return 10, key, encode_byte_constant_record(values[1])
     if table == "integer_constants":
         sign, magnitude = _signed(values[1])
         return 4, key, b"GUBIDI01" + bytes((sign,)) + bytes(7) + magnitude
@@ -206,18 +225,18 @@ def encode_catalog_row(table, row):
                     _number(version if version is not None else 0))
 
 
-def catalog_snapshot(path):
+def catalog_snapshot(path, *, table_count=9):
     """Encode an experimental catalog snapshot in memory without writing a destination."""
-    return tuple(iter_catalog_snapshot(path))
+    return tuple(iter_catalog_snapshot(path, table_count=table_count))
 
 
-def verify_catalog_snapshot(path, records):
+def verify_catalog_snapshot(path, records, *, table_count=9):
     """Compare ordered supplied records with one SQLite snapshot, returning their count.
 
     The caller owns the supplied iterator. This checks encoded content, not
     the integrity or durability of the storage from which it was read.
     """
-    with closing(iter_catalog_snapshot(path)) as expected:
+    with closing(iter_catalog_snapshot(path, table_count=table_count)) as expected:
         return _compare_catalog_records(expected, records)
 
 
@@ -246,11 +265,13 @@ def _compare_catalog_records(expected, records):
 class CatalogSnapshot:
     """A pinned SQLite read transaction for repeated migration record scans."""
 
-    def __init__(self, path):
+    def __init__(self, path, *, table_count=9):
+        _check_table_count(table_count)
+        self._table_count = table_count
         self._connection = sqlite3.connect(_uri(path, "ro"), uri=True)
         try:
             self._connection.execute("BEGIN")
-            self.report = _preflight(self._connection)
+            self.report = _preflight(self._connection, table_count=table_count)
             if self.report["issues"]:
                 raise ValueError("; ".join(self.report["issues"]))
         except BaseException:
@@ -261,6 +282,10 @@ class CatalogSnapshot:
         if self._connection is None:
             raise RuntimeError("Catalog snapshot is closed")
         return self
+
+    @property
+    def table_count(self):
+        return self._table_count
 
     def __exit__(self, exc_type, exc_value, traceback):
         self.close()
@@ -273,7 +298,7 @@ class CatalogSnapshot:
     def records(self):
         if self._connection is None:
             raise RuntimeError("Catalog snapshot is closed")
-        return _encode_catalog_records(self._connection)
+        return _encode_catalog_records(self._connection, table_count=self.table_count)
 
     def verify(self, records):
         with closing(self.records()) as expected:
@@ -296,17 +321,17 @@ def _edge_records(connection, table):
                                                    (edge_id, source, target, kind, position))))
 
 
-def iter_catalog_snapshot(path):
+def iter_catalog_snapshot(path, *, table_count=9):
     """Yield sorted provisional records from one read-only SQLite snapshot.
 
     Validation or encoding can fail after earlier records have been yielded.
     Close the iterator if it is not exhausted to release its read transaction.
     """
-    with CatalogSnapshot(path) as snapshot:
+    with CatalogSnapshot(path, table_count=table_count) as snapshot:
         yield from snapshot.records()
 
 
-def _encode_catalog_records(connection):
+def _encode_catalog_records(connection, *, table_count=9):
     values = connection.execute(
         "SELECT entry_function_id, language_version, library_id FROM metadata WHERE singleton = 1"
     ).fetchone()
@@ -318,7 +343,8 @@ def _encode_catalog_records(connection):
         "SELECT id, kind, intention, activated FROM raw_nodes ORDER BY id"
     ):
         yield encode_catalog_row("raw_nodes", dict(zip(TABLES["raw_nodes"],
-                                                       (node_id, kind, intention, activated))))
+                                                       (node_id, kind, intention, activated))),
+                                 table_count=table_count)
 
     yield from _edge_records(connection, 3)
 
@@ -338,3 +364,6 @@ def _encode_catalog_records(connection):
             TABLES["library_imports"], (node_id, library_id, external_id, source, version))))
     yield from _edge_records(connection, 8)
     yield from _edge_records(connection, 9)
+    if table_count == 10:
+        for node_id, value in connection.execute("SELECT node_id, value FROM bytes_constants ORDER BY node_id"):
+            yield encode_catalog_row("bytes_constants", {"node_id": node_id, "value": value}, table_count=10)

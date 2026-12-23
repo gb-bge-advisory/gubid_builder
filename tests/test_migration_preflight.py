@@ -81,6 +81,48 @@ class MigrationPreflightTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             encode_byte_constant_record("not bytes")
 
+    def test_explicit_ten_table_snapshot_includes_byte_constants(self):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                                   ((1, int(NodeKind.BYTES_CONSTANT)), (2, int(NodeKind.BYTES_CONSTANT)),
+                                    (3, int(NodeKind.BYTES_CONSTANT))))
+            connection.executemany("INSERT INTO bytes_constants VALUES (?, ?)",
+                                   ((1, b""), (2, b"\x00\xff" * 2500)))
+        report = migration_preflight(self.path, table_count=10)
+        self.assertEqual(report["issues"], [])
+        self.assertFalse(report["migration_supported"])
+        self.assertEqual(report["tables"][10]["records"], 2)
+        self.assertEqual(report["tables"][10]["overflow_pages"], 2)
+        self.assertIn("does not support byte literals", " ".join(migration_preflight(self.path)["issues"]))
+        self.assertEqual(encode_catalog_key("bytes_constants", 1, table_count=10), (10, 1))
+        with self.assertRaises(ValueError):
+            encode_catalog_key("bytes_constants", 1)
+        with CatalogSnapshot(self.path, table_count=10) as snapshot:
+            self.assertEqual(snapshot.table_count, 10)
+            records = tuple(snapshot.records())
+            byte_records = [record for record in records if record[0] == 10]
+            self.assertEqual(byte_records, [(10, 1, encode_byte_constant_record(b"")),
+                                            (10, 2, encode_byte_constant_record(b"\x00\xff" * 2500))])
+            self.assertEqual(snapshot.verify(iter(records)), len(records))
+            self.assertEqual(verify_catalog_snapshot(self.path, records, table_count=10), len(records))
+            with self.assertRaisesRegex(ValueError, "requires nine tables"):
+                plan_native_migration(snapshot, directory_path=str(self.path.parent), destination_name="target",
+                                      identity=123, first_transaction=1)
+            with self.assertRaisesRegex(ValueError, "requires nine tables"):
+                import_catalog_snapshot(None, snapshot, 1, 2, 3, 4, directory_path=str(self.path.parent),
+                                        database_name="target", temporary_name="temp", journal_name="journal")
+            with self.assertRaisesRegex(ValueError, "requires nine tables"):
+                verify_native_catalog(None, snapshot, 1, 1)
+        for invalid in (True, 8, 11):
+            with self.assertRaises(ValueError):
+                migration_preflight(self.path, table_count=invalid)
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE raw_nodes SET kind = ? WHERE id = 1", (int(NodeKind.TEXT_CONSTANT),))
+        self.assertIn("bytes_constants node 1 has incompatible kind", " ".join(
+            migration_preflight(self.path, table_count=10)["issues"]))
+        with self.assertRaisesRegex(ValueError, "incompatible kind"):
+            CatalogSnapshot(self.path, table_count=10)
+
     def test_native_semantic_check_supports_executable_and_library_profiles(self):
         executable = self.path.parent / "executable.sqlite"
         library = self.path.parent / "library.sqlite"
@@ -1822,8 +1864,8 @@ class MigrationPreflightTests(unittest.TestCase):
         from gubid import migration
         original = migration._preflight
 
-        def mutate_after_validation(connection):
-            report = original(connection)
+        def mutate_after_validation(connection, **options):
+            report = original(connection, **options)
             with closing(sqlite3.connect(self.path)) as writer, writer:
                 writer.execute("INSERT INTO raw_nodes (id, kind) VALUES (2, 100)")
             return report
