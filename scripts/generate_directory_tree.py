@@ -350,7 +350,7 @@ def build():
                       "external_id": 18, "source": 0, "bundle_version": None})
     imports[(43, 18)] = function, definitions
 
-    def scan_records(block, args):
+    def scan_records(block, args, operation=18):
         s = Steps(block)
         state = s.declare(c(0), "Isolate the output before preparing the directory.")
         isolate(s, args, (1, 2, 5, 6, 7, 8, 9, 10), state)
@@ -359,11 +359,21 @@ def build():
                            "Prepare the checked directory.")
         root = s.declare(call(44, 4, a(args, 1), a(args, 3)), "Find the requested table.")
         s.require(op("less", c(0), v(root)), state, "bounds_exception")
-        return call(43, 18, a(args, 0), a(args, 2), v(root), a(args, 4), *(a(args, i) for i in range(5, 9)),
+        return call(43, operation, a(args, 0), a(args, 2), v(root), a(args, 4), *(a(args, i) for i in range(5, 9)),
                     v(bitmap), a(args, 9), a(args, 10), a(args, 11)), s.position
 
     g.function(15, ("int64",) * 12, "int64",
                "Scan checked directory-backed records into a bounded batch.", scan_records)
+
+    function = g.node(K.EXTERNAL_FUNCTION, "Call source library 43:19.")
+    prototype, definitions = g.prototype(("int64",) * 12, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 43,
+                      "external_id": 19, "source": 0, "bundle_version": None})
+    imports[(43, 19)] = function, definitions
+    g.function(16, ("int64",) * 12, "int64",
+               "Scan checked directory-backed records in descending key order.",
+               lambda block, args: scan_records(block, args, 19))
     document = g.document()
     document["metadata"][0]["library_id"] = 45
     return document

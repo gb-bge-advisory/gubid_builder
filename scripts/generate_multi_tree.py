@@ -541,7 +541,7 @@ def build():
     g.function(17, ("int64",) * 11, "int64",
                "Scan checked shared-tree keys and value lengths in bounded batches.", scan_sizes)
 
-    def scan_records(block, args):
+    def scan_records(block, args, reverse=False):
         s = Steps(block)
         state = s.declare(c(0), "Isolate the output before validating the shared view.")
         cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
@@ -553,14 +553,26 @@ def build():
         select_root(s, args, (0, 1, 4, 5, 6, 7, 8, 9), state, True)
         s.require(le(c(0), a(args, 3)), state, "numeric_range_exception")
         routes = s.declare(call(14, 2, a(args, 4)), "Count ordered leaf routes.")
-        cursor = s.declare(c(0), "Visit eligible leaf ranges.")
+        cursor = s.declare(op("subtract", v(routes), c(1)) if reverse else c(0),
+                           "Visit eligible leaf ranges.")
         last = s.declare(a(args, 3), "Continue strictly after this key.")
         count = s.declare(c(0), "Count emitted records.")
         used = s.declare(c(8), "Reserve the record-count header.")
         done = s.declare(c(0), "Stop when the output needs a new batch.")
-        scan = s.loop(op("multiply", op("less", v(cursor), v(routes)), eq(v(done), c(0))))
-        upper = scan.declare(call(9, 14, a(args, 4), entry(v(cursor))), "Read the inclusive upper bound.")
-        eligible, _ = scan.branch(op("less", v(last), v(upper)))
+        if reverse:
+            scan = s.loop(op("multiply", op("less", c(-1), v(cursor)), eq(v(done), c(0))))
+            lower = scan.declare(c(0), "Find the exclusive lower bound.")
+            has_previous, _ = scan.branch(op("less", c(0), v(cursor)))
+            has_previous.edge(g.assign(lower, call(9, 14, a(args, 4),
+                                                    entry(op("subtract", v(cursor), c(1))))))
+            seek = scan.declare(c(2**63 - 1), "Find the inclusive search bound.")
+            bounded, _ = scan.branch(op("less", c(0), v(last)))
+            bounded.edge(g.assign(seek, op("subtract", v(last), c(1))))
+            eligible, _ = scan.branch(op("less", v(lower), v(seek)))
+        else:
+            scan = s.loop(op("multiply", op("less", v(cursor), v(routes)), eq(v(done), c(0))))
+            upper = scan.declare(call(9, 14, a(args, 4), entry(v(cursor))), "Read the inclusive upper bound.")
+            eligible, _ = scan.branch(op("less", v(last), v(upper)))
         child = eligible.declare(call(9, 14, a(args, 4), op("add", entry(v(cursor)), c(8))),
                                  "Read the next eligible leaf ID.")
         eligible.edge(call(18, 4, a(args, 0), v(child), a(args, 5)))
@@ -568,7 +580,13 @@ def build():
         records = eligible.loop(op("multiply", eq(v(done), c(0)), eq(v(leaf_done), c(0))))
         space, full = records.branch(le(c(24), op("subtract", v(capacity), v(used))))
         full.edge(g.assign(done, c(1)))
-        key = space.declare(call(13, 7, a(args, 5), v(last)), "Find the next key in this leaf.")
+        if reverse:
+            seek = space.declare(c(2**63 - 1), "Find the inclusive search bound.")
+            bounded, _ = space.branch(op("less", c(0), v(last)))
+            bounded.edge(g.assign(seek, op("subtract", v(last), c(1))))
+            key = space.declare(call(13, 9, a(args, 5), v(seek)), "Find the preceding key in this leaf.")
+        else:
+            key = space.declare(call(13, 7, a(args, 5), v(last)), "Find the next key in this leaf.")
         present, absent = space.branch(op("less", c(0), v(key)))
         absent.edge(g.assign(leaf_done, c(1)))
         length = present.declare(call(13, 3, a(args, 5), v(key)), "Measure the encoded envelope.")
@@ -604,12 +622,15 @@ def build():
         present.edge(g.call(BUILTINS["scoped_cleanup"],
                             (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
                             (body.block, cleanup.block)))
-        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        scan.edge(g.assign(cursor, op("subtract" if reverse else "add", v(cursor), c(1))))
         s.edge(call(9, 15, a(args, 10), c(0), v(count)))
         return v(used), s.position
 
     g.function(18, ("int64",) * 12, "int64",
                "Scan checked shared-tree records into a bounded batch.", scan_records)
+    g.function(19, ("int64",) * 12, "int64",
+               "Scan checked shared-tree records in descending key order.",
+               lambda block, args: scan_records(block, args, True))
     document = g.document()
     document["metadata"][0]["library_id"] = 43
     return document

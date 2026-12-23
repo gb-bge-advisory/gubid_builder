@@ -1103,6 +1103,24 @@ class SignedEdgesTests(unittest.TestCase):
                     workspace.overflow, workspace.ownership, workspace.bitmap, workspace.cycle_workspace,
                     read_buffer=runtime.read_buffer, table_count=10))
                 self.assertEqual(scanned, expected)
+                packed = self.buffer(8192)
+                error, used = self.call(45, 16, write_set, workspace.directory, workspace.roots, 10, 0,
+                                        workspace.root, workspace.leaf, workspace.overflow, workspace.ownership,
+                                        workspace.bitmap, packed, 8192)
+                self.assertEqual(error, 0)
+                data = self.contents(packed, used)
+                self.assertEqual(int.from_bytes(data[:8], "little"), 2)
+                offset, entries = 8, []
+                for _ in range(2):
+                    key = int.from_bytes(data[offset:offset + 8], "little")
+                    size = int.from_bytes(data[offset + 8:offset + 16], "little")
+                    copied = int.from_bytes(data[offset + 16:offset + 24], "little")
+                    offset += 24
+                    self.assertEqual(copied, size)
+                    entries.append((10, key, data[offset:offset + size]))
+                    offset += size
+                self.assertEqual(tuple(entries), tuple(reversed([row for row in expected if row[0] == 10])))
+                self.assertEqual(offset, used)
                 staged = self.call(18, 3, write_set)[1]
                 with NativeCatalogJournal(runtime, str(self.root / "byte-import-temp")) as journal:
                     self.assertEqual(runtime.commit_catalog(

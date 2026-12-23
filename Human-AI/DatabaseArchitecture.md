@@ -272,6 +272,11 @@ If the next value could fit in a fresh buffer but not in the remaining space,
 the operation stops before it; resume after the last returned key. No records
 returns an eight-byte zero count. Failure can leave partial output, which must
 be discarded. The view and work buffers must remain stable under the lock.
+Operation 16 has the same output format and isolation rules, but delegates to
+library 43 operation 19 and scans physical keys in descending order. Its bound
+is exclusive; zero means start without an upper bound because physical keys are
+strictly positive. Continue from the last returned key until the count is zero.
+This is a low-level checked scan, not an adjacency index or persistent cursor.
 
 Directory and root-list work buffers may change on failure; failed staging
 does not change the write set. Validation rejects orphaned pages, duplicate
