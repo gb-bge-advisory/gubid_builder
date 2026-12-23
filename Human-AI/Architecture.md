@@ -149,8 +149,9 @@ fields are `intention`, `activated` and `value` for a typed constant.
 2 reference), and signed int64 `position`; source 0 denotes the virtual root.
 Node references may use numeric IDs or aliases, even before their creating
 operation. Aliases are temporary batch references, not program identifiers.
-Nodes from `node`, `call`, `local`, `local_ref`, `argument_ref` and `assign` are created
-before other operations, which then execute in order.
+Nodes from `node`, `call`, `if`, `while`, `local`, `local_ref`,
+`argument_ref` and `assign` are created before other operations, which then
+execute in order.
 The response contains the allocated node and edge IDs.
 
 `{"op":"activation","node":1000001,"value":0}` deactivates an existing
@@ -224,6 +225,24 @@ batch-created argument definition:
 The definition can be a forward alias. This checks the target node kind, not
 whether it is a parameter of the containing function; use semantic validation
 to check scope for the supported compiler subset.
+
+`if` and `while` construct statement-form control-flow calls and attach them
+to a block. All referenced blocks must be existing or batch-created blocks:
+
+```json
+{"op":"if", "as":"branch", "condition":"test", "then":"yes_block",
+ "else":"no_block", "block":"body", "position":1}
+{"op":"while", "as":"loop", "condition":"test", "body":"loop_body",
+ "break_as":"stop", "continue_as":"again", "block":"body", "position":2}
+```
+
+The loop creates distinct empty-prototype break and continue ghosts, exposed
+through the supplied aliases for ordinary no-argument `call` operations.
+The relevant control-flow built-ins and their argument-definition nodes must
+exist; these builders do not create them. Optional `intention` describes the
+generated call. Aliases may be forward references. Request semantic checking
+to validate condition types, ghost scope and the supported compiler grammar;
+the builders do not add new control-flow semantics.
 
 Other operations are `remove_edge` with an edge `id`; `intention` and
 `constant` with `node` and `value`; and `entry` with a node or null. Reserved

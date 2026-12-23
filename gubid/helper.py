@@ -59,7 +59,7 @@ def apply_batch(path, document):
             maximum = connection.execute("SELECT COALESCE(MAX(id), 0) FROM raw_nodes").fetchone()[0]
             next_id = max(maximum, RESERVED_NODE_ID_MAX) + 1
             aliases, created = {}, []
-            calls, locals_ = {}, {}
+            calls, locals_, controls = {}, {}, {}
 
             def allocate():
                 nonlocal next_id
@@ -70,6 +70,40 @@ def apply_batch(path, document):
                 return node_id
 
             for operation in operations:
+                if operation["op"] in ("if", "while"):
+                    name = operation["op"]
+                    required = (("op", "as", "condition", "then", "else", "block", "position")
+                                if name == "if" else
+                                ("op", "as", "condition", "body", "break_as", "continue_as", "block", "position"))
+                    _fields(operation, required, ("intention",))
+                    names = [operation["as"]]
+                    if name == "while":
+                        names.extend((operation["break_as"], operation["continue_as"]))
+                    if (any(not isinstance(alias, str) or not alias or alias in aliases for alias in names)
+                            or len(set(names)) != len(names)):
+                        raise ValueError("Node aliases must be unique nonempty strings")
+                    intention = operation.get("intention", "")
+                    if not isinstance(intention, str):
+                        raise ValueError("Invalid node intention")
+                    call, argument_list = allocate(), allocate()
+                    argument_nodes = [allocate() for _ in range(3 if name == "if" else 4)]
+                    nodes = [(call, K.FUNCTION_CALL, intention), (argument_list, K.ARGUMENT_LIST, ""),
+                             *((node, K.ARGUMENT, "") for node in argument_nodes)]
+                    ghosts = []
+                    if name == "while":
+                        for alias in names[1:]:
+                            ghost, prototype, returns, arguments = (allocate() for _ in range(4))
+                            aliases[alias] = ghost
+                            ghosts.append((ghost, prototype, returns, arguments))
+                            nodes.extend([(ghost, K.GHOST_FUNCTION, ""), (prototype, K.FUNCTION_PROTOTYPE, ""),
+                                          (returns, K.RETURN_DEFINITIONS_LIST, ""),
+                                          (arguments, K.ARGUMENT_DEFINITIONS_LIST, "")])
+                    connection.executemany(
+                        "INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)", nodes)
+                    aliases[names[0]] = call
+                    created.extend(node[0] for node in nodes)
+                    controls[call] = (argument_list, argument_nodes, ghosts)
+                    continue
                 if operation["op"] in ("local_ref", "argument_ref", "assign"):
                     required = {
                         "local_ref": ("op", "as", "variable"),
@@ -197,7 +231,40 @@ def apply_batch(path, document):
                 name = operation["op"]
                 if name == "node":
                     continue
-                if name == "local_ref":
+                if name in ("if", "while"):
+                    call = aliases[operation["as"]]
+                    argument_list, argument_nodes, ghosts = controls[call]
+                    position = operation["position"]
+                    if type(position) is not int or not -(2**63) <= position < 2**63:
+                        raise ValueError("Edge position must be a signed 64-bit integer")
+                    block = typed_reference(operation["block"], K.BLOCK, "a block")
+                    if name == "if":
+                        function = "if_then_else"
+                        definitions = ("if_condition_argument", "if_then_argument", "if_else_argument")
+                        values = (reference(operation["condition"]),
+                                  typed_reference(operation["then"], K.BLOCK, "a block"),
+                                  typed_reference(operation["else"], K.BLOCK, "a block"))
+                    else:
+                        function = "while_loop"
+                        definitions = ("while_condition_argument", "while_body_argument",
+                                       "while_break_argument", "while_continue_argument")
+                        values = (reference(operation["condition"]),
+                                  typed_reference(operation["body"], K.BLOCK, "a block"),
+                                  *(ghost[0] for ghost in ghosts))
+                    for ghost, prototype, returns, arguments in ghosts:
+                        add_edge(ghost, prototype, CONTAINMENT, 0)
+                        add_edge(prototype, returns, CONTAINMENT, 0)
+                        add_edge(prototype, arguments, CONTAINMENT, 1)
+                    add_edge(call, typed_reference(BUILTINS[function], K.BUILTIN_FUNCTION,
+                                                   "the control-flow built-in"), REFERENCE, 0)
+                    add_edge(call, argument_list, CONTAINMENT, 1)
+                    for index, (node, definition, value) in enumerate(zip(argument_nodes, definitions, values)):
+                        add_edge(argument_list, node, CONTAINMENT, index)
+                        add_edge(node, typed_reference(BUILTINS[definition], K.ARGUMENT_DEFINITION,
+                                                       "a control-flow argument definition"), REFERENCE, 0)
+                        add_edge(node, value, CONTAINMENT, 1)
+                    add_edge(block, call, CONTAINMENT, position)
+                elif name == "local_ref":
                     variable = typed_reference(operation["variable"], K.VARIABLE, "a variable")
                     add_edge(aliases[operation["as"]], variable, REFERENCE, 0)
                 elif name == "argument_ref":

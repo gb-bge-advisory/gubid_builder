@@ -348,6 +348,92 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True).stdout, "100\n")
 
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_control_flow_builders_create_scoped_ghosts_and_forward_aliases(self):
+        definitions = ("if_condition_argument", "if_then_argument", "if_else_argument",
+                       "while_condition_argument", "while_body_argument", "while_break_argument",
+                       "while_continue_argument")
+        operations = [
+            {"op": "shift_edges", "source": self.base + 25, "start": 0, "delta": 3},
+            {"op": "remove_edge", "id": self.right_edge()},
+            {"op": "edge", "source": self.base + 17, "target": "answer", "kind": 1, "position": 1},
+            {"op": "while", "as": "loop", "condition": "initial_value", "body": "loop_body",
+             "break_as": "stop", "continue_as": "again", "block": self.base + 25, "position": 1},
+            {"op": "if", "as": "branch", "condition": "yes", "then": "then", "else": "else",
+             "block": self.base + 25, "position": 2},
+            {"op": "call", "as": "break_call", "function": "stop", "arguments": [],
+             "block": "stop_body", "position": 0},
+            {"op": "assign", "as": "loop_update", "variable": "local", "value": "zero",
+             "block": "loop_body", "position": 0},
+            {"op": "assign", "as": "then_update", "variable": "local", "value": "eighty",
+             "block": "then", "position": 0},
+            {"op": "assign", "as": "else_update", "variable": "local", "value": "zero",
+             "block": "else", "position": 0},
+            {"op": "local_ref", "as": "answer", "variable": "local"},
+            {"op": "local", "as": "local", "value_as": "initial_value", "type": BUILTINS["int64_type"],
+             "initial": "yes", "block": self.base + 25, "position": 0},
+            {"op": "node", "as": "zero", "kind": int(K.INTEGER_CONSTANT), "value": 0},
+            {"op": "node", "as": "yes", "kind": int(K.INTEGER_CONSTANT), "value": 1},
+            {"op": "node", "as": "eighty", "kind": int(K.INTEGER_CONSTANT), "value": 80},
+            *({"op": "node", "as": name, "kind": int(K.BLOCK)}
+              for name in ("loop_body", "then", "else", "stop_body", "again_body")),
+            {"op": "if", "as": "loop_branch", "condition": "zero", "then": "stop_body", "else": "again_body",
+             "block": "loop_body", "position": 1},
+            {"op": "call", "as": "continue_call", "function": "again", "arguments": [],
+             "block": "again_body", "position": 0},
+            *({"op": "node", "id": BUILTINS[name], "kind": int(K.BUILTIN_FUNCTION)}
+              for name in ("if_then_else", "while_loop")),
+            *({"op": "node", "id": BUILTINS[name], "kind": int(K.ARGUMENT_DEFINITION)}
+              for name in definitions),
+        ]
+        before = export_json(self.path)
+        invalid = [dict(operation) for operation in operations]
+        invalid[3]["continue_as"] = "stop"
+        with self.assertRaisesRegex(ValueError, "aliases"):
+            apply_batch(self.path, self.batch(invalid))
+        self.assertEqual(export_json(self.path), before)
+        invalid = [dict(operation) for operation in operations]
+        invalid[4]["then"] = "yes"
+        with self.assertRaisesRegex(ValueError, "not a block"):
+            apply_batch(self.path, self.batch(invalid))
+        self.assertEqual(export_json(self.path), before)
+        invalid = [dict(operation) for operation in operations]
+        invalid[4]["condition"] = "wrong_condition"
+        invalid.append({"op": "node", "as": "wrong_condition", "kind": int(K.TEXT_CONSTANT), "value": "wrong"})
+        with self.assertRaisesRegex(ValueError, "condition must be int64"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        invalid = [dict(operation) for operation in operations]
+        invalid[5]["block"], invalid[5]["position"] = "then", 1
+        with self.assertRaisesRegex(ValueError, "out of scope"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        invalid = [operation for operation in operations if operation.get("id") != BUILTINS["while_loop"]]
+        with self.assertRaisesRegex(ValueError, "not the control-flow built-in"):
+            apply_batch(self.path, self.batch(invalid))
+        self.assertEqual(export_json(self.path), before)
+        result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        self.assertNotEqual(result["aliases"]["stop"], result["aliases"]["again"])
+        _, executable = build(self.path, "control-builders", cc=CC, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "100\n")
+        with closing(sqlite3.connect(self.path)) as connection:
+            branch_argument = connection.execute(
+                "SELECT arg.target_id FROM edges AS call "
+                "JOIN edges AS arg ON arg.source_id = call.target_id "
+                "WHERE call.source_id = ? AND call.kind = 1 AND arg.position = 0",
+                (result["aliases"]["loop_branch"],)).fetchone()[0]
+            old_edge = connection.execute(
+                "SELECT id FROM edges WHERE source_id = ? AND kind = 1", (branch_argument,)).fetchone()[0]
+        apply_batch(self.path, self.batch([
+            {"op": "remove_edge", "id": old_edge},
+            {"op": "edge", "source": branch_argument, "target": result["aliases"]["yes"],
+             "kind": 1, "position": 1},
+        ], profile="executable", semantic=True))
+        _, executable = build(self.path, "control-builders-break", cc=CC, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "100\n")
+
     def test_shift_edges_preserves_order_and_rolls_back_overflow(self):
         source = self.base + 15
         result = apply_batch(self.path, self.batch([
