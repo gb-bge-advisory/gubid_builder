@@ -647,7 +647,11 @@ class SignedEdgesTests(unittest.TestCase):
                             break
                         cursor = next_cursor
                     with NativeGraphReadSnapshot(runtime, view.cache, 32, 2, max_nodes=2, max_edges=2,
-                                                 table_count=table_count) as graph_view:
+                                                 include_nodes=True, table_count=table_count) as graph_view:
+                        self.assertEqual(graph_view.nodes_page(max_results=1),
+                                         search_nodes(restored, max_results=1))
+                        self.assertEqual(graph_view.nodes_page(max_results=2, intention="missing"),
+                                         search_nodes(restored, max_results=2, intention="missing"))
                         for node_id, incoming in ((0, False), (created["aliases"]["first"], True)):
                             cursor = None
                             while True:

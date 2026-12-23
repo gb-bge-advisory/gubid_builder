@@ -166,6 +166,9 @@ incoming indexes. It requires `max_nodes` and `max_edges`; callers must keep
 the catalog locked and unchanged while relying on the view. This is not a
 persistent adjacency index or a direct-native compiler; see
 `DatabaseArchitecture.md` for memory, validation and platform limits.
+Pass `include_nodes=True` to retain node summaries and use `nodes_page` in
+the same snapshot; this increases memory use. Its `max_scanned_nodes` limits
+node summaries consumed during the in-memory search, including nonmatches.
 
 `edges-batch DB REQUESTS --max-requests N --max-total-results M` executes
 multiple pages in one SQLite snapshot. `native-edges-batch` uses one locked

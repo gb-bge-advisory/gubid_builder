@@ -2778,7 +2778,11 @@ class MigrationPreflightTests(unittest.TestCase):
 
     def test_native_graph_snapshot_indexes_once_and_releases_workspaces(self):
         state = {"views": 0, "validations": 0, "closed": []}
-        nodes = [{"id": node} for node in (1, 2, 3)]
+        nodes = [
+            {"id": 1, "kind": 1, "intention": "alpha", "activated": 1},
+            {"id": 2, "kind": 2, "intention": "beta", "activated": 0},
+            {"id": 3, "kind": 1, "intention": "alpha", "activated": 1},
+        ]
         edges = [
             {"id": 2**63 - 1, "source_id": 1, "target_id": 3, "kind": 1, "position": 0},
             {"id": -(2**63), "source_id": 1, "target_id": 3, "kind": 2, "position": 0},
@@ -2817,6 +2821,8 @@ class MigrationPreflightTests(unittest.TestCase):
                 self.assertEqual([row["id"] for row in snapshot.edges_page(3, max_results=5)[0]], [1])
                 with self.assertRaisesRegex(ValueError, "does not exist"):
                     snapshot.edges_page(99, max_results=1)
+                with self.assertRaisesRegex(ValueError, "without node summaries"):
+                    snapshot.nodes_page(max_results=1)
                 self.assertEqual(state["validations"], 1)
             self.assertEqual(state["closed"], ["raw_nodes", "edges"])
             snapshot.close()
@@ -2824,12 +2830,29 @@ class MigrationPreflightTests(unittest.TestCase):
                 snapshot.edges_page(1, max_results=1)
             with self.assertRaisesRegex(RuntimeError, "closed"):
                 snapshot.__enter__()
+            with NativeGraphReadSnapshot(None, 1, 4, 3, max_nodes=3, max_edges=5,
+                                         include_nodes=True) as snapshot:
+                page, cursor = snapshot.nodes_page(kind=1, intention="alpha", max_results=1,
+                                                   max_scanned_nodes=3)
+                self.assertEqual(([row["id"] for row in page], cursor), ([1], 3))
+                page[0]["intention"] = "changed"
+                self.assertEqual(snapshot.nodes_page(max_results=1)[0][0]["intention"], "alpha")
+                self.assertEqual([row["id"] for row in snapshot.nodes_page(
+                    lower=cursor, kind=1, max_results=2)[0]], [3])
+                self.assertEqual(snapshot.nodes_page(lower=3, upper=2, max_results=1), ([], None))
+                with self.assertRaisesRegex(ValueError, "scanned node count"):
+                    snapshot.nodes_page(kind=1, max_results=1, max_scanned_nodes=2)
+                self.assertEqual(snapshot.nodes_page(activated=0, max_results=2)[0][0]["id"], 2)
+                self.assertEqual(snapshot.edges_page(1, max_results=1)[0][0]["id"], -(2**63))
+            with self.assertRaisesRegex(RuntimeError, "closed"):
+                snapshot.nodes_page(max_results=1)
             with self.assertRaisesRegex(ValueError, "node count exceeds"):
                 NativeGraphReadSnapshot(None, 1, 4, 3, max_nodes=2, max_edges=5)
             with self.assertRaisesRegex(ValueError, "edge count exceeds"):
                 NativeGraphReadSnapshot(None, 1, 4, 3, max_nodes=3, max_edges=4)
             self.assertEqual((state["views"], state["closed"][-2:]), (0, ["raw_nodes", "edges"]))
-            for options in ({"max_nodes": None, "max_edges": 5}, {"max_nodes": 3, "max_edges": True}):
+            for options in ({"max_nodes": None, "max_edges": 5}, {"max_nodes": 3, "max_edges": True},
+                            {"max_nodes": 3, "max_edges": 5, "include_nodes": 1}):
                 with self.assertRaises(ValueError):
                     NativeGraphReadSnapshot(None, 1, 4, 3, **options)
 

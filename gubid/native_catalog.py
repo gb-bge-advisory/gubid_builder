@@ -2228,12 +2228,14 @@ class NativeGraphReadSnapshot:
     """Bounded in-memory adjacency view of a caller-locked, unchanged catalog."""
 
     def __init__(self, call, cache, capacity, node_count, *, max_nodes, max_edges,
-                 max_record_bytes=None, table_count=9):
+                 include_nodes=False, max_record_bytes=None, table_count=9):
         from .edge_page import edge_page_key
         from .migration import encode_catalog_key
 
         options = _layout_options(table_count)
         _limit(max_record_bytes)
+        if type(include_nodes) is not bool:
+            raise ValueError("Include nodes must be a boolean")
         for label, limit in (("nodes", max_nodes), ("edges", max_edges)):
             if limit is None:
                 raise ValueError(f"Maximum scanned {label} is required")
@@ -2244,7 +2246,7 @@ class NativeGraphReadSnapshot:
             raise ValueError("Node count must fit the native cycle workspace")
         if node_count > max_nodes:
             raise ValueError("Native graph snapshot node count exceeds limit")
-        nodes, outgoing, incoming = set(), {}, {}
+        nodes, node_rows, outgoing, incoming = set(), {} if include_nodes else None, {}, {}
         with _validated_native_read(call, cache, capacity, node_count, **options) as (common, buffers):
             physical, _ = encode_catalog_key("raw_nodes", 1, **options)
             records = _bounded_scan(
@@ -2254,6 +2256,8 @@ class NativeGraphReadSnapshot:
             with closing(records):
                 for row in records:
                     nodes.add(row["id"])
+                    if node_rows is not None:
+                        node_rows[row["id"]] = dict(row)
             if len(nodes) != node_count:
                 raise ValueError("Native graph snapshot node count changed")
             physical, _ = encode_catalog_key("edges", 0, **options)
@@ -2269,6 +2273,8 @@ class NativeGraphReadSnapshot:
             for edges in groups.values():
                 edges.sort(key=lambda item: item[0])
         self._nodes, self._outgoing, self._incoming = nodes, outgoing, incoming
+        self._node_rows = node_rows
+        self._node_ids = sorted(nodes) if include_nodes else None
 
     def __enter__(self):
         if self._nodes is None:
@@ -2280,6 +2286,26 @@ class NativeGraphReadSnapshot:
 
     def close(self):
         self._nodes = self._outgoing = self._incoming = None
+        self._node_rows = self._node_ids = None
+
+    def nodes_page(self, *, lower=None, upper=None, kind=None, activated=None, intention=None,
+                   max_results, max_scanned_nodes=None):
+        from bisect import bisect_left
+        from .node_search import node_search_page, validate_node_search
+
+        if self._nodes is None:
+            raise RuntimeError("Native graph read snapshot is closed")
+        if self._node_rows is None:
+            raise ValueError("Native graph read snapshot was created without node summaries")
+        validate_node_search(lower=lower, upper=upper, kind=kind, activated=activated,
+                             intention=intention, max_results=max_results)
+        _validate_scanned_limit(max_scanned_nodes, "nodes")
+        start = 0 if lower is None else bisect_left(self._node_ids, lower)
+        stop = len(self._node_ids) if upper is None else bisect_left(self._node_ids, upper)
+        records = (dict(self._node_rows[self._node_ids[index]]) for index in range(start, stop))
+        bounded = _bounded_scan(records, max_scanned_nodes, "Native node search scanned node count exceeds limit")
+        return node_search_page(bounded, kind=kind, activated=activated, intention=intention,
+                                max_results=max_results)
 
     def edges_page(self, node_id, *, incoming=False, kind=None, max_results, cursor=None):
         from bisect import bisect_left

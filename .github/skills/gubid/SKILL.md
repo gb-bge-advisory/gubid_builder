@@ -43,6 +43,9 @@ not approved decisions.
   `NativeGraphReadSnapshot` builds count-bounded in-memory adjacency indexes
   once for repeated pages; the caller must keep the locked catalog unchanged.
   It does not bound bytes or validation and is not a persistent index.
+  Opt in to retained node summaries with `include_nodes=True` to page node
+  searches in the same view; the optional search budget counts consumed
+  summaries, not validation or construction memory.
   `edges-batch` and `native-edges-batch` serve multiple page requests in one
   snapshot with required request and total-page-size limits. Native also
   requires node and edge count limits; these limits do not bound input/output

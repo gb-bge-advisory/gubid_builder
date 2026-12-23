@@ -1429,6 +1429,12 @@ validation, workspaces, prefetch or execution time. An optional
 releases its Python indexes; the caller owns the native cache and lock. Do not
 modify the catalog while using the snapshot. This is not a persistent index,
 durability guarantee, performance qualification or native Windows recovery.
+With `include_nodes=True`, the snapshot also retains node summaries and offers
+`nodes_page` with the same filters and inclusive continuation as native node
+search. It returns independent row dictionaries. Its optional
+`max_scanned_nodes` counts in-range summaries consumed, including nonmatches
+and the first unread match; it does not bound snapshot construction,
+validation, record bytes or memory. Node summaries are not retained by default.
 `native-edges-batch` serves multiple page requests from one recovered lock and
 one `NativeGraphReadSnapshot`. Required `--max-nodes` and `--max-edges` bound
 the indexed record counts; required `--max-requests` and `--max-total-results`
