@@ -2315,6 +2315,17 @@ ordinary owners. These limits do not bound elapsed time or all memory. The
 caller still supplies complete roots and other reservations, independently
 validates graph references and keeps the locked view stable. It does not
 commit or reserve anything, so results do not guarantee a later commit.
+`commit_bitmap_directory` uses the same workspace and directory discovery with
+library 68 operation 2, sizing the journal buffers under a separate
+`max_staged_pages` limit. The caller supplies and retains the locked journal
+and its trusted directory and names. It returns the committed staged-page
+count. Native operation errors are reported as `BitmapDirectoryCommitError`,
+including the exact journal name; inspect and recover that journal as needed
+before further access. A failed native commit may have changed the file,
+cache or write set, even when it reports an error. Empty sets commit without
+publishing a journal. Windows publication remains fail-closed. Neither helper
+establishes complete roots, reservations or graph semantics, and neither
+integrates this layout into the existing catalog.
 
 ## Experimental multi-bitmap transaction validation
 

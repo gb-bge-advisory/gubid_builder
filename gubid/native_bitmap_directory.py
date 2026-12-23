@@ -1,8 +1,19 @@
 """Read a bounded experimental staged bitmap-directory chain."""
 
-from contextlib import ExitStack
+import ctypes
+from contextlib import ExitStack, contextmanager
 
-from gubid.native_catalog import _invoke
+from gubid.native_catalog import NativeCatalogError, _Bytes, _invoke, _texts
+
+
+class BitmapDirectoryCommitError(NativeCatalogError):
+    """The native commit failed and its exact journal may require recovery."""
+
+    def __init__(self, code, journal_name):
+        super().__init__(68, 2, code)
+        self.journal_name = journal_name
+        self.args = (f"{self.args[0]}; inspect and recover exact journal {journal_name!r} "
+                     "if required before further access",)
 
 
 def read_bitmap_directory(runtime, write_set, first_page, *, max_pages, max_ranges):
@@ -58,14 +69,9 @@ def read_bitmap_directory(runtime, write_set, first_page, *, max_pages, max_rang
         return result, tuple(ordered)
 
 
-def validate_bitmap_directory(runtime, write_set, roots, first_page, *, other_pages=(),
-                              max_directory_pages, max_ranges, max_file_pages, max_owned_pages):
-    """Validate staged trees and bitmap ownership including all directory pages.
-
-    The caller must supply complete roots and other reserved ordinary pages,
-    validate graph references independently, and keep the locked view stable.
-    No commit is performed and validation does not reserve anything.
-    """
+@contextmanager
+def _directory_workspace(runtime, write_set, roots, first_page, *, other_pages,
+                         max_directory_pages, max_ranges, max_file_pages, max_owned_pages):
     for value, name in ((roots, "roots"), (max_file_pages, "maximum file pages"),
                         (max_owned_pages, "maximum owned pages")):
         if type(value) is not int or not 1 <= value < 2**63:
@@ -111,7 +117,68 @@ def validate_bitmap_directory(runtime, write_set, roots, first_page, *, other_pa
             _invoke(runtime, 7, 4, other_ids, index, page)
         inventory = vector(tree_count + len(reservations))
         owners = vector(tree_count + len(reservations) + range_count)
-        count = _invoke(runtime, 68, 1, *tree_args, sequence, descriptor, bitmap_ids,
-                        bitmap_page, tree_ids, other_ids, inventory, owners)
+        args = (*tree_args, sequence, descriptor, bitmap_ids, bitmap_page,
+                tree_ids, other_ids, inventory, owners)
+        yield args, range_count, directory_pages
+
+
+def validate_bitmap_directory(runtime, write_set, roots, first_page, *, other_pages=(),
+                              max_directory_pages, max_ranges, max_file_pages, max_owned_pages):
+    """Validate staged trees and bitmap ownership including all directory pages.
+
+    The caller must supply complete roots and other reserved ordinary pages,
+    validate graph references independently, and keep the locked view stable.
+    No commit is performed and validation does not reserve anything.
+    """
+    with _directory_workspace(
+        runtime, write_set, roots, first_page, other_pages=other_pages,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+    ) as (args, range_count, directory_pages):
+        count = _invoke(runtime, 68, 1, *args)
         return {"ordinary_pages": count, "bitmap_ranges": range_count,
                 "directory_pages": directory_pages}
+
+
+def commit_bitmap_directory(runtime, write_set, roots, first_page, journal, transaction, *,
+                            directory_path, database_name, temporary_name, journal_name,
+                            other_pages=(), max_directory_pages, max_ranges, max_file_pages,
+                            max_owned_pages, max_staged_pages):
+    """Validate and journal one staged fixed-size bitmap-directory transaction.
+
+    The caller supplies complete roots and reservations, validates graph
+    references, and holds the exclusive lock with the same stable cache, write
+    set and journal. Library 18's trusted-directory and exact-journal recovery
+    requirements apply. Once the native commit is attempted, any error may
+    leave an uncertain outcome requiring recovery; Windows publication fails
+    closed. No resize or native catalog integration is provided.
+    """
+    for value, name in ((journal, "journal"), (transaction, "transaction")):
+        if type(value) is not int or not 1 <= value < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+        raise ValueError("Invalid bitmap directory staged-page limit")
+    storage, views = _texts((directory_path, database_name, temporary_name, journal_name))
+    count = _invoke(runtime, 18, 3, write_set)
+    if count > max_staged_pages or count > (2**63 - 1) // 4096:
+        raise ValueError("Bitmap directory staged-page limit exceeded")
+    with _directory_workspace(
+        runtime, write_set, roots, first_page, other_pages=other_pages,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+    ) as (args, _, _), ExitStack() as resources:
+        def buffer(size):
+            handle = _invoke(runtime, 6, 10, size)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        commit_page, indexes, images = buffer(4096), buffer(count * 8), buffer(count * 4096)
+        function = runtime.libraries[68].gubid_lib_68_fn_2
+        function.argtypes = [ctypes.c_int64] * 19 + [_Bytes] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+        function.restype = ctypes.c_int64
+        result = ctypes.c_int64()
+        error = function(*args, journal, transaction, commit_page, indexes, images,
+                         *views, ctypes.byref(result))
+        if error:
+            raise BitmapDirectoryCommitError(error, journal_name)
+        return result.value

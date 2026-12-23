@@ -609,6 +609,9 @@ assembled sequence, but does not check coverage or page ownership.
 ownership, automatically including discovered directory pages. Its caller
 must supply all roots and other reservations and validate graph references;
 it does not commit or reserve anything.
+`commit_bitmap_directory` composes that discovery with library 68's journal
+commit and a staged-page budget. Its native errors name the exact journal for
+recovery; callers must handle uncertain outcomes and retain the same locks.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full

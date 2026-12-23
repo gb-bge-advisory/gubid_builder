@@ -6,8 +6,9 @@ import sys
 import unittest
 
 from gubid.build import build_library
-from gubid.native_bitmap_directory import read_bitmap_directory, validate_bitmap_directory
-from gubid.native_catalog import NativeCatalogRuntime
+from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, commit_bitmap_directory,
+                                           read_bitmap_directory, validate_bitmap_directory)
+from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
 from gubid.stdlib import import_source
 from scripts.generate_multi_bitmap_transaction import build as generate
 from scripts.generate_page_io import PAGE_SIZE
@@ -287,13 +288,30 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(68, 1, *omitted)[0], 17)
         self.assertEqual(self.read_locked(file_id), before)
         journal = self.open_journal("transaction-temp")
-        error, result = self.commit(args, journal, path, 8)
-        self.assertEqual(error, 12 if os.name == "nt" else 0)
+        commit_args = dict(directory_path=str(self.root), database_name=path.name,
+                           temporary_name="transaction-temp", journal_name="transaction-journal",
+                           max_staged_pages=8, **limits)
+        saved = self.contents(ws, self.call(6, 11, ws)[1])
+        with self.assertRaises(ValueError):
+            commit_bitmap_directory(runtime, ws, roots, 6, journal, 6801,
+                                    **(commit_args | {"max_staged_pages": 7}))
+        with self.assertRaises(BitmapDirectoryCommitError) as error:
+            commit_bitmap_directory(runtime, ws, one_root, 6, journal, 6801, **commit_args)
+        self.assertEqual(error.exception.journal_name, "transaction-journal")
+        self.assertEqual(self.contents(ws, len(saved)), saved)
+        self.assertEqual(self.read_locked(file_id), before)
+        self.assertEqual(self.read_locked(journal), b"")
+        if os.name == "nt":
+            with self.assertRaises(NativeCatalogError) as error:
+                commit_bitmap_directory(runtime, ws, roots, 6, journal, 6801, **commit_args)
+            self.assertEqual(error.exception.code, 12)
+        else:
+            self.assertEqual(commit_bitmap_directory(runtime, ws, roots, 6, journal, 6801,
+                                                     **commit_args), 8)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(6, 2, journal)[0], 0)
-        if error:
+        if os.name == "nt":
             return
-        self.assertEqual(result, 8)
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, file_id)[0], 0)
         reopened = ctypes.c_int64()
@@ -309,6 +327,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         args = self.arguments(records, trees, directory_pages)
         self.write(args[6], recovered)
         self.assertEqual(self.call(68, 1, *args), (0, 8))
+        journal = self.open_journal("transaction-temp-empty")
+        empty_args = commit_args | {"temporary_name": "transaction-temp-empty",
+                                    "journal_name": "transaction-journal-empty", "max_staged_pages": 0}
+        self.assertEqual(commit_bitmap_directory(runtime, ws, roots, 6, journal, 6802, **empty_args), 0)
+        self.assertEqual(self.read_locked(journal), b"")
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
 
     def commit(self, args, journal, path, count, commit_buffers=None,
                temporary="transaction-temp", published="transaction-journal"):
