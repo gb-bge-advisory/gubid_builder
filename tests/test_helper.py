@@ -7,10 +7,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from gubid.build import build
 from gubid.example import create_consumer_example, create_example
-from gubid.helper import _recursive_groups, apply_batch, inspect_function, inspect_node
+from gubid.helper import _recursive_groups, apply_batch, inspect_function, inspect_node, inspect_nodes
 from gubid.interchange import export_json
 from gubid.spec import BUILTINS, NodeKind as K, RESERVED_NODE_ID_MAX
 from gubid.stdlib import catalog
@@ -287,7 +288,51 @@ class HelperTests(unittest.TestCase):
             text=True, capture_output=True)
         self.assertEqual(output.returncode, 0, output.stderr)
         self.assertEqual(json.loads(output.stdout), result)
+        batch = inspect_nodes(self.path, [node, self.base, node], max_nodes=3)
+        self.assertEqual(batch, [result, inspect_node(self.path, self.base), result])
+        batch[0]["node"]["intention"] = "changed"
+        self.assertEqual(batch[2]["node"]["intention"], "opaque bytes")
+        for nodes, options in (([node, node], {"max_nodes": 1}),
+                               ([node, 2**62], {}), ([node], {"max_edges": 2}),
+                               ([True], {}), ([node], {"max_nodes": -1})):
+            with self.subTest(nodes=nodes, options=options), self.assertRaises(ValueError):
+                inspect_nodes(self.path, nodes, **options)
+        self.assertEqual(inspect_nodes(self.path, [], max_nodes=0), [])
+        output = subprocess.run(
+            [sys.executable, "-m", "gubid", "nodes-inspect", str(self.path),
+             str(node), str(self.base), str(node), "--max-nodes", "3"], text=True, capture_output=True)
+        self.assertEqual(output.returncode, 0, output.stderr)
+        document = json.loads(output.stdout)
+        self.assertEqual(document["format"], "gubid-nodes-inspection")
+        self.assertEqual(document["nodes"], [result, inspect_node(self.path, self.base), result])
         self.assertEqual(export_json(self.path), before)
+
+    def test_nodes_inspection_pins_one_snapshot_during_concurrent_write(self):
+        first, second = self.base, self.base + 1
+        before = inspect_node(self.path, second)
+        with closing(sqlite3.connect(self.path)) as setup:
+            setup.execute("PRAGMA journal_mode=WAL")
+        reader = sqlite3.connect(f"{self.path.as_uri()}?mode=ro", uri=True)
+        writer = sqlite3.connect(self.path)
+
+        class Reader:
+            def execute(self, query, parameters=()):
+                cursor = reader.execute(query, parameters)
+                if query.startswith("SELECT kind, intention, activated") and parameters == (first,):
+                    writer.execute("UPDATE raw_nodes SET intention = ? WHERE id = ?", ("after", second))
+                    writer.commit()
+                return cursor
+
+            def close(self):
+                reader.close()
+
+        try:
+            with patch("gubid.helper.sqlite3.connect", return_value=Reader()):
+                result = inspect_nodes(self.path, [first, second])
+            self.assertEqual(result[1], before)
+            self.assertEqual(inspect_node(self.path, second)["node"]["intention"], "after")
+        finally:
+            writer.close()
 
     def test_node_inspection_reports_export_and_import_bindings(self):
         created = apply_batch(self.path, self.batch([

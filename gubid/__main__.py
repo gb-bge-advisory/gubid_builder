@@ -14,7 +14,7 @@ from .example import (create_binary_example, create_consumer_example, create_con
                       create_example, create_io_example, create_library_example)
 from .interchange import export_json, import_json
 from .intention import describe_node, read_library, set_intention
-from .helper import apply_batch, inspect_function, inspect_node
+from .helper import apply_batch, inspect_function, inspect_node, inspect_nodes
 from .library import bind_function, export_function, library_info, set_library_id
 from .migration import CatalogSnapshot, migration_preflight
 from .native_catalog import plan_native_migration
@@ -116,7 +116,7 @@ def main(argv=None):
                  "compile-c", "build", "library-id", "library-export", "library-bind",
                  "library-info", "library-build", "example-library", "example-consumer",
                  "example-io", "example-binary", "example-control", "intention-set", "intention-graph",
-                 "library-intentions", "stdlib-source", "graph-apply", "function-inspect", "node-inspect",
+                 "library-intentions", "stdlib-source", "graph-apply", "function-inspect", "node-inspect", "nodes-inspect",
                  "migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply",
                  "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect"):
         command = commands.add_parser(name)
@@ -165,6 +165,10 @@ def main(argv=None):
         elif name == "node-inspect":
             command.add_argument("node_id", type=int, help="Node ID")
             command.add_argument("--max-edges", type=int, help="Maximum total incoming and outgoing edges")
+        elif name == "nodes-inspect":
+            command.add_argument("node_ids", type=int, nargs="+", help="Node IDs in request order")
+            command.add_argument("--max-nodes", type=int, help="Maximum number of requested nodes")
+            command.add_argument("--max-edges", type=int, help="Maximum incoming and outgoing edges per node")
         elif name in ("migration-plan", "native-migrate"):
             command.add_argument("--directory", required=True, help="Trusted destination directory")
             command.add_argument("--name", required=True, help="New native database filename")
@@ -286,6 +290,11 @@ def main(argv=None):
             return 0
         if args.command == "node-inspect":
             print(json.dumps(inspect_node(args.path, args.node_id, max_edges=args.max_edges),
+                             indent=2, ensure_ascii=False))
+            return 0
+        if args.command == "nodes-inspect":
+            result = inspect_nodes(args.path, args.node_ids, max_nodes=args.max_nodes, max_edges=args.max_edges)
+            print(json.dumps({"format": "gubid-nodes-inspection", "version": 1, "nodes": result},
                              indent=2, ensure_ascii=False))
             return 0
         if args.command == "migration-preflight":

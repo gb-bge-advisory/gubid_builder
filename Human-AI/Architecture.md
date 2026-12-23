@@ -125,7 +125,13 @@ are ordered by position and ID; incoming edges by source, position and ID.
 Self-edges appear in both lists. `--max-edges N` limits the combined list
 length, rejecting excess results rather than truncating; it does not bound
 constant size or total memory. This inspection neither traverses the graph
-nor validates semantics. The experimental `native-node-inspect` command
+nor validates semantics. `python -m gubid nodes-inspect DB ID [ID ...]`
+and `inspect_nodes` return a batch from one SQLite read snapshot, preserving
+request order and duplicates. `--max-nodes` limits requests, including
+duplicates; `--max-edges` applies per node. Missing nodes or excess edges
+fail the batch. Results are materialized and these limits do not bound total
+bytes. An empty Python batch returns immediately without opening the database.
+The experimental `native-node-inspect` command
 provides the same result from a recovered locked native catalog; see
 `DatabaseArchitecture.md` for its platform and performance limitations.
 `native-nodes-inspect` batches these views under one lock and one edge scan,

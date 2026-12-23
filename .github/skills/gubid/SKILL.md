@@ -25,7 +25,9 @@ not approved decisions.
   representation obstructs AI authoring or comprehension.
   `node-inspect` reports a SQLite node, constants, bindings and immediate
   incoming/outgoing edges from one read snapshot, optionally bounded by edge
-  count; it does not traverse or validate semantics. `native-node-inspect`
+  count; it does not traverse or validate semantics. `nodes-inspect` batches
+  views from one SQLite snapshot, preserving request order and duplicates.
+  `native-node-inspect`
   provides the same view from a recovered locked native catalog through
   expensive full-graph validations and scans; it is not performance-qualified.
   `native-nodes-inspect` batches those views in order under one lock and one

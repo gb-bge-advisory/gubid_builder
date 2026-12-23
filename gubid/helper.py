@@ -709,60 +709,84 @@ def _recursive_groups(functions):
 
 def inspect_node(path, node_id, *, max_edges=None):
     """Inspect one node and its immediate references from a single SQLite snapshot."""
-    _integer(node_id, "Node ID", 1)
+    return inspect_nodes(path, [node_id], max_edges=max_edges)[0]
+
+
+def inspect_nodes(path, node_ids, *, max_nodes=None, max_edges=None):
+    """Inspect nodes in request order from one SQLite snapshot.
+
+    Duplicates count toward max_nodes and a self-edge counts twice toward each
+    node's max_edges. Missing nodes fail the batch.
+    """
+    from copy import deepcopy
+
+    if max_nodes is not None:
+        _integer(max_nodes, "Maximum nodes")
     if max_edges is not None:
         _integer(max_edges, "Maximum edges")
+    requested = []
+    for node_id in node_ids:
+        if max_nodes is not None and len(requested) >= max_nodes:
+            raise ValueError("Node request count exceeds limit")
+        requested.append(_integer(node_id, "Node ID", 1))
+    if not requested:
+        return []
     with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
         connection.execute("BEGIN")
         _check_version(connection)
-        node = connection.execute(
-            "SELECT kind, intention, activated FROM raw_nodes WHERE id = ?", (node_id,)
-        ).fetchone()
-        if node is None:
-            raise ValueError(f"Node {node_id} does not exist")
-        constants = {}
-        for table, name in (("integer_constants", "integer"), ("text_constants", "text"),
-                            ("bytes_constants", "bytes")):
-            value = connection.execute(f"SELECT value FROM {table} WHERE node_id = ?", (node_id,)).fetchone()
-            if value is not None:
-                constants[name] = value[0].hex() if name == "bytes" else value[0]
-        export = connection.execute(
-            "SELECT external_id FROM public_functions WHERE node_id = ?", (node_id,)
-        ).fetchone()
-        binding = connection.execute(
-            "SELECT library_id, external_id, source, bundle_version FROM library_imports WHERE local_node_id = ?",
-            (node_id,),
-        ).fetchone()
         entry = connection.execute(
             "SELECT entry_function_id FROM metadata WHERE singleton = 1"
         ).fetchone()
         if entry is None:
             raise ValueError("Missing metadata row")
 
-        def edge_rows(column, ordering, remaining):
-            query = f"SELECT id, source_id, target_id, kind, position FROM edges WHERE {column} = ? ORDER BY {ordering}"
-            parameters = [node_id]
-            if remaining is not None:
-                query += " LIMIT ?"
-                parameters.append(min(remaining + 1, 2**63 - 1))
-            rows = connection.execute(query, parameters).fetchall()
-            if remaining is not None and len(rows) > remaining:
-                raise ValueError("Node edge count exceeds limit")
-            return [dict(zip(("id", "source_id", "target_id", "kind", "position"), row)) for row in rows]
+        def inspect_one(node_id):
+            node = connection.execute(
+                "SELECT kind, intention, activated FROM raw_nodes WHERE id = ?", (node_id,)
+            ).fetchone()
+            if node is None:
+                raise ValueError(f"Node {node_id} does not exist")
+            constants = {}
+            for table, name in (("integer_constants", "integer"), ("text_constants", "text"),
+                                ("bytes_constants", "bytes")):
+                value = connection.execute(f"SELECT value FROM {table} WHERE node_id = ?", (node_id,)).fetchone()
+                if value is not None:
+                    constants[name] = value[0].hex() if name == "bytes" else value[0]
+            export = connection.execute(
+                "SELECT external_id FROM public_functions WHERE node_id = ?", (node_id,)
+            ).fetchone()
+            binding = connection.execute(
+                "SELECT library_id, external_id, source, bundle_version FROM library_imports WHERE local_node_id = ?",
+                (node_id,),
+            ).fetchone()
 
-        outgoing = edge_rows("source_id", "position, id", max_edges)
-        incoming = edge_rows("target_id", "source_id, position, id",
-                             None if max_edges is None else max_edges - len(outgoing))
-        return {
-            "format": "gubid-node-inspection", "version": 1,
-            "node": {"id": node_id, "kind": node[0], "intention": node[1], "activated": node[2]},
-            "entry": entry[0] == node_id, "constants": constants,
-            "export": None if export is None else {"external_id": export[0]},
-            "import": None if binding is None else {
-                "library_id": binding[0], "external_id": binding[1],
-                "source": "standard" if binding[2] else "external", "bundle_version": binding[3]},
-            "outgoing": outgoing, "incoming": incoming,
-        }
+            def edge_rows(column, ordering, remaining):
+                query = f"SELECT id, source_id, target_id, kind, position FROM edges WHERE {column} = ? ORDER BY {ordering}"
+                parameters = [node_id]
+                if remaining is not None:
+                    query += " LIMIT ?"
+                    parameters.append(min(remaining + 1, 2**63 - 1))
+                rows = connection.execute(query, parameters).fetchall()
+                if remaining is not None and len(rows) > remaining:
+                    raise ValueError("Node edge count exceeds limit")
+                return [dict(zip(("id", "source_id", "target_id", "kind", "position"), row)) for row in rows]
+
+            outgoing = edge_rows("source_id", "position, id", max_edges)
+            incoming = edge_rows("target_id", "source_id, position, id",
+                                 None if max_edges is None else max_edges - len(outgoing))
+            return {
+                "format": "gubid-node-inspection", "version": 1,
+                "node": {"id": node_id, "kind": node[0], "intention": node[1], "activated": node[2]},
+                "entry": entry[0] == node_id, "constants": constants,
+                "export": None if export is None else {"external_id": export[0]},
+                "import": None if binding is None else {
+                    "library_id": binding[0], "external_id": binding[1],
+                    "source": "standard" if binding[2] else "external", "bundle_version": binding[3]},
+                "outgoing": outgoing, "incoming": incoming,
+            }
+
+        results = {node_id: inspect_one(node_id) for node_id in dict.fromkeys(requested)}
+        return [deepcopy(results[node_id]) for node_id in requested]
 
 
 def inspect_function(path, node_id):
