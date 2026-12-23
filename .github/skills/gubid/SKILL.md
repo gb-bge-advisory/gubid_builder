@@ -551,6 +551,11 @@ or protect metadata pages; library 24 integrates it in a restricted tree.
 Source library 60 encodes individual bitmap-range descriptors and checks
 pairwise compatibility or agreement with a loaded bitmap; it does not prove
 global ownership or implement multi-bitmap allocation or transactions.
+Source library 61 validates an in-memory sequence of these descriptors for
+ascending disjoint ranges and unique bitmap page IDs, and finds a page's
+range. It uses caller-owned mutable scratch and vector buffers, validates
+the whole sequence on each call, and does not check page contents, file bounds,
+global page ownership or transactions; see `Human-AI/DatabaseArchitecture.md`.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full

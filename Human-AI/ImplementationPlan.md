@@ -162,6 +162,9 @@
 - Experimental source library 60 encodes bitmap range descriptors and checks
   pairwise compatibility and matching bitmap metadata. It is not a directory,
   global ownership validator or transactional multi-bitmap allocator.
+- Experimental source library 61 validates and searches a caller-owned
+  in-memory descriptor sequence, checking sorted disjoint ranges and unique
+  bitmap IDs. It does not validate file-wide page ownership or allocate pages.
 - Experimental source library 26 atomically stages a bitmap claim with its
   reused page image, or stages a bitmap release, through library 18. Callers
   still own reference updates, ownership validation and the journal commit.

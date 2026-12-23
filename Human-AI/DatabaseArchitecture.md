@@ -2044,6 +2044,47 @@ opens a file, manages transactions or allocation, or implements a
 multi-bitmap catalog. Existing storage continues to use its restricted
 single-bitmap layout.
 
+## Experimental in-memory bitmap descriptor sequences
+
+Source library 61 validates and searches a caller-owned **in-memory byte
+buffer**, not a new on-disk directory. Import with `gubid stdlib-source DB 61`
+and build with matching library 7, 9, 25 and 60 manifests. The source is
+exactly zero or more consecutive 32-byte library 60 descriptors. There is
+no fixed entry limit beyond representable buffer lengths and available memory.
+An empty sequence is valid.
+
+| ID | Operation | Int64 parameters | Result |
+| --- | --- | --- | --- |
+| 1 | validate/count | source, descriptor scratch, ID vector | descriptor count |
+| 2 | lookup | source, descriptor scratch, ID vector, physical page ID | 0-based index, or -1 if absent |
+
+Both operations validate every descriptor with library 60, require strictly
+increasing starts and nonoverlapping half-open ranges (touching is allowed),
+and reject duplicate bitmap page IDs anywhere in the sequence. Lookup
+validates the whole sequence before searching; its page ID must be at least 2
+and less than `MAX_PAGES`. Invalid handles, workspace sizes, source/scratch
+aliasing and page IDs raise bounds errors; a truncated sequence or malformed,
+unordered, overlapping or duplicate record raises a binary-format error.
+
+The descriptor scratch is a live library 6 byte buffer of **exactly 32 bytes**,
+distinct from the source byte buffer. The caller-owned library 7 int64 vector
+must have **exactly one element per descriptor**, including zero for an empty
+sequence. Byte-buffer and numeric-vector handles use separate registries, so
+equal numeric handle values across those registries do not imply aliasing.
+The source is never written. Scratch is overwritten with descriptor copies;
+the vector is overwritten with bitmap IDs and sorted in place. Either
+workspace may be partially modified on failure, including when a lookup's page
+argument is invalid after validation. Callers must keep all buffers live and
+unchanged by other code throughout each call.
+
+Validation uses library 7's in-place heapsort and adjacent duplicate scan:
+O(n log n) comparisons and O(n) caller-supplied vector elements plus 32 bytes
+of scratch. Lookup adds O(log n) descriptor probes after that full validation.
+Underlying checked handle operations have their own costs; this is not
+performance-qualified. It does not check bitmap page contents, file bounds,
+global page or metadata ownership, concurrent writes, allocation or
+transactions, and does not provide a persistent multi-bitmap catalog.
+
 ## Experimental overflow pages
 
 Source library 20 uses library 9 and bundle 7 positioned buffers. Import with
