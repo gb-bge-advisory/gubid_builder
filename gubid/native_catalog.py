@@ -1157,15 +1157,16 @@ def inspect_native_function(call, cache, capacity, node_id, *, max_nodes=None, m
 
 
 def inspect_native_intention_graph(call, cache, capacity, node_id, libraries=(), *,
-                                   max_record_bytes=None, table_count=9):
+                                   max_nodes=None, max_edges=None, max_record_bytes=None, table_count=9):
     """Describe intentions from a stable locked native view and supplied library metadata."""
     from .helper import _integer
-    from .intention import _describe_node_connection, _resolve_dependencies
+    from .intention import _describe_node_connection, _resolve_dependencies, _validate_intention_limits
 
     _integer(node_id, "Node ID", 1)
+    _validate_intention_limits(max_nodes, max_edges)
     with _native_staging_connection(call, cache, capacity, max_record_bytes=max_record_bytes,
                                     table_count=table_count) as connection:
-        result = _describe_node_connection(connection, node_id)
+        result = _describe_node_connection(connection, node_id, max_nodes=max_nodes, max_edges=max_edges)
     return _resolve_dependencies(result, libraries)
 
 

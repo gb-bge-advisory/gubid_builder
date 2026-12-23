@@ -33,6 +33,11 @@ marked unresolved rather than guessed. The helper does not discover binaries
 automatically, and user-library-to-library dependencies are not yet supported
 by the compiler.
 
+`--max-nodes` limits distinct reachable local nodes and `--max-edges` limits
+their outgoing edges; exceeding either fails without partial output. These
+limits also apply to `native-intention-graph`, but do not bound supplied
+library metadata, output bytes, SQLite sorting or native full-catalog staging.
+
 ## Library publication
 
 Building a GUBID library embeds a version-1 JSON intention graph in the

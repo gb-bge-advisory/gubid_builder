@@ -82,6 +82,7 @@ class NativeBuildTests(unittest.TestCase):
             path = str(Path(directory) / "catalog")
             options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
                        "--capacity", "4", "--max-record-bytes", "128", "--library", "library",
+                       "--max-nodes", "10", "--max-edges", "20",
                        "--build-root", directory, "--build-name", "native-test"]
             result = {"format": "gubid-intention-graph", "version": 1, "root_node_id": 42}
             for invalid in (False, True):
@@ -95,7 +96,8 @@ class NativeBuildTests(unittest.TestCase):
                            side_effect=ValueError("Invalid catalog") if invalid else None) as inspect:
                     self.assertEqual(main(["native-intention-graph", path, "42"] + options),
                                      2 if invalid else 0)
-                inspect.assert_called_once_with(1, 2, 4, 42, ["library"], max_record_bytes=128, table_count=10)
+                inspect.assert_called_once_with(1, 2, 4, 42, ["library"], max_nodes=10, max_edges=20,
+                                                max_record_bytes=128, table_count=10)
                 self.assertEqual(recovered.call_args.kwargs["journal_name"], "journal")
                 if invalid:
                     self.assertEqual(output.getvalue(), "")
@@ -107,6 +109,12 @@ class NativeBuildTests(unittest.TestCase):
                 text=True, capture_output=True)
             self.assertEqual(invalid.returncode, 2, invalid.stderr)
             self.assertFalse((Path(directory) / "native-test").exists())
+            for flag in ("--max-nodes", "--max-edges"):
+                invalid = subprocess.run(
+                    [sys.executable, "-m", "gubid", "native-intention-graph", path, "42"] +
+                    options + [flag, "-1"], text=True, capture_output=True)
+                self.assertEqual(invalid.returncode, 2, invalid.stderr)
+                self.assertFalse((Path(directory) / "native-test").exists())
 
     def test_native_function_inspection_cli_forwards_options_and_rejects_errors(self):
         with tempfile.TemporaryDirectory() as directory:

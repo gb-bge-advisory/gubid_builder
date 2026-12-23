@@ -13,12 +13,22 @@ MAGIC = b"\x00GUBID.INTENTIONS.V1\x00"
 MAX_METADATA = 16 * 1024 * 1024
 
 
-def graph(connection, roots):
+def _validate_intention_limits(max_nodes, max_edges):
+    for label, limit in (("nodes", max_nodes), ("edges", max_edges)):
+        if limit is not None and (type(limit) is not int or not 0 <= limit < 2**63):
+            raise ValueError(f"Maximum {label} must be a nonnegative signed 64-bit integer")
+
+
+def graph(connection, roots, *, max_nodes=None, max_edges=None):
+    _validate_intention_limits(max_nodes, max_edges)
     nodes, outgoing, imports, pending = {}, {}, {}, list(roots)
+    edge_count = 0
     while pending:
         node_id = pending.pop()
         if node_id in nodes:
             continue
+        if max_nodes is not None and len(nodes) >= max_nodes:
+            raise ValueError("Intention graph node count exceeds limit")
         row = connection.execute(
             "SELECT id, kind, intention, activated FROM raw_nodes WHERE id = ?", (node_id,)
         ).fetchone()
@@ -26,13 +36,17 @@ def graph(connection, roots):
             raise ValueError(f"Intention graph references missing node {node_id}")
         node_id, kind, intention, active = row
         nodes[node_id] = {"id": node_id, "kind": kind, "intention": intention, "activated": active}
-        outgoing[node_id] = [
-            {"id": edge_id, "source_id": source, "target_id": target, "kind": kind, "position": position}
-            for edge_id, source, target, kind, position in connection.execute(
-                "SELECT id, source_id, target_id, kind, position FROM edges "
-                "WHERE source_id = ? ORDER BY position, id", (node_id,)
+        outgoing[node_id] = []
+        for edge_id, source, target, kind, position in connection.execute(
+            "SELECT id, source_id, target_id, kind, position FROM edges "
+            "WHERE source_id = ? ORDER BY position, id", (node_id,)
+        ):
+            if max_edges is not None and edge_count >= max_edges:
+                raise ValueError("Intention graph edge count exceeds limit")
+            outgoing[node_id].append(
+                {"id": edge_id, "source_id": source, "target_id": target, "kind": kind, "position": position}
             )
-        ]
+            edge_count += 1
         pending.extend(edge["target_id"] for edge in outgoing[node_id])
         binding = connection.execute(
             "SELECT local_node_id, library_id, external_id, source, bundle_version "
@@ -49,14 +63,15 @@ def graph(connection, roots):
     }
 
 
-def describe_node(path, node_id, libraries=()):
+def describe_node(path, node_id, libraries=(), *, max_nodes=None, max_edges=None):
+    _validate_intention_limits(max_nodes, max_edges)
     with closing(sqlite3.connect(_uri(path, "ro"), uri=True)) as connection:
         connection.execute("BEGIN")
-        result = _describe_node_connection(connection, node_id)
+        result = _describe_node_connection(connection, node_id, max_nodes=max_nodes, max_edges=max_edges)
     return _resolve_dependencies(result, libraries)
 
 
-def _describe_node_connection(connection, node_id):
+def _describe_node_connection(connection, node_id, *, max_nodes=None, max_edges=None):
     _check_version(connection)
     metadata = connection.execute(
         "SELECT language_version, library_id FROM metadata WHERE singleton = 1"
@@ -66,7 +81,7 @@ def _describe_node_connection(connection, node_id):
     language_version, library_id = metadata
     return {"format": "gubid-intention-graph", "version": 1,
             "library_id": library_id, "language_version": language_version,
-            "root_node_id": node_id, **graph(connection, [node_id])}
+            "root_node_id": node_id, **graph(connection, [node_id], max_nodes=max_nodes, max_edges=max_edges)}
 
 
 def _resolve_dependencies(result, libraries):

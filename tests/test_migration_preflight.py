@@ -504,6 +504,10 @@ class MigrationPreflightTests(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             inspect_native_function(None, 1, 4, entry, max_nodes=invalid)
                         with self.assertRaises(ValueError):
+                            inspect_native_intention_graph(None, 1, 4, entry, max_nodes=invalid)
+                        with self.assertRaises(ValueError):
+                            inspect_native_intention_graph(None, 1, 4, entry, max_edges=invalid)
+                        with self.assertRaises(ValueError):
                             inspect_native_function(None, 1, 4, entry, max_edges=invalid)
                     self.assertEqual(calls, [])
 

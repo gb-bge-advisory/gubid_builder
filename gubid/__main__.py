@@ -223,6 +223,8 @@ def main(argv=None):
                 command.add_argument("node_id", type=int, help="Root node ID")
                 command.add_argument("--library", action="append", default=[],
                                      help="Shared library containing published intentions")
+                command.add_argument("--max-nodes", type=int, help="Maximum reachable local nodes")
+                command.add_argument("--max-edges", type=int, help="Maximum outgoing edges of reachable local nodes")
             elif name in ("native-compile-c", "native-validate"):
                 command.add_argument("--profile", choices=("executable", "library"), default="executable")
             command.add_argument("--journal", required=True, help="Exact native catalog journal filename")
@@ -284,6 +286,8 @@ def main(argv=None):
             command.add_argument("node_id", type=int)
             command.add_argument("--library", action="append", default=[],
                                  help="Shared library containing published intentions")
+            command.add_argument("--max-nodes", type=int, help="Maximum reachable local nodes")
+            command.add_argument("--max-edges", type=int, help="Maximum outgoing edges of reachable local nodes")
         elif name in ("example-library", "example-consumer"):
             command.add_argument("--library-id", type=int, default=100)
             command.add_argument("--external-id", type=int, default=7)
@@ -506,10 +510,10 @@ def main(argv=None):
             if (args.command in ("native-function-inspect", "native-intention-graph")
                     and not 1 <= args.node_id < 2**63):
                 raise ValueError("Node ID must be a positive int64")
-            if (args.command == "native-function-inspect" and args.max_nodes is not None
+            if (args.command in ("native-function-inspect", "native-intention-graph") and args.max_nodes is not None
                     and not 0 <= args.max_nodes < 2**63):
                 raise ValueError("Maximum nodes must be a nonnegative signed 64-bit integer")
-            if (args.command == "native-function-inspect" and args.max_edges is not None
+            if (args.command in ("native-function-inspect", "native-intention-graph") and args.max_edges is not None
                     and not 0 <= args.max_edges < 2**63):
                 raise ValueError("Maximum edges must be a nonnegative signed 64-bit integer")
             _require_posix_publication()
@@ -519,7 +523,8 @@ def main(argv=None):
                                         journal_name=args.journal) as recovered:
                 if args.command == "native-intention-graph":
                     result = inspect_native_intention_graph(runtime, recovered.cache, args.capacity, args.node_id,
-                                                           args.library, max_record_bytes=args.max_record_bytes,
+                                                           args.library, max_nodes=args.max_nodes,
+                                                           max_edges=args.max_edges, max_record_bytes=args.max_record_bytes,
                                                            table_count=args.table_count)
                 elif args.command == "native-function-inspect":
                     result = inspect_native_function(runtime, recovered.cache, args.capacity, args.node_id,
@@ -709,7 +714,8 @@ def main(argv=None):
             print(f"Updated intention for node {args.node_id}")
             return 0
         if args.command == "intention-graph":
-            print(json.dumps(describe_node(args.path, args.node_id, args.library),
+            print(json.dumps(describe_node(args.path, args.node_id, args.library,
+                                           max_nodes=args.max_nodes, max_edges=args.max_edges),
                              indent=2, ensure_ascii=False))
             return 0
         if args.command == "library-intentions":

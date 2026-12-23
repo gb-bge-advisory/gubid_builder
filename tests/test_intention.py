@@ -104,6 +104,35 @@ class IntentionTests(unittest.TestCase):
                 "imports": [],
             })
 
+    def test_graph_limits_count_reachable_nodes_and_edges(self):
+        root = RESERVED_NODE_ID_MAX + 1
+        with closing(sqlite3.connect(self.db)) as connection, connection:
+            connection.execute("INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, 2, 0)",
+                               (root + 20, root))
+        expected = describe_node(self.db, root)
+        node_count, edge_count = len(expected["nodes"]), len(expected["edges"])
+        self.assertEqual(describe_node(self.db, root, max_nodes=node_count, max_edges=edge_count), expected)
+        for options in ({"max_nodes": node_count - 1}, {"max_edges": edge_count - 1}):
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, "exceeds limit"):
+                describe_node(self.db, root, **options)
+        for invalid in (-1, True, 2**63):
+            for name in ("max_nodes", "max_edges"):
+                with self.subTest(invalid=invalid, name=name), self.assertRaises(ValueError):
+                    describe_node(self.db, root, **{name: invalid})
+        with closing(sqlite3.connect(self.db)) as connection, \
+             patch("gubid.native_catalog._native_staging_connection", return_value=nullcontext(connection)):
+            self.assertEqual(inspect_native_intention_graph(
+                None, 1, 4, root, max_nodes=node_count, max_edges=edge_count), expected)
+            for options in ({"max_nodes": node_count - 1}, {"max_edges": edge_count - 1}):
+                with self.subTest(native=options), self.assertRaisesRegex(ValueError, "exceeds limit"):
+                    inspect_native_intention_graph(None, 1, 4, root, **options)
+        for flag in ("--max-nodes", "--max-edges"):
+            result = subprocess.run([sys.executable, "-m", "gubid", "intention-graph", str(self.db),
+                                     str(root), flag, "0"], text=True, capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("exceeds limit", result.stderr)
+
     def test_native_intention_graph_preserves_library_resolution(self):
         caller = self.root / "caller.sqlite"
         create_consumer_example(caller, library_id=300, external_id=42)
@@ -117,6 +146,9 @@ class IntentionTests(unittest.TestCase):
             actual = inspect_native_intention_graph(None, 1, 4, root, ["library"])
             self.assertEqual(actual, expected)
             self.assertEqual(actual["dependencies"][0]["status"], "resolved")
+            self.assertEqual(inspect_native_intention_graph(
+                None, 1, 4, root, ["library"], max_nodes=len(expected["nodes"]),
+                max_edges=len(expected["edges"])), expected)
             with self.assertRaisesRegex(ValueError, "Duplicate intention metadata"):
                 inspect_native_intention_graph(None, 1, 4, root, ["library", "library"])
 

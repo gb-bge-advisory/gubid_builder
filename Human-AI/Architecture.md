@@ -167,7 +167,10 @@ output bytes or the native staging copy.
 `native-intention-graph` exposes the existing intention and dependency view
 through full-catalog staging, with the same trusted-library and recovery limits.
 Intention traversal queries only reachable SQLite nodes and outgoing edges;
-native staging still copies the complete catalog first.
+native staging still copies the complete catalog first. Both
+`intention-graph` and `native-intention-graph` accept `--max-nodes` and
+`--max-edges` limits on the local reachable graph. These do not bound supplied
+library metadata, output bytes, SQLite sorting or native staging memory.
 
 `python -m gubid function-inspect DB FUNCTION_ID` returns JSON with the
 function's ID-based signature, contained calls, intentions, activation and
