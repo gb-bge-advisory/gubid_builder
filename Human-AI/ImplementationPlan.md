@@ -173,6 +173,9 @@
   page contents and allocation against a stable locked cache or an active
   write set's staged-or-original existing pages. Pending resize images,
   ordinary-page ownership and multi-bitmap transactions remain unsupported.
+- Experimental source library 64 stages fixed-size multi-bitmap page claims
+  and releases after checking the staged bitmap view. The caller still proves
+  ordinary-page ownership and coordinates reference changes and commit.
 - Experimental source library 26 atomically stages a bitmap claim with its
   reused page image, or stages a bitmap release, through library 18. Callers
   still own reference updates, ownership validation and the journal commit.

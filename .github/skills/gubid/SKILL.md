@@ -575,6 +575,10 @@ the cache or a write set's staged-or-original existing pages. It requires an
 unchanged sequence, stable write set and correctly refreshed, exclusively
 locked cache. It does not validate ordinary-page ownership, pending resize
 images or transaction atomicity.
+Source library 64 stages specific or lowest-free claims and releases across a
+verified fixed-size range sequence. It protects bitmap pages but callers must
+prove ordinary-page ownership and coordinate reference changes and commit;
+pending resize images and persistent range routing are unsupported.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full
