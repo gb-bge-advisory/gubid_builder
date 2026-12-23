@@ -2005,28 +2005,52 @@ class MigrationPreflightTests(unittest.TestCase):
         buffers, freed = {}, []
         state = {"count": 3, "read_error": False, "short_read": False, "repeat_key": False,
                  "invalid": False, "scan_error": False, "bad_end": False, "bad_size": False,
+                 "bad_header": False, "bad_copied": False, "trailing": False, "short_batch": False,
                  "unsorted_batch": False, "batches": []}
 
         def call(library, operation, *args):
             if (library, operation) == (49, 1):
                 return (17, 0) if state["invalid"] else (0, state["count"])
-            if (library, operation) == (45, 14):
+            if (library, operation) == (45, 15):
                 if state["scan_error"]:
                     return 12, 0
+                if state["short_batch"]:
+                    return 0, 7
                 table, previous = args[3:5]
                 state["batches"].append((table, previous))
                 if state["repeat_key"] and table == 1 and previous:
                     keys = [previous]
                 else:
-                    keys = [key for t, key in sorted(records) if t == table and key > previous][:64]
+                    keys = [key for t, key in sorted(records) if t == table and key > previous]
                 if state["unsorted_batch"] and len(keys) > 1:
                     keys[0], keys[1] = keys[1], keys[0]
-                buffers[args[-1]] = b"".join(
-                    key.to_bytes(8, "little") +
-                    (2**63 if state["bad_size"] else len(records[table, key])).to_bytes(8, "little")
-                    for key in keys
-                )
-                return 0, len(keys) if keys else 65 if state["bad_end"] else 0
+                if not keys and state["bad_end"]:
+                    return 0, 8193
+                output, count = bytearray(8), 0
+                for key in keys:
+                    data = records[table, key]
+                    if len(output) + 24 > 8192:
+                        break
+                    permitted = len(data) <= args[-1]
+                    fits = len(data) <= 8192 - len(output) - 24
+                    if permitted and not fits and count:
+                        break
+                    copied = len(data) if permitted and fits else 0
+                    size = 2**63 if state["bad_size"] else len(data)
+                    output.extend(key.to_bytes(8, "little") + size.to_bytes(8, "little") +
+                                  copied.to_bytes(8, "little") + data[:copied])
+                    count += 1
+                    if not permitted or not fits:
+                        break
+                output[:8] = count.to_bytes(8, "little")
+                if count and state["bad_header"]:
+                    output[:8] = (2**63).to_bytes(8, "little")
+                if count and state["bad_copied"]:
+                    output[24:32] = (3).to_bytes(8, "little")
+                if count and state["trailing"]:
+                    output.extend(b"x")
+                buffers[args[-2]] = bytes(output)
+                return 0, len(output)
             if (library, operation) == (45, 8):
                 if state["read_error"]:
                     return 12, 0
@@ -2052,11 +2076,11 @@ class MigrationPreflightTests(unittest.TestCase):
                                         for (table, key), data in sorted(records.items())])
         original = dict(records)
         records.clear()
-        records.update({(2, key): b"x" for key in range(1, 131)})
-        state["count"] = 130
+        records.update({(2, key): b"x" for key in range(1, 331)})
+        state["count"] = 330
         state["batches"].clear()
-        self.assertEqual(list(scan()), [(2, key, b"x") for key in range(1, 131)])
-        self.assertEqual([previous for table, previous in state["batches"] if table == 2], [0, 64, 128, 130])
+        self.assertEqual(list(scan()), [(2, key, b"x") for key in range(1, 331)])
+        self.assertEqual([previous for table, previous in state["batches"] if table == 2], [0, 327, 330])
         state["unsorted_batch"] = True
         with self.assertRaisesRegex(ValueError, "key order"):
             list(scan())
@@ -2093,9 +2117,23 @@ class MigrationPreflightTests(unittest.TestCase):
             list(scan(max_record_bytes=3))
         with self.assertRaisesRegex(ValueError, "nonnegative integer"):
             list(scan(max_record_bytes=True))
-        for flag, error in (("read_error", NativeCatalogError), ("short_read", ValueError),
-                            ("repeat_key", ValueError), ("scan_error", NativeCatalogError),
-                            ("bad_end", ValueError), ("bad_size", ValueError)):
+        for flag, error in (("repeat_key", ValueError), ("scan_error", NativeCatalogError),
+                            ("bad_end", ValueError), ("bad_size", ValueError), ("bad_header", ValueError),
+                            ("bad_copied", ValueError), ("trailing", ValueError), ("short_batch", ValueError)):
+            with self.subTest(flag=flag):
+                state[flag] = True
+                with self.assertRaises(error):
+                    list(scan())
+                state[flag] = False
+                self.assertFalse(buffers)
+        records[1, 1] = b"x" * 9000
+        self.assertEqual(list(scan())[0], (1, 1, b"x" * 9000))
+        self.assertEqual(list(scan(max_record_bytes=9000))[0], (1, 1, b"x" * 9000))
+        state["read_error"] = True
+        with self.assertRaisesRegex(ValueError, "size limit"):
+            list(scan(max_record_bytes=8999))
+        state["read_error"] = False
+        for flag, error in (("read_error", NativeCatalogError), ("short_read", ValueError)):
             with self.subTest(flag=flag):
                 state[flag] = True
                 with self.assertRaises(error):

@@ -260,6 +260,18 @@ strictly after the bound and returns zero at the end. A full buffer does not
 prove that more entries exist; continue from the last returned key. Failed
 calls can leave partial output, which must be discarded. The caller must keep
 the view stable; this batches validation but is not a persistent cursor.
+Operation 15 adds a nonnegative maximum record size after the output buffer and
+delegates to library 43 operation 18. The distinct buffer must be at least 32
+bytes. It returns bytes used, beginning with an eight-byte little-endian count.
+Each entry contains an eight-byte key, decoded length and copied length, then
+the copied bytes. Equal decoded and copied lengths indicate a complete value,
+including an empty value. A positive decoded length with copied length zero
+marks the last entry as requiring a separate checked read, or rejection if it
+exceeds the caller's size limit. Values above that limit are never copied.
+If the next value could fit in a fresh buffer but not in the remaining space,
+the operation stops before it; resume after the last returned key. No records
+returns an eight-byte zero count. Failure can leave partial output, which must
+be discarded. The view and work buffers must remain stable under the lock.
 
 Directory and root-list work buffers may change on failure; failed staging
 does not change the write set. Validation rejects orphaned pages, duplicate
@@ -605,10 +617,10 @@ ownership, bitmap, cycle_workspace)` scans a caller-supplied nine-table native
 view. The callable dispatches integer-only GUBID library operations and returns
 `(error, result)`; the handles must belong to its loaded runtimes. The scanner
 first invokes library 49's graph validation, then scans each physical table in
-key order via library 45 operation 14, then copies each record using operation
-8 to a temporary positioned buffer and releases that buffer before yielding
-`(table, key, bytes)`. A separate 64-entry key/size buffer remains allocated until the
-iterator is exhausted or closed. It checks
+key order via library 45 operation 15, using an 8192-byte private packed-record
+buffer until the iterator is exhausted or closed. Values that cannot fit use
+operation 8 and a temporary positioned buffer that is released before
+yielding `(table, key, bytes)`. It checks
 strict key order, record-copy lengths and the final record count. Optionally
 set `max_record_bytes` to reject oversized records before allocation, or
 `max_records` to reject a validated catalog count before copying any records.
@@ -620,9 +632,9 @@ keep the write set, cache and all work buffers stable until iteration finishes
 or is closed. Work buffers can change, and partial results must be discarded
 on any error, including a final count mismatch. Native mutation or unlocking
 can invalidate the view without detection. The scan still checks the full
-shared view once per key/size batch and again to copy each record. Without
-an optional bulk buffer reader, copying also requires one runtime call per
-byte; this is not performance-qualified. Linux integration bootstraps, commits,
+shared view once per packed batch, and again for each oversized value that
+needs a separate read. Without an optional bulk buffer reader, copying also
+requires one runtime call per byte; this is not performance-qualified. Linux integration bootstraps, commits,
 reopens and validates all nine tables, then passes this scanner directly to
 snapshot verification and SQLite publication. The scanner does not open a
 file, build or load libraries, establish a migration transaction, prove

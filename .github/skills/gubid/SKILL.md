@@ -106,9 +106,9 @@ not approved decisions.
   node; membership still validates each selected leaf map.
   Directory-tree operation 13 combines finding the next key and measuring its
   value after one shared-view validation; operation 14 batches ordered keys and
-  sizes after one validation. Catalog scans use 64-entry batches but still
-  validate again for each copy; they are not persistent cursors or
-  performance-qualified.
+  sizes after one validation, and operation 15 batches packed records.
+  Catalog scans use an 8192-byte buffer and perform separately checked reads
+  for oversized values; they are not persistent cursors or performance-qualified.
 - Specialized types or alternative representations may coexist when they
   provide a real long-term benefit, such as a demonstrated performance/memory
   tradeoff. Avoid unnecessary alternatives that evade design decisions.

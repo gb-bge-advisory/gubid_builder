@@ -540,6 +540,76 @@ def build():
 
     g.function(17, ("int64",) * 11, "int64",
                "Scan checked shared-tree keys and value lengths in bounded batches.", scan_sizes)
+
+    def scan_records(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Isolate the output before validating the shared view.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        for other in (a(args, 0), v(cache), *(a(args, i) for i in (1, 4, 5, 6, 7, 9))):
+            s.require(eq(eq(a(args, 10), other), c(0)), state, "bounds_exception")
+        capacity = s.declare(g.native_call(6, 11, a(args, 10)), "Measure the output buffer.")
+        s.require(le(c(32), v(capacity)), state, "bounds_exception")
+        s.require(le(c(0), a(args, 11)), state, "numeric_range_exception")
+        select_root(s, args, (0, 1, 4, 5, 6, 7, 8, 9), state, True)
+        s.require(le(c(0), a(args, 3)), state, "numeric_range_exception")
+        routes = s.declare(call(14, 2, a(args, 4)), "Count ordered leaf routes.")
+        cursor = s.declare(c(0), "Visit eligible leaf ranges.")
+        last = s.declare(a(args, 3), "Continue strictly after this key.")
+        count = s.declare(c(0), "Count emitted records.")
+        used = s.declare(c(8), "Reserve the record-count header.")
+        done = s.declare(c(0), "Stop when the output needs a new batch.")
+        scan = s.loop(op("multiply", op("less", v(cursor), v(routes)), eq(v(done), c(0))))
+        upper = scan.declare(call(9, 14, a(args, 4), entry(v(cursor))), "Read the inclusive upper bound.")
+        eligible, _ = scan.branch(op("less", v(last), v(upper)))
+        child = eligible.declare(call(9, 14, a(args, 4), op("add", entry(v(cursor)), c(8))),
+                                 "Read the next eligible leaf ID.")
+        eligible.edge(call(18, 4, a(args, 0), v(child), a(args, 5)))
+        leaf_done = eligible.declare(c(0), "Stop after the leaf is exhausted.")
+        records = eligible.loop(op("multiply", eq(v(done), c(0)), eq(v(leaf_done), c(0))))
+        space, full = records.branch(le(c(24), op("subtract", v(capacity), v(used))))
+        full.edge(g.assign(done, c(1)))
+        key = space.declare(call(13, 7, a(args, 5), v(last)), "Find the next key in this leaf.")
+        present, absent = space.branch(op("less", c(0), v(key)))
+        absent.edge(g.assign(leaf_done, c(1)))
+        length = present.declare(call(13, 3, a(args, 5), v(key)), "Measure the encoded envelope.")
+        envelope = present.declare(g.native_call(6, 10, v(length)), "Allocate the envelope.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(call(13, 4, a(args, 5), v(key), v(envelope), c(0)))
+        decoded = body.declare(call(23, 4, v(envelope)), "Measure the decoded value.")
+        permitted = body.declare(le(v(decoded), a(args, 11)), "Check the caller's record-size limit.")
+        fits = body.declare(le(v(decoded), op("subtract", op("subtract", v(capacity), v(used)), c(24))),
+                            "Check remaining output capacity.")
+        defer, emit = body.branch(op("multiply", op("multiply", v(permitted), eq(v(fits), c(0))),
+                                    op("less", c(0), v(count))))
+        defer.edge(g.assign(done, c(1)))
+        copied = emit.declare(c(0), "Record the number of bytes copied into the output.")
+        copy, fallback = emit.branch(op("multiply", v(permitted), v(fits)))
+        kind = copy.declare(call(23, 3, v(envelope)), "Choose inline or overflow reading.")
+        inline, external = copy.branch(eq(v(kind), c(0)))
+        inline.edge(call(23, 6, v(envelope), c(0), a(args, 10), op("add", v(used), c(24)), v(decoded)))
+        first = external.declare(call(23, 5, v(envelope)), "Read the first overflow page.")
+        actual = external.declare(call(21, 5, a(args, 0), v(first), a(args, 6),
+                                       a(args, 10), op("add", v(used), c(24))),
+                                  "Read the staged overflow chain.")
+        external.require(eq(v(actual), v(decoded)), state, "binary_format_exception")
+        copy.edge(g.assign(copied, v(decoded)))
+        fallback.edge(g.assign(done, c(1)))
+        emit.edge(call(9, 15, a(args, 10), v(used), v(key)))
+        emit.edge(call(9, 15, a(args, 10), op("add", v(used), c(8)), v(decoded)))
+        emit.edge(call(9, 15, a(args, 10), op("add", v(used), c(16)), v(copied)))
+        emit.edge(g.assign(used, op("add", op("add", v(used), c(24)), v(copied))))
+        emit.edge(g.assign(last, v(key)))
+        emit.edge(g.assign(count, op("add", v(count), c(1))))
+        cleanup.edge(g.native_call(6, 17, v(envelope)))
+        present.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (body.block, cleanup.block)))
+        scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        s.edge(call(9, 15, a(args, 10), c(0), v(count)))
+        return v(used), s.position
+
+    g.function(18, ("int64",) * 12, "int64",
+               "Scan checked shared-tree records into a bounded batch.", scan_records)
     document = g.document()
     document["metadata"][0]["library_id"] = 43
     return document

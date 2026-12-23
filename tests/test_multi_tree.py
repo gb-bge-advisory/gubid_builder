@@ -94,6 +94,10 @@ class MultiTreeTests(unittest.TestCase):
         self.assertEqual(self.call(45, 13, write_set, directory, roots, 1, 0,
                                    root, leaf, overflow, ownership, work, next_key), (0, 0))
         self.assertEqual(self.contents(next_key, 8), bytes(8))
+        empty_batch = self.buffer(32)
+        self.assertEqual(self.call(45, 15, write_set, directory, roots, 1, 0, root, leaf, overflow,
+                                   ownership, work, empty_batch, 100), (0, 8))
+        self.assertEqual(self.contents(empty_batch, 8), bytes(8))
         source = self.buffer(1)
         self.write(source, b"x")
         keys = [1, 10, 21, 30, 31, 2**63 - 1]
@@ -159,6 +163,28 @@ class MultiTreeTests(unittest.TestCase):
                                           root, leaf, overflow, ownership, work, output)[0], 0)
         self.assertNotEqual(self.call(45, 14, write_set, directory, roots, 1, -1,
                                       root, leaf, overflow, ownership, work, self.buffer(16))[0], 0)
+        output = self.buffer(57)
+        arguments = (write_set, directory, roots, 1, 0, root, leaf, overflow, ownership, work)
+        self.assertEqual(self.call(45, 15, *arguments, output, 100), (0, 57))
+        expected = ((2).to_bytes(8, "little") +
+                    (1).to_bytes(8, "little") * 3 + b"x" +
+                    (10).to_bytes(8, "little") + bytes(16))
+        self.assertEqual(self.contents(output, 57), expected)
+        self.assertEqual(self.call(43, 18, write_set, roots, 3, 0, root, leaf, overflow, ownership,
+                                   2, work, output, 100), (0, 57))
+        self.assertEqual(self.contents(output, 57), expected)
+        self.assertEqual(self.call(45, 15, *arguments, output, 0), (0, 32))
+        self.assertEqual(self.contents(output, 32),
+                         (1).to_bytes(8, "little") * 3 + bytes(8))
+        tight = self.buffer(32)
+        self.assertEqual(self.call(45, 15, *arguments, tight, 100), (0, 32))
+        self.assertEqual(self.contents(tight, 32), (1).to_bytes(8, "little") * 3 + bytes(8))
+        deferred = self.buffer(81)
+        self.assertEqual(self.call(45, 15, *arguments, deferred, 100), (0, 57))
+        self.assertEqual(self.contents(deferred, 57), expected)
+        for invalid in (self.buffer(31), roots):
+            self.assertNotEqual(self.call(45, 15, *arguments, invalid, 100)[0], 0)
+        self.assertNotEqual(self.call(45, 15, *arguments, output, -1)[0], 0)
         self.assertNotEqual(self.call(45, 13, write_set, directory, roots, 1, -1,
                                       root, leaf, overflow, ownership, work, next_key)[0], 0)
         self.assertNotEqual(self.call(45, 13, write_set, directory, roots, 1, 0,
@@ -199,6 +225,8 @@ class MultiTreeTests(unittest.TestCase):
                                       root, leaf, overflow, ownership, work, key)[0], 0)
         self.assertNotEqual(self.call(45, 14, write_set, directory, roots, 1, 0,
                                       root, leaf, overflow, ownership, work, self.buffer(16))[0], 0)
+        self.assertNotEqual(self.call(45, 15, write_set, directory, roots, 1, 0,
+                                      root, leaf, overflow, ownership, work, self.buffer(32), 100)[0], 0)
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
@@ -233,6 +261,16 @@ class MultiTreeTests(unittest.TestCase):
                                int.from_bytes(entries[i + 8:i + 16], "little"))
                               for i in range(0, len(entries), 16)],
                              [(key, 0) for key in range(first, first + count)])
+        packed = self.buffer(8 + 64 * 24)
+        for bound, first, count in ((0, 1, 64), (64, 65, 64), (128, 129, 2), (130, 0, 0)):
+            self.assertEqual(self.call(45, 15, write_set, directory, roots, 1, bound,
+                                       root, leaf, overflow, ownership, work, packed, 0),
+                             (0, 8 + count * 24))
+            entries = self.contents(packed, 8 + count * 24)
+            self.assertEqual(int.from_bytes(entries[:8], "little"), count)
+            self.assertEqual([(int.from_bytes(entries[i:i + 8], "little"), entries[i + 8:i + 24])
+                              for i in range(8, len(entries), 24)],
+                             [(key, bytes(16)) for key in range(first, first + count)])
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
 
