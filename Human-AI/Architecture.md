@@ -160,11 +160,13 @@ the stored flag without defining activation semantics; optional compiler
 validation still rejects inactive nodes it reaches.
 
 `{"op":"shift_edges","source":1000001,"start":5,"delta":10}`
-atomically increases every outgoing edge position at or above `start` by a
-positive int64 `delta`, preserving their relative order and making space.
+atomically shifts every outgoing edge position at or above `start` by a
+nonzero signed-int64 `delta`, preserving their relative order. Positive
+shifts make space; negative shifts can close a gap.
 The source can be an alias or the virtual root 0. Existing ties on that source,
-unknown sources, and int64 overflow are rejected; the entire batch rolls
-back. The response's `shifts` array reports each source and number shifted.
+unknown sources, int64 overflow and collisions with unshifted edges are
+rejected; the entire batch rolls back. The response's `shifts` array reports
+each source and number shifted.
 This helper does not establish a general execution rule for tied positions.
 
 The higher-level `call` operation constructs a call, its argument list and

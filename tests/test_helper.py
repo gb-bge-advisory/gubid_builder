@@ -383,6 +383,37 @@ class HelperTests(unittest.TestCase):
             ]))
         self.assertEqual(export_json(self.path), original)
 
+    def test_shift_edges_backward_checks_collisions_and_signed_boundaries(self):
+        source = self.base + 15
+        apply_batch(self.path, self.batch([
+            {"op": "shift_edges", "source": source, "start": 1, "delta": 10},
+            {"op": "shift_edges", "source": source, "start": 11, "delta": -4},
+        ], profile="executable", semantic=True))
+        with closing(sqlite3.connect(self.path)) as connection:
+            self.assertEqual([row[0] for row in connection.execute(
+                "SELECT position FROM edges WHERE source_id = ? ORDER BY position", (source,))], [0, 7])
+        before = export_json(self.path)
+        with self.assertRaisesRegex(ValueError, "collides"):
+            apply_batch(self.path, self.batch([
+                {"op": "node", "as": "temporary", "kind": int(K.INTEGER_CONSTANT), "value": 1},
+                {"op": "shift_edges", "source": source, "start": 7, "delta": -7},
+            ]))
+        self.assertEqual(export_json(self.path), before)
+        result = apply_batch(self.path, self.batch([
+            {"op": "shift_edges", "source": source, "start": 0, "delta": -(2**63)},
+        ], profile="executable", semantic=True))
+        self.assertEqual(result["shifts"], [{"source": source, "count": 2}])
+        with closing(sqlite3.connect(self.path)) as connection:
+            self.assertEqual([row[0] for row in connection.execute(
+                "SELECT position FROM edges WHERE source_id = ? ORDER BY position", (source,))],
+                [-(2**63), -(2**63) + 7])
+        before = export_json(self.path)
+        with self.assertRaisesRegex(ValueError, "overflow"):
+            apply_batch(self.path, self.batch([
+                {"op": "shift_edges", "source": source, "start": -(2**63), "delta": -1},
+            ]))
+        self.assertEqual(export_json(self.path), before)
+
     def test_structural_semantic_and_duplicate_failures_roll_back_everything(self):
         original = export_json(self.path)
         for operations, error in (

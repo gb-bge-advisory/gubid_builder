@@ -38,8 +38,9 @@ not approved decisions.
   Main parts should explain what, why and how when known; do not invent why
   or overwrite authored text. Published libraries disclose reachable private
   intentions as well as public ones: see `Human-AI/Intentions.md`.
-  The helper can atomically shift outgoing edge positions to make room for
-  insertions; it rejects existing ties rather than defining their semantics.
+  The helper can atomically shift outgoing edge positions in either direction
+  to make or close gaps; it rejects existing ties and new collisions rather
+  than defining tie semantics.
 - Constants are to be stored in type-specific tables keyed by raw node ID.
 - Built-in types and functions have toolchain-known IDs and protected ranges.
   `gubid/data/node-kinds.json` assigns provisional node-kind and built-in IDs;

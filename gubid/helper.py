@@ -257,7 +257,9 @@ def apply_batch(path, document):
                     _fields(operation, ("op", "source", "start", "delta"))
                     source = reference(operation["source"], allow_root=True)
                     start = _integer(operation["start"], "Start position", -(2**63))
-                    delta = _integer(operation["delta"], "Shift amount", 1)
+                    delta = _integer(operation["delta"], "Shift amount", -(2**63))
+                    if delta == 0:
+                        raise ValueError("Shift amount must be nonzero")
                     if source and not connection.execute("SELECT 1 FROM raw_nodes WHERE id = ?",
                                                          (source,)).fetchone():
                         raise ValueError(f"Node {source} does not exist")
@@ -266,11 +268,20 @@ def apply_batch(path, document):
                         "GROUP BY position HAVING COUNT(*) > 1 LIMIT 1", (source,)
                     ).fetchone():
                         raise ValueError(f"Node {source} has tied edge positions")
-                    count, maximum = connection.execute(
-                        "SELECT COUNT(*), MAX(position) FROM edges "
+                    count, minimum, maximum = connection.execute(
+                        "SELECT COUNT(*), MIN(position), MAX(position) FROM edges "
                         "WHERE source_id = ? AND position >= ?", (source, start)).fetchone()
-                    if maximum is not None and maximum > 2**63 - 1 - delta:
+                    if minimum is not None and (
+                        minimum + delta < -(2**63) or maximum + delta >= 2**63
+                    ):
                         raise ValueError("Shifted edge position would overflow int64")
+                    if delta < 0 and connection.execute(
+                        "SELECT 1 FROM edges AS moved JOIN edges AS fixed "
+                        "ON fixed.source_id = moved.source_id AND fixed.position = moved.position + ? "
+                        "WHERE moved.source_id = ? AND moved.position >= ? AND fixed.position < ? LIMIT 1",
+                        (delta, source, start, start),
+                    ).fetchone():
+                        raise ValueError(f"Shifted edge position collides on node {source}")
                     connection.execute(
                         "UPDATE edges SET position = position + ? WHERE source_id = ? AND position >= ?",
                         (delta, source, start))
