@@ -11,11 +11,12 @@ CAPACITY = (PAGE_SIZE - HEADER - 4) * 8
 
 def build():
     g = Graph()
-    g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["bit_and_int64"])
-    for side in ("left", "right"):
-        definition = BUILTINS[f"bit_and_{side}_argument"]
-        g.node(K.ARGUMENT_DEFINITION, node_id=definition)
-        g.edge(definition, BUILTINS["int64_type"], 2, 0)
+    for operation in ("bit_and", "bit_shift_left"):
+        g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS[f"{operation}_int64"])
+        for side in ("left", "right"):
+            definition = BUILTINS[f"{operation}_{side}_argument"]
+            g.node(K.ARGUMENT_DEFINITION, node_id=definition)
+            g.edge(definition, BUILTINS["int64_type"], 2, 0)
     imports = {}
     for operation, count in ((8, 1), (9, 1), (14, 2), (15, 3)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call page-library operation {operation}.")
@@ -105,11 +106,7 @@ def build():
         mixed.require(op("less", v(first_bit), v(count)), state, "binary_format_exception")
         partial, _ = mixed.branch(op("less", v(count), op("add", v(first_bit), c(8))))
         width = partial.declare(op("subtract", v(count), v(first_bit)), "Find the number of managed bits.")
-        power = partial.declare(c(1), "Compute the padding boundary.")
-        bit_index = partial.declare(c(0), "Count the managed bits.")
-        shift = partial.loop(op("less", v(bit_index), v(width)))
-        shift.edge(g.assign(power, op("multiply", v(power), c(2))))
-        shift.edge(g.assign(bit_index, op("add", v(bit_index), c(1))))
+        power = partial.declare(op("bit_shift_left", c(1), v(width)), "Compute the padding boundary.")
         partial.require(le(op("subtract", c(256), v(power)), v(byte)), state, "binary_format_exception")
         pairs = mixed.declare(op("add", op("bit_and", v(byte), c(85)),
                                 op("bit_and", op("divide", v(byte), c(2)), c(85))),
@@ -157,12 +154,8 @@ def build():
     def inspect_bit(s, page, index):
         offset = s.declare(op("add", c(HEADER), op("divide", index, c(8))), "Locate the bitmap byte.")
         byte = s.declare(g.native_call(6, 12, page, v(offset)), "Read the bitmap byte.")
-        power = s.declare(c(1), "Select the bit.")
-        shift = s.declare(c(0), "Compute the bit mask.")
-        loop = s.loop(op("less", v(shift), op("remainder", index, c(8))))
-        loop.edge(g.assign(power, op("multiply", v(power), c(2))))
-        loop.edge(g.assign(shift, op("add", v(shift), c(1))))
-        bit = s.declare(op("remainder", op("divide", v(byte), v(power)), c(2)), "Read allocation state.")
+        power = s.declare(op("bit_shift_left", c(1), op("remainder", index, c(8))), "Select the bit.")
+        bit = s.declare(eq(eq(op("bit_and", v(byte), v(power)), c(0)), c(0)), "Read allocation state.")
         return offset, byte, power, bit
 
     def update(block, args, release):
@@ -266,7 +259,7 @@ def build():
                "Grow the bitmap range with all newly added pages free.", grow_free)
     document = g.document()
     document["metadata"][0]["library_id"] = 25
-    document["metadata"][0]["language_version"] = 11
+    document["metadata"][0]["language_version"] = 12
     return document
 
 

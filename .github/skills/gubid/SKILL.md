@@ -534,7 +534,7 @@ retry and general resizing remain unsupported. Operation 59 prepares a new
 bitmap-backed tree from a header-only file for a growth commit.
 Library 25 provides a standalone checked allocation bitmap, initially all
 allocated, with range growth, batched growth as free and free-only shrink.
-It requires registry 11. Validation checks the full bitmap bytewise, including
+It requires registry 12. Validation checks the full bitmap bytewise, including
 padding and free counts, and uses bitwise counts for mixed bytes;
 lowest-free allocation skips fully allocated bytes.
 It is not a transactional allocator and does not verify ownership,
