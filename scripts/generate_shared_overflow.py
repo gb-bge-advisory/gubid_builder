@@ -23,7 +23,7 @@ def build():
         (13, ((2, 2), (3, 2), (4, 4), (5, 6), (6, 2), (8, 2))), (14, ((3, 2),)),
         (18, ((4, 3), (5, 3), (6, 2), (9, 1))), (20, ((1, 5), (3, 1))),
         (23, ((2, 3), (3, 1), (5, 1))), (26, ((1, 7), (2, 4))),
-        (43, ((5, 8),)), (44, ((4, 2), (8, 1))), (45, ((1, 8),)),
+        (43, ((5, 8),)), (44, ((4, 2), (8, 1))), (45, ((1, 8), (2, 14))),
     ):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -158,7 +158,8 @@ def build():
                       (body.block, cleanup.block)))
         return v(result), s.position
 
-    g.function(1, ("int64",) * 18, "int64", "Stage a shared-tree overflow value using free pages.", put)
+    put_fn, put_args = g.function(
+        1, ("int64",) * 18, "int64", "Stage a shared-tree overflow value using free pages.", put)
 
     def delete(block, args):
         s = Steps(block)
@@ -211,7 +212,51 @@ def build():
                       (body.block, cleanup.block)))
         return v(result), s.position
 
-    g.function(2, ("int64",) * 10, "int64", "Delete a shared overflow value and reclaim its pages.", delete)
+    delete_fn, delete_args = g.function(
+        2, ("int64",) * 10, "int64", "Delete a shared overflow value and reclaim its pages.", delete)
+
+    def replace(block, args, inline):
+        s = Steps(block)
+        state = s.declare(c(0), "Isolate the source and replacement buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Validate the write-set binding.")
+        positions = (1, 2, 5, *range(8, 14)) if inline else (1, 2, 5, *range(8, 18))
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in positions))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state, "bounds_exception")
+        source_size = s.declare(g.native_call(6, 11, a(args, 5)), "Validate the complete source slice.")
+        s.require(le(c(0), a(args, 6)), state, "bounds_exception")
+        s.require(le(a(args, 6), v(source_size)), state, "bounds_exception")
+        s.require(le(c(0), a(args, 7)), state, "bounds_exception")
+        s.require(le(a(args, 7), op("subtract", v(source_size), a(args, 6))), state, "bounds_exception")
+        size = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the write set.")
+        backup = s.declare(g.native_call(6, 10, v(size)), "Allocate a private working copy.")
+        result = s.declare(c(0), "Return zero when replacement has too few free pages.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 0), c(0), v(backup), c(0), v(size)))
+        bitmap_work = a(args, 13 if inline else 14)
+        reclaimed = body.declare(g.call(delete_fn, delete_args,
+                                        (v(backup), *(a(args, i) for i in (1, 2, 3, 4, 8, 9, 10, 11)),
+                                         bitmap_work)), "Reclaim the old chain privately.")
+        if inline:
+            body.edge(call(45, 2, v(backup), *(a(args, i) for i in range(1, 12)), bitmap_work, a(args, 12)))
+            body.edge(g.assign(result, v(reclaimed)))
+            body.edge(g.native_call(6, 15, v(backup), c(0), a(args, 0), c(0), v(size)))
+        else:
+            body.edge(g.assign(result, g.call(put_fn, put_args,
+                                              (v(backup), *(a(args, i) for i in range(1, 18))))))
+            success, _ = body.branch(op("less", c(0), v(result)))
+            success.edge(g.native_call(6, 15, v(backup), c(0), a(args, 0), c(0), v(size)))
+        cleanup.edge(g.native_call(6, 17, v(backup)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(result), s.position
+
+    g.function(3, ("int64",) * 18, "int64", "Atomically replace a shared overflow value.",
+               lambda block, args: replace(block, args, False))
+    g.function(4, ("int64",) * 14, "int64", "Replace a shared overflow value inline and reclaim pages.",
+               lambda block, args: replace(block, args, True))
     document = g.document()
     document["metadata"][0]["library_id"] = 54
     return document

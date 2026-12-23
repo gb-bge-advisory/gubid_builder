@@ -240,6 +240,22 @@ class SharedSplitsTests(unittest.TestCase):
         self.assertNotEqual(put(1, 1)[0], 0)
         self.assertEqual(put(2, 2), (0, 0))
         self.assertEqual(self.contents(write_set, len(before)), before)
+        replacement = self.buffer(5000)
+        self.write(replacement, data[::-1])
+        self.assertEqual(self.call(54, 3, *common, 1, 1, replacement, 0, 5000,
+                                   root, leaf, overflow, ownership, scratch, envelope, work, page, indexes, images),
+                         (0, 8))
+        self.assertEqual(self.call(45, 8, *common, 1, 1, *work_buffers, output, 0), (0, 5000))
+        self.assertEqual(self.contents(output, 5000), data[::-1])
+        oversized = self.buffer(15000)
+        before = self.contents(write_set, self.call(6, 11, write_set)[1])
+        self.assertEqual(self.call(54, 3, *common, 1, 1, oversized, 0, 15000,
+                                   root, leaf, overflow, ownership, scratch, envelope, work, page, indexes, images),
+                         (0, 0))
+        self.assertEqual(self.contents(write_set, len(before)), before)
+        self.assertEqual(self.call(54, 3, *common, 1, 1, source, 0, 5000,
+                                   root, leaf, overflow, ownership, scratch, envelope, work, page, indexes, images),
+                         (0, 8))
         journal = self.open_journal("shared-overflow-temp")
         commit = self.loaded[45].gubid_lib_45_fn_4
         commit.argtypes = [ctypes.c_int64] * 13 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
@@ -267,6 +283,13 @@ class SharedSplitsTests(unittest.TestCase):
             self.assertEqual(self.call(45, 8, write_set, directory, roots, 1, 1,
                                        *work_buffers, output, 0), (0, 5000))
             self.assertEqual(self.contents(output, 5000), data)
+            self.assertEqual(self.call(54, 4, write_set, directory, roots, 1, 1, source, 0, 1,
+                                       root, leaf, overflow, ownership, scratch, work), (0, 2))
+            self.assertEqual(self.call(45, 1, write_set, directory, roots, *work_buffers), (0, 2))
+            self.assertEqual(self.call(25, 2, work), (0, 3))
+            self.assertEqual(self.call(54, 1, write_set, directory, roots, 1, 1, source, 0, 5000,
+                                       root, leaf, overflow, ownership, scratch, envelope, work,
+                                       page, indexes, images), (0, 8))
             self.assertEqual(self.call(54, 2, write_set, directory, roots, 1, 1, root, leaf, overflow,
                                        ownership, work), (0, 2))
             self.assertEqual(self.call(45, 1, write_set, directory, roots, *work_buffers), (0, 1))

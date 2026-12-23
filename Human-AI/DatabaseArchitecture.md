@@ -471,16 +471,25 @@ stages the leaf reference, validates the complete shared ownership view and
 only then updates the caller's write set. Operation 2 deletes an existing
 overflow value and reclaims its pages using `(write set, directory, roots,
 table ID, key, root, leaf, overflow, ownership, bitmap work)`; it
-returns the reclaimed page count. Both leave the original write set unchanged
-on errors and on allocation failure, though work buffers may change. The
+returns the reclaimed page count. Operation 3 has operation 1's arguments
+and atomically replaces an existing overflow value using its reclaimed
+pages and any other free pages. It returns the new first page ID, or zero
+when there are too few pages. Operation 4 replaces an existing overflow value
+inline and returns the reclaimed page count; it takes `(write set,
+directory, roots, table ID, key, source, source offset, length, root, leaf,
+overflow, ownership, scratch, bitmap work)`.
+
+All four leave the original write set unchanged on errors and on allocation
+failure, though work buffers may change. Replacement uses a private write
+set so reclamation and insertion cannot become visible separately. The
 caller must hold the exclusive lock and keep inputs stable.
 
-Linux tests cover multi-page values, failed allocation, cross-tree ownership,
-delete and reuse, and journaled reopen. Windows has only cross-compilation.
-These operations do not split a full leaf, replace an existing overflow
-value, grow the file, validate typed records or enforce graph semantics.
-Library 51 uses operation 1 for large checked records. Transactional
-replacement and migration remain open.
+Linux tests cover multi-page values, failed allocation and replacement,
+cross-tree ownership, delete and reuse, and journaled reopen. Windows has
+only cross-compilation. These operations do not split a full leaf, grow the
+file, validate typed records or enforce graph semantics. Library 51 uses
+operation 1 for large checked records but does not yet invoke the replacement
+operations. Typed replacement and migration remain open.
 
 ## Experimental binding record codecs
 

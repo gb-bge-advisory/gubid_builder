@@ -188,8 +188,8 @@
   before that restricted growth commit; automatic growth and full language
   semantic checks remain open.
 - Experimental source library 54 stages shared multi-page overflow values
-  and reclaims them on deletion. Overflow replacement and leaf splitting for
-  overflow remain open.
+  and reclaims or atomically replaces them. Typed replacement and leaf
+  splitting for overflow remain open.
 - Experimental source library 31 validates node and edge records and their
   staged endpoint references and containment cycles across two caller-locked
   stores; it does not provide a shared graph transaction.
