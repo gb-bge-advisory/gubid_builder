@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from gubid.__main__ import main
+from gubid.__main__ import _native_edits, main
 from gubid.native_build import NATIVE_CATALOG_LIBRARIES, _source_order, build_native_catalog_libraries
 from gubid.database import initialize
 from gubid.interchange import export_json
@@ -107,14 +107,99 @@ class NativeBuildTests(unittest.TestCase):
             result = subprocess.run(command, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout)["records"], 5)
+            batch = root / "batch.json"
+            batch.write_text(json.dumps({"format": "gubid-native-edits", "version": 1,
+                                         "edits": [{"op": "delete", "table": "raw_nodes", "key": 1}]}),
+                             encoding="utf-8")
+            before = native.read_bytes()
+            invalid_apply = [sys.executable, "-m", "gubid", "native-apply", str(native), str(batch),
+                             "--identity", "1234", "--recovery-journal", ".byte-catalog.import-1.journal",
+                             "--temporary", ".byte-catalog.invalid.tmp", "--journal", ".byte-catalog.invalid.journal",
+                             "--transaction", "3", "--table-count", "10",
+                             "--build-root", str(root / "build"), "--build-name", "native-byte-invalid",
+                             "--cc", CC, "--ar", AR]
+            result = subprocess.run(invalid_apply, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertFalse((root / ".byte-catalog.invalid.journal").exists())
+            self.assertEqual(native.read_bytes(), before)
+            edits = [{"op": "delete", "table": "bytes_constants", "key": 1},
+                     {"op": "delete", "table": "raw_nodes", "key": 1},
+                     {"op": "put", "table": "raw_nodes",
+                      "row": {"id": 3, "kind": int(NodeKind.BYTES_CONSTANT), "intention": "", "activated": 1}},
+                     {"op": "put", "table": "bytes_constants", "row": {"node_id": 3, "value": "00ff41"}}]
+            batch.write_text(json.dumps({"format": "gubid-native-edits", "version": 1, "edits": edits}),
+                             encoding="utf-8")
+            apply = [sys.executable, "-m", "gubid", "native-apply", str(native), str(batch),
+                     "--identity", "1234", "--recovery-journal", ".byte-catalog.import-1.journal",
+                     "--temporary", ".byte-catalog.edit.tmp", "--journal", ".byte-catalog.edit.journal",
+                     "--transaction", "3", "--table-count", "10",
+                     "--build-root", str(root / "build"), "--build-name", "native-byte-edit",
+                     "--cc", CC, "--ar", AR]
+            result = subprocess.run(apply, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            summary = json.loads(result.stdout)
+            self.assertEqual((summary["puts"], summary["deleted"], summary["missing"]), (2, 2, 0))
             command = [sys.executable, "-m", "gubid", "native-export", str(native),
                        "--output", str(restored), "--identity", "1234",
-                       "--journal", ".byte-catalog.import-1.journal", "--table-count", "10",
+                       "--journal", ".byte-catalog.edit.journal", "--table-count", "10",
                        "--build-root", str(root / "build"), "--build-name", "native-byte-export",
                        "--cc", CC, "--ar", AR]
             result = subprocess.run(command, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(export_json(restored), original)
+            self.assertEqual(export_json(source), original)
+            with sqlite3.connect(source) as connection:
+                connection.execute("DELETE FROM bytes_constants WHERE node_id = 1")
+                connection.execute("DELETE FROM raw_nodes WHERE id = 1")
+                connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                                   (3, int(NodeKind.BYTES_CONSTANT)))
+                connection.execute("INSERT INTO bytes_constants VALUES (?, ?)", (3, b"\x00\xffA"))
+            self.assertEqual(export_json(restored), export_json(source))
+
+    def test_native_apply_rejects_bad_batch_before_building(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            batch = root / "batch.json"
+            batch.write_text(json.dumps({"format": "gubid-native-edits", "version": 1,
+                                         "edits": [{"op": "put", "table": "bytes_constants",
+                                                    "row": {"node_id": 1, "value": "00 ff"}}]}),
+                             encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, "-m", "gubid", "native-apply", str(root / "catalog"), str(batch),
+                 "--identity", "1", "--recovery-journal", "prior", "--temporary", "temporary",
+                 "--journal", "journal", "--transaction", "2", "--table-count", "10",
+                 "--build-root", str(root / "build"), "--build-name", "native-test"],
+                text=True, capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("hexadecimal", result.stderr)
+            self.assertFalse((root / "build").exists())
+
+    def test_native_edit_document_validation(self):
+        def document(edits):
+            return {"format": "gubid-native-edits", "version": 1, "edits": edits}
+
+        edit = {"op": "put", "table": "bytes_constants", "row": {"node_id": 1, "value": "00Ff"}}
+        self.assertEqual(_native_edits(document([edit]), 10, 1, 18)[0]["row"]["value"], b"\x00\xff")
+        for bad in ({"format": "gubid-native-edits", "version": True, "edits": []},
+                    document([{"op": "delete", "table": "raw_nodes", "key": 1, "extra": 0}]),
+                    document([{"op": "put", "table": "bytes_constants",
+                               "row": {"node_id": 1, "value": "f"}}])):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                _native_edits(bad, 10, None, None)
+        for count, max_edits, max_bytes in ((9, None, None), (10, 0, None), (10, 1, 17)):
+            with self.subTest(count=count, max_edits=max_edits, max_bytes=max_bytes), self.assertRaises(ValueError):
+                _native_edits(document([edit]), count, max_edits, max_bytes)
+
+    def test_native_apply_rejects_unsafe_names_before_building(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            command = [sys.executable, "-m", "gubid", "native-apply", str(root / "catalog"), "-",
+                       "--identity", "1", "--recovery-journal", "prior", "--temporary", "../escape",
+                       "--journal", "journal", "--transaction", "2",
+                       "--build-root", str(root / "build"), "--build-name", "native-test"]
+            result = subprocess.run(command, input="", text=True, capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("simple names", result.stderr)
+            self.assertFalse((root / "build").exists())
 
     def test_cli_rejects_bad_plan_before_building(self):
         with tempfile.TemporaryDirectory() as directory:

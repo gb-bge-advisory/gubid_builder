@@ -20,6 +20,43 @@ from .native_catalog import plan_native_migration
 from .stdlib import catalog, import_source
 
 
+def _native_edits(document, table_count, max_edits, max_record_bytes):
+    from .migration import encode_catalog_key, encode_catalog_row
+
+    if (not isinstance(document, dict) or set(document) != {"format", "version", "edits"} or
+            document["format"] != "gubid-native-edits" or type(document["version"]) is not int or
+            document["version"] != 1 or not isinstance(document["edits"], list)):
+        raise ValueError("Invalid native edit document")
+    if max_edits is not None and (type(max_edits) is not int or max_edits < 0):
+        raise ValueError("Maximum edits must be a nonnegative integer")
+    if max_edits is not None and len(document["edits"]) > max_edits:
+        raise ValueError("Native catalog edit count exceeds limit")
+    result = []
+    for edit in document["edits"]:
+        if not isinstance(edit, dict):
+            raise ValueError("Invalid native catalog edit")
+        if edit.get("op") == "put" and set(edit) == {"op", "table", "row"} and isinstance(edit["row"], dict):
+            row = dict(edit["row"])
+            if edit["table"] == "bytes_constants" and "value" in row:
+                value = row["value"]
+                if (not isinstance(value, str) or len(value) % 2 or
+                        any(c not in "0123456789abcdefABCDEF" for c in value)):
+                    raise ValueError("Byte constant value must be an even-length hexadecimal string")
+                if max_record_bytes is not None and 16 + len(value) // 2 > max_record_bytes:
+                    raise ValueError("Native catalog record exceeds size limit")
+                row["value"] = bytes.fromhex(value)
+            _, _, data = encode_catalog_row(edit["table"], row, table_count=table_count)
+            if max_record_bytes is not None and len(data) > max_record_bytes:
+                raise ValueError("Native catalog record exceeds size limit")
+            result.append({"op": "put", "table": edit["table"], "row": row})
+        elif edit.get("op") == "delete" and set(edit) == {"op", "table", "key"}:
+            encode_catalog_key(edit["table"], edit["key"], table_count=table_count)
+            result.append(dict(edit))
+        else:
+            raise ValueError("Invalid native catalog edit fields")
+    return result
+
+
 def _build_native_runtime(args):
     import ctypes
     from .native_build import build_native_catalog_libraries
@@ -39,12 +76,12 @@ def main(argv=None):
                  "library-info", "library-build", "example-library", "example-consumer",
                  "example-io", "example-binary", "example-control", "intention-set", "intention-graph",
                  "library-intentions", "stdlib-source", "graph-apply", "function-inspect",
-                 "migration-preflight", "migration-plan", "native-migrate", "native-export"):
+                 "migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply"):
         command = commands.add_parser(name)
         command.add_argument("path", help=("Path to the compiled library" if name == "library-intentions"
-                                           else "Path to the native catalog" if name == "native-export"
+                                           else "Path to the native catalog" if name in ("native-export", "native-apply")
                                            else "Path to the SQLite code database"))
-        if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export"):
+        if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply"):
             command.add_argument("--table-count", type=int, choices=(9, 10), default=9,
                                  help="Native catalog layout (default: 9; use 10 for byte constants)")
         if name == "validate":
@@ -111,6 +148,23 @@ def main(argv=None):
             command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
                                  help="C compiler executable")
             command.add_argument("--ar", default="ar", help="Archiver executable")
+        elif name == "native-apply":
+            command.add_argument("batch", help="Native edit JSON path, or - for standard input")
+            command.add_argument("--identity", type=int, required=True, help="Native database identity")
+            command.add_argument("--recovery-journal", required=True, help="Exact prior journal filename")
+            command.add_argument("--temporary", required=True, help="New private journal filename")
+            command.add_argument("--journal", required=True, help="New published journal filename")
+            command.add_argument("--transaction", type=int, required=True, help="Positive transaction ID")
+            command.add_argument("--capacity", type=int, default=16, help="Write-set page capacity")
+            command.add_argument("--cache-capacity", type=int, default=1, help="Page-cache slots")
+            command.add_argument("--max-record-bytes", type=int, help="Maximum record allocation")
+            command.add_argument("--max-edits", type=int, help="Maximum number of edits")
+            command.add_argument("--semantic-profile", choices=("executable", "library"))
+            command.add_argument("--build-root", required=True, help="Trusted build output directory")
+            command.add_argument("--build-name", required=True, help="Fresh native library build name")
+            command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
+                                 help="C compiler executable")
+            command.add_argument("--ar", default="ar", help="Archiver executable")
         elif name == "library-export":
             command.add_argument("node_id", type=int, help="Local function node ID")
             command.add_argument("external_id", type=int, help="Public function ID")
@@ -171,6 +225,40 @@ def main(argv=None):
             report = migration_preflight(args.path, table_count=args.table_count)
             print(json.dumps(report, indent=2, ensure_ascii=False))
             return 1 if report["issues"] else 0
+        if args.command == "native-apply":
+            from .native_catalog import (NativeCatalogJournal, RecoveredNativeCatalog, _cache_arguments,
+                                         _catalog_names, _limit, _require_posix_publication,
+                                         apply_structured_native_catalog_edits)
+
+            path = os.path.abspath(args.path)
+            directory, name = os.path.split(path)
+            _catalog_names(directory, (name, args.recovery_journal, args.temporary, args.journal))
+            _cache_arguments(1, args.cache_capacity, args.identity)
+            _limit(args.max_record_bytes)
+            if not 1 <= args.capacity < 2**63 or not 1 <= args.transaction < 2**63:
+                raise ValueError("Capacity and transaction must be positive int64 values")
+            if args.batch == "-":
+                document = json.load(sys.stdin)
+            else:
+                with open(args.batch, encoding="utf-8") as source:
+                    document = json.load(source)
+            edits = _native_edits(document, args.table_count, args.max_edits, args.max_record_bytes)
+            _require_posix_publication()
+            runtime = _build_native_runtime(args)
+            with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
+                                        directory_path=directory, database_name=name,
+                                        journal_name=args.recovery_journal) as recovered:
+                with NativeCatalogJournal(runtime, os.path.join(directory, args.temporary)) as journal:
+                    summary = apply_structured_native_catalog_edits(
+                        runtime, edits, recovered.cache, journal.handle, args.transaction, args.capacity,
+                        directory_path=directory, database_name=name, temporary_name=args.temporary,
+                        journal_name=args.journal, max_record_bytes=args.max_record_bytes,
+                        max_edits=args.max_edits, semantic_profile=args.semantic_profile,
+                        table_count=args.table_count,
+                    )
+            print(json.dumps({"format": "gubid-native-edit-result", "version": 1,
+                              "source": path, **summary}, indent=2, ensure_ascii=False))
+            return 0
         if args.command == "native-export":
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
                                          _limit, _require_posix_publication,

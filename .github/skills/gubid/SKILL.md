@@ -171,6 +171,11 @@ not approved decisions.
   failures can leave partial build and database files or a published destination.
   `native-export` similarly builds the libraries and exports to a new SQLite
   file; callers must supply the exact name of any pending recovery journal.
+  `native-apply` takes a versioned structured JSON edit batch, recovers under
+  lock and journal-commits the validated result on POSIX. Byte values use hex
+  and require `--table-count 10`. Use distinct names, the exact prior journal,
+  reserved transaction IDs and a fresh build; failures and even unchanged
+  batches can leave files. Limits do not bound total JSON memory.
   `verify_native_catalog` checks a recovered locked view against the pinned
   snapshot without asserting durability or complete language semantics.
   `export_native_catalog_sqlite` scans a stable recovered locked view to a
