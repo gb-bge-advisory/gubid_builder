@@ -1,4 +1,5 @@
 from contextlib import closing
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -21,7 +22,8 @@ from gubid.native_catalog import (
     NativeCatalogCache, NativeCatalogCapacityError, NativeCatalogError, NativeCatalogJournal, NativeCatalogRuntime,
     NativeCatalogWorkspace, RecoveredNativeCatalog,
     bootstrap_native_catalog, create_native_catalog, export_native_catalog_sqlite, grow_native_catalog,
-    import_catalog_snapshot, import_snapshot_to_new_native, publish_verified_native_catalog,
+    import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth,
+    publish_verified_native_catalog, _grow_native_catalog,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
@@ -561,6 +563,98 @@ class MigrationPreflightTests(unittest.TestCase):
             self.assertFalse(private.exists())
             self.assertEqual(destination.read_bytes(), b"private")
 
+    def test_import_growth_retries_only_staging_capacity(self):
+        events = []
+        state = {"mode": "capacity"}
+        attempts = [
+            {"temporary_name": "i1", "journal_name": "ij1", "transaction": 1,
+             "growth": {"temporary_name": "g1", "journal_name": "gj1", "transaction": 2, "pages": 2}},
+            {"temporary_name": "i2", "journal_name": "ij2", "transaction": 3, "growth": None},
+        ]
+        options = {"directory_path": str(self.path.parent), "database_name": "database",
+                   "recovery_journal_name": "initial-journal", "identity": 123,
+                   "attempts": attempts, "capacity": 4}
+
+        class View:
+            cache = 11
+
+            def __init__(self, runtime, path, capacity, identity, **kwargs):
+                self.journal = kwargs["journal_name"]
+
+            def __enter__(self):
+                events.append(("open", self.journal))
+                return self
+
+            def __exit__(self, *args):
+                events.append(("close", self.journal))
+
+        class Journal:
+            handle = 12
+
+            def __init__(self, runtime, path):
+                self.name = Path(path).name
+
+            def __enter__(self):
+                events.append(("journal", self.name))
+                return self
+
+            def __exit__(self, *args):
+                events.append(("journal-close", self.name))
+
+        def stage(*args, **kwargs):
+            events.append(("import", kwargs["temporary_name"]))
+            if state["mode"] == "commit_error":
+                raise NativeCatalogError(49, 2, 12)
+            if state["mode"] == "exhaust" or kwargs["temporary_name"] == "i1":
+                raise NativeCatalogCapacityError("full")
+            return 5
+
+        def growth(*args, **kwargs):
+            events.append(("growth", kwargs["temporary_name"], args[4], args[5], args[6]))
+            if state["mode"] == "growth_error":
+                raise NativeCatalogError(52, 1, 12)
+            return args[4]
+
+        def verify(*args, **kwargs):
+            events.append(("verify", "attempt"))
+            return 5
+
+        with CatalogSnapshot(self.path) as snapshot, \
+             patch("gubid.native_catalog.RecoveredNativeCatalog", View), \
+             patch("gubid.native_catalog.NativeCatalogJournal", Journal), \
+             patch("gubid.native_catalog.import_catalog_snapshot", side_effect=stage), \
+             patch("gubid.native_catalog._grow_native_catalog", side_effect=growth), \
+             patch("gubid.native_catalog.verify_native_catalog", side_effect=verify):
+            for alteration in ("duplicate_name", "duplicate_transaction", "last_growth", "negative_pages"):
+                plan = deepcopy(attempts)
+                if alteration == "duplicate_name":
+                    plan[1]["temporary_name"] = "g1"
+                elif alteration == "duplicate_transaction":
+                    plan[1]["transaction"] = 2
+                elif alteration == "last_growth":
+                    plan[1]["growth"] = {}
+                else:
+                    plan[0]["growth"]["pages"] = 0
+                with self.subTest(alteration=alteration), self.assertRaises(ValueError):
+                    import_snapshot_with_growth(None, snapshot, **{**options, "attempts": plan})
+            self.assertFalse(events)
+            for mode in ("commit_error", "growth_error", "exhaust"):
+                state["mode"] = mode
+                events.clear()
+                with self.subTest(mode=mode), self.assertRaises(ValueError):
+                    import_snapshot_with_growth(None, snapshot, **options)
+                self.assertNotIn(("verify", "attempt"), events)
+                if mode == "commit_error":
+                    self.assertNotIn(("growth", "g1", 2, 0, True), events)
+                if mode == "growth_error":
+                    self.assertNotIn(("open", "gj1"), events)
+            state["mode"] = "capacity"
+            events.clear()
+            self.assertEqual(import_snapshot_with_growth(None, snapshot, **options), 5)
+            self.assertIn(("growth", "g1", 2, 0, True), events)
+            self.assertLess(events.index(("close", "initial-journal")), events.index(("open", "gj1")))
+            self.assertEqual(events[-2:], [("verify", "attempt"), ("close", "ij2")])
+
     def test_native_bootstrap_owns_temporary_resources(self):
         state = {"buffers": {}, "sets": set(), "failure": None, "writes": []}
         handles = iter(range(10, 100))
@@ -619,13 +713,15 @@ class MigrationPreflightTests(unittest.TestCase):
                 self.assertFalse(state["buffers"])
 
     def test_native_growth_owns_temporary_resources(self):
-        state = {"buffers": {}, "sets": set(), "failure": None, "pages": 24}
+        state = {"buffers": {}, "sets": set(), "failure": None, "pages": 24, "records": 0}
         handles = iter(range(10, 200))
 
         class Runtime:
             def __call__(self, library, operation, *args):
                 if (library, operation) == (11, 6):
                     return 0, state["pages"]
+                if (library, operation) == (45, 1):
+                    return 0, state["records"]
                 if (library, operation) == (18, 1):
                     state["sets"].add(9)
                     return 0, 9
@@ -650,6 +746,10 @@ class MigrationPreflightTests(unittest.TestCase):
                     raise NativeCatalogError(53, 1, 12)
                 return 3 + (state["failure"] == "wrong_count")
 
+            def grow_empty_catalog(self, *args, **kwargs):
+                self.empty_called = True
+                return 3
+
         runtime = Runtime()
         paths = {"directory_path": "/tmp", "database_name": "database",
                  "temporary_name": "temporary", "journal_name": "journal"}
@@ -670,6 +770,16 @@ class MigrationPreflightTests(unittest.TestCase):
         state["pages"] = BITMAP_CAPACITY + 2
         with self.assertRaisesRegex(ValueError, "bitmap capacity"):
             grow_native_catalog(runtime, 1, 2, 3, 1, 4, **paths)
+        self.assertFalse(state["buffers"])
+        state["pages"], state["records"] = 24, 1
+        runtime.empty_called = False
+        with self.assertRaisesRegex(ValueError, "empty tables"):
+            _grow_native_catalog(runtime, 1, 2, 3, 3, 0, True, **paths)
+        self.assertFalse(runtime.empty_called)
+        self.assertFalse(state["buffers"])
+        state["records"] = 0
+        self.assertEqual(_grow_native_catalog(runtime, 1, 2, 3, 3, 0, True, **paths), 3)
+        self.assertTrue(runtime.empty_called)
         self.assertFalse(state["buffers"])
 
     def test_native_import_releases_owned_resources_after_commit_or_failure(self):

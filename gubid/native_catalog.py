@@ -165,6 +165,26 @@ class NativeCatalogRuntime:
             raise NativeCatalogError(53, 1, error)
         return result.value
 
+    def grow_empty_catalog(self, write_set, journal, transaction, new_pages, scratch, indexes,
+                           images, directory, roots, root, leaf, overflow, ownership, bitmap, *,
+                           directory_path, database_name, temporary_name, journal_name):
+        """Journal shared-storage growth; callers must separately check catalog emptiness."""
+        integers = (write_set, journal, transaction, new_pages, scratch, indexes, images,
+                    directory, roots, root, leaf, overflow, ownership, bitmap)
+        if any(type(value) is not int or not -(2**63) <= value < 2**63 for value in integers):
+            raise ValueError("Native catalog arguments must be signed int64 integers")
+        storage, views = _texts((directory_path, database_name, temporary_name, journal_name))
+        function = self.libraries[52].gubid_lib_52_fn_1
+        function.argtypes = [ctypes.c_int64] * len(integers) + [_Bytes] * len(views) + [
+            ctypes.POINTER(ctypes.c_int64)
+        ]
+        function.restype = ctypes.c_int64
+        result = ctypes.c_int64()
+        error = function(*integers, *views, ctypes.byref(result))
+        if error:
+            raise NativeCatalogError(52, 1, error)
+        return result.value
+
     def open_recovered(self, path, scratch, identity, *, directory_path,
                        database_name, journal_name):
         """Open, exclusively lock and recover an existing native database."""
@@ -444,8 +464,16 @@ def grow_native_catalog(runtime, cache, journal, transaction, additional_pages, 
     failure can leave an uncertain outcome: close, reopen and recover before
     access. Node count must be exact and growth must fit the single bitmap.
     """
-    from .migration import BITMAP_CAPACITY
+    return _grow_native_catalog(
+        runtime, cache, journal, transaction, additional_pages, node_count, False,
+        directory_path=directory_path, database_name=database_name,
+        temporary_name=temporary_name, journal_name=journal_name,
+    )
 
+
+def _grow_native_catalog(runtime, cache, journal, transaction, additional_pages, node_count, empty, *,
+                         directory_path, database_name, temporary_name, journal_name):
+    from .migration import BITMAP_CAPACITY
     if type(additional_pages) is not int or not 1 <= additional_pages <= BITMAP_CAPACITY:
         raise ValueError("Invalid native catalog growth")
     with NativeCatalogWorkspace(runtime, cache, node_count) as work, ExitStack() as stack:
@@ -459,12 +487,19 @@ def grow_native_catalog(runtime, cache, journal, transaction, additional_pages, 
         stack.callback(_invoke, runtime, 6, 17, indexes)
         images = _invoke(runtime, 6, 10, (2 + additional_pages) * 4096)
         stack.callback(_invoke, runtime, 6, 17, images)
-        result = runtime.grow_catalog(
-            write_set, journal, transaction, new_pages, work.scratch, indexes, images,
-            work.directory, work.roots, work.root, work.leaf, work.overflow, work.ownership,
-            work.bitmap, work.cycle_workspace, directory_path=directory_path,
-            database_name=database_name, temporary_name=temporary_name, journal_name=journal_name,
-        )
+        common = (write_set, journal, transaction, new_pages, work.scratch, indexes, images,
+                  work.directory, work.roots, work.root, work.leaf, work.overflow,
+                  work.ownership, work.bitmap)
+        paths = {"directory_path": directory_path, "database_name": database_name,
+                 "temporary_name": temporary_name, "journal_name": journal_name}
+        if empty:
+            count = _invoke(runtime, 45, 1, write_set, work.directory, work.roots, work.root,
+                            work.leaf, work.overflow, work.ownership, work.bitmap)
+            if count != 0:
+                raise ValueError("Native catalog growth requires empty tables")
+            result = runtime.grow_empty_catalog(*common, **paths)
+        else:
+            result = runtime.grow_catalog(*common, work.cycle_workspace, **paths)
         if result != additional_pages:
             raise ValueError("Native catalog growth count changed")
         return result
@@ -588,6 +623,93 @@ def import_snapshot_to_new_native(runtime, snapshot, *, directory_path, database
     if count != verified:
         raise ValueError("Native catalog imported and verified record counts differ")
     return count
+
+
+def import_snapshot_with_growth(runtime, snapshot, *, directory_path, database_name,
+                                recovery_journal_name, identity, attempts, capacity,
+                                cache_capacity=1, max_record_bytes=None):
+    """Import into an empty recovered private catalog, retrying after staged capacity failures.
+
+    Every attempt has distinct import names and transaction; all but the last
+    also supply a distinct growth journal, transaction and positive page count.
+    Files from failed attempts are deliberately retained for inspection.
+    """
+    from .migration import BITMAP_CAPACITY
+
+    if not isinstance(attempts, (list, tuple)) or not attempts:
+        raise ValueError("At least one native import attempt is required")
+    names = [database_name, recovery_journal_name]
+    transactions = []
+    for index, attempt in enumerate(attempts):
+        if not isinstance(attempt, dict) or set(attempt) != {
+            "temporary_name", "journal_name", "transaction", "growth"
+        }:
+            raise ValueError("Invalid native import attempt")
+        names.extend((attempt["temporary_name"], attempt["journal_name"]))
+        transactions.append(attempt["transaction"])
+        growth = attempt["growth"]
+        if index == len(attempts) - 1:
+            if growth is not None:
+                raise ValueError("Final native import attempt cannot request growth")
+        else:
+            if not isinstance(growth, dict) or set(growth) != {
+                "temporary_name", "journal_name", "transaction", "pages"
+            }:
+                raise ValueError("Invalid native import growth")
+            names.extend((growth["temporary_name"], growth["journal_name"]))
+            transactions.append(growth["transaction"])
+            if type(growth["pages"]) is not int or not 1 <= growth["pages"] <= BITMAP_CAPACITY:
+                raise ValueError("Invalid native catalog growth")
+    _catalog_names(directory_path, names)
+    if (any(type(value) is not int or not 1 <= value < 2**63 for value in transactions) or
+            len(set(transactions)) != len(transactions)):
+        raise ValueError("Transactions must be distinct positive int64 values")
+    _cache_arguments(1, cache_capacity, identity)
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    _limit(max_record_bytes)
+    node_count = snapshot.report["tables"][2]["records"]
+    if type(node_count) is not int or not 0 <= node_count <= (2**63 - 1) // 17:
+        raise ValueError("Node count must fit the native cycle workspace")
+    with closing(snapshot.records()):
+        pass
+    path = os.path.join(directory_path, database_name)
+    recovery_name = recovery_journal_name
+    for attempt in attempts:
+        with RecoveredNativeCatalog(
+            runtime, path, cache_capacity, identity, directory_path=directory_path,
+            database_name=database_name, journal_name=recovery_name,
+        ) as view:
+            try:
+                with NativeCatalogJournal(runtime, os.path.join(directory_path, attempt["temporary_name"])) as journal:
+                    count = import_catalog_snapshot(
+                        runtime, snapshot, view.cache, journal.handle, attempt["transaction"], capacity,
+                        directory_path=directory_path, database_name=database_name,
+                        temporary_name=attempt["temporary_name"], journal_name=attempt["journal_name"],
+                        max_record_bytes=max_record_bytes,
+                    )
+            except NativeCatalogCapacityError:
+                growth = attempt["growth"]
+                if growth is None:
+                    raise
+                with NativeCatalogJournal(runtime, os.path.join(directory_path, growth["temporary_name"])) as journal:
+                    _grow_native_catalog(
+                        runtime, view.cache, journal.handle, growth["transaction"], growth["pages"], 0, True,
+                        directory_path=directory_path, database_name=database_name,
+                        temporary_name=growth["temporary_name"], journal_name=growth["journal_name"],
+                    )
+                recovery_name = growth["journal_name"]
+                continue
+        with RecoveredNativeCatalog(
+            runtime, path, cache_capacity, identity, directory_path=directory_path,
+            database_name=database_name, journal_name=attempt["journal_name"],
+        ) as view:
+            verified = verify_native_catalog(
+                runtime, snapshot, view.cache, capacity, max_record_bytes=max_record_bytes,
+            )
+        if count != verified:
+            raise ValueError("Native catalog imported and verified record counts differ")
+        return count
 
 
 def publish_verified_native_catalog(runtime, snapshot, *, directory_path, private_name,

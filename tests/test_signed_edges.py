@@ -14,7 +14,8 @@ from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
     NativeCatalogError, NativeCatalogRuntime, NativeCatalogWorkspace, RecoveredNativeCatalog,
     create_native_catalog, export_native_catalog_sqlite, grow_native_catalog, import_catalog_snapshot,
-    import_snapshot_to_new_native, iter_native_catalog, publish_verified_native_catalog, verify_native_catalog,
+    import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog,
+    publish_verified_native_catalog, verify_native_catalog,
 )
 from gubid.spec import NodeKind
 from gubid.stdlib import import_source
@@ -88,7 +89,7 @@ class SignedEdgesTests(unittest.TestCase):
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[cls.write_manifests[linkage], *cls.graph_manifests[linkage].values(),
                            cls.catalog_manifests[linkage], signed, splits, overflow_manifest])
-            _, _, _, growth = build_library(
+            _, _, growth_artifact, growth = build_library(
                 cls.root / "shared-growth.sqlite", f"signed-shared-growth-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[manifests["page"], manifests["cache"], cls.write_manifests[linkage],
@@ -102,6 +103,7 @@ class SignedEdgesTests(unittest.TestCase):
                 cls.loaded[48] = ctypes.CDLL(str(artifact))
                 cls.loaded[49] = ctypes.CDLL(str(validation_artifact))
                 cls.loaded[51] = ctypes.CDLL(str(growing_artifact))
+                cls.loaded[52] = ctypes.CDLL(str(growth_artifact))
                 cls.loaded[53] = ctypes.CDLL(str(validated_growth_artifact))
 
     @classmethod
@@ -283,6 +285,34 @@ class SignedEdgesTests(unittest.TestCase):
         ) as composed:
             restored = self.root / "composed-restored.sqlite"
             export_native_catalog_sqlite(runtime, composed.cache, 16, restored)
+            self.assertEqual(export_json(restored), original_json)
+        create_native_catalog(
+            runtime, directory_path=str(self.root), database_name="retry-import",
+            temporary_name="retry-bootstrap-temp", journal_name="retry-bootstrap-journal",
+            identity=125, transaction=5500, free_pages=0,
+        )
+        attempts = [
+            {"temporary_name": "retry-import-1-temp", "journal_name": "retry-import-1-journal",
+             "transaction": 5501, "growth": {"temporary_name": "retry-growth-1-temp",
+             "journal_name": "retry-growth-1-journal", "transaction": 5502, "pages": 1}},
+            {"temporary_name": "retry-import-2-temp", "journal_name": "retry-import-2-journal",
+             "transaction": 5503, "growth": {"temporary_name": "retry-growth-2-temp",
+             "journal_name": "retry-growth-2-journal", "transaction": 5504, "pages": 2}},
+            {"temporary_name": "retry-import-3-temp", "journal_name": "retry-import-3-journal",
+             "transaction": 5505, "growth": None},
+        ]
+        self.assertEqual(import_snapshot_with_growth(
+            runtime, pinned, directory_path=str(self.root), database_name="retry-import",
+            recovery_journal_name="retry-bootstrap-journal", identity=125,
+            attempts=attempts, capacity=16), len(snapshot))
+        self.assertTrue((self.root / "retry-import-1-temp").exists())
+        self.assertTrue((self.root / "retry-import-2-temp").exists())
+        with RecoveredNativeCatalog(
+            runtime, str(self.root / "retry-import"), 1, 125, directory_path=str(self.root),
+            database_name="retry-import", journal_name="retry-import-3-journal",
+        ) as retried:
+            restored = self.root / "retry-restored.sqlite"
+            export_native_catalog_sqlite(runtime, retried.cache, 16, restored)
             self.assertEqual(export_json(restored), original_json)
 
     def test_signed_edges_and_ordered_scans(self):

@@ -245,7 +245,9 @@
   `import_snapshot_to_new_native` composes private creation, import, reopen
   and verification. `publish_verified_native_catalog` re-verifies under lock
   and requests no-replace POSIX hard-link publication with directory sync;
-  crash durability, Windows support and automatic growth remain open.
+  `import_snapshot_with_growth` retries staged capacity failures using a
+  bounded caller-supplied growth plan. Crash durability, Windows support and
+  automatic growth sizing remain open.
   `export_native_catalog_sqlite` scans a stable native view into a new SQLite
   file without requiring the original snapshot or replacing an existing path.
   Complete native file creation, safe publication and transactional import

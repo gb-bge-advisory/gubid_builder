@@ -712,6 +712,24 @@ partial or complete database or journal; inspect and recover before use or
 cleanup. There is no automatic growth or retry, full semantic validation,
 durability guarantee, Windows journal support, or approval to replace SQLite.
 
+`import_snapshot_with_growth(runtime, snapshot, ..., attempts, capacity)`
+imports into an existing recovered, empty private catalog. Each ordered
+attempt supplies a distinct import temporary name, journal name and positive
+transaction ID; all but the last also supply a distinct growth journal and
+transaction and a positive page increment. It validates the whole plan before
+opening files. On a staging `NativeCatalogCapacityError` it discards the
+private write set, checks that the persisted shared tables are empty, and
+uses library 52's storage-validated growth. Graph validation cannot be used
+at that point because the empty catalog has no required metadata. It reopens
+after growth, retries with the same pinned snapshot, and after success reopens
+and verifies the result. Non-capacity errors and exhausted attempts are not
+retried; journal or cleanup failures may have uncertain outcomes. Failed
+attempts can leave private temporary journals and are never deleted
+automatically. All names, locks, recovery and trusted-directory rules remain
+the caller's responsibility. The retry plan is bounded and caller-selected;
+it does not overcome write-set or single-bitmap limits, choose sizes, publish
+the result, establish durability, or support Windows journal publication.
+
 `publish_verified_native_catalog(runtime, snapshot, ...)` reopens and
 recovers a private native database under an exclusive lock, verifies it
 against the still-pinned snapshot, and keeps the lock while publishing it
