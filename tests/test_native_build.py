@@ -28,6 +28,55 @@ CC, AR = shutil.which("cc"), shutil.which("ar")
 
 
 class NativeBuildTests(unittest.TestCase):
+    def test_graph_growth_plan_and_apply_cli(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = str(root / "catalog")
+            batch = root / "batch.json"
+            document = {"format": "gubid-graph-batch", "version": 1, "operations": []}
+            batch.write_text(json.dumps(document), encoding="utf-8")
+            plan_options = ["--recovery-journal", "prior", "--temporary", "temp", "--journal", "journal",
+                            "--transaction", "20", "--growth-pages", "2", "--growth-pages", "5"]
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(main(["native-graph-plan", path, *plan_options]), 0)
+            plan = json.loads(output.getvalue())
+            self.assertEqual(plan["format"], "gubid-native-graph-growth-plan")
+            self.assertEqual([attempt["transaction"] for attempt in plan["attempts"]], [20, 22, 24])
+            self.assertEqual(plan["attempts"][1]["growth"],
+                             {"temporary_name": "temp.growth-2", "journal_name": "journal.growth-2",
+                              "transaction": 23, "pages": 5})
+            options = [*plan_options, "--identity", "1", "--capacity", "8", "--cache-capacity", "2",
+                       "--max-record-bytes", "9000", "--max-changes", "3", "--table-count", "10",
+                       "--build-root", directory, "--build-name", "native-test"]
+            output, errors = io.StringIO(), io.StringIO()
+            summary = {"graph": {}, "changes": 1, "growth_steps": 1, "growth_pages": 2,
+                       "journal_name": "journal.retry-1"}
+            with redirect_stdout(output), redirect_stderr(errors), \
+                 patch("gubid.__main__._build_native_runtime", return_value=1), \
+                 patch("gubid.native_catalog._require_posix_publication"), \
+                 patch("gubid.native_catalog.apply_native_graph_batch_with_growth", return_value=summary) as apply:
+                self.assertEqual(main(["native-graph-apply", path, str(batch), *options]), 0)
+            self.assertEqual(errors.getvalue(), "")
+            self.assertEqual(json.loads(output.getvalue())["journal_name"], "journal.retry-1")
+            apply.assert_called_once_with(
+                1, document, directory_path=directory, database_name="catalog", recovery_journal_name="prior",
+                identity=1, attempts=plan["attempts"], capacity=8, cache_capacity=2,
+                max_record_bytes=9000, max_changes=3, table_count=10)
+
+            for bad_options in (
+                [item for item in options if item not in ("--recovery-journal", "prior")],
+                [*options, "--growth-pages", "0"],
+                [*options, "--transaction", str(2**63 - 1)],
+            ):
+                output, errors = io.StringIO(), io.StringIO()
+                with redirect_stdout(output), redirect_stderr(errors), \
+                     patch("gubid.__main__._build_native_runtime") as build:
+                    self.assertEqual(main(["native-graph-apply", path, str(batch), *bad_options]), 2)
+                build.assert_not_called()
+                self.assertEqual(output.getvalue(), "")
+                self.assertTrue(errors.getvalue())
+
     def test_native_intention_graph_cli_forwards_options_and_rejects_errors(self):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "catalog")

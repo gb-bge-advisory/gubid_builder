@@ -109,7 +109,7 @@
     {"id": "native-node-inspection", "label": "Recovered native immediate node inspection", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-node-batch", "label": "Locked native batch node inspection with one validation and edge scan", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-graph-batch", "label": "SQLite-staged graph batches with bounded native commit", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
-    {"id": "native-graph-growth-retry", "label": "Locked graph batch retry with separately journaled growth", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
+    {"id": "native-graph-growth-retry", "label": "Planned CLI and locked graph retry with separately journaled growth", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-compile-c", "label": "SQLite-staged native catalog compilation to C", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-validate-cli", "label": "Native executable and library compiler-subset validation CLI", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},
     {"id": "native-function-inspection", "label": "SQLite-staged native static function inspection", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#sqlite-migration-preflight"},

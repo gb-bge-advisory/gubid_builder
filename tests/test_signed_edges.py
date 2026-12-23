@@ -1,12 +1,15 @@
 import bisect
 import ctypes
+import io
 import json
 import os
 import sqlite3
 import subprocess
 import unittest
-from contextlib import closing
+from contextlib import closing, redirect_stderr, redirect_stdout
+from unittest.mock import patch
 
+from gubid.__main__ import main
 from gubid.build import build_library
 from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
 from gubid.compiler import compile_executable, compile_library
@@ -177,7 +180,24 @@ class SignedEdgesTests(unittest.TestCase):
                 self.assertEqual(export_json(unchanged), export_json(source))
                 expected = apply_batch(source, graph)
                 options["recovery_journal_name"] = failure.exception.journal_name
-                result = apply_native_graph_batch_with_growth(runtime, graph, attempts=attempts("success", 4), **options)
+                if table_count == 10:
+                    batch = self.root / f"{prefix}-batch.json"
+                    batch.write_text(json.dumps(graph), encoding="utf-8")
+                    output, errors = io.StringIO(), io.StringIO()
+                    with redirect_stdout(output), redirect_stderr(errors), \
+                         patch("gubid.__main__._build_native_runtime", return_value=runtime):
+                        status = main([
+                            "native-graph-apply", str(self.root / prefix), str(batch), "--identity", "123",
+                            "--recovery-journal", options["recovery_journal_name"], "--temporary", f"{prefix}-cli-temp",
+                            "--journal", f"{prefix}-cli-journal", "--transaction", "7020", "--growth-pages", "4",
+                            "--table-count", "10", "--capacity", "32", "--build-root", str(self.root),
+                            "--build-name", "unused",
+                        ])
+                    self.assertEqual(status, 0, errors.getvalue())
+                    result = json.loads(output.getvalue())
+                else:
+                    result = apply_native_graph_batch_with_growth(
+                        runtime, graph, attempts=attempts("success", 4), **options)
                 self.assertEqual((result["growth_steps"], result["growth_pages"]), (1, 4))
                 self.assertEqual(result["graph"], expected)
                 with RecoveredNativeCatalog(

@@ -119,11 +119,11 @@ def main(argv=None):
                  "library-intentions", "stdlib-source", "graph-apply", "function-inspect", "node-inspect", "nodes-inspect", "nodes-search",
                  "migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply",
                  "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search",
-                 "native-graph-apply", "native-compile-c", "native-validate", "native-function-inspect",
+                 "native-graph-apply", "native-graph-plan", "native-compile-c", "native-validate", "native-function-inspect",
                  "native-intention-graph"):
         command = commands.add_parser(name)
         command.add_argument("path", help=("Path to the compiled library" if name == "library-intentions"
-                                           else "Path to the native catalog" if name in ("native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph")
+                                           else "Path to the native catalog" if name in ("native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-graph-plan", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph")
                                            else "Path to the SQLite code database"))
         if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export", "native-apply", "native-get", "native-scan", "native-node-inspect", "native-nodes-inspect", "native-nodes-search", "native-graph-apply", "native-compile-c", "native-validate", "native-function-inspect", "native-intention-graph"):
             command.add_argument("--table-count", type=int, choices=(9, 10), default=9,
@@ -235,6 +235,13 @@ def main(argv=None):
             command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
                                  help="C compiler executable")
             command.add_argument("--ar", default="ar", help="Archiver executable")
+        elif name == "native-graph-plan":
+            command.add_argument("--recovery-journal", required=True, help="Exact prior journal filename")
+            command.add_argument("--temporary", required=True, help="First private journal filename")
+            command.add_argument("--journal", required=True, help="First published journal filename")
+            command.add_argument("--transaction", type=int, required=True, help="First positive transaction ID")
+            command.add_argument("--growth-pages", type=int, action="append", required=True,
+                                 help="Pages to add per growth step; repeat for further retries")
         elif name in ("native-apply", "native-graph-apply"):
             command.add_argument("batch", help=("Graph batch JSON path, or - for standard input"
                                                if name == "native-graph-apply" else
@@ -253,6 +260,8 @@ def main(argv=None):
                 command.add_argument("--semantic-profile", choices=("executable", "library"))
             else:
                 command.add_argument("--max-changes", type=int, help="Maximum number of changed physical records")
+                command.add_argument("--growth-pages", type=int, action="append",
+                                     help="Opt in to growth and retry; repeat for further growth steps")
             command.add_argument("--build-root", required=True, help="Trusted build output directory")
             command.add_argument("--build-name", required=True, help="Fresh native library build name")
             command.add_argument("--cc", default="gcc" if os.name == "nt" else "cc",
@@ -336,10 +345,25 @@ def main(argv=None):
             report = migration_preflight(args.path, table_count=args.table_count)
             print(json.dumps(report, indent=2, ensure_ascii=False))
             return 1 if report["issues"] else 0
+        if args.command == "native-graph-plan":
+            from .native_catalog import plan_native_graph_growth
+
+            path = os.path.abspath(args.path)
+            directory, name = os.path.split(path)
+            attempts = plan_native_graph_growth(
+                directory_path=directory, database_name=name, recovery_journal_name=args.recovery_journal,
+                temporary_name=args.temporary, journal_name=args.journal, first_transaction=args.transaction,
+                growth_pages=args.growth_pages,
+            )
+            print(json.dumps({"format": "gubid-native-graph-growth-plan", "version": 1,
+                              "source": path, "recovery_journal": args.recovery_journal,
+                              "attempts": attempts}, indent=2, ensure_ascii=False))
+            return 0
         if args.command in ("native-apply", "native-graph-apply"):
             from .native_catalog import (NativeCatalogJournal, RecoveredNativeCatalog, _cache_arguments,
                                          _catalog_names, _limit, _require_posix_publication,
-                                         apply_native_graph_batch, apply_structured_native_catalog_edits)
+                                         apply_native_graph_batch, apply_native_graph_batch_with_growth,
+                                         apply_structured_native_catalog_edits, plan_native_graph_growth)
 
             path = os.path.abspath(args.path)
             directory, name = os.path.split(path)
@@ -363,27 +387,44 @@ def main(argv=None):
                 _validate_batch_document(document)
                 if args.max_changes is not None and not 0 <= args.max_changes < 2**63:
                     raise ValueError("Maximum changes must be a nonnegative signed 64-bit integer")
+                if args.growth_pages is not None:
+                    if args.recovery_journal is None:
+                        raise ValueError("Growth retry requires an explicit --recovery-journal")
+                    attempts = plan_native_graph_growth(
+                        directory_path=directory, database_name=name, recovery_journal_name=recovery_journal,
+                        temporary_name=args.temporary, journal_name=args.journal,
+                        first_transaction=args.transaction, growth_pages=args.growth_pages,
+                    )
             _require_posix_publication()
             runtime = _build_native_runtime(args)
-            with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
+            if args.command == "native-graph-apply" and args.growth_pages is not None:
+                summary = apply_native_graph_batch_with_growth(
+                    runtime, document, directory_path=directory, database_name=name,
+                    recovery_journal_name=recovery_journal, identity=args.identity,
+                    attempts=attempts, capacity=args.capacity, cache_capacity=args.cache_capacity,
+                    max_record_bytes=args.max_record_bytes, max_changes=args.max_changes,
+                    table_count=args.table_count,
+                )
+            else:
+                with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
                                         directory_path=directory, database_name=name,
                                         journal_name=recovery_journal) as recovered:
-                with NativeCatalogJournal(runtime, os.path.join(directory, args.temporary)) as journal:
-                    if args.command == "native-apply":
-                        summary = apply_structured_native_catalog_edits(
-                            runtime, edits, recovered.cache, journal.handle, args.transaction, args.capacity,
-                            directory_path=directory, database_name=name, temporary_name=args.temporary,
-                            journal_name=args.journal, max_record_bytes=args.max_record_bytes,
-                            max_edits=args.max_edits, semantic_profile=args.semantic_profile,
-                            table_count=args.table_count,
-                        )
-                    else:
-                        summary = apply_native_graph_batch(
-                            runtime, document, recovered.cache, journal.handle, args.transaction, args.capacity,
-                            directory_path=directory, database_name=name, temporary_name=args.temporary,
-                            journal_name=args.journal, max_record_bytes=args.max_record_bytes,
-                            max_changes=args.max_changes, table_count=args.table_count,
-                        )
+                    with NativeCatalogJournal(runtime, os.path.join(directory, args.temporary)) as journal:
+                        if args.command == "native-apply":
+                            summary = apply_structured_native_catalog_edits(
+                                runtime, edits, recovered.cache, journal.handle, args.transaction, args.capacity,
+                                directory_path=directory, database_name=name, temporary_name=args.temporary,
+                                journal_name=args.journal, max_record_bytes=args.max_record_bytes,
+                                max_edits=args.max_edits, semantic_profile=args.semantic_profile,
+                                table_count=args.table_count,
+                            )
+                        else:
+                            summary = apply_native_graph_batch(
+                                runtime, document, recovered.cache, journal.handle, args.transaction, args.capacity,
+                                directory_path=directory, database_name=name, temporary_name=args.temporary,
+                                journal_name=args.journal, max_record_bytes=args.max_record_bytes,
+                                max_changes=args.max_changes, table_count=args.table_count,
+                            )
             result_format = ("gubid-native-graph-batch-result" if args.command == "native-graph-apply"
                              else "gubid-native-edit-result")
             print(json.dumps({"format": result_format, "version": 1,

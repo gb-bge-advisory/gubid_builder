@@ -1358,6 +1358,30 @@ def apply_native_graph_batch(runtime, document, cache, journal, transaction, cap
     return {"graph": graph_result, "changes": len(edits), **summary}
 
 
+def plan_native_graph_growth(*, directory_path, database_name, recovery_journal_name,
+                             temporary_name, journal_name, first_transaction, growth_pages):
+    """Derive deterministic, distinct names and transactions for bounded graph retries."""
+    if not isinstance(growth_pages, (list, tuple)) or not growth_pages:
+        raise ValueError("At least one graph growth step is required")
+    if type(first_transaction) is not int or first_transaction < 1:
+        raise ValueError("Transaction must be a positive int64")
+    if not isinstance(temporary_name, str) or not isinstance(journal_name, str):
+        raise ValueError("Native catalog paths must be NUL-free text")
+    attempts = []
+    for index in range(len(growth_pages) + 1):
+        suffix = "" if index == 0 else f".retry-{index}"
+        growth = None
+        if index < len(growth_pages):
+            growth = {"temporary_name": f"{temporary_name}.growth-{index + 1}",
+                      "journal_name": f"{journal_name}.growth-{index + 1}",
+                      "transaction": first_transaction + index * 2 + 1,
+                      "pages": growth_pages[index]}
+        attempts.append({"temporary_name": temporary_name + suffix, "journal_name": journal_name + suffix,
+                         "transaction": first_transaction + index * 2, "growth": growth})
+    _validate_import_attempts(directory_path, database_name, recovery_journal_name, attempts)
+    return attempts
+
+
 def apply_native_graph_batch_with_growth(runtime, document, *, directory_path, database_name,
                                          recovery_journal_name, identity, attempts, capacity,
                                          cache_capacity=1, max_record_bytes=None, max_changes=None,

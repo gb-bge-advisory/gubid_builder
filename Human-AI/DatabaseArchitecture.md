@@ -1041,12 +1041,30 @@ bounds changed physical records, not graph operations, input size, scanned
 records, staging copies or total memory. The native graph and both encoded
 snapshots are materialized in memory; this is a compatibility bridge, not a
 native graph editor or a performance-qualified compiler backend. Large edits
-may exceed the bounded write set or available free pages; no automatic growth
-or retry is provided. `--table-count 10` is required for byte literals.
-JOURNAL defaults to the recovery name and must identify any pending journal
-exactly; the same trusted-directory, temporary-file, platform, recovery and
-uncertain-outcome limitations as `native-apply` apply. SQLite remains the
-authoritative compiler database.
+may exceed the bounded write set or available free pages. `--table-count 10`
+is required for byte literals.
+
+The optional repeated `--growth-pages N` enables the bounded growth retry
+described above; it requires an explicit, distinct `--recovery-journal`.
+Without it, the command does not grow or retry and JOURNAL defaults to the
+recovery name. Before an opted-in operation, save the output of the read-only
+planner with the same names, transaction and page arguments:
+
+```
+python3 -m gubid native-graph-plan NATIVE --recovery-journal PRIOR \
+  --temporary TEMP --journal JOURNAL --transaction 100 --growth-pages 2 --growth-pages 4
+```
+
+The planner returns all attempt and growth names and transaction IDs without
+opening the catalog. For step `i` starting at 1, growth names append
+`.growth-i`, retry names append `.retry-i`, and transaction IDs increase by
+one for each growth or edit attempt. Save this plan outside the native
+directory. A process interruption can leave any planned journal pending:
+inspect the plan and directory to identify the exact pending journal before
+reopening. A successful opted-in command reports its final `journal_name`,
+`growth_steps` and `growth_pages`. The same trusted-directory, temporary-file,
+platform, recovery and uncertain-outcome limitations as `native-apply` apply.
+SQLite remains the authoritative compiler database.
 
 `compile_native_executable` and `compile_native_library` validate and copy a
 stable, exclusively locked native catalog into an in-memory SQLite staging

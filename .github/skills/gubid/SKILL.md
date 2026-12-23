@@ -41,6 +41,8 @@ not approved decisions.
   The Python `apply_native_graph_batch_with_growth` retries free-page
   exhaustion with separate journaled growth while retaining the lock. Growth
   can persist if the edit fails, and exact-journal recovery remains mandatory.
+  `native-graph-plan` prints deterministic retry names, and repeated
+  `native-graph-apply --growth-pages` opts into the same retry behavior.
   `native-compile-c` generates executable or library C through the same
   staging approach; it does not resolve or link dependencies.
   `native-validate` checks the executable or library compiler subset and
