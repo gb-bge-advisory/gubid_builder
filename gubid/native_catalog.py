@@ -1470,6 +1470,21 @@ def native_incoming_edges(call, cache, capacity, node_count, target_id, *, kind=
                                kind, max_edges, max_record_bytes, table_count)
 
 
+def _native_node_edges(records, node_id, max_edges):
+    outgoing, incoming = [], []
+    with closing(records):
+        for edge in records:
+            if edge["source_id"] == node_id:
+                outgoing.append(edge)
+            if edge["target_id"] == node_id:
+                incoming.append(edge)
+            if max_edges is not None and len(outgoing) + len(incoming) > max_edges:
+                raise ValueError("Native graph edge result exceeds limit")
+    outgoing.sort(key=lambda edge: (edge["position"], edge["id"]))
+    incoming.sort(key=lambda edge: (edge["source_id"], edge["position"], edge["id"]))
+    return outgoing, incoming
+
+
 def inspect_native_node(call, cache, capacity, node_id, *, max_edges=None,
                         max_record_bytes=None, table_count=9):
     """Inspect one node in a stable, exclusively locked recovered native catalog."""
@@ -1494,12 +1509,10 @@ def inspect_native_node(call, cache, capacity, node_id, *, max_edges=None,
         raise ValueError(f"Node {node_id} does not exist")
     if metadata is None:
         raise ValueError("Missing metadata row")
-    outgoing = native_outgoing_edges(call, cache, capacity, count, node_id, max_edges=max_edges,
-                                     max_record_bytes=max_record_bytes, **options)
-    incoming = native_incoming_edges(
-        call, cache, capacity, count, node_id,
-        max_edges=None if max_edges is None else max_edges - len(outgoing),
-        max_record_bytes=max_record_bytes, **options,
+    outgoing, incoming = _native_node_edges(
+        iter_native_catalog_rows(call, cache, capacity, count, "edges",
+                                 max_record_bytes=max_record_bytes, **options),
+        node_id, max_edges,
     )
     constants = {}
     for table, name in (("integer_constants", "integer"), ("text_constants", "text"),
@@ -1515,10 +1528,7 @@ def inspect_native_node(call, cache, capacity, node_id, *, max_edges=None,
         "import": None if binding is None else {
             "library_id": binding["library_id"], "external_id": binding["external_id"],
             "source": "standard" if binding["source"] else "external", "bundle_version": binding["bundle_version"]},
-        "outgoing": [{"id": edge["id"], "source_id": node_id, "target_id": edge["target_id"],
-                      "kind": edge["kind"], "position": edge["position"]} for edge in outgoing],
-        "incoming": [{"id": edge["id"], "source_id": edge["source_id"], "target_id": node_id,
-                      "kind": edge["kind"], "position": edge["position"]} for edge in incoming],
+        "outgoing": outgoing, "incoming": incoming,
     }
 
 

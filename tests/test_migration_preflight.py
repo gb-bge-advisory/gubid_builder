@@ -30,7 +30,8 @@ from gubid.native_catalog import (
     get_native_catalog_rows, grow_native_catalog,
     import_catalog_snapshot, import_snapshot_to_new_native, import_snapshot_with_growth, iter_native_catalog_rows,
     migrate_snapshot_to_native, native_incoming_edges, native_outgoing_edges,
-    plan_native_migration, publish_verified_native_catalog, _grow_native_catalog, _validate_catalog_semantics,
+    plan_native_migration, publish_verified_native_catalog, _grow_native_catalog, _native_node_edges,
+    _validate_catalog_semantics,
     iter_native_catalog, stage_native_catalog, stage_new_native_catalog, validate_native_catalog_semantics,
     verify_native_catalog,
 )
@@ -50,6 +51,28 @@ class MigrationPreflightTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "source.sqlite"
         initialize(self.path)
+
+    def test_native_node_edge_collection_sorts_and_counts_self_references_twice(self):
+        closed = []
+        edges = [
+            {"id": 3, "source_id": 8, "target_id": 4, "kind": 2, "position": 0},
+            {"id": -1, "source_id": 4, "target_id": 4, "kind": 2, "position": -2},
+            {"id": 2, "source_id": 4, "target_id": 5, "kind": 2, "position": -3},
+            {"id": 1, "source_id": 2, "target_id": 4, "kind": 2, "position": 4},
+        ]
+
+        def records():
+            try:
+                yield from edges
+            finally:
+                closed.append(True)
+
+        outgoing, incoming = _native_node_edges(records(), 4, 5)
+        self.assertEqual([edge["id"] for edge in outgoing], [2, -1])
+        self.assertEqual([edge["id"] for edge in incoming], [1, -1, 3])
+        with self.assertRaisesRegex(ValueError, "exceeds limit"):
+            _native_node_edges(records(), 4, 4)
+        self.assertEqual(closed, [True, True])
 
     def test_native_migration_rejects_byte_literals_without_data_loss(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:

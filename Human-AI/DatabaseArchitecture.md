@@ -1001,8 +1001,9 @@ values, entry/export/import bindings and ordered immediate edges. The caller
 holds the recovered catalog's exclusive lock across all passes. Optional
 `max_edges` limits incoming and outgoing results combined, while
 `max_record_bytes` limits individual records; neither bounds total memory.
-It validates and scans the complete graph multiple times, has no reverse-edge
-index and is not performance-qualified. `python -m gubid native-node-inspect
+It validates the complete graph multiple times and collects both edge
+directions in one full edge scan; it has no reverse-edge index and is not
+performance-qualified. `python -m gubid native-node-inspect
 NATIVE NODE_ID --identity ID --journal PRIOR --build-root BUILD_DIR
 --build-name FRESH_NAME` wraps this view in a fresh POSIX process. PRIOR must
 be the exact pending journal name; recovery can modify the catalog. Use
