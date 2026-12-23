@@ -153,6 +153,12 @@ Nodes from `node`, `call`, `local`, `local_ref`, `argument_ref` and `assign` are
 before other operations, which then execute in order.
 The response contains the allocated node and edge IDs.
 
+`{"op":"activation","node":1000001,"value":0}` deactivates an existing
+node; value 1 reactivates it. The node may also be a batch-local alias,
+including a forward alias. Only integer 0 and 1 are accepted. This edits
+the stored flag without defining activation semantics; optional compiler
+validation still rejects inactive nodes it reaches.
+
 `{"op":"shift_edges","source":1000001,"start":5,"delta":10}`
 atomically increases every outgoing edge position at or above `start` by a
 positive int64 `delta`, preserving their relative order and making space.

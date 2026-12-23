@@ -62,6 +62,35 @@ class HelperTests(unittest.TestCase):
         binding = next(call["import"] for call in calls if call["import"])
         self.assertEqual((binding["library_id"], binding["external_id"]), (1234, 77))
 
+    def test_activation_edits_are_atomic_and_accept_forward_aliases(self):
+        result = apply_batch(self.path, self.batch([
+            {"op": "activation", "node": "draft", "value": 0},
+            {"op": "node", "as": "draft", "kind": int(K.INTEGER_CONSTANT), "value": 5},
+            {"op": "activation", "node": self.base, "value": 0},
+        ]))
+        draft = result["aliases"]["draft"]
+        with closing(sqlite3.connect(self.path)) as connection:
+            self.assertEqual(connection.execute(
+                "SELECT id, activated FROM raw_nodes WHERE id IN (?, ?) ORDER BY id",
+                (self.base, draft)).fetchall(), [(self.base, 0), (draft, 0)])
+        self.assertEqual(inspect_function(self.path, self.base)["functions"][0]["activated"], 0)
+        apply_batch(self.path, self.batch([{"op": "activation", "node": self.base, "value": 1}]))
+        before = export_json(self.path)
+        for operation in ({"op": "activation", "node": self.base, "value": True},
+                          {"op": "activation", "node": self.base, "value": 2},
+                          {"op": "activation", "node": self.base, "value": 0, "extra": 1},
+                          {"op": "activation", "node": 2**62, "value": 0}):
+            with self.subTest(operation=operation):
+                with self.assertRaises(ValueError):
+                    apply_batch(self.path, self.batch([
+                        {"op": "activation", "node": draft, "value": 1}, operation]))
+                self.assertEqual(export_json(self.path), before)
+        with self.assertRaisesRegex(ValueError, "inactive"):
+            apply_batch(self.path, self.batch([
+                {"op": "activation", "node": self.base, "value": 0},
+            ], profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+
     def test_function_inspection_reports_ordered_call_bindings_and_drafts(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute("UPDATE edges SET position = 8 WHERE source_id = ? AND target_id = ?",
@@ -357,6 +386,13 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(result["root_node_id"], self.base)
         self.assertTrue(any(call["argument_lists"] for function in result["functions"]
                             for call in function["calls"]))
+        document = self.batch([{"op": "activation", "node": self.base, "value": 0}])
+        subprocess.run([sys.executable, "-m", "gubid", "graph-apply", str(self.path), "-"],
+                       input=json.dumps(document), capture_output=True, text=True, cwd=ROOT, check=True)
+        run = subprocess.run([sys.executable, "-m", "gubid", "function-inspect",
+                              str(self.path), str(self.base)], capture_output=True, text=True,
+                             cwd=ROOT, check=True)
+        self.assertEqual(json.loads(run.stdout)["functions"][0]["activated"], 0)
 
 
 if __name__ == "__main__":

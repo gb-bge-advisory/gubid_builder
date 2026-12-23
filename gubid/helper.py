@@ -275,6 +275,15 @@ def apply_batch(path, document):
                     if not connection.execute("UPDATE raw_nodes SET intention = ? WHERE id = ?",
                                               (operation["value"], node)).rowcount:
                         raise ValueError(f"Node {node} does not exist")
+                elif name == "activation":
+                    _fields(operation, ("op", "node", "value"))
+                    active = operation["value"]
+                    if type(active) is not int or active not in (0, 1):
+                        raise ValueError("Activation must be 0 or 1")
+                    node = reference(operation["node"])
+                    if not connection.execute("UPDATE raw_nodes SET activated = ? WHERE id = ?",
+                                              (active, node)).rowcount:
+                        raise ValueError(f"Node {node} does not exist")
                 elif name == "constant":
                     _fields(operation, ("op", "node", "value"))
                     _set_constant(connection, reference(operation["node"]), operation["value"])

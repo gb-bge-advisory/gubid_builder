@@ -286,7 +286,9 @@ overwrite earlier versions. Exceptions have types and hierarchies but no payload
 pointer execution and a full editing helper
 are not implemented. The initial `graph-apply` command supports atomic
 ID-based graph batches with optional compiler-subset validation and builds
-initialized locals, additional variable and argument references, and assignments;
+initialized locals, additional variable and argument references, and assignments.
+Its `activation` operation updates a node's stored 0/1 flag; inactive-node
+execution semantics remain unsupported.
 `function-inspect` summarizes local call graphs, argument bindings and
 intentions. See `Human-AI/Architecture.md` for limits.
 The numeric handle API does not implement a final pointer type or
