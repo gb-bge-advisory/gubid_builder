@@ -21,8 +21,9 @@ It prints `305419896`. On Windows run
 Bytes are immutable length-delimited sequences, including NUL and non-UTF-8
 data. Registry 8 byte literals are stored as SQLite blobs and compiled into
 static byte sequences; JSON interchange and `graph-apply` use hexadecimal.
-The experimental native catalog does not yet support byte literals and
-migration fails closed for them. Bytes can also be constructed from hex or UTF-8 text, sliced, concatenated,
+Experimental POSIX native migration supports byte literals with explicit
+`--table-count 10`; the default nine-table layout rejects them. SQLite remains
+authoritative. Bytes can also be constructed from hex or UTF-8 text, sliced, concatenated,
 compared, indexed, copied with a changed byte, and filled by repetition.
 Conversion to text validates UTF-8. Integer codecs cover unsigned 8/16/32-bit
 and signed 32/64-bit values with explicit endianness; inputs and reads are

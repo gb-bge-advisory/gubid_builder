@@ -19,8 +19,8 @@ the source of node-kind and built-in IDs used by the prototype.
 - Schema 7 and registry version 8 add `bytes_constants(node_id, value)` for
   arbitrary byte literals, including empty values and embedded NUL. JSON
   interchange and `graph-apply` encode their values as hexadecimal strings.
-  The nine-table native catalog cannot store these literals and migration
-  rejects databases containing them.
+  The nine-table native catalog cannot store these literals; experimental POSIX
+  migration can use the explicit ten-table layout.
 - Registry version 5 adds local variables, assignment, comparisons and
   statement-form if/while calls, with scoped break and continue ghosts.
 - Registry version 6 adds the `scoped_cleanup` statement and its two argument IDs.

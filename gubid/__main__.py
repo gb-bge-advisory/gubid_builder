@@ -44,6 +44,9 @@ def main(argv=None):
         command.add_argument("path", help=("Path to the compiled library" if name == "library-intentions"
                                            else "Path to the native catalog" if name == "native-export"
                                            else "Path to the SQLite code database"))
+        if name in ("migration-preflight", "migration-plan", "native-migrate", "native-export"):
+            command.add_argument("--table-count", type=int, choices=(9, 10), default=9,
+                                 help="Native catalog layout (default: 9; use 10 for byte constants)")
         if name == "validate":
             command.add_argument("--profile", choices=PROFILES, default="draft")
         elif name == "edges":
@@ -165,7 +168,7 @@ def main(argv=None):
             print(json.dumps(inspect_function(args.path, args.node_id), indent=2, ensure_ascii=False))
             return 0
         if args.command == "migration-preflight":
-            report = migration_preflight(args.path)
+            report = migration_preflight(args.path, table_count=args.table_count)
             print(json.dumps(report, indent=2, ensure_ascii=False))
             return 1 if report["issues"] else 0
         if args.command == "native-export":
@@ -188,7 +191,7 @@ def main(argv=None):
                                         directory_path=directory, database_name=name,
                                         journal_name=args.journal) as recovered:
                 export_native_catalog_sqlite(runtime, recovered.cache, args.capacity, args.output,
-                                             max_record_bytes=args.max_record_bytes)
+                                             max_record_bytes=args.max_record_bytes, table_count=args.table_count)
             print(json.dumps({"format": "gubid-native-export-result", "version": 1,
                               "source": path, "destination": args.output}, indent=2, ensure_ascii=False))
             return 0
@@ -200,7 +203,7 @@ def main(argv=None):
                     capacity=args.capacity, growth_steps=args.growth_steps,
                     cache_capacity=args.cache_capacity, max_record_bytes=args.max_record_bytes,
                 )
-            with CatalogSnapshot(args.path) as snapshot:
+            with CatalogSnapshot(args.path, table_count=args.table_count) as snapshot:
                 report = migration_plan(snapshot)
             if args.command == "migration-plan":
                 print(json.dumps(report, indent=2, ensure_ascii=False))
@@ -209,7 +212,7 @@ def main(argv=None):
 
             _require_posix_publication()
             runtime = _build_native_runtime(args)
-            with CatalogSnapshot(args.path) as snapshot:
+            with CatalogSnapshot(args.path, table_count=args.table_count) as snapshot:
                 report = migration_plan(snapshot)
                 count = migrate_snapshot_to_native(runtime, snapshot, **report["options"])
             print(json.dumps({"format": "gubid-native-migration-result", "version": 1,

@@ -83,6 +83,39 @@ class NativeBuildTests(unittest.TestCase):
         self.assertEqual(len(order), len(set(order)))
         self.assertTrue(set(NATIVE_CATALOG_LIBRARIES) <= set(order))
 
+    @unittest.skipUnless(CC and AR and os.name == "posix", "POSIX C toolchain required")
+    def test_cli_ten_table_byte_migration_and_export(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, native, restored = root / "source.sqlite", root / "byte-catalog", root / "restored.sqlite"
+            initialize(source)
+            with sqlite3.connect(source) as connection:
+                connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                                       ((1, int(NodeKind.BYTES_CONSTANT)), (2, int(NodeKind.BYTES_CONSTANT))))
+                connection.executemany("INSERT INTO bytes_constants VALUES (?, ?)",
+                                       ((1, b""), (2, b"\x00\xff" * 2500)))
+            original = export_json(source)
+            preflight = [sys.executable, "-m", "gubid", "migration-preflight", str(source)]
+            self.assertEqual(subprocess.run(preflight, capture_output=True).returncode, 1)
+            result = subprocess.run(preflight + ["--table-count", "10"], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["tables"]["10"]["records"], 2)
+            command = [sys.executable, "-m", "gubid", "native-migrate", str(source),
+                       "--directory", str(root), "--name", native.name, "--identity", "1234",
+                       "--first-transaction", "1", "--build-root", str(root / "build"),
+                       "--build-name", "native-byte", "--cc", CC, "--ar", AR, "--table-count", "10"]
+            result = subprocess.run(command, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["records"], 5)
+            command = [sys.executable, "-m", "gubid", "native-export", str(native),
+                       "--output", str(restored), "--identity", "1234",
+                       "--journal", ".byte-catalog.import-1.journal", "--table-count", "10",
+                       "--build-root", str(root / "build"), "--build-name", "native-byte-export",
+                       "--cc", CC, "--ar", AR]
+            result = subprocess.run(command, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(export_json(restored), original)
+
     def test_cli_rejects_bad_plan_before_building(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

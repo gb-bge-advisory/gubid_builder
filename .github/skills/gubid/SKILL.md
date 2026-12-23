@@ -48,8 +48,8 @@ not approved decisions.
   already exist, and semantic checking is needed for types and control scope.
 - Constants are to be stored in type-specific tables keyed by raw node ID.
   Schema 7 stores byte literals as blobs; registry 8 compiles them and JSON
-  and graph batches use even-length hex. Native migration and staging reject
-  byte literals until the native catalog gains a bytes-constant tree.
+  and graph batches use even-length hex. The default nine-table native layout
+  rejects byte literals; explicit ten-table migration is experimental.
   Library 32 operations 7-9 and Python codecs support the provisional native
   byte-record format; library 55 stores it in an independent tree, and library
   35 operation 3 checks node references and kinds. Library 46 offers checked
@@ -61,8 +61,8 @@ not approved decisions.
   `table_count=10`; low-level staging and scanning also accept that explicit
   option. Managed snapshot import and verification use the snapshot's table
   count; managed SQLite export accepts `table_count=10`. Python migration
-  planning and publication support explicit ten-table snapshots; the CLI and
-  structured edits remain nine-table only.
+  planning and publication support explicit ten-table snapshots, and the CLI
+  accepts `--table-count 10`. Structured edits remain nine-table only.
   SQLite preflight and pinned snapshot encoding also accept explicit
   `table_count=10`, as do record decoding and SQLite/JSON interchange.
   The ten-table migration path remains experimental and requires qualification.

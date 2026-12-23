@@ -51,7 +51,7 @@
     {"id": "compiler-distribution", "label": "Installable compiler and system C toolchain", "status": "prototype", "source": "Human-AI/Distribution.md"},
     {"id": "text-file-library", "label": "Bundled UTF-8 text file library", "status": "prototype", "source": "Human-AI/FileIO.md"},
     {"id": "bytes-library", "label": "Immutable binary and integer codecs", "status": "prototype", "source": "Human-AI/BinaryData.md"},
-    {"id": "byte-literals", "label": "SQLite byte literals and native migration restriction", "status": "prototype", "source": "Human-AI/IntegerSubset.md#database-representation"},
+    {"id": "byte-literals", "label": "SQLite byte literals and opt-in native migration", "status": "prototype", "source": "Human-AI/IntegerSubset.md#database-representation"},
     {"id": "byte-record-codec", "label": "Provisional GUBID and Python byte-constant record codec", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-constant-record-codecs"},
     {"id": "byte-constant-store", "label": "Independent provisional native byte-constant store", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-constant-stores"},
     {"id": "byte-constant-references", "label": "Independent byte-constant node reference validation", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md#experimental-constant-reference-validation"},

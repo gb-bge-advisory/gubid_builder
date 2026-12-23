@@ -8,8 +8,8 @@
 - The version-7 prototype supports ordered edges, structural profiles,
   version-1 through version-6 migration, integer/text/bytes constants, deterministic JSON interchange,
   and numeric library export/import mappings.
-- Native catalog migration currently rejects byte-literal nodes and values:
-  the nine-table format has no bytes-constant tree.
+- Native catalog migration defaults to nine tables and rejects byte literals;
+  explicit ten-table POSIX migration supports them experimentally.
 - Source library 32 and matching Python codecs encode, validate and copy
   provisional byte-constant records. Library 55 stores them in an independent
   experimental tree, and library 35 checks its node references and kinds.
@@ -20,10 +20,10 @@
   library 58 validates ten-table file growth and shrinkage. Explicit managed
   ten-table bootstrap, commit, growth, low-level staging and scanning exist;
   managed snapshot import, verification and export exist. Python migration
-  planning and publication support explicit ten-table snapshots; the CLI and
-  structured edits remain nine-table. Opt-in SQLite preflight and pinned snapshots
+  planning and publication support explicit ten-table snapshots; the CLI
+  accepts `--table-count 10`. Structured edits remain nine-table. Opt-in SQLite preflight and pinned snapshots
   now include byte records; explicit ten-table record interchange round-trips
-  bytes to new SQLite files without enabling native migration.
+  bytes to new SQLite files.
 - A provisional int64/Add subset supports user functions with int64 arguments and
   generates C99; the example reports overflow as an unhandled runtime error.
   Build data and uniquely named test executables go in separate directories.

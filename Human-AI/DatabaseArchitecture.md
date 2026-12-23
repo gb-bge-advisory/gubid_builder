@@ -273,9 +273,9 @@ Its dependencies are libraries 45, 49 and 56.
 
 Library 47's seven-table full validator still rejects additional tables, while
 its base-only operation 4 ignores them. Library 49 operations 1 and 2 still
-require exactly nine tables. Explicit ten-table bootstrap is available, but
-native migration and structured edits still reject bytes; library 57 alone
-does not provide a migration path.
+require exactly nine tables. Ten-table bootstrap and migration are available;
+structured edits remain limited to nine tables. Library 57 alone does not
+provide a migration path.
 
 The catalog inherits fixed-leaf inline mutation and journal restrictions
 from library 45. A POSIX test stages records in all seven tables, commits
@@ -486,7 +486,8 @@ JSON represents byte values as hexadecimal. Low-level `stage_native_catalog`,
 `table_count=10`, using library 57 to validate the full view. Their default
 remains nine. A Linux integration test stages a pinned byte snapshot, commits,
 reopens, scans and exports it to SQLite. Structured edits remain gated to
-nine tables, and the CLI remains nine-table.
+nine tables. The migration and export CLI commands accept `--table-count 10`;
+their default remains nine.
 `import_catalog_snapshot` and `verify_native_catalog` use the pinned snapshot's
 table count; `export_native_catalog_sqlite(..., table_count=10)` explicitly
 exports a caller-locked ten-table view. Python migration planning and
