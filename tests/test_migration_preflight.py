@@ -274,6 +274,38 @@ class MigrationPreflightTests(unittest.TestCase):
                     self.assertEqual((result["changes"], len(result["graph"]["nodes"]),
                                       len(result["graph"]["edges"])), (5, 3, 2))
 
+    def test_graph_preview_preserves_local_and_catch_aliases(self):
+        path = Path(self.temp.name) / "builder-aliases.sqlite"
+        create_example(path)
+        document = {"format": "gubid-graph-batch", "version": 1, "profile": "executable",
+                    "semantic": True, "operations": [
+            {"op": "intention", "node": "declaration", "value": "Initialize local."},
+            {"op": "intention", "node": "clause", "value": "Handle exception."},
+            {"op": "ensure_builtins", "ids": [BUILTINS["try_statement"], BUILTINS["exception"]]},
+            {"op": "shift_edges", "source": RESERVED_NODE_ID_MAX + 6, "start": 0, "delta": 2},
+            {"op": "local", "as": "local", "value_as": "local_value", "definition_as": "declaration",
+             "type": BUILTINS["int64_type"], "initial": "zero", "block": RESERVED_NODE_ID_MAX + 6,
+             "position": 0},
+            {"op": "try_statement", "as": "guarded", "catch_list_as": "handlers", "body": "body",
+             "catches": [{"as": "clause", "type": BUILTINS["exception"], "block": "handler"}],
+             "finally": "cleanup", "block": RESERVED_NODE_ID_MAX + 6, "position": 1},
+            *({"op": "node", "as": name, "kind": int(NodeKind.BLOCK)}
+              for name in ("body", "handler", "cleanup")),
+            {"op": "node", "as": "zero", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 0},
+        ]}
+        with closing(sqlite3.connect(path)) as connection:
+            before = list(connection.iterdump())
+        expected = apply_batch(path, document, preview=True)
+        self.assertTrue(expected.pop("preview"))
+        with closing(sqlite3.connect(path)) as connection, \
+             patch("gubid.native_catalog._native_staging_connection", return_value=nullcontext(connection)), \
+             patch("gubid.native_catalog._execute_native_catalog_edits") as native_write:
+            self.assertEqual(list(connection.iterdump()), before)
+            actual = preview_native_graph_batch(None, document, None, 4)
+            self.assertEqual(actual["graph"], expected)
+            self.assertTrue({"declaration", "handlers", "clause"} <= set(actual["graph"]["aliases"]))
+            native_write.assert_not_called()
+
     def test_native_graph_scanned_edge_limit_rejects_invalid_values_before_reading(self):
         for limit in (-1, True, 2**63):
             with self.subTest(limit=limit), patch("gubid.native_catalog._scan_native_node_count") as count, \
