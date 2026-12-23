@@ -258,17 +258,34 @@ class MigrationPreflightTests(unittest.TestCase):
             return 9 if (library, operation) == (18, 1) else 0
 
         with CatalogSnapshot(executable) as snapshot, \
-             patch("gubid.native_catalog.count_native_catalog_nodes", return_value=3) as count, \
+             patch("gubid.native_catalog._scan_native_node_count", return_value=(3, set())) as count, \
              patch("gubid.native_catalog.NativeCatalogWorkspace", Workspace), \
              patch("gubid.native_catalog._invoke", side_effect=invoke), \
              patch("gubid.native_catalog.iter_native_catalog", side_effect=lambda *a, **k: snapshot.records()):
             validate_native_catalog_semantics(None, 1, 4, profile="executable")
-            count.assert_called_once_with(None, 1, 4)
+            count.assert_called_once_with(None, 1, 4, set())
             self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
             calls.clear()
             with self.assertRaises(ValueError):
                 validate_native_catalog_semantics(None, 1, 4, profile="library", node_count=3)
             self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
+            calls.clear()
+
+            def corrupt_records():
+                try:
+                    raise ValueError("Invalid native catalog graph")
+                    yield
+                finally:
+                    calls.append(("records-close",))
+
+            with patch("gubid.native_catalog.iter_native_catalog",
+                       side_effect=lambda *a, **k: corrupt_records()), \
+                 patch("gubid.compiler._Compiler") as compiler:
+                with self.assertRaisesRegex(ValueError, "Invalid native catalog graph"):
+                    validate_native_catalog_semantics(None, 1, 4, profile="executable")
+                compiler.assert_not_called()
+            self.assertEqual(calls, [("workspace", 3), (18, 1), ("records-close",),
+                                     (18, 2), ("workspace-close",)])
         with self.assertRaises(ValueError):
             validate_native_catalog_semantics(None, 1, 4, profile="draft")
 

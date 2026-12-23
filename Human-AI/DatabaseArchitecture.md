@@ -914,7 +914,8 @@ The stable exclusive lock and recovery requirements still apply.
 `validate_native_catalog_semantics(call, cache, capacity, profile=...)` runs
 the same compiler-subset check on an existing, exclusively locked stable view
 without editing or committing it. It derives the node count when omitted;
-otherwise callers must provide the exact count. It materializes the catalog
+otherwise callers must provide the exact count. It validates the graph once
+before loading records. It materializes the catalog
 in memory, may perform multiple full scans, and does not link external
 dependencies or establish complete semantics or durability.
 

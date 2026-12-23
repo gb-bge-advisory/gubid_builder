@@ -1064,8 +1064,9 @@ def validate_native_catalog_semantics(call, cache, capacity, *, profile, node_co
     """Check a locked native catalog with the current compiler through in-memory SQLite.
 
     The caller must keep the exclusive lock and view stable throughout. An
-    omitted node count is derived from the validated original catalog. This
-    materializes the catalog and compiler state and does not check linking.
+    omitted node count is derived from the original catalog, which is then
+    validated before records are read. This materializes the catalog and
+    compiler state and does not check linking.
     """
     if profile not in ("executable", "library"):
         raise ValueError("Semantic profile must be executable or library")
@@ -1074,7 +1075,7 @@ def validate_native_catalog_semantics(call, cache, capacity, *, profile, node_co
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
     if node_count is None:
-        node_count = count_native_catalog_nodes(call, cache, capacity, **options)
+        node_count, _ = _scan_native_node_count(call, cache, capacity, set(), **options)
     with NativeCatalogWorkspace(call, cache, node_count, **options) as work, ExitStack() as stack:
         write_set = _invoke(call, 18, 1, cache, capacity)
         stack.callback(_invoke, call, 18, 2, write_set)
