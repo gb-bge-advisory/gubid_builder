@@ -58,10 +58,11 @@ not approved decisions.
   a caller-created ten-table graph. Library 51 supports split and overflow
   writes to its byte table; library 58 validates ten-table file growth and
   shrinkage. Managed bootstrap, workspace, commit and growth support explicit
-  `table_count=10`; migration and structured edits remain nine-table only.
+  `table_count=10`; low-level staging and scanning also accept that explicit
+  option. High-level migration and structured edits remain nine-table only.
   SQLite preflight and pinned snapshot encoding also accept explicit
   `table_count=10`, as do record decoding and SQLite/JSON interchange.
-  These do not enable native staging or migration.
+  These do not enable high-level native migration.
 - Built-in types and functions have toolchain-known IDs and protected ranges.
   `gubid/data/node-kinds.json` assigns provisional node-kind and built-in IDs;
   long-term identity and registry evolution remain open.

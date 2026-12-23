@@ -7,7 +7,7 @@ import unittest
 from contextlib import closing
 
 from gubid.build import build_library
-from gubid.catalog_interchange import catalog_records_json
+from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
 from gubid.database import DEFAULT_LANGUAGE_VERSION, initialize
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
@@ -16,7 +16,7 @@ from gubid.native_catalog import (
     apply_native_catalog_edits, apply_structured_native_catalog_edits, count_native_catalog_nodes, create_native_catalog,
     export_native_catalog_sqlite, get_native_catalog_row, get_native_catalog_rows, grow_native_catalog, import_catalog_snapshot,
     import_snapshot_to_new_native, iter_native_catalog, iter_native_catalog_rows, migrate_snapshot_to_native,
-    native_incoming_edges, native_outgoing_edges, plan_native_migration,
+    native_incoming_edges, native_outgoing_edges, plan_native_migration, stage_new_native_catalog,
     publish_verified_native_catalog, validate_native_catalog_semantics, verify_native_catalog,
 )
 from gubid.spec import NodeKind
@@ -508,6 +508,79 @@ class SignedEdgesTests(unittest.TestCase):
             verify_scans()
         self.assertEqual(self.call(18, 2, write_set), (0, 0))
         self.close_chain(database, cache)
+
+    @unittest.skipIf(os.name == "nt", "Windows journal publication is unsupported")
+    def test_ten_table_snapshot_stage_commit_scan_and_export(self):
+        sqlite_path = self.root / "byte-snapshot.sqlite"
+        initialize(sqlite_path)
+        with closing(sqlite3.connect(sqlite_path)) as connection, connection:
+            connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                                   ((1, int(NodeKind.BYTES_CONSTANT)), (2, int(NodeKind.BYTES_CONSTANT))))
+            connection.executemany("INSERT INTO bytes_constants VALUES (?, ?)",
+                                   ((1, b""), (2, b"\x00\xff" * 2500)))
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        directory_path = str(self.root)
+        with CatalogSnapshot(sqlite_path, table_count=10) as snapshot:
+            expected = tuple(snapshot.records())
+            self.assertEqual(create_native_catalog(
+                runtime, directory_path=directory_path, database_name="byte-import",
+                temporary_name="byte-import-bootstrap-temp", journal_name="byte-import-bootstrap-journal",
+                identity=123, transaction=6001, free_pages=6, table_count=10), 6)
+            scratch = self.buffer()
+            database = runtime.open_recovered(
+                str(self.root / "byte-import"), scratch, 123, directory_path=directory_path,
+                database_name="byte-import", journal_name="byte-import-bootstrap-journal")
+            error, cache = self.call(11, 1, database, 1, 123, scratch)
+            self.assertEqual(error, 0)
+            with NativeCatalogWorkspace(runtime, cache, 2, table_count=10) as workspace:
+                work_args = (workspace.directory, workspace.roots, workspace.root, workspace.leaf,
+                             workspace.overflow, workspace.ownership, workspace.left, workspace.right,
+                             workspace.scratch, workspace.bitmap, workspace.page, workspace.indexes,
+                             workspace.images, workspace.cycle_workspace)
+                malformed = [(table, key, b"bad" if table == 10 and key == 2 else data)
+                             for table, key, data in expected]
+                with self.assertRaises((ValueError, NativeCatalogError)):
+                    stage_new_native_catalog(runtime, iter(malformed), cache, 16, *work_args,
+                                             write_buffer=runtime.write_buffer, table_count=10)
+                with self.assertRaises((ValueError, NativeCatalogError)):
+                    stage_new_native_catalog(runtime, iter(expected), cache, 16, *work_args,
+                                             write_buffer=runtime.write_buffer)
+                write_set, count = stage_new_native_catalog(
+                    runtime, iter(expected), cache, 16, *work_args, write_buffer=runtime.write_buffer, table_count=10)
+                self.assertEqual(count, len(expected))
+                scanned = tuple(iter_native_catalog(
+                    runtime, write_set, workspace.directory, workspace.roots, workspace.root, workspace.leaf,
+                    workspace.overflow, workspace.ownership, workspace.bitmap, workspace.cycle_workspace,
+                    read_buffer=runtime.read_buffer, table_count=10))
+                self.assertEqual(scanned, expected)
+                staged = self.call(18, 3, write_set)[1]
+                with NativeCatalogJournal(runtime, str(self.root / "byte-import-temp")) as journal:
+                    self.assertEqual(runtime.commit_catalog(
+                        write_set, journal.handle, 6002, workspace.scratch, self.buffer(staged * 8),
+                        self.buffer(staged * PAGE_SIZE), workspace.directory, workspace.roots, workspace.root,
+                        workspace.leaf, workspace.overflow, workspace.ownership, workspace.bitmap,
+                        workspace.cycle_workspace, directory_path=directory_path, database_name="byte-import",
+                        temporary_name="byte-import-temp", journal_name="byte-import-journal", table_count=10),
+                        staged)
+                self.assertEqual(self.call(18, 2, write_set), (0, 0))
+            self.close_chain(database, cache)
+            database = runtime.open_recovered(
+                str(self.root / "byte-import"), scratch, 123, directory_path=directory_path,
+                database_name="byte-import", journal_name="byte-import-journal")
+            error, cache = self.call(11, 1, database, 1, 123, scratch)
+            self.assertEqual(error, 0)
+            _, write_set = self.call(18, 1, cache, 1)
+            with NativeCatalogWorkspace(runtime, cache, 2, table_count=10) as workspace:
+                scanned = tuple(iter_native_catalog(
+                    runtime, write_set, workspace.directory, workspace.roots, workspace.root, workspace.leaf,
+                    workspace.overflow, workspace.ownership, workspace.bitmap, workspace.cycle_workspace,
+                    read_buffer=runtime.read_buffer, table_count=10))
+                self.assertEqual(snapshot.verify(iter(scanned)), len(expected))
+                exported = self.root / "byte-export.sqlite"
+                write_catalog_sqlite(scanned, exported, table_count=10)
+                self.assertEqual(export_json(exported), export_json(sqlite_path))
+            self.assertEqual(self.call(18, 2, write_set), (0, 0))
+            self.close_chain(database, cache)
 
     def test_bootstrap_ten_table_catalog(self):
         runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})

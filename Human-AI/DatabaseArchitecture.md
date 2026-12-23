@@ -481,10 +481,13 @@ snapshot/key/row encoders produce ordered ten-table records, including raw
 bytes; their defaults remain nine-table. `decode_catalog_record`,
 `catalog_records_json` and `write_catalog_sqlite` also accept explicit
 `table_count=10` for checked byte-record interchange and new SQLite files.
-JSON represents byte values as hexadecimal. These checks do not enable migration:
-structured and physical native staging still reject byte-literal nodes and
-table 10, and the CLI remains nine-table. Native integration is mandatory
-before switching backends.
+JSON represents byte values as hexadecimal. Low-level `stage_native_catalog`,
+`stage_new_native_catalog` and `iter_native_catalog` also accept explicit
+`table_count=10`, using library 57 to validate the full view. Their default
+remains nine. A Linux integration test stages a pinned byte snapshot, commits,
+reopens, scans and exports it to SQLite. High-level migration and structured
+edits remain gated to nine tables, and the CLI remains nine-table. Native
+integration and platform qualification are mandatory before switching backends.
 
 These are necessary checks and lower bounds, not a proof that a catalog fits
 or can be migrated: page fragmentation, write-set limits, runtime failures,

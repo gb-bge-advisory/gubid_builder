@@ -18,8 +18,8 @@
   with signed graph validation and a journaled commit for a caller-created
   ten-table view. Library 51 supports byte-table splits and overflow values;
   library 58 validates ten-table file growth and shrinkage. Explicit managed
-  ten-table bootstrap, commit and growth exist; high-level staging and
-  migration remain open. Opt-in ten-table SQLite preflight and pinned snapshots
+  ten-table bootstrap, commit, growth, low-level staging and scanning exist;
+  high-level migration remains open. Opt-in ten-table SQLite preflight and pinned snapshots
   now include byte records; explicit ten-table record interchange round-trips
   bytes to new SQLite files without enabling native migration.
 - A provisional int64/Add subset supports user functions with int64 arguments and

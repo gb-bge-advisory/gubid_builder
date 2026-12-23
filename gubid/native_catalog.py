@@ -963,7 +963,7 @@ def export_native_catalog_sqlite(call, cache, capacity, path, *, max_record_byte
 def stage_new_native_catalog(call, records, cache, capacity, directory, roots, root,
                              leaf, overflow, ownership, left, right, scratch, bitmap,
                              page, indexes, images, cycle_workspace, *, max_record_bytes=None,
-                             write_buffer=None):
+                             write_buffer=None, table_count=9):
     """Create and stage a private write set, releasing it on any failure.
 
     On success return (write_set, record_count); the caller owns the set and
@@ -971,6 +971,8 @@ def stage_new_native_catalog(call, records, cache, capacity, directory, roots, r
     handles and must maintain the exclusive lock and a stable view.
     """
     _limit(max_record_bytes)
+    if type(table_count) is not int or table_count not in (9, 10):
+        raise ValueError("Native catalog requires nine or ten tables")
     if type(capacity) is not int or not 1 <= capacity < 2**63:
         raise ValueError("Write-set capacity must be a positive int64")
     write_set = _invoke(call, 18, 1, cache, capacity)
@@ -978,7 +980,7 @@ def stage_new_native_catalog(call, records, cache, capacity, directory, roots, r
         count = stage_native_catalog(
             call, records, write_set, directory, roots, root, leaf, overflow,
             ownership, left, right, scratch, bitmap, page, indexes, images,
-            cycle_workspace, max_record_bytes=max_record_bytes, write_buffer=write_buffer,
+            cycle_workspace, max_record_bytes=max_record_bytes, write_buffer=write_buffer, table_count=table_count,
         )
     except BaseException:
         _invoke(call, 18, 2, write_set)
@@ -986,8 +988,9 @@ def stage_new_native_catalog(call, records, cache, capacity, directory, roots, r
     return write_set, count
 
 
-def _catalog_key(table, key):
-    if (type(table) is not int or not 1 <= table <= 9 or type(key) is not int or
+def _catalog_key(table, key, *, table_count=9):
+    if (type(table_count) is not int or table_count not in (9, 10) or
+            type(table) is not int or not 1 <= table <= table_count or type(key) is not int or
             not 1 <= key < 2**63):
         raise ValueError("Invalid native catalog table or key")
     if table == 9 and key not in (1, 2):
@@ -1002,11 +1005,11 @@ def _catalog_key(table, key):
 
 
 def _stage_catalog_put(call, table, key, data, common, work, left, right, scratch, bitmap,
-                       page, indexes, images, write_buffer):
-    edge = _catalog_key(table, key)
+                       page, indexes, images, write_buffer, *, table_count=9):
+    edge = _catalog_key(table, key, table_count=table_count)
     if table == 2:
         from .catalog_interchange import decode_catalog_record
-        decode_catalog_record(table, key, data)
+        decode_catalog_record(table, key, data, table_count=table_count)
     with ExitStack() as stack:
         source = _invoke(call, 6, 10, len(data))
         stack.callback(_invoke, call, 6, 17, source)
@@ -1445,7 +1448,7 @@ def native_incoming_edges(call, cache, capacity, node_count, target_id, *, kind=
 def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,
                          overflow, ownership, left, right, scratch, bitmap,
                          page, indexes, images, cycle_workspace, *, max_record_bytes=None,
-                         write_buffer=None):
+                         write_buffer=None, table_count=9):
     """Stage ordered records into an empty locked native view and validate it.
 
     The caller owns all handles and the record iterator. Keep the exclusive
@@ -1453,6 +1456,8 @@ def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,
     earlier records may already be staged. This does not commit the write set.
     """
     _limit(max_record_bytes)
+    if type(table_count) is not int or table_count not in (9, 10):
+        raise ValueError("Native catalog requires nine or ten tables")
 
     def invoke(library, operation, *args):
         return _invoke(call, library, operation, *args)
@@ -1461,7 +1466,7 @@ def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,
     work = (root, leaf, overflow, ownership)
     if invoke(18, 3, write_set) != 0:
         raise ValueError("Native catalog staging requires an empty write set")
-    for table in range(1, 10):
+    for table in range(1, table_count + 1):
         if invoke(45, 9, *common, table, 0, *work, bitmap) != 0:
             raise ValueError("Native catalog staging requires empty tables")
     previous, count = (0, 0), 0
@@ -1469,18 +1474,18 @@ def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,
         if not isinstance(item, tuple) or len(item) != 3:
             raise ValueError("Invalid catalog record")
         table, key, data = item
-        if (type(table) is not int or not 1 <= table <= 9 or type(key) is not int
+        if (type(table) is not int or not 1 <= table <= table_count or type(key) is not int
                 or not 1 <= key < 2**63 or not isinstance(data, bytes)
                 or (table, key) <= previous):
             raise ValueError("Invalid or unordered catalog record")
-        _catalog_key(table, key)
+        _catalog_key(table, key, table_count=table_count)
         if max_record_bytes is not None and len(data) > max_record_bytes:
             raise ValueError("Native catalog record exceeds size limit")
         _stage_catalog_put(call, table, key, data, common, work, left, right, scratch,
-                           bitmap, page, indexes, images, write_buffer)
+                           bitmap, page, indexes, images, write_buffer, table_count=table_count)
         previous = (table, key)
         count += 1
-    actual = invoke(49, 1, *common, *work, bitmap, cycle_workspace)
+    actual = invoke(57 if table_count == 10 else 49, 1, *common, *work, bitmap, cycle_workspace)
     if actual != count:
         raise ValueError("Native catalog staged record count does not match input")
     return count
@@ -1488,8 +1493,8 @@ def stage_native_catalog(call, records, write_set, directory, roots, root, leaf,
 
 def iter_native_catalog(call, write_set, directory, roots, root, leaf, overflow,
                         ownership, bitmap, cycle_workspace, *, max_record_bytes=None,
-                        read_buffer=None):
-    """Validate and scan a stable nine-table view as ordered provisional records.
+                        read_buffer=None, table_count=9):
+    """Validate and scan a stable nine- or ten-table view as ordered records.
 
     ``call(library_id, operation_id, *int64_args)`` returns (error, result).
     The caller owns all supplied handles and must continuously hold the
@@ -1501,17 +1506,19 @@ def iter_native_catalog(call, write_set, directory, roots, root, leaf, overflow,
     it, the iterator reads each byte through the integer-call interface.
     """
     _limit(max_record_bytes)
+    if type(table_count) is not int or table_count not in (9, 10):
+        raise ValueError("Native catalog requires nine or ten tables")
 
     def invoke(library, operation, *args):
         return _invoke(call, library, operation, *args)
 
     common = (write_set, directory, roots)
     work = (root, leaf, overflow, ownership, bitmap)
-    expected = invoke(49, 1, *common, *work, cycle_workspace)
+    expected = invoke(57 if table_count == 10 else 49, 1, *common, *work, cycle_workspace)
     if expected < 0:
         raise ValueError("Invalid native catalog record count")
     count = 0
-    for table in range(1, 10):
+    for table in range(1, table_count + 1):
         key = 0
         while True:
             next_key = invoke(45, 9, *common, table, key, *work)
