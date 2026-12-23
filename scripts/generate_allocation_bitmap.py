@@ -247,10 +247,23 @@ def build():
         s.require(le(a(args, 1), c(CAPACITY)), free, "numeric_range_exception")
         s.require(le(a(args, 1), op("subtract", c(MAX_PAGES), v(base))), free, "numeric_range_exception")
         index = s.declare(v(count), "Mark the added entries free.")
-        loop = s.loop(op("less", v(index), a(args, 1)))
-        offset, byte, power, _ = inspect_bit(loop, a(args, 0), v(index))
-        loop.edge(g.native_call(6, 13, a(args, 0), v(offset), op("subtract", v(byte), v(power))))
-        loop.edge(g.assign(index, op("add", v(index), c(1))))
+        boundary = s.declare(op("multiply", op("divide", op("add", v(count), c(7)), c(8)), c(8)),
+                             "Find the end of the first partial byte.")
+        shorter, _ = s.branch(op("less", a(args, 1), v(boundary)))
+        shorter.edge(g.assign(boundary, a(args, 1)))
+        prefix = s.loop(op("less", v(index), v(boundary)))
+        offset, byte, power, _ = inspect_bit(prefix, a(args, 0), v(index))
+        prefix.edge(g.native_call(6, 13, a(args, 0), v(offset), op("subtract", v(byte), v(power))))
+        prefix.edge(g.assign(index, op("add", v(index), c(1))))
+        full_bytes = s.declare(op("divide", op("subtract", a(args, 1), v(boundary)), c(8)),
+                               "Clear whole bytes in one operation.")
+        s.edge(g.native_call(6, 14, a(args, 0), op("add", c(HEADER), op("divide", v(boundary), c(8))),
+                             v(full_bytes), c(0)))
+        s.edge(g.assign(index, op("add", v(boundary), op("multiply", v(full_bytes), c(8)))))
+        suffix = s.loop(op("less", v(index), a(args, 1)))
+        offset, byte, power, _ = inspect_bit(suffix, a(args, 0), v(index))
+        suffix.edge(g.native_call(6, 13, a(args, 0), v(offset), op("subtract", v(byte), v(power))))
+        suffix.edge(g.assign(index, op("add", v(index), c(1))))
         s.edge(call(15, a(args, 0), c(16), a(args, 1)))
         s.edge(call(15, a(args, 0), c(24), op("add", v(free), op("subtract", a(args, 1), v(count)))))
         return call(8, a(args, 0)), s.position

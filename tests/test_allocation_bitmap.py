@@ -184,6 +184,27 @@ class AllocationBitmapTests(unittest.TestCase):
         self.assertNotEqual(self.call(25, 9, page, 2)[0], 0)
         self.assertEqual(self.contents(page), before)
 
+    def test_grow_free_preserves_partial_bytes_and_padding(self):
+        page = self.buffer()
+        for old_count in range(1, 18):
+            for new_count in (old_count + 1, 8, 9, 15, 16, 17, 31, 32, 33, 65):
+                if new_count <= old_count:
+                    continue
+                self.assertEqual(self.call(25, 1, page, 100, old_count), (0, 0))
+                old_free = set(range(100, 100 + old_count, 3))
+                for page_id in old_free:
+                    self.assertEqual(self.call(25, 4, page, page_id), (0, 0))
+                self.assertEqual(self.call(25, 9, page, new_count), (0, 0))
+                self.assertEqual(self.call(25, 2, page), (0, len(old_free) + new_count - old_count))
+                for page_id in range(100, 100 + new_count):
+                    self.assertEqual(self.call(25, 5, page, page_id),
+                                     (0, int(page_id in old_free or page_id >= 100 + old_count)))
+        self.assertEqual(self.call(25, 1, page, 2, 1), (0, 0))
+        self.assertEqual(self.call(25, 9, page, CAPACITY), (0, 0))
+        self.assertEqual(self.call(25, 2, page), (0, CAPACITY - 1))
+        self.assertEqual(self.call(25, 5, page, 2), (0, 0))
+        self.assertEqual(self.call(25, 5, page, CAPACITY + 1), (0, 1))
+
     def test_randomized_page_state_matches_reference(self):
         page = self.buffer()
         self.assertEqual(self.call(25, 1, page, 100, 24), (0, 0))

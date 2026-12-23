@@ -1975,6 +1975,7 @@ reference update. Initialization and newly added range entries are allocated
 deliberately; releasing one or growing with free entries without proving the
 corresponding pages are unused can corrupt data. Operation 9 validates once
 and updates the new range in a single pass rather than validating once per page.
+It clears whole bytes in bulk and handles boundary bits individually.
 Shrinking rejects any allocated removed page and restores padding bits.
 Errors during validation leave the page unchanged. Library 24 accepts one
 bitmap and validates caller-planned file resizes. The implementation scans the
