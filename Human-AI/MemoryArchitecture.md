@@ -81,13 +81,18 @@ numeric-buffer dependency are both deployed beside the built executable.
 | 18 | count | handle, value | matching element count |
 | 19 | contains | handle, value | 1 if present, otherwise 0 |
 | 20 | reverse | handle | 0; reverses in place |
+| 21 | lower_bound | handle, value | first index with an element >= value, or length |
+| 22 | upper_bound | handle, value | first index with an element > value, or length |
 
 Empty pop, minimum and maximum, and invalid indexes raise bounds exception 16;
 sum raises overflow 7 if any intermediate addition overflows, even if a
 later element would bring the mathematical sum back into range. Allocation and size
 errors propagate from the numeric-buffer library, and checked length addition
 can raise overflow 7. A failed resize leaves the old buffer unchanged. Copy
-supports overlapping ranges. Handles are the same untyped numeric handles as
+supports overlapping ranges. Bounds searches use binary search and require a
+vector sorted in nondecreasing signed-int64 order; they do not check ordering
+and their result is unspecified for unsorted input. They do not mutate the
+vector. Handles are the same untyped numeric handles as
 library 5: use only valid handles, do not mix ownership abstractions, and
 free once when finished. No operation is thread-safe. Each push and insert
 resizes the backing buffer. Removal shifts elements before shrinking; if its

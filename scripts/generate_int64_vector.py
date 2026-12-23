@@ -17,6 +17,12 @@ class Graph:
         for name in ("add_left_argument", "add_right_argument"):
             self.node(K.ARGUMENT_DEFINITION, "Operand for checked addition.", BUILTINS[name])
             self.edge(BUILTINS[name], BUILTINS["int64_type"], 2, 0)
+        for operation in ("subtract", "divide"):
+            self.node(K.BUILTIN_FUNCTION, "Checked signed arithmetic.", BUILTINS[f"{operation}_int64"])
+            for side in ("left", "right"):
+                name = f"{operation}_{side}_argument"
+                self.node(K.ARGUMENT_DEFINITION, "Operand for checked arithmetic.", BUILTINS[name])
+                self.edge(BUILTINS[name], BUILTINS["int64_type"], 2, 0)
         for comparison in ("less", "equal"):
             self.node(K.BUILTIN_FUNCTION, "Compare signed integers.", BUILTINS[f"{comparison}_int64"])
             for side in ("left", "right"):
@@ -105,6 +111,11 @@ class Graph:
                          (BUILTINS["add_left_argument"], BUILTINS["add_right_argument"]),
                          (left, right))
 
+    def binary(self, operation, left, right):
+        return self.call(BUILTINS[f"{operation}_int64"],
+                         (BUILTINS[f"{operation}_left_argument"], BUILTINS[f"{operation}_right_argument"]),
+                         (left, right))
+
     def declare(self, block, position, expression, intention):
         variable = self.node(K.VARIABLE, intention)
         declaration = self.node(K.VARIABLE_DEFINITION)
@@ -130,8 +141,9 @@ class Graph:
                          (BUILTINS["equal_left_argument"], BUILTINS["equal_right_argument"]),
                          (left, right))
 
-    def branch(self, condition, then):
-        otherwise = self.node(K.BLOCK)
+    def branch(self, condition, then, otherwise=None):
+        if otherwise is None:
+            otherwise = self.node(K.BLOCK)
         return self.call(BUILTINS["if_then_else"],
                          tuple(BUILTINS[name] for name in (
                              "if_condition_argument", "if_then_argument", "if_else_argument")),
@@ -168,7 +180,7 @@ class Graph:
         return {
             "format": "gubid-code-database", "format_version": 1, "schema_version": 6,
             "metadata": [{"singleton": 1, "entry_function_id": None,
-                          "language_version": 6, "library_id": 7}],
+                          "language_version": 7, "library_id": 7}],
             "public_functions": self.exports, "raw_nodes": self.nodes, "edges": self.edges,
             "integer_constants": self.constants, "text_constants": [], "library_imports": self.imports,
         }
@@ -330,6 +342,33 @@ def build():
         return graph.constant(0), 4
 
     graph.function(20, 1, "Reverse the vector in place.", reverse)
+
+    def sorted_bound(block, args, upper):
+        left = graph.declare(block, 0, graph.constant(0), "Track the inclusive search start.")
+        right = graph.declare(block, 1, graph.buffer_call(2, value(args, 0)),
+                              "Track the exclusive search end.")
+        body = graph.node(K.BLOCK, "Narrow the sorted search interval.")
+        distance = graph.binary("subtract", graph.local_value(right), graph.local_value(left))
+        midpoint = graph.declare(body, 0, graph.add(graph.local_value(left),
+                                 graph.binary("divide", distance, graph.constant(2))),
+                                 "Compute a midpoint without adding both endpoints.")
+        item = graph.buffer_call(3, value(args, 0), graph.local_value(midpoint))
+        advance, retreat = graph.node(K.BLOCK), graph.node(K.BLOCK)
+        graph.edge(advance, graph.assign(left, graph.add(graph.local_value(midpoint), graph.constant(1))), 1, 0)
+        graph.edge(retreat, graph.assign(right, graph.local_value(midpoint)), 1, 0)
+        if upper:
+            condition = graph.less(value(args, 1), item)
+            graph.edge(body, graph.branch(condition, retreat, advance), 1, 1)
+        else:
+            condition = graph.less(item, value(args, 1))
+            graph.edge(body, graph.branch(condition, advance, retreat), 1, 1)
+        graph.edge(block, graph.loop(graph.less(graph.local_value(left), graph.local_value(right)), body), 1, 2)
+        return graph.local_value(left), 3
+
+    graph.function(21, 2, "Find the first sorted position not less than a value.",
+                   lambda block, args: sorted_bound(block, args, False))
+    graph.function(22, 2, "Find the first sorted position greater than a value.",
+                   lambda block, args: sorted_bound(block, args, True))
     return graph.document()
 
 

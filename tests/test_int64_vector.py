@@ -1,4 +1,5 @@
 from contextlib import closing
+import bisect
 import ctypes
 import json
 import os
@@ -78,7 +79,7 @@ class VectorTests(unittest.TestCase):
     def test_source_is_reproducible_and_publishes_intentions(self):
         self.assertEqual(json.loads(SOURCE.read_text()), generate())
         document = json.loads(self.manifests["shared"].read_text())
-        self.assertEqual(document["exports"], list(range(1, 21)))
+        self.assertEqual(document["exports"], list(range(1, 23)))
         self.assertEqual(document["requirements"][0]["library_id"], 5)
         intentions = read_library(self.shared_artifact)
         self.assertEqual(intentions["library_id"], 7)
@@ -192,6 +193,23 @@ class VectorTests(unittest.TestCase):
         for operation, arguments in ((14, ()), (15, ()), (16, ()), (17, (0,)),
                                      (18, (0,)), (19, (0,)), (20, ())):
             self.assertEqual(self.call(operation, handle, *arguments)[0], 16)
+
+    def test_sorted_bounds_match_bisect_without_modifying_vector(self):
+        rng = random.Random(298)
+        _, handle = self.call(1, 0)
+        cases = [[], [-(2**63), -(2**63), 0, 2**63 - 1, 2**63 - 1]]
+        cases.extend(sorted(rng.randrange(-8, 9) for _ in range(rng.randrange(40))) for _ in range(60))
+        for model in cases:
+            self.assertEqual(self.call(7, handle, len(model)), (0, 0))
+            for index, value in enumerate(model):
+                self.assertEqual(self.call(4, handle, index, value), (0, 0))
+            for value in (-(2**63), -9, -1, 0, 3, 9, 2**63 - 1):
+                self.assertEqual(self.call(21, handle, value), (0, bisect.bisect_left(model, value)))
+                self.assertEqual(self.call(22, handle, value), (0, bisect.bisect_right(model, value)))
+            self.assertEqual([self.call(3, handle, index)[1] for index in range(len(model))], model)
+        self.assertEqual(self.call(10, handle), (0, 0))
+        self.assertEqual(self.call(21, handle, 0)[0], 16)
+        self.assertEqual(self.call(22, handle, 0)[0], 16)
 
     def test_gubid_consumer_links_transitive_dependency(self):
         database = self.root / "consumer.sqlite"

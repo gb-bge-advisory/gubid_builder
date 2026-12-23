@@ -332,7 +332,8 @@ handle-checked publication requests file and directory sync but assumes a
 trusted directory and is not a transaction protocol; Windows fails closed.
 Experimental source library 7 is a GUBID-authored int64 vector implemented
 on the checked numeric-buffer library; import it with `stdlib-source` and link
-its manifest explicitly. See `Human-AI/MemoryArchitecture.md` for its limits.
+its manifest explicitly. Its lower/upper bounds require sorted input and do
+not validate it. See `Human-AI/MemoryArchitecture.md` for its limits.
 Experimental source library 9 provides checked fixed-page I/O and a
 provisional header with a non-cryptographic corruption check, not a pager;
 see `Human-AI/FileIO.md` for its limits.
