@@ -1030,9 +1030,11 @@ steps; an uncertain commit or cleanup failure requires closing and recovering
 the exact named journal. If paths conflict or a process is interrupted, inspect
 all planned names to determine the exact pending journal before opening the
 catalog; never recover a guessed name or remove files blindly. The directory
-and input document must remain trusted and stable. The single bitmap and
-bounded write set still limit capacity, and the complete graph is staged
-again on every attempt. POSIX publication is required.
+must remain trusted and stable. The validated original graph and batch are
+staged once under the lock; retries reuse the resulting physical edits and
+original node count, while each attempted commit still validates the graph.
+The single bitmap and bounded write set still limit capacity. POSIX
+publication is required.
 
 `native-graph-apply NATIVE BATCH.json` wraps this in a fresh POSIX process
 with the same identity, journal, transaction, build, capacity and layout

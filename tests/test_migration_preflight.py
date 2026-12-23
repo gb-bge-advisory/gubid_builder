@@ -105,7 +105,7 @@ class MigrationPreflightTests(unittest.TestCase):
                 raise NativeCatalogError(49, 2, 12)
             if state["mode"] == "exhaust" or kwargs["temporary_name"] == "e1":
                 raise NativeCatalogCapacityError("full")
-            return {"graph": {}, "changes": 1}
+            return {"puts": 1, "deleted": 0, "missing": 0, "staged_pages": 2}
 
         def grow(*args, **kwargs):
             events.append(("grow", args[4], args[5]))
@@ -115,9 +115,10 @@ class MigrationPreflightTests(unittest.TestCase):
 
         with patch("gubid.native_catalog.RecoveredNativeCatalog", View), \
              patch("gubid.native_catalog.NativeCatalogJournal", Journal), \
-             patch("gubid.native_catalog.apply_native_graph_batch", side_effect=edit), \
-             patch("gubid.native_catalog.grow_native_catalog", side_effect=grow), \
-             patch("gubid.native_catalog.count_native_catalog_nodes", return_value=7):
+             patch("gubid.native_catalog.apply_native_catalog_edits", side_effect=edit), \
+             patch("gubid.native_catalog._prepare_native_graph_batch",
+                   return_value=({}, [{"op": "delete"}], 8, 7, None)) as prepare, \
+             patch("gubid.native_catalog.grow_native_catalog", side_effect=grow):
             invalid = deepcopy(attempts)
             invalid[1]["transaction"] = 2
             with self.assertRaises(ValueError):
@@ -145,8 +146,10 @@ class MigrationPreflightTests(unittest.TestCase):
                     self.assertNotIn("g1", events)
             state["mode"] = "capacity"
             events.clear()
+            prepare.reset_mock()
             result = apply_native_graph_batch_with_growth(None, document, **options)
             self.assertEqual((result["growth_steps"], result["growth_pages"], result["journal_name"]), (1, 3, "ej2"))
+            prepare.assert_called_once()
             self.assertEqual(events, ["open", "e1", "edit-e1", "close-e1", "g1", ("grow", 3, 7),
                                       "close-g1", "e2", "edit-e2", "close-e2", "close"])
 

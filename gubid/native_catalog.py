@@ -1309,31 +1309,16 @@ def apply_structured_native_catalog_edits(runtime, edits, cache, journal, transa
     )
 
 
-def apply_native_graph_batch(runtime, document, cache, journal, transaction, capacity, *,
-                             directory_path, database_name, temporary_name, journal_name,
-                             max_record_bytes=None, max_changes=None, table_count=9):
-    """Apply a graph-helper batch through an in-memory staging copy and one native commit.
-
-    The caller must continuously hold the recovered native catalog's exclusive
-    lock and own the private journal. Any failure requires closing and
-    recovering before further access; no staged graph edit is committed early.
-    """
+def _prepare_native_graph_batch(runtime, document, cache, capacity, *, max_record_bytes=None,
+                                max_changes=None, table_count=9):
     from .helper import _apply_batch_connection
     from .migration import _encode_catalog_records, _preflight
 
     options = _layout_options(table_count)
-    _limit(max_record_bytes)
-    if max_changes is not None and (type(max_changes) is not int or not 0 <= max_changes < 2**63):
-        raise ValueError("Maximum changes must be a nonnegative signed 64-bit integer")
-    if type(capacity) is not int or not 1 <= capacity < 2**63:
-        raise ValueError("Write-set capacity must be a positive int64")
-    if type(transaction) is not int or not 1 <= transaction < 2**63:
-        raise ValueError("Transaction must be a positive int64")
-    _texts((directory_path, database_name, temporary_name, journal_name))
-
     with _native_staging_connection(runtime, cache, capacity, max_record_bytes=max_record_bytes,
                                     **options) as connection:
         before = {(table, key): data for table, key, data in _encode_catalog_records(connection, **options)}
+        original_nodes = sum(1 for table, _ in before if table == 2)
         graph_result = _apply_batch_connection(connection, document)
         report = _preflight(connection, **options)
         if report["issues"]:
@@ -1349,6 +1334,32 @@ def apply_native_graph_batch(runtime, document, cache, journal, transaction, cap
              [{"op": "put", "table": table, "key": key, "data": after[table, key]}
               for table, key in changed])
     profile = document.get("profile", "draft") if document.get("semantic", False) else None
+    return graph_result, edits, node_count, original_nodes, profile
+
+
+def apply_native_graph_batch(runtime, document, cache, journal, transaction, capacity, *,
+                             directory_path, database_name, temporary_name, journal_name,
+                             max_record_bytes=None, max_changes=None, table_count=9):
+    """Apply a graph-helper batch through an in-memory staging copy and one native commit.
+
+    The caller must continuously hold the recovered native catalog's exclusive
+    lock and own the private journal. Any failure requires closing and
+    recovering before further access; no staged graph edit is committed early.
+    """
+    options = _layout_options(table_count)
+    _limit(max_record_bytes)
+    if max_changes is not None and (type(max_changes) is not int or not 0 <= max_changes < 2**63):
+        raise ValueError("Maximum changes must be a nonnegative signed 64-bit integer")
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    if type(transaction) is not int or not 1 <= transaction < 2**63:
+        raise ValueError("Transaction must be a positive int64")
+    _texts((directory_path, database_name, temporary_name, journal_name))
+
+    graph_result, edits, node_count, _, profile = _prepare_native_graph_batch(
+        runtime, document, cache, capacity, max_record_bytes=max_record_bytes,
+        max_changes=max_changes, **options,
+    )
     summary = apply_native_catalog_edits(
         runtime, edits, cache, journal, transaction, capacity, node_count,
         directory_path=directory_path, database_name=database_name,
@@ -1427,32 +1438,37 @@ def apply_native_graph_batch_with_growth(runtime, document, *, directory_path, d
         ) as view:
             current_journal, phase = None, "preflight"
             check_attempt_paths()
+            current_journal, phase = recovery_journal_name, "prepare"
+            graph_result, edits, final_nodes, original_nodes, profile = _prepare_native_graph_batch(
+                runtime, document, view.cache, capacity, max_record_bytes=max_record_bytes,
+                max_changes=max_changes, **options,
+            )
             for attempt in attempts:
                 current_journal, phase = attempt["journal_name"], "edit"
                 try:
                     with NativeCatalogJournal(runtime, os.path.join(directory_path, attempt["temporary_name"])) as journal:
-                        result = apply_native_graph_batch(
-                            runtime, document, view.cache, journal.handle, attempt["transaction"], capacity,
+                        summary = apply_native_catalog_edits(
+                            runtime, edits, view.cache, journal.handle, attempt["transaction"], capacity, final_nodes,
                             directory_path=directory_path, database_name=database_name,
                             temporary_name=attempt["temporary_name"], journal_name=current_journal,
-                            max_record_bytes=max_record_bytes, max_changes=max_changes, **options,
+                            max_record_bytes=max_record_bytes, semantic_profile=profile, **options,
                         )
                 except NativeCatalogCapacityError:
                     growth = attempt["growth"]
                     if growth is None:
                         raise
                     current_journal, phase = growth["journal_name"], "growth"
-                    nodes = count_native_catalog_nodes(runtime, view.cache, capacity, **options)
                     with NativeCatalogJournal(runtime, os.path.join(directory_path, growth["temporary_name"])) as journal:
                         grow_native_catalog(
-                            runtime, view.cache, journal.handle, growth["transaction"], growth["pages"], nodes,
+                            runtime, view.cache, journal.handle, growth["transaction"], growth["pages"], original_nodes,
                             directory_path=directory_path, database_name=database_name,
                             temporary_name=growth["temporary_name"], journal_name=current_journal, **options,
                         )
                     growth_steps += 1
                     growth_pages += growth["pages"]
                     continue
-                return {**result, "growth_steps": growth_steps, "growth_pages": growth_pages,
+                return {"graph": graph_result, "changes": len(edits), **summary,
+                        "growth_steps": growth_steps, "growth_pages": growth_pages,
                         "journal_name": current_journal}
     except Exception as error:
         raise NativeCatalogGraphRetryError(phase, current_journal, growth_steps, error) from error
