@@ -2807,7 +2807,11 @@ the same page format, including duplicate child IDs; its duplicate-ID check
 is quadratic in entry count and is not performance-qualified. Its route
 operation validates the complete page and query before binary-searching the
 separators; it returns zero for an empty page or the selected positive child
-ID, without loading or validating that child. The format is
+ID, without loading or validating that child. It inserts unique separator/child
+pairs and deletes separators in caller-owned page buffers, rejecting duplicate
+keys or child IDs, invalid IDs and full pages before writing. These mutations
+are not transactional: callers must keep buffers stable and discard a buffer
+after an unexpected write failure. The format is
 not integrated into persistent storage.
 
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded

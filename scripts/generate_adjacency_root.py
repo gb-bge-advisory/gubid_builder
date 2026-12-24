@@ -11,6 +11,12 @@ MAGIC = b"GUBIDR01"
 
 def build():
     g = Graph()
+    copy = g.node(K.EXTERNAL_FUNCTION, "Move bytes within or between live byte buffers.")
+    copy_prototype, copy_args = g.prototype(("int64",) * 5, "int64")
+    g.edge(copy, copy_prototype, 1, 0)
+    g.imports.append({"local_node_id": copy, "library_id": 6, "external_id": 15,
+                      "source": 1, "bundle_version": 7})
+    g.native[(6, 15)] = copy, copy_args
 
     def c(value):
         return g.constant(value)
@@ -203,12 +209,128 @@ def build():
                                                    read(a(args, 0), op("add", v(child_offset), c(index))))))
         return v(child), s.position
 
-    g.function(3, ("int64", "int64"), "int64",
-               "Route a canonical adjacency key to a child of a validated routing page.", route,
-               parameter_intentions=("Live canonical 4096-byte adjacency routing page.",
+    route_function, route_args = g.function(
+        3, ("int64", "int64"), "int64",
+        "Route a canonical adjacency key to a child of a validated routing page.", route,
+        parameter_intentions=("Live canonical 4096-byte adjacency routing page.",
+                              "Live canonical key buffer matching the page direction."),
+        result_intention="The selected positive child page ID, or zero when the page is empty.",
+        return_argument_intention="The selected child page ID or zero.")
+
+    def lower_bound(block, args):
+        s = Steps(block)
+        s.declare(g.call(route_function, route_args, (a(args, 0), a(args, 1))),
+                  "Validate the page and query before finding their lower bound.")
+        count = s.declare(op("add", read(a(args, 0), c(10)),
+                             op("multiply", read(a(args, 0), c(11)), c(256))), "Number of child entries.")
+        size = s.declare(g.native_call(6, 11, a(args, 1)), "Validated separator size.")
+        stride = s.declare(op("add", v(size), c(8)), "Bytes occupied by a separator and child ID.")
+        left = s.declare(c(0), "Inclusive lower bound on the candidate insertion slot.")
+        right = s.declare(v(count), "Exclusive upper bound on the candidate insertion slot.")
+        search = s.loop(op("less", v(left), v(right)))
+        middle = search.declare(op("add", v(left), op("divide", op("subtract", v(right), v(left)), c(2))),
+                                "Select the middle routing entry.")
+        offset = search.declare(op("add", c(HEADER_SIZE), op("multiply", v(middle), v(stride))),
+                                "Locate its separator.")
+        byte = search.declare(c(0), "Index of the next byte to compare.")
+        order = search.declare(c(0), "Ordering of the separator relative to the query.")
+        condition = op("multiply", op("less", v(byte), v(size)), op("equal", v(order), c(0)))
+        compare = search.loop(condition)
+        page_byte = compare.declare(read(a(args, 0), op("add", v(offset), v(byte))), "Byte of the separator.")
+        query_byte = compare.declare(read(a(args, 1), v(byte)), "Byte of the query key.")
+        smaller, not_smaller = compare.branch(op("less", v(page_byte), v(query_byte)))
+        smaller.edge(g.assign(order, c(-1)))
+        greater, _ = not_smaller.branch(op("less", v(query_byte), v(page_byte)))
+        greater.edge(g.assign(order, c(1)))
+        compare.edge(g.assign(byte, op("add", v(byte), c(1))))
+        before, at_or_after = search.branch(op("less", v(order), c(0)))
+        before.edge(g.assign(left, op("add", v(middle), c(1))))
+        at_or_after.edge(g.assign(right, v(middle)))
+        return v(left), s.position
+
+    lower_function, lower_args = g.function(
+        None, ("int64", "int64"), "int64", "Find a validated routing separator lower bound.", lower_bound,
+        parameter_intentions=("Canonical routing page.", "Canonical query key."),
+        result_intention="First slot whose separator is not less than the query, or the entry count.",
+        return_argument_intention="The lower-bound slot.")
+
+    def mutate(block, args, insert):
+        s = Steps(block)
+        slot = s.declare(g.call(lower_function, lower_args, (a(args, 0), a(args, 1))),
+                         "Validate the page and key and find the insertion or deletion slot.")
+        count = s.declare(op("add", read(a(args, 0), c(10)),
+                             op("multiply", read(a(args, 0), c(11)), c(256))), "Current number of entries.")
+        size = s.declare(g.native_call(6, 11, a(args, 1)), "Validated separator size.")
+        stride = s.declare(op("add", v(size), c(8)), "Bytes occupied by each routing entry.")
+        offset = s.declare(op("add", c(HEADER_SIZE), op("multiply", v(slot), v(stride))), "Selected slot offset.")
+        found = s.declare(c(0), "Whether the selected separator equals the query.")
+        exists, _ = s.branch(op("less", v(slot), v(count)))
+        equal = exists.declare(c(1), "Assume equality until a differing byte is found.")
+        cursor = exists.declare(c(0), "Index of the separator byte being compared.")
+        condition = op("multiply", op("less", v(cursor), v(size)), op("equal", v(equal), c(1)))
+        compare = exists.loop(condition)
+        same = op("equal", read(a(args, 0), op("add", v(offset), v(cursor))), read(a(args, 1), v(cursor)))
+        compare.edge(g.assign(equal, same))
+        compare.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        exists.edge(g.assign(found, v(equal)))
+        result = s.declare(c(0), "Report whether this operation changed the routing page.")
+        if insert:
+            state = s.declare(c(0), "Reject duplicates, invalid children and full pages before writing.")
+            s.require(op("equal", v(found), c(0)), state, "bounds_exception")
+            s.require(op("less", c(0), a(args, 2)), state, "bounds_exception")
+            capacity = op("divide", c(PAGE_SIZE - HEADER_SIZE), v(stride))
+            s.require(op("less", v(count), capacity), state, "bounds_exception")
+            index = s.declare(c(0), "Check the proposed child against existing child page IDs.")
+            entries = s.loop(op("less", v(index), v(count)))
+            child_offset = entries.declare(
+                op("add", op("add", c(HEADER_SIZE), op("multiply", v(index), v(stride))), v(size)),
+                "Locate an existing child page ID.")
+            child = entries.declare(c(0), "Decode its positive little-endian child page ID.")
+            for byte in range(7, -1, -1):
+                entries.edge(g.assign(child, op("add", op("multiply", v(child), c(256)),
+                                                     read(a(args, 0), op("add", v(child_offset), c(byte))))))
+            entries.require(op("equal", op("equal", v(child), a(args, 2)), c(0)), state, "bounds_exception")
+            entries.edge(g.assign(index, op("add", v(index), c(1))))
+            length = op("multiply", op("subtract", v(count), v(slot)), v(stride))
+            s.edge(g.native_call(6, 15, a(args, 0), v(offset), a(args, 0),
+                                 op("add", v(offset), v(stride)), length))
+            s.edge(g.native_call(6, 15, a(args, 1), c(0), a(args, 0), v(offset), v(size)))
+            child_offset = s.declare(op("add", v(offset), v(size)), "Location of the new child page ID.")
+            for byte in range(8):
+                digit = op("remainder", op("divide", a(args, 2), c(256 ** byte)), c(256))
+                s.edge(g.native_call(6, 13, a(args, 0), op("add", v(child_offset), c(byte)), digit))
+            s.edge(g.assign(count, op("add", v(count), c(1))))
+            s.edge(g.native_call(6, 13, a(args, 0), c(10), op("remainder", v(count), c(256))))
+            s.edge(g.native_call(6, 13, a(args, 0), c(11), op("divide", v(count), c(256))))
+            s.edge(g.assign(result, c(1)))
+        else:
+            present, _ = s.branch(op("equal", v(found), c(1)))
+            length = op("multiply", op("subtract", op("subtract", v(count), v(slot)), c(1)), v(stride))
+            present.edge(g.native_call(6, 15, a(args, 0), op("add", v(offset), v(stride)),
+                                       a(args, 0), v(offset), length))
+            present.edge(g.assign(count, op("subtract", v(count), c(1))))
+            tail = op("add", c(HEADER_SIZE), op("multiply", v(count), v(stride)))
+            present.edge(g.native_call(6, 14, a(args, 0), tail, v(stride), c(0)))
+            present.edge(g.native_call(6, 13, a(args, 0), c(10), op("remainder", v(count), c(256))))
+            present.edge(g.native_call(6, 13, a(args, 0), c(11), op("divide", v(count), c(256))))
+            present.edge(g.assign(result, c(1)))
+        return v(result), s.position
+
+    g.function(4, ("int64", "int64", "int64"), "int64",
+               "Insert a unique canonical separator and child into a validated routing page.",
+               lambda block, args: mutate(block, args, True),
+               parameter_intentions=("Live canonical 4096-byte routing page buffer.",
+                                     "Live canonical key buffer matching the page direction.",
+                                     "Positive child page ID not already present."),
+               result_intention="One after insertion; invalid, duplicate or full inputs raise an error.",
+               return_argument_intention="One after inserting the routing entry.")
+    g.function(5, ("int64", "int64"), "int64",
+               "Delete a canonical separator from a validated routing page.",
+               lambda block, args: mutate(block, args, False),
+               parameter_intentions=("Live canonical 4096-byte routing page buffer.",
                                      "Live canonical key buffer matching the page direction."),
-               result_intention="The selected positive child page ID, or zero when the page is empty.",
-               return_argument_intention="The selected child page ID or zero.")
+               result_intention="One if deleted, zero if absent.",
+               return_argument_intention="Whether an entry was deleted.")
     document = g.document()
     document["metadata"][0]["library_id"] = 73
     return document
