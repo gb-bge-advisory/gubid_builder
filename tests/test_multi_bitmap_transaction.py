@@ -1476,6 +1476,43 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         second_page, cursor = read_discovered(runtime, clone, 0, cursor=cursor, **page_limits)
         self.assertEqual([row["position"] for row in second_page], [5])
         self.assertIsNone(cursor)
+        read_view = bitmap_directory.DiscoveredRootedIndexedGraphReadView
+        view_limits = discovery_limits | {"max_scanned_edges": 2}
+        before_view = self.contents(clone, size)
+        with patch.object(bitmap_directory, "validate_discovered_rooted_bitmap_catalog",
+                          wraps=discovered) as validations:
+            with read_view(runtime, clone, **view_limits) as view:
+                first_page, cursor = view.edges_page(0, max_results=1, max_scanned_index_keys=2)
+                self.assertEqual([row["position"] for row in first_page], [4])
+                second_page, cursor = view.edges_page(0, cursor=cursor, max_results=1, max_scanned_index_keys=2)
+                self.assertEqual([row["position"] for row in second_page], [5])
+                self.assertIsNone(cursor)
+                incoming, _ = view.edges_page(edge["target_id"], incoming=True, max_results=2,
+                                              max_scanned_index_keys=2)
+                self.assertEqual([row["position"] for row in incoming], [4, 5])
+            self.assertEqual(validations.call_count, 1)
+        view.close()
+        with self.assertRaisesRegex(ValueError, "closed"):
+            view.edges_page(0, max_results=1, max_scanned_index_keys=2)
+        self.assertEqual(self.contents(clone, size), before_view)
+        allocated, released = [], []
+        invoke = bitmap_directory._invoke
+
+        def track_buffers(call, library, operation, *args):
+            result = invoke(call, library, operation, *args)
+            if (library, operation) == (6, 10):
+                allocated.append(result)
+            elif (library, operation) == (6, 17):
+                released.append(args[0])
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=track_buffers), \
+                patch.object(bitmap_directory.RootedIndexedGraphReadView, "__init__",
+                             side_effect=RuntimeError("injected view failure")):
+            with self.assertRaisesRegex(RuntimeError, "injected view failure"):
+                read_view(runtime, clone, **view_limits)
+        self.assertCountEqual(allocated, released)
+        self.assertEqual(self.contents(clone, size), before_view)
         self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
         built = build_rooted_bitmap_adjacency_indexes(runtime, clone, **build_limits)
         self.assertEqual(built, {"outgoing_root": 22, "incoming_root": 23, "edges": 1})

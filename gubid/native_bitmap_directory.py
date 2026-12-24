@@ -2243,6 +2243,40 @@ class RootedIndexedGraphReadView:
             max_value_bytes=self._max_value_bytes, max_scanned_index_keys=max_scanned_index_keys)
 
 
+class DiscoveredRootedIndexedGraphReadView(RootedIndexedGraphReadView):
+    """Reuse discovered indexes while the caller maintains an unchanged locked view."""
+
+    def __init__(self, runtime, write_set, *, table_count, max_children, max_scanned_edges, max_write_set_bytes,
+                 other_pages=(), max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                 max_value_bytes, max_records, max_total_bytes):
+        limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                      max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+        validation = dict(table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
+                          max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+        metadata = validate_discovered_rooted_bitmap_catalog(
+            runtime, write_set, **limits, **validation, max_write_set_bytes=max_write_set_bytes)["metadata"]
+        if metadata["version"] != 3 or metadata["manifest_page"] is None:
+            raise ValueError("A version 3 indexed catalog is required")
+        resources = ExitStack()
+        try:
+            size = _invoke(runtime, 6, 11, write_set)
+            private = _invoke(runtime, 6, 10, size)
+            resources.callback(_invoke, runtime, 6, 17, private)
+            _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+            _stage_legacy_root_projection(runtime, private)
+            super().__init__(runtime, private, metadata["outgoing_root"], metadata["incoming_root"],
+                             **(limits | {"other_pages": (*other_pages, metadata["manifest_page"])}), **validation)
+        except BaseException:
+            resources.close()
+            raise
+        self._resources = resources
+
+    def close(self):
+        if not self._closed:
+            super().close()
+            self._resources.close()
+
+
 def _rooted_graph_edge_page_from_matches(matches, incoming, max_results, cursor):
     from heapq import nsmallest
     from .edge_page import edge_page_key

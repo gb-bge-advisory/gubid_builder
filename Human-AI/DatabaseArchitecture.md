@@ -2355,6 +2355,10 @@ catalog and index parity, then seeks a discovered index and resolves primary
 rows through a private root projection. The caller must keep the exclusive
 view stable across continuation pages. Whole-graph validation on each page
 means this read is not performance-qualified.
+`DiscoveredRootedIndexedGraphReadView` instead retains a bounded private
+projection and validated index pages for repeated reads; close the view to
+release its buffer. The exclusive view and reservations must remain unchanged
+for its entire lifetime. It is not a performance qualification.
 
 Integration must validate the manifest ID, its allocation, the two distinct
 roots, all children, ownership disjointness and primary/index parity under

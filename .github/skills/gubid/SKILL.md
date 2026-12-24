@@ -173,6 +173,9 @@ before every project commit.
   `discovered_rooted_bitmap_indexed_graph_edges_page` reads bounded pages
   using discovered indexes, but validates full graph/index parity per call;
   hold the exclusive view stable across pages.
+  `DiscoveredRootedIndexedGraphReadView` validates at construction and reuses
+  a private projection for repeated reads; close it and keep the exclusive
+  source view and reservations unchanged throughout its lifetime.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such
