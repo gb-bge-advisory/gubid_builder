@@ -1,12 +1,106 @@
 """Read a bounded experimental staged bitmap-directory chain."""
 
 import ctypes
+import os
 from contextlib import ExitStack, contextmanager
 
 from gubid.native_catalog import NativeCatalogError, _Bytes, _invoke, _texts
 
 
 OVERFLOW_CAPACITY = 4096 - 32 - 4
+
+
+def create_empty_rooted_bitmap_catalog(runtime, *, directory_path, database_name, temporary_name,
+                                       journal_name, identity, transaction, page_count, capacity,
+                                       cache_capacity, table_count, max_directory_pages, max_ranges,
+                                       max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages):
+    """Create an unpublished fixed-size rooted catalog with empty tables.
+
+    The trusted directory and distinct names are caller-owned. This is not a
+    valid graph catalog until a snapshot is imported. Failures after creation
+    can leave partial files or require exact-journal recovery.
+    """
+    from .migration import BITMAP_CAPACITY
+    from .native_catalog import (NativeCatalogCache, NativeCatalogJournal, _cache_arguments,
+                                 _catalog_names, _require_posix_publication)
+
+    _catalog_names(directory_path, (database_name, temporary_name, journal_name))
+    _cache_arguments(1, cache_capacity, identity)
+    if type(table_count) is not int or table_count not in (9, 10):
+        raise ValueError("Native catalog requires nine or ten tables")
+    for value, name in ((transaction, "transaction"), (page_count, "page count"),
+                        (capacity, "write-set capacity"), (max_directory_pages, "directory page limit"),
+                        (max_ranges, "range limit"), (max_file_pages, "file page limit"),
+                        (max_owned_pages, "owned page limit"), (max_write_set_bytes, "write-set byte limit")):
+        if type(value) is not int or not 1 <= value < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+        raise ValueError("Invalid bitmap directory staged-page limit")
+    if page_count > min(max_file_pages, (2**63 - 1) // 4096):
+        raise ValueError("Bitmap directory file page limit exceeded")
+    range_count = (page_count - 2 + BITMAP_CAPACITY - 1) // BITMAP_CAPACITY
+    directory_count = (range_count + 125) // 126
+    if not 1 <= range_count <= max_ranges or not 1 <= directory_count <= max_directory_pages:
+        raise ValueError("Bitmap directory range or directory page limit exceeded")
+    selected_count = directory_count + 2 * table_count
+    if selected_count > max_owned_pages or page_count - 2 - range_count < selected_count:
+        raise ValueError("Insufficient rooted catalog pages or ownership budget")
+    bitmap_pages = tuple(2 + index * BITMAP_CAPACITY for index in range(range_count))
+    bitmap_set = set(bitmap_pages)
+    selected = []
+    for page in range(2, page_count):
+        if page not in bitmap_set:
+            selected.append(page)
+            if len(selected) == selected_count:
+                break
+    directory_pages = tuple(selected[:directory_count])
+    table_pages = selected[directory_count:]
+    tables = tuple((index + 1, table_pages[index * 2], table_pages[index * 2 + 1])
+                   for index in range(table_count))
+    staged_pages = 1 + selected_count + len({(page - 2) // BITMAP_CAPACITY for page in selected})
+    if staged_pages > min(capacity, max_staged_pages):
+        raise ValueError("Insufficient rooted catalog write-set capacity")
+    if max_write_set_bytes < 72 or capacity > (max_write_set_bytes - 72) // 4104:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    _require_posix_publication()
+    path = os.path.join(directory_path, database_name)
+    journal_path = os.path.join(directory_path, temporary_name)
+    with ExitStack() as stack:
+        database = runtime.create_header_file(path, identity)
+        stack.callback(_invoke, runtime, 6, 2, database)
+        page = _invoke(runtime, 6, 10, 4096)
+        stack.callback(_invoke, runtime, 6, 17, page)
+        descriptor = _invoke(runtime, 6, 10, 32)
+        stack.callback(_invoke, runtime, 6, 17, descriptor)
+        _invoke(runtime, 9, 10, page, identity, page_count)
+        _invoke(runtime, 9, 6, database, 0, page)
+        _invoke(runtime, 6, 14, page, 0, 4096, 0)
+        _invoke(runtime, 9, 6, database, page_count - 1, page)
+        descriptors = bytearray()
+        for bitmap in bitmap_pages:
+            count = min(BITMAP_CAPACITY, page_count - bitmap)
+            _invoke(runtime, 25, 1, page, bitmap, 1)
+            if count > 1:
+                _invoke(runtime, 25, 9, page, count)
+            _invoke(runtime, 9, 6, database, bitmap, page)
+            _invoke(runtime, 60, 1, descriptor, bitmap, count, bitmap)
+            descriptors.extend(runtime.read_buffer(descriptor, 32))
+        _invoke(runtime, 6, 7, database)
+        cache = stack.enter_context(NativeCatalogCache(runtime, database, cache_capacity, identity))
+        write_set = _invoke(runtime, 18, 1, cache.handle, capacity)
+        stack.callback(_invoke, runtime, 18, 2, write_set)
+        limits = dict(max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                      max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+        bootstrap_rooted_bitmap_directory(
+            runtime, write_set, bytes(descriptors), tables, directory_pages, **limits,
+            max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
+        with NativeCatalogJournal(runtime, journal_path) as journal:
+            committed = commit_rooted_bitmap_directory(
+                runtime, write_set, journal.handle, transaction, **limits, max_staged_pages=max_staged_pages,
+                directory_path=directory_path, database_name=database_name,
+                temporary_name=temporary_name, journal_name=journal_name)
+        return {"table_count": table_count, "page_count": page_count, "range_count": range_count,
+                "directory_pages": len(directory_pages), "committed_pages": committed}
 
 
 class BitmapDirectoryCommitError(NativeCatalogError):

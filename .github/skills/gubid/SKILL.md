@@ -41,6 +41,9 @@ before every project commit.
 - `rooted-import` imports a pinned SQLite snapshot into an existing empty
   bootstrapped rooted catalog and journal-commits it. It does not create or
   resize the catalog and inherits the same recovery caveats.
+- `create_empty_rooted_bitmap_catalog` creates an unpublished fixed-size
+  multi-bitmap catalog with empty trees. It is not a valid graph until records
+  are imported; failures can leave partial files or journals.
 - Compiler-subset type and scope errors identify relevant node and type IDs.
   They report the first encountered failure, not complete semantic validation.
 - Optimize for generated-program performance and for agents understanding and

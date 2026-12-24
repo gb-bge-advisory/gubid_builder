@@ -16,6 +16,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, apply_roo
                                            claim_and_stage_bitmap_directory,
                                            commit_bitmap_directory, commit_rooted_bitmap_catalog,
                                            commit_rooted_bitmap_directory,
+                                           create_empty_rooted_bitmap_catalog,
                                            delete_rooted_bitmap_value, export_rooted_bitmap_catalog_sqlite,
                                            get_rooted_bitmap_value,
                                            import_snapshot_to_rooted_bitmap_catalog,
@@ -31,7 +32,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, apply_roo
                                            stage_rooted_bitmap_overflow_auto_split,
                                            stage_rooted_bitmap_tree, validate_bitmap_directory,
                                            validate_rooted_bitmap_catalog, validate_rooted_bitmap_directory)
-from gubid.migration import CatalogSnapshot, encode_catalog_row
+from gubid.migration import BITMAP_CAPACITY, CatalogSnapshot, encode_catalog_row
 from gubid.spec import NodeKind
 from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
 from gubid.stdlib import import_source
@@ -1150,6 +1151,63 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 self.assertEqual(main([*options, "--journal", "rooted-cli-journal", "--max-records", "4",
                                        "--max-total-bytes", "250"]), 0, errors.getvalue())
             self.assertEqual(json.loads(output.getvalue())["record_count"], 4)
+
+    @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
+    def test_create_empty_rooted_catalog_with_multiple_bitmap_ranges(self):
+        from gubid.database import initialize
+        from gubid.native_catalog import RecoveredNativeCatalog, _invoke
+
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        limits = dict(max_directory_pages=1, max_ranges=2, max_file_pages=BITMAP_CAPACITY + 3,
+                      max_owned_pages=21, max_write_set_bytes=200000, max_staged_pages=24)
+        args = dict(directory_path=str(self.root), database_name="created-rooted",
+                    temporary_name="created-rooted-temp", journal_name="created-rooted-journal",
+                    identity=123, transaction=7501, page_count=BITMAP_CAPACITY + 3,
+                    capacity=24, cache_capacity=1, table_count=9, **limits)
+        for override in ({"page_count": 21}, {"max_ranges": 1}, {"max_owned_pages": 18},
+                         {"max_staged_pages": 20}, {"max_write_set_bytes": 100},
+                         {"temporary_name": "created-rooted"}):
+            with self.assertRaises(ValueError):
+                create_empty_rooted_bitmap_catalog(runtime, **(args | override))
+            self.assertFalse((self.root / "created-rooted").exists())
+        report = create_empty_rooted_bitmap_catalog(runtime, **args)
+        self.assertEqual(report["range_count"], 2)
+        self.assertEqual(report["table_count"], 9)
+        self.assertGreater(report["committed_pages"], 0)
+        path = self.root / "created-rooted"
+        self.assertEqual(path.stat().st_size, (BITMAP_CAPACITY + 3) * PAGE_SIZE)
+        with self.assertRaises(NativeCatalogError):
+            create_empty_rooted_bitmap_catalog(runtime, **args)
+        sqlite = self.root / "created-rooted-source.sqlite"
+        initialize(sqlite)
+        with RecoveredNativeCatalog(runtime, str(path), 1, 123, directory_path=str(self.root),
+                                    database_name=path.name, journal_name="created-rooted-journal") as recovered:
+            ws = _invoke(runtime, 18, 1, recovered.cache, 24)
+            try:
+                view = validate_rooted_bitmap_directory(
+                    runtime, ws, **{key: limits[key] for key in
+                                    ("max_directory_pages", "max_ranges", "max_file_pages", "max_owned_pages")})
+                self.assertEqual(view["table_count"], 9)
+                with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+                    imported = import_snapshot_to_rooted_bitmap_catalog(
+                        runtime, snapshot, ws, **limits, max_value_bytes=100, max_records=1, max_total_bytes=100)
+                self.assertEqual(imported["record_count"], 1)
+            finally:
+                _invoke(runtime, 18, 2, ws)
+        ten_args = args | {"database_name": "created-rooted-ten", "temporary_name": "created-rooted-ten-temp",
+                           "journal_name": "created-rooted-ten-journal", "page_count": 25, "table_count": 10}
+        self.assertEqual(create_empty_rooted_bitmap_catalog(runtime, **ten_args)["table_count"], 10)
+        with RecoveredNativeCatalog(runtime, str(self.root / "created-rooted-ten"), 1, 123,
+                                    directory_path=str(self.root), database_name="created-rooted-ten",
+                                    journal_name="created-rooted-ten-journal") as recovered:
+            ws = _invoke(runtime, 18, 1, recovered.cache, 24)
+            try:
+                view = validate_rooted_bitmap_directory(
+                    runtime, ws, **{key: limits[key] for key in
+                                    ("max_directory_pages", "max_ranges", "max_file_pages", "max_owned_pages")})
+                self.assertEqual(view["table_count"], 10)
+            finally:
+                _invoke(runtime, 18, 2, ws)
 
     @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
     def test_rooted_import_cli_into_empty_bootstrap(self):

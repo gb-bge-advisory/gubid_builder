@@ -2315,6 +2315,18 @@ replacement leave the original set unchanged; cache may change. Discard the
 set after an unexpected replacement failure. Commit remains separate and
 inherits its existing lock, recovery and platform limitations.
 
+`create_empty_rooted_bitmap_catalog` creates a new, exclusively locked private
+file, initializes fixed-size bitmap ranges with one bitmap page per range,
+bootstraps nine or ten empty trees and commits the rooted directory. It
+selects the lowest available ordinary pages and enforces explicit page,
+range, ownership, write-set and staged-page limits. The file may be sparse.
+It is not a valid graph catalog until metadata and other records are imported;
+it does not publish a completed database, resize it, or independently sync the
+containing directory. Names must be distinct and the directory trusted.
+Failure after creation can leave a partial private file or journal requiring
+inspection and exact-journal recovery; do not blindly remove or reuse them.
+Journal publication remains fail-closed on Windows.
+
 `stage_rooted_bitmap_tree` adds a new empty restricted tree to an existing
 rooted view. It claims caller-selected free root and leaf pages, updates the
 root directory and validates final ownership on a private write-set copy.
