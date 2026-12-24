@@ -35,6 +35,8 @@
 19: scan_all_edge_trees(set, positive_root, negative_root, special_root, limit, mode,
                         physical, rows, root, leaf, overflow, envelope32, envelope88, record) -> count
 20: validate_edge_endpoints(set, node_root, physical, root, leaf, record) -> count
+21: validate_node_key_references(set, node_root, reference_root, limit,
+                                 node_root_page, node_leaf, reference_root_page, reference_leaf) -> count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -67,6 +69,7 @@ Operation 17 validates packed physical edge records and extracts index fields.
 Operation 18 scans a caller-supplied edge tree.
 Operation 19 scans all three supplied edge trees and extracts primary rows.
 Operation 20 checks physical edges' endpoint IDs against a caller-validated node tree.
+Operation 21 checks node-keyed reference trees against a caller-validated node tree.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -925,6 +928,52 @@ def build():
                                      "Distinct 56-byte edge-record scratch."),
                result_intention="Number of validated edges; scratch may change on failure.",
                return_argument_intention="Number of edges with existing required endpoints.")
+
+    def validate_node_key_references(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct page workspaces.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(4, 8)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        for index in (1, 2):
+            s.require(op("less", c(1), a(args, index)), state)
+        s.require(le(c(0), a(args, 3)), state)
+        for index in range(4, 8):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(4096)), state)
+        s.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 4)))
+        s.edge(call(18, 4, a(args, 0), a(args, 2), a(args, 6)))
+        children = s.declare(call(14, 2, a(args, 6)), "Count the reference tree's routed leaves.")
+        count = s.declare(c(0), "Count checked references.")
+        child_index = s.declare(c(0), "Visit every reference leaf.")
+        leaves = s.loop(op("less", v(child_index), v(children)))
+        child = leaves.declare(call(14, 5, a(args, 6), v(child_index)), "Read the reference leaf page ID.")
+        leaves.edge(call(18, 4, a(args, 0), v(child), a(args, 7)))
+        key = leaves.declare(call(13, 7, a(args, 7), c(0)), "Find the first node-keyed record.")
+        records = leaves.loop(op("less", c(0), v(key)))
+        records.require(op("less", v(count), a(args, 3)), state)
+        node_page = records.declare(call(14, 3, a(args, 4), v(key)), "Route to the referenced node.")
+        records.edge(call(18, 4, a(args, 0), v(node_page), a(args, 5)))
+        records.require(le(c(0), call(13, 2, a(args, 5), v(key))), state, "binary_format_exception")
+        records.edge(g.assign(count, op("add", v(count), c(1))))
+        records.edge(g.assign(key, call(13, 7, a(args, 7), v(key))))
+        leaves.edge(g.assign(child_index, op("add", v(child_index), c(1))))
+        return v(count), s.position
+
+    g.function(21, ("int64",) * 8, "int64",
+               "Validate bounded node-keyed reference records against a caller-validated node tree.",
+               validate_node_key_references,
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated node tree root page ID.",
+                                     "Caller-validated node-keyed reference tree root page ID.",
+                                     "Nonnegative maximum number of reference records to scan.",
+                                     "Distinct 4096-byte node-root scratch.",
+                                     "Distinct 4096-byte node-leaf scratch.",
+                                     "Distinct 4096-byte reference-root scratch.",
+                                     "Distinct 4096-byte reference-leaf scratch."),
+               result_intention="Number of references with existing nodes; scratch may change on failure.",
+               return_argument_intention="Number of checked node-keyed references.")
 
     def scan_all_edge_trees(block, args):
         s = Steps(block)

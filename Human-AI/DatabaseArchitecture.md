@@ -3481,6 +3481,7 @@ when building.
 | 18 | write set, edge root, table, record limit, mode, output offset, output, root, leaf, overflow, two envelope workspaces, record scratch | number of edge records scanned |
 | 19 | write set, three edge roots, total limit, mode, physical output, primary output, root, leaf, overflow, two envelope workspaces, record scratch | number of edge records scanned |
 | 20 | write set, node root, packed physical edges, node root scratch, node leaf scratch, edge record scratch | number of edges with present required endpoints |
+| 21 | write set, node root, reference root, record limit, node root/leaf scratch, reference root/leaf scratch | number of node-keyed references checked |
 
 Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
 other reserved ordinary pages. Inventory must have exactly the combined tree
@@ -3592,6 +3593,12 @@ It changes only scratch and cache, not the write set or input. Rooted catalog
 adjacency validation invokes it after collecting staged edge records, in
 addition to the existing SQLite-backed catalog validation. It does not check
 other references, graph semantics or index parity by itself.
+Operation 21 scans a caller-validated node-keyed tree and checks every key
+against the caller-validated node tree, subject to a record limit. It does not
+read reference values, check node kinds or validate ownership. Rooted catalog
+validation applies it to constants, exports and imports after the existing
+SQLite-backed validator. The exclusive view must remain stable; scratch and
+cache may change, but the write set does not.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap

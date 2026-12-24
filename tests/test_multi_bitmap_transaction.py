@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 21)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 22)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -2866,6 +2866,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             invalid[index] = replacement
             self.assertNotEqual(self.call(68, 20, *invalid)[0], 0)
             self.assertEqual(self.contents(ws, size), saved)
+        reference_args = [ws, 6, 10, 1, *(self.buffer() for _ in range(4))]
+        self.assertEqual(self.call(68, 21, *reference_args), (0, 1))
+        for index, replacement in ((3, 0), (4, reference_args[5]), (7, ws)):
+            invalid = reference_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 21, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+        empty_reference = reference_args.copy()
+        empty_reference[2:4] = [12, 0]
+        self.assertEqual(self.call(68, 21, *empty_reference), (0, 0))
+        dangling = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, dangling, 0, size), (0, 0))
+        _, _, missing = encode_catalog_row("integer_constants", {"node_id": 9999, "value": 1})
+        self.assertEqual(stage_rooted_bitmap_inline(runtime, dangling, 4, 9999, missing,
+                                                   **edit_limits, max_value_bytes=256), 1)
+        dangling_args = reference_args.copy()
+        dangling_args[0], dangling_args[3] = dangling, 2
+        invalid_before = self.contents(dangling, size)
+        self.assertNotEqual(self.call(68, 21, *dangling_args)[0], 0)
+        self.assertEqual(self.contents(dangling, size), invalid_before)
         clone = self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
         clone_before = self.contents(clone, size)
