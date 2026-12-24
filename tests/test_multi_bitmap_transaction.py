@@ -41,6 +41,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedCat
                                            publish_verified_rooted_bitmap_catalog,
                                            rooted_bitmap_values_page, rooted_bitmap_values_reverse_page,
                                            rooted_bitmap_graph_edges, rooted_bitmap_graph_edges_page,
+                                           rooted_bitmap_indexed_graph_edges_page,
                                            scan_rooted_bitmap_catalog_rows, scan_rooted_bitmap_values,
                                            read_bitmap_directory, read_rooted_bitmap_adjacency_tree,
                                            release_bitmap_directory, release_rooted_bitmap_tree,
@@ -1178,6 +1179,51 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual((added["outgoing_changes"], added["incoming_changes"]), (1, 1))
         self.assertEqual(validate_rooted_bitmap_catalog_adjacency(
             runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)["edges"], 1)
+        clone = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
+        many = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "node", "as": "a", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 11},
+            {"op": "edge", "source": 0, "target": "a", "kind": 1, "position": -10},
+            {"op": "node", "as": "b", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 22},
+            {"op": "edge", "source": 0, "target": "b", "kind": 1, "position": 10}]}
+        many_limits = indexed_limits | {"max_scanned_edges": 3, "max_operations": 4,
+                                         "max_touched_rows": 6, "max_edits": 6}
+        stage_rooted_bitmap_indexed_graph_batch(runtime, clone, 22, 23, many, **many_limits)
+        clone_before = self.contents(clone, size)
+        _, out_leaves = bitmap_directory._read_rooted_bitmap_adjacency_tree_pages(
+            runtime, clone, 22, max_children=1, max_file_pages=30)
+        _, in_leaves = bitmap_directory._read_rooted_bitmap_adjacency_tree_pages(
+            runtime, clone, 23, max_children=1, max_file_pages=30)
+        scan_limits = validation | {"other_pages": (22, *out_leaves, 23, *in_leaves), "max_scanned_edges": 3}
+        page_limits = validation | {"max_children": 1, "max_scanned_edges": 3, "max_scanned_index_keys": 3}
+        cursor = None
+        gathered = []
+        while True:
+            actual, next_cursor = rooted_bitmap_indexed_graph_edges_page(
+                runtime, clone, 22, 23, 0, max_results=1, cursor=cursor, **page_limits)
+            self.assertEqual((actual, next_cursor), rooted_bitmap_graph_edges_page(
+                runtime, clone, 0, max_results=1, cursor=cursor, **scan_limits))
+            gathered.extend(actual)
+            if next_cursor is None:
+                break
+            cursor = next_cursor
+        self.assertEqual(len(gathered), 3)
+        self.assertEqual(rooted_bitmap_indexed_graph_edges_page(
+            runtime, clone, 22, 23, 0, kind=2, max_results=1, **page_limits), ([], None))
+        self.assertEqual(rooted_bitmap_indexed_graph_edges_page(
+            runtime, clone, 22, 23, edge["target_id"], incoming=True, max_results=1, **page_limits),
+                         rooted_bitmap_graph_edges_page(
+                             runtime, clone, edge["target_id"], incoming=True, max_results=1, **scan_limits))
+        with self.assertRaisesRegex(ValueError, "index key limit"):
+            rooted_bitmap_indexed_graph_edges_page(
+                runtime, clone, 22, 23, 0, max_results=1, **(page_limits | {"max_scanned_index_keys": 1}))
+        with self.assertRaises(ValueError):
+            rooted_bitmap_indexed_graph_edges_page(
+                runtime, clone, 22, 23, 999999, max_results=1, **page_limits)
+        with self.assertRaises(ValueError):
+            rooted_bitmap_indexed_graph_edges_page(
+                runtime, clone, 22, 23, 0, max_results=1, cursor=(0,), **page_limits)
+        self.assertEqual(self.contents(clone, size), clone_before)
         self.assertEqual(self.read_locked(file_id), before)
         with closing(bitmap_directory._iter_validated_rooted_graph_edges(
                 runtime, ws, table_count=9, max_value_bytes=256, max_records=50,

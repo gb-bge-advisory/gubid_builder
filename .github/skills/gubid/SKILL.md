@@ -129,6 +129,8 @@ before every project commit.
   discovered index pages before the existing journal commit.
   `apply_rooted_bitmap_indexed_graph_batch` composes indexed staging and that
   commit with early platform/name checks and existing journal recovery rules.
+  `rooted_bitmap_indexed_graph_edges_page` seeks explicit adjacency indexes but
+  still validates the full catalog and parity for every page.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

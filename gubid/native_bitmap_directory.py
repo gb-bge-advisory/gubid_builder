@@ -1745,6 +1745,75 @@ def rooted_bitmap_graph_edges_page(runtime, write_set, node_id, *, incoming=Fals
     return _rooted_graph_edge_page_from_matches(matches, incoming, max_results, cursor)
 
 
+def rooted_bitmap_indexed_graph_edges_page(runtime, write_set, outgoing_root_page, incoming_root_page,
+                                           node_id, *, incoming=False, kind=None, max_results, cursor=None,
+                                           table_count, max_children, max_scanned_edges, max_scanned_index_keys,
+                                           other_pages=(), max_directory_pages, max_ranges, max_file_pages,
+                                           max_owned_pages, max_value_bytes, max_records, max_total_bytes):
+    """Return a bounded edge page using an explicit validated adjacency index.
+
+    Full graph/index parity is validated before each page, so this is not yet a
+    performance-qualified indexed read. Keep the exclusive view stable across
+    pages and supply all other reservations.
+    """
+    from bisect import bisect_left
+    from .adjacency_key import (decode_incoming_key, decode_outgoing_key, incoming_key, incoming_prefix,
+                                outgoing_key, outgoing_prefix)
+    from .adjacency_leaf import read_leaf
+    from .adjacency_root import read_root, route_root
+    from .edge_page import edge_page_key, validate_edge_page
+
+    cursor = validate_edge_page(node_id, incoming, kind, max_results, cursor)
+    if type(max_scanned_index_keys) is not int or not 0 <= max_scanned_index_keys < 2**63:
+        raise ValueError("Invalid bitmap directory scanned index key limit")
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    validate_rooted_bitmap_catalog_adjacency(
+        runtime, write_set, outgoing_root_page, incoming_root_page, table_count=table_count,
+        max_children=max_children, max_scanned_edges=max_scanned_edges, **limits,
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    if node_id and _get_validated_rooted_bitmap_value(
+            runtime, write_set, 2, node_id, max_value_bytes=max_value_bytes) is None:
+        raise ValueError(f"Node {node_id} does not exist")
+    minimum = -(2**63)
+    if incoming:
+        prefix = incoming_prefix(node_id)
+        lower = incoming_key(node_id, *(cursor if cursor is not None else (0, minimum, minimum)))
+    else:
+        prefix = outgoing_prefix(node_id)
+        lower = outgoing_key(node_id, *(cursor if cursor is not None else (minimum, minimum)))
+    root_page = incoming_root_page if incoming else outgoing_root_page
+    root, leaves = _read_rooted_bitmap_adjacency_tree_pages(
+        runtime, write_set, root_page, max_children=max_children, max_file_pages=max_file_pages)
+    _, entries = read_root(root)
+    child = route_root(root, lower)
+    if child is None:
+        return [], None
+    start = next(index for index, (_, page) in enumerate(entries) if page == child)
+    rows, scanned = [], 0
+    endpoint = "source_id" if incoming else "target_id"
+    for _, page in entries[start:]:
+        _, keys = read_leaf(leaves[page])
+        for key in keys[bisect_left(keys, lower):]:
+            if key[:8] != prefix:
+                return rows, None
+            if scanned == max_scanned_index_keys:
+                raise ValueError("Bitmap directory scanned index key limit exceeded")
+            scanned += 1
+            edge_id = (decode_incoming_key(key) if incoming else decode_outgoing_key(key))[-1]
+            normalized = _normalize_rooted_catalog_keys((("edges", edge_id),), table_count, 1)
+            row, = _get_validated_rooted_catalog_rows(
+                runtime, write_set, normalized, table_count=table_count, max_value_bytes=max_value_bytes)
+            if row is None:
+                raise ValueError("Rooted catalog view changed during indexed read")
+            if kind is not None and row["kind"] != kind:
+                continue
+            if len(rows) == max_results:
+                return rows, edge_page_key(row, incoming)
+            rows.append({name: row[name] for name in ("id", endpoint, "kind", "position")})
+    return rows, None
+
+
 def _rooted_graph_edge_page_from_matches(matches, incoming, max_results, cursor):
     from heapq import nsmallest
     from .edge_page import edge_page_key

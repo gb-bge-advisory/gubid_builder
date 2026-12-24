@@ -2917,6 +2917,13 @@ before staging. Stage failures before replacement preserve the original
 write set; later commit failures can leave a staged or partially published
 outcome and require exact-journal recovery. It does not publish or discover
 index roots, and it does not change the ordinary graph-batch path.
+`rooted_bitmap_indexed_graph_edges_page` validates catalog/index parity, seeks
+the caller-located adjacency tree by node prefix and inclusive cursor, and
+looks up primary rows for candidate keys. It matches existing incoming and
+outgoing page ordering and optional kind filtering, with separate bounds for
+the full parity scan and candidate index keys. The caller must keep the same
+exclusive view stable across pages. Each page still validates the entire
+catalog and both indexes, so it is not a performance qualification.
 `replace_rooted_bitmap_adjacency_tree` validates the currently owned tree and
 stages changed same-direction root/leaf images with exactly the same child IDs
 on a private write set. It checks staged-page and write-set budgets, validates
