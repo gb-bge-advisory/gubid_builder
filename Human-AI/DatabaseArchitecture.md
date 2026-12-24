@@ -2455,6 +2455,12 @@ overhead are not fully bounded by those counts. The caller must keep the
 catalog view stable during construction and close the snapshot when done;
 the in-memory snapshot does not track later writes and is not a persistent
 index.
+`rooted-graph-query-batch` serves mixed node and edge page requests from one
+such recovered snapshot. It validates request count and requested page sizes,
+plus node, edge and optional intention-byte limits. Node-only batches omit
+adjacency maps but still scan and limit edges. Recovery may write before query
+execution; request limits do not bound input/output bytes, validation time or
+total memory.
 `rooted-graph-apply` recovers a locked rooted catalog, stages a bounded graph
 batch and validates its final view before creating the private journal and
 committing. It requires explicit operation, touched-row, edit, page and byte

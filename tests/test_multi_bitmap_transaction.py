@@ -1314,6 +1314,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
     def test_seeded_rooted_graph_batches_match_sqlite(self):
+        from gubid.__main__ import main
         from gubid.database import initialize
         from gubid.native_catalog import RecoveredNativeCatalog, _invoke
 
@@ -1375,6 +1376,35 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                      ["record_count"], 16)
             finally:
                 _invoke(runtime, 18, 2, ws)
+        query_path = self.root / "rooted-random-query.json"
+        query_path.write_text(json.dumps({"format": "gubid-graph-query-requests", "version": 1, "requests": [
+            {"type": "nodes", "max_results": 10},
+            {"type": "edges", "node_id": 0, "max_results": 10}]}), encoding="utf-8")
+        options = ["rooted-graph-query-batch", str(path), str(query_path), "--identity", "123", "--journal",
+                   "rooted-random-update-journal", "--max-requests", "2", "--max-total-results", "20",
+                   "--max-nodes", "5", "--max-edges", "5", "--max-node-intention-bytes", "30",
+                   "--max-directory-pages", "1", "--max-ranges", "1", "--max-file-pages", "80",
+                   "--max-owned-pages", "60", "--max-value-bytes", "256", "--max-records", "50",
+                   "--max-total-bytes", "5000", "--build-root", str(self.root), "--build-name", "unused"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(options), 0, errors.getvalue())
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["format"], "gubid-rooted-graph-query-results")
+        self.assertEqual(len(result["pages"][0]["nodes"]), 5)
+        self.assertEqual([edge["position"] for edge in result["pages"][1]["edges"]], list(range(5)))
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main([*options, "--max-edges", "4"]), 2)
+            self.assertEqual(main([*options, "--max-node-intention-bytes", "29"]), 2)
+        query_path.write_text(json.dumps({"format": "gubid-graph-query-requests", "version": 1,
+                                          "requests": [{"type": "nodes", "max_results": 10}]}), encoding="utf-8")
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(options), 0, errors.getvalue())
+        self.assertEqual(len(json.loads(output.getvalue())["pages"][0]["nodes"]), 5)
 
     @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
     def test_migrate_pinned_snapshot_to_rooted_catalog(self):

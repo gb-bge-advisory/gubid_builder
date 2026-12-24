@@ -258,12 +258,14 @@ def main(argv=None):
     rooted_migrate.add_argument("--build-name", required=True)
     rooted_migrate.add_argument("--cc", default="cc")
     rooted_migrate.add_argument("--ar", default="ar")
-    for name in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-edges", "rooted-graph-apply",
+    for name in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-edges", "rooted-graph-query-batch",
+                 "rooted-graph-apply",
                  "rooted-graph-preview", "rooted-import"):
         rooted = commands.add_parser(name, help={"rooted-validate": "Recover and validate an experimental rooted catalog",
                                                  "rooted-export": "Recover and export a rooted catalog to SQLite",
                                                  "rooted-compare": "Compare a rooted catalog with a SQLite snapshot",
                                                  "rooted-edges": "Recover and scan rooted graph edges",
+                                                 "rooted-graph-query-batch": "Query nodes and edges in one rooted snapshot",
                                                  "rooted-graph-apply": "Recover and apply a rooted graph batch",
                                                  "rooted-graph-preview": "Stage a rooted graph batch without committing",
                                                  "rooted-import": "Import SQLite into an empty rooted catalog"}[name])
@@ -280,6 +282,11 @@ def main(argv=None):
             rooted.add_argument("--max-edges", type=int, required=True)
             rooted.add_argument("--page", action="store_true")
             rooted.add_argument("--cursor", nargs="+", type=int, help="Inclusive continuation cursor")
+        if name == "rooted-graph-query-batch":
+            rooted.add_argument("batch", help="Graph-query JSON path, or - for standard input")
+            for option in ("requests", "total-results", "nodes", "edges"):
+                rooted.add_argument(f"--max-{option}", type=int, required=True)
+            rooted.add_argument("--max-node-intention-bytes", type=int)
         if name in ("rooted-graph-apply", "rooted-graph-preview"):
             rooted.add_argument("batch", help="Graph batch JSON path, or - for standard input")
             for option in ("operations", "touched-rows", "edits", "edit-bytes"):
@@ -638,9 +645,11 @@ def main(argv=None):
                               "destination": path, "journal_name": args.journal, **report},
                              indent=2, ensure_ascii=True))
             return 0
-        if args.command in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-edges", "rooted-graph-apply",
+        if args.command in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-edges",
+                            "rooted-graph-query-batch", "rooted-graph-apply",
                             "rooted-graph-preview", "rooted-import"):
-            from .native_bitmap_directory import (commit_rooted_bitmap_catalog, export_rooted_bitmap_catalog_sqlite,
+            from .native_bitmap_directory import (RootedGraphReadSnapshot, commit_rooted_bitmap_catalog,
+                                                  export_rooted_bitmap_catalog_sqlite,
                                                   import_snapshot_to_rooted_bitmap_catalog, rooted_bitmap_graph_edges,
                                                   rooted_bitmap_graph_edges_page,
                                                   stage_rooted_bitmap_graph_batch, validate_rooted_bitmap_catalog,
@@ -668,6 +677,18 @@ def main(argv=None):
                     raise ValueError("Invalid graph node ID")
                 if not 0 <= args.max_scanned_edges < 2**63 or not 0 <= args.max_edges < 2**63:
                     raise ValueError("Invalid graph edge limit")
+            if args.command == "rooted-graph-query-batch":
+                for value in (args.max_nodes, args.max_edges):
+                    if not 0 <= value < 2**63:
+                        raise ValueError("Invalid graph snapshot limit")
+                if args.max_node_intention_bytes is not None and not 0 <= args.max_node_intention_bytes < 2**63:
+                    raise ValueError("Invalid node intention byte limit")
+                if args.batch == "-":
+                    query_document = json.load(sys.stdin)
+                else:
+                    with open(args.batch, encoding="utf-8") as source:
+                        query_document = json.load(source)
+                requests = _graph_query_requests(query_document, args.max_requests, args.max_total_results)
             if args.command in ("rooted-graph-apply", "rooted-graph-preview", "rooted-import"):
                 if not 1 <= args.max_write_set_bytes < 2**63:
                     raise ValueError("Write-set byte limit must be a positive int64")
@@ -733,6 +754,12 @@ def main(argv=None):
                         else:
                             rows = rooted_bitmap_graph_edges(runtime, write_set, args.node_id, **limits,
                                                              **edge_args, max_edges=args.max_edges)
+                    elif args.command == "rooted-graph-query-batch":
+                        with RootedGraphReadSnapshot(
+                                runtime, write_set, **limits, max_nodes=args.max_nodes, max_edges=args.max_edges,
+                                include_nodes=True, include_edges=any(item["type"] == "edges" for item in requests),
+                                max_node_intention_bytes=args.max_node_intention_bytes) as snapshot:
+                            pages = _graph_queries(snapshot, requests)
                     elif args.command in ("rooted-graph-apply", "rooted-graph-preview"):
                         report = stage_rooted_bitmap_graph_batch(
                             runtime, write_set, document, **limits, max_write_set_bytes=args.max_write_set_bytes,
@@ -780,6 +807,8 @@ def main(argv=None):
                           "node_id": args.node_id, "direction": args.direction, "edges": rows}
                 if args.page:
                     result["cursor"] = cursor
+            elif args.command == "rooted-graph-query-batch":
+                result = {"format": "gubid-rooted-graph-query-results", "version": 1, "source": path, "pages": pages}
             elif args.command == "rooted-graph-apply":
                 result = {"format": "gubid-rooted-graph-batch-result", "version": 1,
                           "source": path, "journal_name": args.commit_journal, **report}

@@ -45,6 +45,8 @@ before every project commit.
   persistent adjacency indexes remain unimplemented.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
+  `rooted-graph-query-batch` serves mixed node and edge pages from one such
+  snapshot; node-only batches still scan and bound edge records.
 - `rooted-graph-apply` stages and validates a bounded graph batch before
   creating a private journal and committing. Recovery may write first, and
   a commit failure may need exact-journal recovery; Windows remains fail-closed.
