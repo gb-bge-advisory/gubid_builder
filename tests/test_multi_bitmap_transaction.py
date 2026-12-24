@@ -1051,6 +1051,17 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 scan_rooted_bitmap_catalog_rows(runtime, empty_clone, "edges", max_results=0, page=True,
                                                 **snapshot_limits)
+            minimum = {"id": -(2**63), "source_id": node_id, "target_id": new_id, "kind": 2, "position": 1}
+            minimum_table, minimum_key, minimum_data = encode_catalog_row("edges", minimum)
+            minimum_limits = edge_limits | {"max_records": 7, "max_total_bytes": 500}
+            self.assertEqual(stage_rooted_bitmap_catalog_edits(
+                runtime, empty_clone, [("put", minimum_table, minimum_key, minimum_data)], **minimum_limits), [1])
+            all_edges, _ = scan_rooted_bitmap_catalog_rows(
+                runtime, empty_clone, "edges", max_results=4,
+                **(snapshot_limits | {"max_records": 7, "max_total_bytes": 500}))
+            self.assertEqual([row["id"] for row in all_edges], [-(2**63), -1, 0, 1])
+            self.assertEqual(stage_rooted_bitmap_catalog_edits(
+                runtime, empty_clone, [("delete", minimum_table, minimum_key)], **minimum_limits), [1])
             with RootedGraphReadSnapshot(runtime, empty_clone, max_nodes=2, max_edges=3,
                                          include_nodes=True, **snapshot_limits) as rooted_snapshot:
                 first, cursor = rooted_snapshot.edges_page(new_id, incoming=True, max_results=1)
