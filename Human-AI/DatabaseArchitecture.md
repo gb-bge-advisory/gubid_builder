@@ -2392,11 +2392,11 @@ pair fields, directions, counts and membership, using distinct input and scratch
 buffers under the same exclusive stable view. The rooted parity helpers
 validate ownership in Python. For catalog parity, GUBID library 68 operation
 19 scans the three supplied edge trees in count and collection passes using
-operations 18 and 17 to collect records and extract primary rows;
-caller-supplied logical rows are still
-packed in Python. GUBID
-library 77 operation 11 sorts those rows and operation 10 encodes their key
-pairs using library 71.
+operations 18 and 17 to collect records and extract primary rows.
+Library 77 operation 12 composes these scans with sorting, encoding and
+index comparison; Python allocates bounded workspaces between the two passes.
+Caller-supplied logical rows are still packed in Python. Library 77 operation
+11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit
 little-endian node IDs, position and edge sign bytes, six reserved zero bytes,
 and two 63-bit little-endian magnitudes (negative values encode `-value-1`).
@@ -2409,6 +2409,14 @@ them. Operation 9 does not establish graph semantics,
 ownership or durability; scratch may change on failure. Lookup reuses the
 validated tree under the stable-view assumption, but repeated routing and
 leaf validation are not performance-qualified.
+
+Operation 12 counts staged edges in mode zero, or scans, sorts, encodes and
+validates both index trees in mode one. Count mode requires distinct empty
+physical, primary, sorting and key-pair buffers; validation mode requires
+exactly 72, 40, 40 and 56 bytes per edge respectively. The caller supplies
+all five owned roots and distinct scratch buffers, keeps the exclusive view
+stable across passes, and separately establishes ownership and graph
+semantics. Discard workspaces after failure. Library 77 now depends on 68.
 
 `validate_discovered_rooted_bitmap_catalog` additionally validates catalog
 records and, when a manifest is present, primary-edge/index parity in the

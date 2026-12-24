@@ -8,7 +8,7 @@ def build():
     g = Graph()
     imports = {}
     for library, operations in ((9, ((14, 2), (15, 3))), (18, ((3, 1), (4, 3), (9, 1), (12, 3))),
-                                (71, ((1, 4), (2, 5), (3, 2))), (72, ((2, 1), (3, 2), (4, 2), (5, 2), (6, 3), (8, 3))),
+                                (68, ((19, 14),)), (71, ((1, 4), (2, 5), (3, 2))), (72, ((2, 1), (3, 2), (4, 2), (5, 2), (6, 3), (8, 3))),
                                 (73, ((2, 1), (3, 2), (4, 3), (5, 2))),
                                 (75, ((2, 1), (3, 1), (4, 1))),
                                 (76, ((2, 1), (6, 2), (8, 1), (10, 1)))):
@@ -657,7 +657,7 @@ def build():
         records.edge(g.assign(index, op("add", v(index), c(1))))
         return v(count), s.position
 
-    g.function(
+    parity_function, parity_args = g.function(
         9, ("int64",) * 18, "int64",
         "Compare two staged adjacency indexes against ordered encoded primary edge pairs.", validate_index_pairs,
         parameter_intentions=("Active write-set buffer bound to a stable exclusively locked cache.",
@@ -721,7 +721,7 @@ def build():
         rows.edge(g.assign(index, op("add", v(index), c(1))))
         return v(count), s.position
 
-    g.function(
+    encode_function, encode_args = g.function(
         10, ("int64",) * 4, "int64",
         "Encode packed primary edge fields into outgoing/incoming index key pairs.", encode_index_pairs,
         parameter_intentions=("Distinct 40-byte rows: little-endian 63-bit source and target IDs, "
@@ -792,13 +792,69 @@ def build():
         double_width.edge(g.assign(width, op("add", v(width), v(width))))
         return v(count), s.position
 
-    g.function(
+    sort_function, sort_args = g.function(
         11, ("int64",) * 2, "int64",
         "Sort packed primary edge rows stably by signed edge ID.", sort_primary_rows,
         parameter_intentions=("Mutable packed 40-byte primary rows as accepted by operation 10.",
                               "Distinct workspace of exactly the input buffer's size."),
         result_intention="Number of rows sorted; discard both buffers on failure.",
         return_argument_intention="Number of primary rows sorted.")
+
+    def validate_catalog_index_parity(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the exclusive view and distinct buffers before the scan.")
+        s.require(op("equal", op("less", a(args, 7), c(0)), c(0)), state, "bounds_exception")
+        mode = op("add", op("equal", a(args, 8), c(0)), op("equal", a(args, 8), c(1)))
+        s.require(op("equal", mode, c(1)), state, "bounds_exception")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(9, 29)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        count = s.declare(call(68, 19, *(a(args, index) for index in
+            (0, 1, 2, 3, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18))),
+            "Count or collect all physical edge partitions.")
+        collect, counting = s.branch(op("equal", a(args, 8), c(1)))
+        collect.require(op("equal", g.call(sort_function, sort_args, (a(args, 10), a(args, 11))),
+                                 v(count)), state)
+        collect.require(op("equal", g.call(encode_function, encode_args,
+                                           (a(args, 10), a(args, 12), a(args, 19), a(args, 24))),
+                                 v(count)), state)
+        collect.require(op("equal", g.call(parity_function, parity_args,
+            (a(args, 0), a(args, 4), a(args, 5), a(args, 6), a(args, 7), a(args, 12),
+             a(args, 13), a(args, 14), *(a(args, index) for index in range(19, 29)))), v(count)), state)
+        for index in (11, 12):
+            counting.require(op("equal", g.native_call(6, 11, a(args, index)), c(0)), state, "bounds_exception")
+        return v(count), s.position
+
+    g.function(
+        12, ("int64",) * 29, "int64",
+        "Count primary edges or validate staged primary/index parity in one bounded operation.",
+        validate_catalog_index_parity,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Caller-validated positive-edge root.", "Caller-validated negative-edge root.",
+                              "Caller-validated special-edge root.", "Outgoing adjacency root.",
+                              "Incoming adjacency root.", "Nonnegative maximum index children.",
+                              "Nonnegative maximum scanned edges.", "Zero to count, one to validate parity.",
+                              "Distinct empty count-mode buffer or 72-byte-per-edge physical workspace.",
+                              "Distinct empty count-mode buffer or 40-byte-per-edge primary workspace.",
+                              "Distinct empty count-mode buffer or equally sized primary sort workspace.",
+                              "Distinct empty count-mode buffer or 56-byte-per-edge key-pair workspace.",
+                              "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                              "Distinct 4096-byte overflow scratch.", "Distinct 32-byte envelope scratch.",
+                              "Distinct 88-byte envelope scratch.", "Distinct 56-byte edge-record scratch.",
+                              "Distinct 24-byte outgoing separator scratch.",
+                              "Distinct 24-byte outgoing minimum scratch.",
+                              "Distinct 24-byte outgoing maximum scratch.",
+                              "Distinct 24-byte outgoing query scratch.",
+                              "Distinct 24-byte outgoing result scratch.",
+                              "Distinct 32-byte incoming separator scratch.",
+                              "Distinct 32-byte incoming minimum scratch.",
+                              "Distinct 32-byte incoming maximum scratch.",
+                              "Distinct 32-byte incoming query scratch.",
+                              "Distinct 32-byte incoming result scratch."),
+        result_intention="Number of primary edges; discard all workspaces on failure.",
+        return_argument_intention="Number of counted or parity-validated edges.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

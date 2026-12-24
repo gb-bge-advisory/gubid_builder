@@ -166,7 +166,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     cls.root / "discovered-index-metadata.sqlite", "transaction-discovered-index-metadata-shared",
                     cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
                     libraries=[directory / "verifier-write-set-shared.library.json",
-                               cls.all_manifests["shared"]["page"],
+                               cls.all_manifests["shared"]["page"], manifest,
                                *(metadata_manifests[library] for library in (71, 72, 73, 75, 76))])
                 cls.loaded[77] = ctypes.CDLL(str(artifact))
 
@@ -3009,9 +3009,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as invoke:
             result = validate_rooted_bitmap_catalog_adjacency(
                 runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)
-        self.assertEqual(sum(call.args[1:3] == (68, 19) for call in invoke.call_args_list), 2)
+        self.assertEqual(sum(call.args[1:3] == (77, 12) for call in invoke.call_args_list), 2)
         self.assertEqual(result["edges"], 1)
         self.assertEqual(result["catalog"]["record_count"], 4)
+        empty = [self.buffer(0) for _ in range(4)]
+        native_scratch = [self.buffer(), self.buffer(), self.buffer(), self.buffer(32),
+                          self.buffer(88), self.buffer(56)]
+        native_keys = [self.buffer(24) for _ in range(5)] + [self.buffer(32) for _ in range(5)]
+        native = [ws, 8, 18, 20, 22, 23, 1, 1, 0, *empty, *native_scratch, *native_keys]
+        self.assertEqual(self.call(77, 12, *native), (0, 1))
+        native[8:13] = [1, self.buffer(72), self.buffer(40), self.buffer(40), self.buffer(56)]
+        self.assertEqual(self.call(77, 12, *native), (0, 1))
+        for index, replacement in ((7, 0), (11, native[10]), (12, self.buffer(55))):
+            invalid = native.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 12, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
         for overrides in ({"max_scanned_edges": 0}, {"max_children": 0}, {"other_pages": (24,)}):
             with self.assertRaises((ValueError, NativeCatalogError)):
                 validate_rooted_bitmap_catalog_adjacency(

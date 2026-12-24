@@ -726,21 +726,21 @@ def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_p
             return handle
 
         directory, root, leaf, overflow = (buffer(4096) for _ in range(4))
-        empty, empty_rows, short, envelope, record = buffer(0), buffer(0), buffer(32), buffer(88), buffer(56)
+        empties = [buffer(0) for _ in range(4)]
+        short, envelope, record = buffer(32), buffer(88), buffer(56)
+        outgoing = [buffer(24) for _ in range(5)]
+        incoming = [buffer(32) for _ in range(5)]
         _invoke(runtime, 18, 4, write_set, 1, directory)
         roots = [_invoke(runtime, 70, 4, directory, table) for table in (3, 8, 9)]
-        count = _invoke(runtime, 68, 19, write_set, *roots, max_scanned_edges, 0,
-                        empty, empty_rows, root, leaf, overflow, short, envelope, record)
+        arguments = (write_set, *roots, outgoing_root_page, incoming_root_page, max_children, max_scanned_edges)
+        scratch = (root, leaf, overflow, short, envelope, record, *outgoing, *incoming)
+        count = _invoke(runtime, 77, 12, *arguments, 0, *empties, *scratch)
         if count > (2**63 - 1) // 72:
             raise ValueError("Rooted edge scan output exceeds limit")
-        physical, packed = buffer(count * 72), buffer(count * 40)
-        actual = _invoke(runtime, 68, 19, write_set, *roots, count, 1,
-                         physical, packed, root, leaf, overflow, short, envelope, record)
+        physical, packed, sort, pairs = (buffer(count * size) for size in (72, 40, 40, 56))
+        actual = _invoke(runtime, 77, 12, *arguments, 1, physical, packed, sort, pairs, *scratch)
         if actual != count:
             raise ValueError("Rooted edge view changed during scan")
-        count = _validate_staged_packed_adjacency_pairs(
-            runtime, write_set, outgoing_root_page, incoming_root_page, packed, count,
-            max_children=max_children, max_edges=max_scanned_edges)
     return {"catalog": catalog, "edges": count}
 
 
