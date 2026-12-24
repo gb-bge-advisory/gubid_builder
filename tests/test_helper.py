@@ -1394,8 +1394,10 @@ class HelperTests(unittest.TestCase):
         before = export_json(self.path)
         invalid = [dict(item) for item in operations]
         invalid[-1] = {"op": "node", "as": "initial", "kind": int(K.TEXT_CONSTANT), "value": "wrong"}
-        with self.assertRaisesRegex(ValueError, "incompatible initializer"):
+        with self.assertRaisesRegex(ValueError, "incompatible initializer") as failure:
             apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertIn(f"expected type {BUILTINS['int64_type']}, got {BUILTINS['text_type']}",
+                      str(failure.exception))
         self.assertEqual(export_json(self.path), before)
         duplicate = [dict(item) for item in operations]
         duplicate[4]["value_as"] = "local"

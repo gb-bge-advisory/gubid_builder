@@ -23,6 +23,8 @@ before every project commit.
   can have descriptive column names and documentation.
 - CLI JSON escapes non-ASCII characters so redirected output works with legacy
   encodings; JSON decoding preserves the original Unicode values.
+- Compiler-subset type and scope errors identify relevant node and type IDs.
+  They report the first encountered failure, not complete semantic validation.
 - Optimize for generated-program performance and for agents understanding and
   changing large programs, not for convenient human source syntax. Improve the
   coding helper as needed and propose language enhancements when the current

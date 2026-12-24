@@ -126,8 +126,10 @@ class CompilerTests(unittest.TestCase):
                 "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 2",
                 (BUILTINS["add_left_argument"], value),
             )
-        with self.assertRaisesRegex(CompileError, "out-of-scope definition"):
+        with self.assertRaisesRegex(CompileError, "out-of-scope definition") as failure:
             compile_c(self.database)
+        self.assertIn(f"Argument value {value}", str(failure.exception))
+        self.assertIn(f"definition {BUILTINS['add_left_argument']}", str(failure.exception))
         with closing(sqlite3.connect(self.database)) as connection, connection:
             connection.execute(
                 "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 2",
@@ -137,8 +139,10 @@ class CompilerTests(unittest.TestCase):
                 "UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 2",
                 (BUILTINS["add_left_argument"], caller_arg),
             )
-        with self.assertRaisesRegex(CompileError, "wrong definition"):
+        with self.assertRaisesRegex(CompileError, "wrong definition") as failure:
             compile_c(self.database)
+        self.assertIn(f"Argument {caller_arg}", str(failure.exception))
+        self.assertIn(f"expected {parameter}, got {BUILTINS['add_left_argument']}", str(failure.exception))
 
     @unittest.skipUnless(CC, "C compiler required")
     def test_typed_exception_hierarchy_and_finally_replacement(self):

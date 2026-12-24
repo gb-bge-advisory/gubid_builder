@@ -9,6 +9,11 @@ marked unknown until reviewed; schema 3 retains its language version.
 `gubid/data/node-kinds.json` is
 the source of node-kind and built-in IDs used by the prototype.
 
+Compiler-subset diagnostics include relevant node IDs and, for checked type
+mismatches, the expression and expected and actual type IDs. Scope errors
+identify the referenced variable or argument definition. These messages
+describe the first encountered error; they are not complete semantic analysis.
+
 ## Database representation
 
 - Database schema 3 adds `integer_constants(node_id, value)` for signed 64-bit

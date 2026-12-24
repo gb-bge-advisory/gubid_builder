@@ -212,8 +212,11 @@ class ControlFlowTests(unittest.TestCase):
             conn.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", (text, int(K.TEXT_CONSTANT)))
             conn.execute("INSERT INTO text_constants VALUES (?, ?)", (text, "not an integer"))
             conn.execute("UPDATE edges SET target_id = ? WHERE target_id = ? AND kind = 1", (text, right))
-        with self.assertRaisesRegex(CompileError, "incompatible type"):
+        with self.assertRaisesRegex(CompileError, "incompatible type") as failure:
             compile_c(self.path)
+        self.assertIn(f"expression {text}", str(failure.exception))
+        self.assertIn(f"expected type {BUILTINS['int64_type']}, got {BUILTINS['text_type']}",
+                      str(failure.exception))
 
     @unittest.skipUnless(MINGW, "Windows cross-compiler required")
     def test_bitwise_windows_cross_build(self):
@@ -391,8 +394,11 @@ class ControlFlowTests(unittest.TestCase):
             conn.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", (text, int(K.TEXT_CONSTANT)))
             conn.execute("INSERT INTO text_constants VALUES (?, ?)", (text, "not an integer"))
             conn.execute("UPDATE edges SET target_id = ? WHERE target_id = ? AND kind = 1", (text, right))
-        with self.assertRaisesRegex(CompileError, "incompatible type"):
+        with self.assertRaisesRegex(CompileError, "incompatible type") as failure:
             compile_c(self.path)
+        self.assertIn(f"expression {text}", str(failure.exception))
+        self.assertIn(f"expected type {BUILTINS['int64_type']}, got {BUILTINS['text_type']}",
+                      str(failure.exception))
 
     @unittest.skipUnless(CC, "C compiler required")
     def test_boolean_short_circuit_skips_nested_try_finally(self):
@@ -947,8 +953,9 @@ class ControlFlowTests(unittest.TestCase):
                          (self.base + 5, definition))
             conn.execute("INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, 1, 1)",
                          (then, definition))
-        with self.assertRaisesRegex(CompileError, "out-of-scope variable"):
+        with self.assertRaisesRegex(CompileError, "out-of-scope variable") as failure:
             compile_c(self.path)
+        self.assertIn(f"variable {variable}", str(failure.exception))
         self.assertNotEqual(variable, final_value)
 
     def test_use_before_declaration_is_rejected(self):
@@ -988,8 +995,12 @@ class ControlFlowTests(unittest.TestCase):
             conn.execute("INSERT INTO text_constants VALUES (?, 'wrong type')", (text,))
             conn.execute("UPDATE edges SET target_id = ? WHERE source_id = ? AND kind = 1",
                          (text, assignment))
-        with self.assertRaisesRegex(CompileError, "incompatible type"):
+        with self.assertRaisesRegex(CompileError, "incompatible type") as failure:
             compile_c(self.path)
+        self.assertIn(f"Assignment {assignment}", str(failure.exception))
+        self.assertIn(f"expression {text}", str(failure.exception))
+        self.assertIn(f"expected type {BUILTINS['int64_type']}, got {BUILTINS['text_type']}",
+                      str(failure.exception))
 
     @unittest.skipUnless(CC, "C compiler required")
     def test_unchosen_branch_does_not_raise(self):

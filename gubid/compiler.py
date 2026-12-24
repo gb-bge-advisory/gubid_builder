@@ -302,16 +302,19 @@ class _Compiler:
         args = self.children(list_id)
         self.children(list_id, (CONTAINMENT,) * len(args))
         if len(args) != len(definitions):
-            raise CompileError(f"Argument list {list_id} has an incorrect argument count")
+            raise CompileError(f"Argument list {list_id} has an incorrect argument count: "
+                               f"expected {len(definitions)}, got {len(args)}")
         values = []
         for argument_id, definition in zip(args, definitions):
             self.node(argument_id, K.ARGUMENT)
             definition_id, expression_id = self.children(argument_id, (REFERENCE, CONTAINMENT))
             if definition_id != definition:
-                raise CompileError(f"Argument {argument_id} references the wrong definition")
+                raise CompileError(f"Argument {argument_id} references the wrong definition: "
+                                   f"expected {definition}, got {definition_id}")
             value, actual_type = self.expression(expression_id, depth + 1)
             if actual_type != self.definition_types[definition]:
-                raise CompileError(f"Argument {argument_id} has an incompatible type")
+                raise CompileError(f"Argument {argument_id} has an incompatible type: expression {expression_id}, "
+                                   f"expected type {self.definition_types[definition]}, got {actual_type}")
             values.append(value)
         return values
 
@@ -325,7 +328,7 @@ class _Compiler:
             self.node(node_id, K.VARIABLE_VALUE)
             variable, = self.children(node_id, (REFERENCE,))
             if variable not in self.locals:
-                raise CompileError(f"Variable value {node_id} references an out-of-scope variable")
+                raise CompileError(f"Variable value {node_id} references an out-of-scope variable {variable}")
             return f"local_{variable}", self.locals[variable]
         if kind in (K.THROW, K.TRY_CATCH_FINALLY):
             if self.language_version < 3:
@@ -347,7 +350,7 @@ class _Compiler:
             self.node(node_id, K.ARGUMENT_VALUE)
             definition, = self.children(node_id, (REFERENCE,))
             if definition not in self.parameters:
-                raise CompileError(f"Argument value {node_id} references an out-of-scope definition")
+                raise CompileError(f"Argument value {node_id} references an out-of-scope definition {definition}")
             return self.parameters[definition], self.definition_types[definition]
         if kind == K.INTEGER_CONSTANT:
             self.leaf(node_id, K.INTEGER_CONSTANT)
@@ -482,18 +485,21 @@ class _Compiler:
             args = self.children(argument_list)
             self.children(argument_list, (CONTAINMENT,) * len(args))
             if len(args) != len(definitions):
-                raise CompileError(f"Argument list {argument_list} has an incorrect argument count")
+                raise CompileError(f"Argument list {argument_list} has an incorrect argument count: "
+                                   f"expected {len(definitions)}, got {len(args)}")
             expressions = []
             for argument, definition in zip(args, definitions):
                 self.node(argument, K.ARGUMENT)
                 definition_id, expression_id = self.children(argument, (REFERENCE, CONTAINMENT))
                 if definition_id != definition:
-                    raise CompileError(f"Argument {argument} references the wrong definition")
+                    raise CompileError(f"Argument {argument} references the wrong definition: "
+                                       f"expected {definition}, got {definition_id}")
                 expressions.append((argument, expression_id))
             argument, expression_id = expressions[0]
             left, actual_type = self.expression(expression_id, depth + 1)
             if actual_type != BUILTINS["int64_type"]:
-                raise CompileError(f"Argument {argument} has an incompatible type")
+                raise CompileError(f"Argument {argument} has an incompatible type: expression {expression_id}, "
+                                   f"expected type {BUILTINS['int64_type']}, got {actual_type}")
             temporary = f"v{self.next_temp}"
             self.next_temp += 1
             comparison = "==" if name == "not" else "!="
@@ -503,7 +509,8 @@ class _Compiler:
                 argument, expression_id = expressions[1]
                 right, actual_type = self.expression(expression_id, depth + 1)
                 if actual_type != BUILTINS["int64_type"]:
-                    raise CompileError(f"Argument {argument} has an incompatible type")
+                    raise CompileError(f"Argument {argument} has an incompatible type: expression {expression_id}, "
+                                       f"expected type {BUILTINS['int64_type']}, got {actual_type}")
                 self.lines.append(f"    {temporary} = ({right} != 0);")
                 self.lines.append("    }")
             return temporary, BUILTINS["int64_type"]
@@ -653,7 +660,8 @@ class _Compiler:
             self.error_label = final_label
             value, actual_type = self.expression(handler, depth + 1)
             if actual_type != result_type:
-                raise CompileError("Catch result type does not match try expression")
+                raise CompileError(f"Catch result type does not match try expression: handler {handler}, "
+                                   f"expected type {result_type}, got {actual_type}")
             self.lines.extend([f"    {result} = {value};", f"    goto {final_label};", "    }"])
         self.lines.extend([f"    {final_label}: ;",
                            f"    int64_t previous_{number} = gubid_error;",
@@ -671,7 +679,8 @@ class _Compiler:
         arguments = self.children(list_id)
         self.children(list_id, (CONTAINMENT,) * len(arguments))
         if len(arguments) != len(names):
-            raise CompileError(f"Argument list {list_id} has an incorrect argument count")
+            raise CompileError(f"Argument list {list_id} has an incorrect argument count: "
+                               f"expected {len(names)}, got {len(arguments)}")
         values = []
         for argument, name in zip(arguments, names):
             definition = BUILTINS[name]
@@ -679,7 +688,8 @@ class _Compiler:
             self.node(argument, K.ARGUMENT)
             actual, value = self.children(argument, (REFERENCE, CONTAINMENT))
             if actual != definition:
-                raise CompileError(f"Argument {argument} references the wrong definition")
+                raise CompileError(f"Argument {argument} references the wrong definition: "
+                                   f"expected {definition}, got {actual}")
             values.append(value)
         return values
 
@@ -829,17 +839,19 @@ class _Compiler:
                         raise CompileError(f"Variable {variable} is declared more than once")
                     value, actual_type = self.expression(initializer)
                     if actual_type != type_id:
-                        raise CompileError(f"Variable {variable} has an incompatible initializer")
+                        raise CompileError(f"Variable {variable} has an incompatible initializer: "
+                                           f"expression {initializer}, expected type {type_id}, got {actual_type}")
                     self.declared_locals.add(variable)
                     self.locals[variable] = type_id
                     self.lines.append(f"    {self.c_type(type_id)} local_{variable} = {value};")
                 else:
                     variable, expression = self.children(statement, (REFERENCE, CONTAINMENT))
                     if variable not in self.locals:
-                        raise CompileError(f"Assignment {statement} targets an out-of-scope variable")
+                        raise CompileError(f"Assignment {statement} targets an out-of-scope variable {variable}")
                     value, actual_type = self.expression(expression)
                     if actual_type != self.locals[variable]:
-                        raise CompileError(f"Assignment {statement} has an incompatible type")
+                        raise CompileError(f"Assignment {statement} has an incompatible type: expression {expression}, "
+                                           f"expected type {self.locals[variable]}, got {actual_type}")
                     self.lines.append(f"    local_{variable} = {value};")
                 self.lines.append(f"    (void)local_{variable};")
                 continue
@@ -871,7 +883,7 @@ class _Compiler:
                         "if_condition_argument", "if_then_argument", "if_else_argument"))
                     value, value_type = self.expression(condition)
                     if value_type != BUILTINS["int64_type"]:
-                        raise CompileError("If condition must be int64")
+                        raise CompileError(f"If condition must be int64: expression {condition}, got type {value_type}")
                     self.lines.append(f"    if ({value} != 0) {{")
                     self.block(then, ghost, ghost_arguments, depth + 1)
                     self.lines.append("    } else {")
@@ -899,7 +911,7 @@ class _Compiler:
                     ])
                     value, value_type = self.expression(condition)
                     if value_type != BUILTINS["int64_type"]:
-                        raise CompileError("For condition must be int64")
+                        raise CompileError(f"For condition must be int64: expression {condition}, got type {value_type}")
                     self.lines.append(f"    if ({value} == 0) break;")
                     previous_ghosts = self.loop_ghosts
                     target_depth = len(self.cleanup_frames)
@@ -934,7 +946,7 @@ class _Compiler:
                     ])
                     value, value_type = self.expression(condition)
                     if value_type != BUILTINS["int64_type"]:
-                        raise CompileError("While condition must be int64")
+                        raise CompileError(f"While condition must be int64: expression {condition}, got type {value_type}")
                     self.lines.append(f"    if ({value} == 0) break;")
                     previous_ghosts = self.loop_ghosts
                     target_depth = len(self.cleanup_frames)
