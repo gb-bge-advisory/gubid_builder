@@ -32,9 +32,9 @@ use GUBID library 64 on a private write set; Python still validates ownership
 and coordinates allocation.
 Inline rooted-value staging and deletion now route and edit the leaf in GUBID
 library 68, which also stages and retires overflow-page chains. Python still
-handles ownership and graph coordination. Inline node and signed-edge puts in
-rooted catalog edits now validate records in GUBID before staging; this is not
-yet a direct GUBID graph-batch interface.
+handles ownership and graph coordination. Node and signed-edge puts in rooted
+catalog edits now validate records in GUBID before staging, including overflow
+node records; this is not yet a direct GUBID graph-batch interface.
 The pinned Windows launcher
 `Windows-Validation/20261224-gubid-graph-records/validate.ps1` includes
 GUBID inline node and signed-edge record staging, overflow retirement, and

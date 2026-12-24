@@ -3069,7 +3069,7 @@ def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete,
                 runtime.write_buffer(source, value)
                 packed = buffer(len(overflow_pages) * 8)
                 runtime.write_buffer(packed, b"".join(page.to_bytes(8, "little") for page in overflow_pages))
-                _invoke(runtime, 68, 5, private, sequence, descriptor, ids, verify,
+                _invoke(runtime, 68, 9 if _catalog_table == 2 else 5, private, sequence, descriptor, ids, verify,
                         source, packed, overflow, bitmap, target, indexes, images)
                 _invoke(runtime, 23, 2, len(value), overflow_pages[0], envelope)
                 changed = _invoke(runtime, 13, 5, leaf, key, envelope, 0, 32, scratch)
@@ -3167,7 +3167,7 @@ def delete_rooted_bitmap_value(runtime, write_set, table, key, *, other_pages=()
 def stage_rooted_bitmap_overflow(runtime, write_set, table, key, value, page_ids, *, other_pages=(),
                                  max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                  max_write_set_bytes, max_staged_pages, max_value_bytes,
-                                 reclaim_overflow=False):
+                                 reclaim_overflow=False, _catalog_table=0):
     """Stage an overflow value using caller-selected pages on a private copy.
 
     Page IDs are in chain order and must be free, or belong to the replaced
@@ -3183,7 +3183,7 @@ def stage_rooted_bitmap_overflow(runtime, write_set, table, key, value, page_ids
         reclaim_overflow=reclaim_overflow, other_pages=other_pages,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
-        max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes)
+        max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, _catalog_table=_catalog_table)
 
 
 def split_rooted_bitmap_leaf(runtime, write_set, table, pivot, new_leaf, *, other_pages=(),
@@ -3544,7 +3544,7 @@ def stage_rooted_bitmap_inline_auto(runtime, write_set, table, key, value, *, ot
 def stage_rooted_bitmap_overflow_auto(runtime, write_set, table, key, value, *, other_pages=(),
                                       max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                       max_write_set_bytes, max_staged_pages, max_value_bytes,
-                                      reclaim_overflow=False):
+                                      reclaim_overflow=False, _catalog_table=0):
     """Plan currently free pages and stage an overflow value without splitting.
 
     Returns (inserted, page IDs). Planning does not reuse an old chain being
@@ -3562,14 +3562,14 @@ def stage_rooted_bitmap_overflow_auto(runtime, write_set, table, key, value, *, 
     pages = plan_rooted_bitmap_pages(runtime, write_set, count, **limits)
     inserted = stage_rooted_bitmap_overflow(
         runtime, write_set, table, key, value, pages, **limits,
-        max_value_bytes=max_value_bytes, reclaim_overflow=reclaim_overflow)
+        max_value_bytes=max_value_bytes, reclaim_overflow=reclaim_overflow, _catalog_table=_catalog_table)
     return inserted, pages
 
 
 def stage_rooted_bitmap_overflow_auto_split(runtime, write_set, table, key, value, *, other_pages=(),
                                             max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                             max_write_set_bytes, max_staged_pages, max_value_bytes,
-                                            reclaim_overflow=False):
+                                            reclaim_overflow=False, _catalog_table=0):
     """Stage an overflow value, splitting its leaf if the envelope does not fit.
 
     Returns (inserted, overflow page IDs, new leaf ID). A zero leaf ID means
@@ -3578,7 +3578,8 @@ def stage_rooted_bitmap_overflow_auto_split(runtime, write_set, table, key, valu
     limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                   max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
-    options = dict(limits, max_value_bytes=max_value_bytes, reclaim_overflow=reclaim_overflow)
+    options = dict(limits, max_value_bytes=max_value_bytes, reclaim_overflow=reclaim_overflow,
+                   _catalog_table=_catalog_table)
     try:
         inserted, pages = stage_rooted_bitmap_overflow_auto(runtime, write_set, table, key, value, **options)
         return inserted, pages, 0
@@ -3668,7 +3669,7 @@ def stage_rooted_bitmap_catalog_edits(runtime, write_set, edits, *, table_count,
             else:
                 inserted, _, _ = stage_rooted_bitmap_overflow_auto_split(
                     runtime, private, edit[1], edit[2], edit[3], **options,
-                    max_value_bytes=max_value_bytes, reclaim_overflow=True)
+                    max_value_bytes=max_value_bytes, reclaim_overflow=True, _catalog_table=edit[1])
                 results.append(inserted)
         validate_rooted_bitmap_catalog(runtime, private, **validation)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)

@@ -12,6 +12,8 @@
                    overflow, bitmap, target, indexes, images, markers) -> page count
 7: stage_node(set, root_id, key, node, root, leaf, work, envelope) -> inserted or -1 on leaf bounds
 8: stage_edge(set, root_id, key, edge, root, leaf, work, envelope, table) -> inserted or -1 on leaf bounds
+9: stage_node_overflow(set, sequence, descriptor, ids, verify, node, page_ids,
+                       overflow, bitmap, target, indexes, images) -> page count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -34,7 +36,8 @@ the write set, cache and file may change even on error. Windows publication
 fails closed. Operations 3 and 4 stage an inline value or delete a record in a
 caller-owned tree. Operation 5 stages a supplied overflow chain and operation 6
 retires a caller-supplied old chain. Operations 7 and 8 validate and stage
-inline node and edge records. None validates ownership. Use a private
+inline node and edge records. Operation 9 validates a node before staging its
+overflow pages. None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
 """
@@ -335,7 +338,7 @@ def build():
         loop.edge(g.assign(index, op("add", v(index), c(1))))
         return v(count), s.position
 
-    g.function(5, ("int64",) * 12, "int64",
+    overflow_function, overflow_args = g.function(5, ("int64",) * 12, "int64",
                "Encode and claim an overflow chain on a disposable private write set. The caller "
                "proves pages free and unreserved, keeps the exclusive view stable, and separately "
                "updates the owning record. Discard the private set on failure; no commit.",
@@ -425,6 +428,32 @@ def build():
                                      "Distinct envelope buffer exactly 32 bytes longer than the record."),
                result_intention="One for insertion, zero for replacement, or minus one on leaf bounds failure.",
                return_argument_intention="Insertion result or minus one on leaf bounds failure.")
+
+    def stage_node_overflow(block, args):
+        s = Steps(block)
+        s.edge(call(27, 13, a(args, 5)))
+        return g.call(overflow_function, overflow_args, tuple(a(args, index) for index in range(12))), s.position
+
+    g.function(9, ("int64",) * 12, "int64",
+               "Validate a node record and stage its overflow pages on a disposable private write set. "
+               "The caller proves pages free and unreserved, keeps the exclusive view stable, and "
+               "separately updates the owning record and validates graph references. Discard the private "
+               "set on failure; no commit.",
+               stage_node_overflow,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Complete stable bitmap descriptor sequence.",
+                                     "Distinct 32-byte descriptor scratch buffer.",
+                                     "Numeric vector for bitmap IDs.",
+                                     "Distinct 4096-byte verification scratch buffer.",
+                                     "Distinct nonempty encoded node record byte buffer.",
+                                     "Distinct packed 8-byte little-endian overflow page IDs in chain order.",
+                                     "Distinct 4096-byte overflow image scratch buffer.",
+                                     "Distinct 4096-byte bitmap scratch buffer.",
+                                     "Distinct 4096-byte target scratch buffer.",
+                                     "Distinct 16-byte index batch scratch buffer.",
+                                     "Distinct 8192-byte image batch scratch buffer."),
+               result_intention="Number of encoded and claimed overflow pages.",
+               return_argument_intention="Number of staged overflow pages.")
 
     def stage_edge(block, args):
         s = Steps(block)

@@ -3399,6 +3399,7 @@ libraries 7, 9, 11, 13, 14, 18, 20, 23, 27, 28, 64, 66 and 67 when building.
 | 6 | private write set, sequence, descriptor scratch, bitmap IDs, verify scratch, first page, page limit, overflow, bitmap, target, indexes, images, markers | number of overflow pages retired |
 | 7 | private write set, node root page ID, node ID, node record, root scratch, leaf scratch, leaf workspace, envelope scratch | insertion flag, or -1 on leaf bounds failure |
 | 8 | private write set, edge root page ID, physical key, edge record, root scratch, leaf scratch, leaf workspace, envelope scratch, physical edge table | insertion flag, or -1 on leaf bounds failure |
+| 9 | private write set, sequence, descriptor scratch, bitmap IDs, verify scratch, node record, packed page IDs, overflow, bitmap, target, indexes, images | number of overflow pages staged |
 
 Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
 other reserved ordinary pages. Inventory must have exactly the combined tree
@@ -3441,8 +3442,9 @@ failure, discard the private set; earlier pages may already be released.
 Operation 7 validates a canonical node record with library 27 before invoking
 operation 3. Inline node puts through the rooted catalog-edit helper use it;
 Python still decodes edits and validates the final catalog. It does not resolve
-references or establish graph semantics, and larger node records continue
-through the overflow path.
+references or establish graph semantics. Operation 9 validates a node record
+before invoking operation 5 to stage its overflow pages; rooted catalog edits
+use it for larger node records.
 Operation 8 validates an edge record and checks that its signed ID matches
 the physical key in table 3, 8 or 9 before invoking operation 3. Inline signed
 edge puts through the rooted catalog-edit helper use it. It does not validate

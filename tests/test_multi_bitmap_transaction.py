@@ -213,7 +213,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], [1, 2, 3, 4, 5, 6, 7, 8])
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], [1, 2, 3, 4, 5, 6, 7, 8, 9])
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -318,6 +318,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(18, 4, ws, 8, overflow), (0, 1))
         self.assertEqual(self.call(20, 3, overflow), (0, 0))
         self.assertEqual(self.contents(value, len(data)), data)
+        self.assertEqual(self.read_locked(file_id), before)
+
+    def test_gubid_validates_overflow_node_before_staging(self):
+        _, before, file_id, _, ws, _, _, _, _, _ = self.rooted_overflow_fixture(20)
+        sequence, descriptor, ids = self.work([(2, 5, 7), (7, 6, 3)])
+        verify, overflow, bitmap, target = (self.buffer() for _ in range(4))
+        _, _, node = encode_catalog_row(
+            "raw_nodes", {"id": 2, "kind": int(NodeKind.BLOCK), "intention": "x" * 4029, "activated": 1})
+        value, pages = self.buffer(len(node)), self.buffer(16)
+        self.write(value, b"X" + node[1:])
+        self.write(pages, (4).to_bytes(8, "little") + (8).to_bytes(8, "little"))
+        indexes, images = self.buffer(16), self.buffer(8192)
+        args = [ws, sequence, descriptor, ids, verify, value, pages, overflow, bitmap, target, indexes, images]
+        size = self.call(6, 11, ws)[1]
+        saved = self.contents(ws, size)
+        self.assertNotEqual(self.call(68, 9, *args)[0], 0)
+        self.assertEqual(self.contents(ws, size), saved)
+        self.write(value, node)
+        self.assertEqual(self.call(68, 9, *args), (0, 2))
+        self.assertEqual(self.contents(value, len(node)), node)
         self.assertEqual(self.read_locked(file_id), before)
 
     def test_gubid_retires_bounded_overflow_chain(self):
@@ -2870,6 +2890,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         edits = [("put", 1, 1, entry), ("put", 2, node_id, node)]
         self.assertEqual(stage_rooted_bitmap_catalog_edits(runtime, clone, edits, **batch_limits), [0, 1])
         staged = self.contents(clone, size)
+        long_clone = self.buffer(size)
+        self.assertEqual(self.call(6, 15, clone, 0, long_clone, 0, size), (0, 0))
+        _, _, long_node = encode_catalog_row(
+            "raw_nodes", {"id": node_id, "kind": int(NodeKind.BLOCK), "intention": "x" * 4029, "activated": 1})
+        long_limits = batch_limits | {"max_owned_pages": 21, "max_value_bytes": len(long_node),
+                                      "max_total_bytes": len(long_node) + 40, "max_edit_bytes": len(long_node)}
+        self.assertEqual(stage_rooted_bitmap_catalog_edits(
+            runtime, long_clone, [("put", 2, node_id, long_node)], **long_limits), [0])
+        self.assertEqual(self.contents(clone, size), staged)
         for invalid, overrides in (([("delete", 2, node_id)], {}),
                                    (edits, {"max_edits": 1}),
                                    (edits, {"max_edit_bytes": 1}),
