@@ -79,6 +79,9 @@ It still uses SQLite-backed catalog validation and requires a stable view.
 indexes together on a private write set with final parity validation; it does
 not commit or add catalog root discovery, and the ordinary graph batch remains
 unindexed.
+`commit_rooted_bitmap_indexed_catalog` checks catalog/index parity before
+journaling a write set; POSIX commit/reopen was tested, but Windows publication
+remains unsupported.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.

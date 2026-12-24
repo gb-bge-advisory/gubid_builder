@@ -1859,6 +1859,36 @@ def commit_rooted_bitmap_catalog(runtime, write_set, journal, transaction, *,
         temporary_name=temporary_name, journal_name=journal_name, max_staged_pages=max_staged_pages, **limits)
 
 
+def commit_rooted_bitmap_indexed_catalog(runtime, write_set, outgoing_root_page, incoming_root_page,
+                                         journal, transaction, *, directory_path, database_name,
+                                         temporary_name, journal_name, table_count, max_children,
+                                         max_scanned_edges, profile="draft", other_pages=(),
+                                         max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                         max_staged_pages, max_value_bytes, max_records, max_total_bytes):
+    """Validate graph and both indexes, then journal a stable rooted write set.
+
+    The caller locates index roots, supplies other reservations and keeps the
+    exclusive view stable. Commit failure retains the existing exact-journal
+    recovery and uncertain-outcome rules.
+    """
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    validate_rooted_bitmap_catalog_adjacency(
+        runtime, write_set, outgoing_root_page, incoming_root_page, table_count=table_count,
+        max_children=max_children, max_scanned_edges=max_scanned_edges, profile=profile, **limits,
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    _, out_leaves = _read_rooted_bitmap_adjacency_tree_pages(
+        runtime, write_set, outgoing_root_page, max_children=max_children, max_file_pages=max_file_pages)
+    _, in_leaves = _read_rooted_bitmap_adjacency_tree_pages(
+        runtime, write_set, incoming_root_page, max_children=max_children, max_file_pages=max_file_pages)
+    reservations = (*other_pages, outgoing_root_page, *out_leaves, incoming_root_page, *in_leaves)
+    return commit_rooted_bitmap_catalog(
+        runtime, write_set, journal, transaction, directory_path=directory_path, database_name=database_name,
+        temporary_name=temporary_name, journal_name=journal_name, table_count=table_count, profile=profile,
+        **(limits | {"other_pages": reservations}), max_staged_pages=max_staged_pages,
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+
+
 def replace_rooted_bitmap_directory(runtime, write_set, descriptors, page_ids, *, other_pages=(),
                                     max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                     max_write_set_bytes, ranges_per_page=126):

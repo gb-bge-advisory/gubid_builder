@@ -125,6 +125,8 @@ before every project commit.
   `stage_rooted_bitmap_indexed_graph_batch` stages graph edits and updates both
   supplied indexes on one private write set; it validates parity but does not
   commit or make the ordinary graph-batch path index-aware.
+  `commit_rooted_bitmap_indexed_catalog` validates parity and reserves all
+  discovered index pages before the existing journal commit.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

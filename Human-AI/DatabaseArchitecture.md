@@ -2905,6 +2905,12 @@ and validates the catalog and trees, materializes key sets, and is not
 performance-qualified. It does not publish or commit; unexpected failure
 during the final write-set copy requires discarding the original. Ordinary
 unindexed graph staging does not maintain these indexes.
+`commit_rooted_bitmap_indexed_catalog` validates actual graph/index parity
+and combined ownership before passing all discovered index pages as
+reservations to the existing journal commit. A POSIX test verified rejection
+before journal publication and successful commit/reopen; commit errors still
+have the existing exact-journal recovery and uncertain-outcome rules. Native
+Windows publication remains unsupported, and index roots are caller-supplied.
 `replace_rooted_bitmap_adjacency_tree` validates the currently owned tree and
 stages changed same-direction root/leaf images with exactly the same child IDs
 on a private write set. It checks staged-page and write-set budgets, validates

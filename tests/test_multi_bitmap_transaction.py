@@ -23,6 +23,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedCat
                                            bootstrap_rooted_bitmap_directory,
                                            claim_and_stage_bitmap_directory,
                                            commit_bitmap_directory, commit_rooted_bitmap_catalog,
+                                           commit_rooted_bitmap_indexed_catalog,
                                            commit_rooted_bitmap_directory,
                                            compile_rooted_bitmap_executable, compile_rooted_bitmap_library,
                                            compact_rooted_bitmap_tree, compact_rooted_bitmap_tree_page,
@@ -1177,9 +1178,36 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(validate_rooted_bitmap_catalog_adjacency(
             runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)["edges"], 1)
         self.assertEqual(self.read_locked(file_id), before)
+        if os.name != "nt":
+            journal = self.open_journal("indexed-graph-temp")
+            commit_limits = validation | {"max_children": 1, "max_scanned_edges": 1, "max_staged_pages": 28,
+                                          "directory_path": str(self.root), "database_name": path.name,
+                                          "temporary_name": "indexed-graph-temp",
+                                          "journal_name": "indexed-graph-journal"}
+            before_commit = self.contents(ws, size)
+            with self.assertRaises(ValueError):
+                commit_rooted_bitmap_indexed_catalog(
+                    runtime, ws, 22, 23, journal, 7605, **(commit_limits | {"max_scanned_edges": 0}))
+            self.assertEqual(self.contents(ws, size), before_commit)
+            self.assertFalse((self.root / "indexed-graph-journal").exists())
+            self.assertGreater(commit_rooted_bitmap_indexed_catalog(
+                runtime, ws, 22, 23, journal, 7605, **commit_limits), 0)
+            self.assertEqual(self.call(6, 2, journal)[0], 0)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, file_id)[0], 0)
+        if os.name != "nt":
+            reopened = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+            self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
+            _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
+            _, ws = self.call(18, 1, cache, 28)
+            self.assertEqual(validate_rooted_bitmap_catalog_adjacency(
+                runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)["edges"], 1)
+            self.assertEqual(self.call(18, 2, ws), (0, 0))
+            self.assertEqual(self.call(11, 2, cache), (0, 0))
+            self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
 
     def test_validate_rooted_catalog_records_and_semantics(self):
         ranges = [(2, 23, 2)]
