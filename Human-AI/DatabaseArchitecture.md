@@ -2750,10 +2750,14 @@ edge ID)` and incoming keys contain `(target, source, position, edge ID)`.
 Eight-byte big-endian unsigned node IDs and biased signed int64 fields preserve
 the current graph ordering under bytewise comparison, including root source
 zero and signed extremes. Node prefixes have exclusive upper bounds, including
-the maximum valid node ID. A seeded reference test checks ordering, round
-trips and prefix ranges. This codec is not stored in the current format: the
+the maximum valid node ID. Experimental GUBID source library 71 encodes the
+same outgoing and incoming keys into exact-size 24- and 32-byte buffers,
+respectively, using the existing integer buffer-handle ABI. It checks node IDs
+and buffer sizes before writing. Seeded and boundary tests compare compiled
+GUBID output with Python and check invalid-input preservation; Windows
+cross-compilation is not native execution. This codec is not stored in the current format: the
 rooted tree accepts positive integer keys, not composite byte keys. A usable
-index still requires a versioned composite-key tree, GUBID implementation,
+index still requires a versioned GUBID composite-key tree,
 atomic primary/index updates, rebuild and consistency validation, migration,
 recovery and performance qualification.
 

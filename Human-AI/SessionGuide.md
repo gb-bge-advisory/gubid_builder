@@ -31,6 +31,10 @@ macOS needs native validation. A Windows test pass includes skips and does not
 qualify skipped features. The user must approve a switch from SQLite after
 the roadmap gates.
 
+Experimental ordered adjacency-key codecs exist in Python and GUBID source
+library 71. They are not integrated into a tree or database format; the
+current rooted tree has integer keys and does not provide persistent indexes.
+
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.
 Scoped return and loop ghosts are explicit control-transfer identities.

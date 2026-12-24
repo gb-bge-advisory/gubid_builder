@@ -81,8 +81,9 @@ before every project commit.
   catalog, with bounded results and optional inclusive-cursor pages. Each CLI
   call has a separate snapshot and still validates and scans the catalog;
   persistent adjacency indexes remain unimplemented.
-  `gubid.adjacency_key` experimentally encodes bytewise-ordered adjacency
-  keys but is not integrated into a persistent tree or database format.
+  `gubid.adjacency_key` and experimental GUBID source library 71 encode
+  bytewise-ordered adjacency keys but are not integrated into a persistent
+  tree or database format.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such
