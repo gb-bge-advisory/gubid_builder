@@ -77,7 +77,9 @@ before every project commit.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such
-  snapshot; node-only batches still scan and bound edge records.
+  snapshot; node-only batches still scan and bound edge records. Graph query
+  batches across SQLite, native and rooted stores support `continue_from`
+  references to prior pages with matching filters in the same snapshot.
   `rooted-function-inspect` stages the validated whole catalog through
   SQLite for function inspection; node and edge limits do not bound staging.
   `rooted-intention-graph` uses the same bridge and resolves supplied library

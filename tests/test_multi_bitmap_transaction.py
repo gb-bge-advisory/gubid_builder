@@ -1931,6 +1931,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(result["format"], "gubid-rooted-graph-query-results")
         self.assertEqual(len(result["pages"][0]["nodes"]), 5)
         self.assertEqual([edge["position"] for edge in result["pages"][1]["edges"]], list(range(5)))
+        chain_path = self.root / "rooted-random-query-chain.json"
+        chain_path.write_text(json.dumps({"format": "gubid-graph-query-requests", "version": 1, "requests": [
+            {"type": "nodes", "max_results": 2},
+            {"type": "nodes", "max_results": 2, "continue_from": 0},
+            {"type": "edges", "node_id": 0, "max_results": 2},
+            {"type": "edges", "node_id": 0, "max_results": 2, "continue_from": 2}]}), encoding="utf-8")
+        chain_options = [*options[:2], str(chain_path), *options[3:], "--max-requests", "4",
+                         "--max-total-results", "8"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(chain_options), 0, errors.getvalue())
+        pages = json.loads(output.getvalue())["pages"]
+        self.assertEqual(pages[1]["lower"], pages[0]["next_lower"])
+        self.assertEqual(pages[3]["cursor"], pages[2]["next_cursor"])
+        self.assertEqual(len(pages[0]["nodes"] + pages[1]["nodes"]), 4)
+        self.assertEqual([edge["position"] for page in pages[2:] for edge in page["edges"]], list(range(4)))
         node_id = result["pages"][0]["nodes"][0]["id"]
         edge_id = result["pages"][1]["edges"][0]["id"]
         lookup_path = self.root / "rooted-random-lookup.json"

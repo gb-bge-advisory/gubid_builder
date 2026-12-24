@@ -709,6 +709,30 @@ finally:
             pages = json.loads(output.getvalue())["pages"]
             self.assertEqual((pages[0]["next_lower"], pages[1]["edges"]), (4, [{"id": -1}]))
             self.assertFalse(errors.getvalue())
+            chained = {**document, "requests": [
+                document["requests"][0], document["requests"][0] | {"continue_from": 0},
+                document["requests"][1], document["requests"][1] | {"continue_from": 2}]}
+            batch.write_text(json.dumps(chained), encoding="utf-8")
+            snapshot.reset_mock()
+            snapshot.nodes_page.side_effect = [([{"id": 3}], 4), ([{"id": 4}], None)]
+            snapshot.edges_page.side_effect = [([{"id": -1}], (1, 0)), ([{"id": 0}], None)]
+            output, errors = io.StringIO(), io.StringIO()
+            with redirect_stdout(output), redirect_stderr(errors), \
+                 patch("gubid.__main__._build_native_runtime", return_value=1), \
+                 patch("gubid.native_catalog._require_posix_publication"), \
+                 patch("gubid.native_catalog.RecoveredNativeCatalog",
+                       return_value=nullcontext(SimpleNamespace(cache=2))), \
+                 patch("gubid.native_catalog._scan_native_node_count", return_value=(7, {})), \
+                 patch("gubid.native_catalog.NativeGraphReadSnapshot", return_value=nullcontext(snapshot)):
+                self.assertEqual(main(["native-graph-query-batch", path, str(batch), *options,
+                                       "--max-requests", "4", "--max-total-results", "4"]), 0, errors.getvalue())
+            pages = json.loads(output.getvalue())["pages"]
+            self.assertEqual(pages[1]["lower"], 4)
+            self.assertEqual(pages[3]["cursor"], [1, 0])
+            self.assertEqual(snapshot.nodes_page.call_args.kwargs["lower"], 4)
+            self.assertEqual(snapshot.edges_page.call_args.kwargs["cursor"], (1, 0))
+            snapshot.nodes_page.side_effect = None
+            snapshot.edges_page.side_effect = None
             batch.write_text(json.dumps({**document, "requests": [document["requests"][0]]}), encoding="utf-8")
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
                  patch("gubid.__main__._build_native_runtime", return_value=1), \

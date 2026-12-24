@@ -209,6 +209,10 @@ def _graph_query_requests(document, max_requests, max_total_results):
             raise ValueError("Invalid graph-query request type")
         kind = request["type"]
         fields = {key: value for key, value in request.items() if key != "type"}
+        has_previous = "continue_from" in fields
+        previous = fields.pop("continue_from", None)
+        if has_previous and ("cursor" if kind == "edges" else "lower") in fields:
+            raise ValueError("Graph query continuation cannot specify a starting cursor")
         if kind == "edges":
             normalized = _edge_page_requests(
                 {"format": "gubid-edge-page-requests", "version": 1, "requests": [fields]},
@@ -223,6 +227,14 @@ def _graph_query_requests(document, max_requests, max_total_results):
             if "max_scanned_nodes" in fields:
                 validate_node_scan_limit(fields["max_scanned_nodes"])
                 normalized["max_scanned_nodes"] = fields["max_scanned_nodes"]
+        if has_previous:
+            if type(previous) is not int or not 0 <= previous < len(requests) or requests[previous]["type"] != kind:
+                raise ValueError("Invalid graph query continuation reference")
+            filters = (("node_id", "direction", "kind") if kind == "edges"
+                       else ("upper", "kind", "activated", "intention"))
+            if any(requests[previous][name] != normalized[name] for name in filters):
+                raise ValueError("Graph query continuation filters must match")
+            normalized["continue_from"] = previous
         total += normalized["max_results"]
         if total > max_total_results:
             raise ValueError("Graph-query total requested results exceeds limit")
@@ -234,15 +246,26 @@ def _graph_queries(snapshot, requests):
     pages = []
     for request in requests:
         options = {key: value for key, value in request.items() if key != "type"}
+        has_previous = "continue_from" in options
+        previous = options.pop("continue_from", None)
         if request["type"] == "edges":
-            rows, cursor = snapshot.edges_page(
-                options["node_id"], incoming=options["direction"] == "incoming",
-                kind=options["kind"], max_results=options["max_results"], cursor=options["cursor"],
-                **({"max_scanned_edges": options["max_scanned_edges"]} if "max_scanned_edges" in options else {}))
-            pages.append({**request, "edges": rows, "next_cursor": cursor})
+            cursor = pages[previous]["next_cursor"] if has_previous else options["cursor"]
+            if has_previous and cursor is None:
+                rows, next_cursor = [], None
+            else:
+                rows, next_cursor = snapshot.edges_page(
+                    options["node_id"], incoming=options["direction"] == "incoming",
+                    kind=options["kind"], max_results=options["max_results"], cursor=cursor,
+                    **({"max_scanned_edges": options["max_scanned_edges"]} if "max_scanned_edges" in options else {}))
+            pages.append({**request, "cursor": cursor, "edges": rows, "next_cursor": next_cursor})
         else:
-            rows, lower = snapshot.nodes_page(**options)
-            pages.append({**request, "nodes": rows, "next_lower": lower})
+            if has_previous:
+                options["lower"] = pages[previous]["next_lower"]
+            if has_previous and options["lower"] is None:
+                rows, next_lower = [], None
+            else:
+                rows, next_lower = snapshot.nodes_page(**options)
+            pages.append({**request, "lower": options["lower"], "nodes": rows, "next_lower": next_lower})
     return pages
 
 

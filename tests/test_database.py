@@ -258,6 +258,42 @@ class DatabaseTests(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stdout), (2, ""))
                 self.assertTrue(result.stderr)
 
+    def test_graph_query_batch_continues_pages_without_restarting(self):
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.executemany("INSERT INTO raw_nodes (id, kind, intention, activated) VALUES (?, ?, ?, ?)",
+                             [(1, 1, "alpha", 1), (2, 1, "beta", 0), (3, 1, "alphabet", 1)])
+            conn.executemany(
+                "INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (?, ?, ?, ?, ?)",
+                [(-1, 0, 3, 1, 0), (0, 1, 3, 2, 0)])
+        node = {"type": "nodes", "intention": "alpha", "max_results": 1}
+        edge = {"type": "edges", "node_id": 3, "direction": "incoming", "max_results": 1}
+        requests = [node, node | {"continue_from": 0}, node | {"continue_from": 1},
+                    edge, edge | {"continue_from": 3}, edge | {"continue_from": 4}]
+        document = {"format": "gubid-graph-query-requests", "version": 1, "requests": requests}
+        command = [sys.executable, "-m", "gubid", "graph-query-batch", str(self.path), "-",
+                   "--max-requests", "6", "--max-total-results", "6"]
+        result = subprocess.run(command, input=json.dumps(document), capture_output=True, text=True, check=True)
+        pages = json.loads(result.stdout)["pages"]
+        self.assertEqual([[row["id"] for row in page["nodes"]] for page in pages[:3]], [[1], [3], []])
+        self.assertEqual([[row["id"] for row in page["edges"]] for page in pages[3:]], [[-1], [0], []])
+        self.assertEqual(pages[1]["lower"], pages[0]["next_lower"])
+        self.assertEqual(pages[4]["cursor"], pages[3]["next_cursor"])
+        for bad in (node | {"continue_from": 1}, node | {"continue_from": True},
+                    node | {"continue_from": 0, "lower": 1},
+                    node | {"continue_from": 0, "intention": "beta"},
+                    edge | {"continue_from": 0}):
+            with self.subTest(bad=bad):
+                result = subprocess.run(command, input=json.dumps(document | {"requests": [node, bad]}),
+                                        capture_output=True, text=True)
+                self.assertEqual((result.returncode, result.stdout), (2, ""))
+        for bad in (edge | {"continue_from": 0, "direction": "outgoing"},
+                    edge | {"continue_from": 0, "node_id": 1},
+                    edge | {"continue_from": 0, "cursor": [0, 0, 0]}):
+            with self.subTest(bad=bad):
+                result = subprocess.run(command, input=json.dumps(document | {"requests": [edge, bad]}),
+                                        capture_output=True, text=True)
+                self.assertEqual((result.returncode, result.stdout), (2, ""))
+
     def test_profiles_only_require_entry_for_executables(self):
         self.assertEqual(validate(self.path, "draft"), [])
         self.assertEqual(validate(self.path, "library"), [])

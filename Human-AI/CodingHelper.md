@@ -65,7 +65,11 @@ ordered edges and static function structure. Function inspection includes
 intentions for each signature argument and return definition. The Python `GraphReadSnapshot`
 keeps multiple node/edge pages on one SQLite read snapshot. Each independent
 CLI invocation has its own snapshot; cursors are not stable across arbitrary
-concurrent edits. `intention-graph` can combine local reachable information with
+concurrent edits. Within `graph-query-batch` and its native/rooted variants,
+`continue_from` can reference the zero-based index of an earlier page with the
+same query filters. A completed chain returns empty pages rather than restarting;
+all requested page sizes count toward the batch result limit.
+`intention-graph` can combine local reachable information with
 provided library metadata. Limits often bound counts, not all bytes, work or
 memory; inspection is not proof of semantic correctness.
 
