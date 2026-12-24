@@ -50,6 +50,7 @@
                                   root, leaf, overflow, total_byte_limit, byte_count) -> record count
 28: validate_catalog_tree_footprint(set, root_id, table_count, table, record_limit, value_limit,
                                     root, leaf, overflow, total_byte_limit, totals, footprint_limit) -> record count
+29: stage_integer_fields(set, root_id, node_id, value, record, root, leaf, work, envelope) -> insertion result
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -90,6 +91,7 @@ Operation 25 checks nullable export IDs for uniqueness in a caller-validated tre
 Operation 26 validates canonical catalog records in a caller-validated rooted tree.
 Operation 27 additionally bounds and reports their cumulative byte length.
 Operation 28 also bounds and reports their logical leaf footprint.
+Operation 29 encodes and stages an inline integer constant from its signed value.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -123,7 +125,7 @@ def build():
                                       (27, 10, 1), (27, 11, 1),
                                       (27, 13, 1), (27, 14, 6),
                                       (20, 1, 5), (20, 3, 1), (64, 1, 11), (64, 3, 10),
-                                      (32, 2, 1), (32, 4, 1), (32, 8, 1),
+                                      (32, 1, 2), (32, 2, 1), (32, 4, 1), (32, 8, 1),
                                       (36, 2, 1), (36, 3, 1), (36, 6, 1),
                                       (39, 2, 1), (39, 3, 1), (39, 4, 1), (39, 6, 1),
                                       (66, 2, 7), (67, 1, 6), (67, 2, 7)):
@@ -1416,6 +1418,33 @@ def build():
                                      "Nonnegative maximum logical leaf footprint."),
                result_intention="Number of validated records; discard scratch and totals on failure.",
                return_argument_intention="Number of canonical records scanned.")
+
+    def stage_integer_fields(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the node ID and distinct workspaces before encoding.")
+        s.require(op("less", c(0), a(args, 2)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(4, 9)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.edge(call(32, 1, a(args, 3), a(args, 4)))
+        return g.call(inline_function, inline_args,
+                      (a(args, 0), a(args, 1), a(args, 2), *(a(args, index) for index in range(4, 9)))), s.position
+
+    g.function(29, ("int64",) * 9, "int64",
+               "Encode a signed integer constant and stage it in a private catalog tree.",
+               stage_integer_fields,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated integer-constant tree root page ID.",
+                                     "Positive node ID.", "Signed integer constant value.",
+                                     "Distinct 24-byte record scratch.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                                     "Distinct 4096-byte leaf workspace.",
+                                     "Distinct 56-byte inline envelope scratch."),
+               result_intention="One for insertion, zero for replacement, or minus one on leaf bounds; "
+                                "caller validates references and kind, reclaims overflow, and discards private set on failure.",
+               return_argument_intention="Insertion result or minus one on leaf bounds failure.")
 
     def scan_all_edge_trees(block, args):
         s = Steps(block)

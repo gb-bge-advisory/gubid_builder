@@ -3647,6 +3647,11 @@ catalog validation uses operation 28 for each table, enforces the reference
 routing capacity and compares record counts and bytes with the SQLite scan.
 This footprint is a reference-model lower-bound calculation, not a measurement
 of actual allocated pages or a performance guarantee.
+Operation 29 encodes a signed integer value and stages its inline constant
+record in a caller-supplied tree. The caller must establish ownership, handle
+any old overflow value, and validate the referenced node and its kind. It
+does not split, update indexes, commit or validate a graph transaction.
+Workspaces may change on failure; discard the private write set if it fails.
 
 `validate_rooted_bitmap_catalog_gubid_draft` experimentally composes the
 ownership, record, reference, kind, export and graph checks without SQLite.
