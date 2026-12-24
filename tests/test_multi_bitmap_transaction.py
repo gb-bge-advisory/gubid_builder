@@ -889,6 +889,34 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, file_id)[0], 0)
 
+    def test_auto_split_reclaims_replaced_overflow(self):
+        _, before, file_id, cache, ws, runtime, page, leaf, limits, expected = self.rooted_overflow_fixture()
+        limits["max_owned_pages"] = 6
+        size = self.call(6, 11, ws)[1]
+        edit_limits = limits | {"max_write_set_bytes": size, "max_staged_pages": 10,
+                                "max_value_bytes": 1000}
+        for key in (10, 20, 30):
+            self.assertEqual(stage_rooted_bitmap_inline(runtime, ws, 1, key, b"a" * 1000, **edit_limits), 1)
+        saved = self.contents(ws, size)
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            stage_rooted_bitmap_inline_auto(runtime, ws, 1, 42, b"b" * 1000, **edit_limits)
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(stage_rooted_bitmap_inline_auto(runtime, ws, 1, 42, b"b" * 1000,
+                                                         **edit_limits, reclaim_overflow=True), (0, 4))
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits),
+                         expected | {"ordinary_pages": 4})
+        self.assertEqual(self.read_locked(file_id), before)
+        self.assertEqual(self.call(18, 4, ws, 2, page), (0, 1))
+        leaf_id = self.call(14, 3, page, 42)[1]
+        self.assertEqual(self.call(18, 4, ws, leaf_id, leaf)[0], 0)
+        envelope, output = self.buffer(1032), self.buffer(1000)
+        self.assertEqual(self.call(13, 4, leaf, 42, envelope, 0), (0, 1032))
+        self.assertEqual(self.call(23, 6, envelope, 0, output, 0, 1000), (0, 1000))
+        self.assertEqual(self.contents(output, 1000), b"b" * 1000)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
+
     def test_auto_split_growing_replacement(self):
         _, before, file_id, cache, ws, runtime, page, leaf, limits, expected = self.rooted_overflow_fixture()
         limits["max_owned_pages"] = 6
