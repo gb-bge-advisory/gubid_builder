@@ -31,6 +31,35 @@ MINGW, MINGW_AR = shutil.which("x86_64-w64-mingw32-gcc"), shutil.which("x86_64-w
 
 
 class NativeBuildTests(unittest.TestCase):
+    @unittest.skipUnless(CC and AR and os.name != "nt", "POSIX publication, C compiler and archiver required")
+    def test_rooted_migration_cli_with_fresh_runtime_process(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.sqlite"
+            initialize(source)
+            original = source.read_bytes()
+            command = [
+                sys.executable, "-m", "gubid", "rooted-migrate", str(source), "--directory", str(root),
+                "--private-name", "private", "--destination-name", "rooted",
+                "--bootstrap-temporary-name", "bootstrap-temp", "--bootstrap-journal-name", "bootstrap-journal",
+                "--import-temporary-name", "import-temp", "--import-journal-name", "import-journal",
+                "--identity", "123", "--bootstrap-transaction", "1", "--import-transaction", "2",
+                "--page-count", "25", "--capacity", "23", "--max-directory-pages", "1", "--max-ranges", "1",
+                "--max-file-pages", "25", "--max-owned-pages", "19", "--max-write-set-bytes", "200000",
+                "--max-staged-pages", "23", "--max-value-bytes", "100", "--max-records", "1",
+                "--max-total-bytes", "100", "--build-root", str(root / "build"), "--build-name", "rooted-runtime",
+                "--cc", CC, "--ar", AR,
+            ]
+            result = subprocess.run(command, cwd=Path(__file__).resolve().parents[1], text=True,
+                                    capture_output=True, timeout=180)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["format"], "gubid-rooted-migration-result")
+            self.assertEqual(report["record_count"], 1)
+            self.assertEqual(source.read_bytes(), original)
+            self.assertTrue((root / "rooted").is_file())
+            self.assertFalse((root / "private").exists())
+
     def test_rooted_edges_cli_forwards_direction_and_page_cursor(self):
         options = ["rooted-edges", "/tmp/catalog", "42", "--identity", "1", "--journal", "journal",
                    "--max-directory-pages", "1", "--max-ranges", "1", "--max-file-pages", "30",
