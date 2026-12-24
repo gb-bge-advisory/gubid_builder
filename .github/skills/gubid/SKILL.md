@@ -155,6 +155,10 @@ before every project commit.
   projection of the version 3 staged view. It needs capacity to stage page 1,
   never publishes that projection, and requires the same stable exclusive
   view; no manifest means no parity claim.
+  `stage_discoverable_rooted_bitmap_indexes` privately builds the indexes,
+  claims a manifest, converts the directory and validates parity before
+  copying the staged result back. It does not publish or commit version 3;
+  discard the original after an unexpected final-copy failure.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

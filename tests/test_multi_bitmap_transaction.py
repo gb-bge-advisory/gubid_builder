@@ -1184,6 +1184,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(empty_indexes, {"outgoing_root": 22, "incoming_root": 23, "edges": 0})
         self.assertEqual(validate_rooted_bitmap_catalog_adjacency(
             runtime, empty_clone, 22, 23, **validation, max_children=0, max_scanned_edges=0)["edges"], 0)
+        self.assertEqual(self.call(6, 15, ws, 0, empty_clone, 0, size), (0, 0))
+        empty_migration = bitmap_directory.stage_discoverable_rooted_bitmap_indexes(
+            runtime, empty_clone, **validation, max_children=0, max_scanned_edges=0,
+            max_write_set_bytes=size, max_staged_pages=28)
+        self.assertEqual(empty_migration, {"outgoing_root": 22, "incoming_root": 23, "manifest_page": 24, "edges": 0})
         batch = {"format": "gubid-graph-batch", "version": 1, "operations": [
             {"op": "node", "as": "n", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 42, "intention": "value"},
             {"op": "edge", "source": 0, "target": "n", "kind": 1, "position": -2}]}
@@ -1209,6 +1214,41 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "injected rebuild"):
                 build_rooted_bitmap_adjacency_indexes(runtime, clone, **build_limits)
         self.assertEqual(self.contents(clone, size), clone_before)
+        migrate = bitmap_directory.stage_discoverable_rooted_bitmap_indexes
+        invoke = bitmap_directory._invoke
+        for fail_at in ((75, 1), (76, 12)):
+            def fail_migration(call, library, operation, *args):
+                if (library, operation) == fail_at:
+                    raise RuntimeError("injected migration failure")
+                return invoke(call, library, operation, *args)
+
+            with patch.object(bitmap_directory, "_invoke", side_effect=fail_migration):
+                with self.assertRaisesRegex(RuntimeError, "injected migration"):
+                    migrate(runtime, clone, **build_limits)
+            self.assertEqual(self.contents(clone, size), clone_before)
+        with patch.object(bitmap_directory, "validate_discovered_rooted_bitmap_catalog",
+                          side_effect=RuntimeError("injected final migration validation")):
+            with self.assertRaisesRegex(RuntimeError, "injected final migration"):
+                migrate(runtime, clone, **build_limits)
+        self.assertEqual(self.contents(clone, size), clone_before)
+        for overrides in ({"max_scanned_edges": 0}, {"max_staged_pages": self.call(18, 3, clone)[1]},
+                          {"max_owned_pages": 20}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                migrate(runtime, clone, **(build_limits | overrides))
+            self.assertEqual(self.contents(clone, size), clone_before)
+        migrated = migrate(runtime, clone, **build_limits)
+        self.assertEqual(migrated, {"outgoing_root": 22, "incoming_root": 23, "manifest_page": 26, "edges": 1})
+        migrated_state = self.contents(clone, size)
+        discovered = bitmap_directory.validate_discovered_rooted_bitmap_catalog
+        discovery_limits = validation | {"max_children": 1, "max_scanned_edges": 1,
+                                         "max_write_set_bytes": size}
+        self.assertEqual(discovered(runtime, clone, **discovery_limits)["edges"], 1)
+        with self.assertRaises(NativeCatalogError):
+            validate_rooted_bitmap_catalog(runtime, clone, **validation)
+        with self.assertRaises(NativeCatalogError):
+            migrate(runtime, clone, **build_limits)
+        self.assertEqual(self.contents(clone, size), migrated_state)
+        self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
         built = build_rooted_bitmap_adjacency_indexes(runtime, clone, **build_limits)
         self.assertEqual(built, {"outgoing_root": 22, "incoming_root": 23, "edges": 1})
         self.assertEqual(validate_rooted_bitmap_catalog_adjacency(

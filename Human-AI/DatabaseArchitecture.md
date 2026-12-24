@@ -2322,6 +2322,14 @@ The copy is limited by `max_write_set_bytes` and must have room to stage page
 1 if it was not already staged. No manifest means there is no index parity
 claim; the result reports `edges` as `None`.
 
+`stage_discoverable_rooted_bitmap_indexes` builds indexes from a validated
+version 2 catalog, claims a manifest page, converts the root directory and
+validates version 3 ownership and parity on a private write set before copying
+it back. Failures before the final copy preserve the original staged view;
+discard it after an unexpected final-copy failure. This only stages a change:
+there is no version 3 publication or recovery path yet, and existing commits
+remain fail-closed.
+
 Integration must validate the manifest ID, its allocation, the two distinct
 roots, all children, ownership disjointness and primary/index parity under
 one stable lock. All supported graph edits must update both indexes; ordinary

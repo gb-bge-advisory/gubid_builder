@@ -789,6 +789,67 @@ def build_rooted_bitmap_adjacency_indexes(runtime, write_set, *, table_count, ma
     return {"outgoing_root": roots[0], "incoming_root": roots[1], "edges": len(outgoing)}
 
 
+def stage_discoverable_rooted_bitmap_indexes(runtime, write_set, *, table_count, max_children, max_scanned_edges,
+                                              other_pages=(), max_directory_pages, max_ranges, max_file_pages,
+                                              max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
+                                              max_records, max_total_bytes):
+    """Stage version 3 metadata and new indexes atomically in a private copy.
+
+    Requires a stable exclusive view and complete external reservations.
+    This does not commit or make ordinary version 3 mutations safe. Discard the
+    original after an unexpected failure during the final buffer copy.
+    """
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    edits = dict(max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
+    validation = dict(table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
+                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private = buffer(size)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        built = build_rooted_bitmap_adjacency_indexes(runtime, private, **limits, **edits, **validation)
+        roots = (built["outgoing_root"], built["incoming_root"])
+        _, out_leaves = _read_rooted_bitmap_adjacency_tree_pages(
+            runtime, private, roots[0], max_children=max_children, max_file_pages=max_file_pages)
+        _, in_leaves = _read_rooted_bitmap_adjacency_tree_pages(
+            runtime, private, roots[1], max_children=max_children, max_file_pages=max_file_pages)
+        reserved = (*other_pages, roots[0], *out_leaves, roots[1], *in_leaves)
+        indexed_limits = limits | {"other_pages": reserved}
+        manifest, = plan_rooted_bitmap_pages(runtime, private, 1, **indexed_limits, **edits)
+        ownership = validate_rooted_bitmap_directory(runtime, private, **indexed_limits)
+        descriptors, _ = read_bitmap_directory(runtime, private, ownership["directory_head"],
+                                               max_pages=max_directory_pages, max_ranges=max_ranges)
+        sequence, descriptor = buffer(len(descriptors)), buffer(32)
+        verify, image, bitmap, target = (buffer(4096) for _ in range(4))
+        indexes, images, directory = buffer(16), buffer(8192), buffer(4096)
+        ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
+        resources.callback(_invoke, runtime, 7, 10, ids)
+        runtime.write_buffer(sequence, descriptors)
+        _invoke(runtime, 75, 1, image, *roots)
+        _invoke(runtime, 64, 1, private, sequence, descriptor, ids, verify, manifest,
+                image, bitmap, target, indexes, images)
+        _invoke(runtime, 18, 4, private, 1, image)
+        _invoke(runtime, 76, 12, image, directory)
+        _invoke(runtime, 76, 11, directory, manifest)
+        _invoke(runtime, 18, 5, private, 1, directory)
+        if _invoke(runtime, 18, 3, private) > max_staged_pages:
+            raise ValueError("Bitmap directory staged-page limit exceeded")
+        validate_discovered_rooted_bitmap_catalog(
+            runtime, private, **limits, **validation, max_write_set_bytes=max_write_set_bytes)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return built | {"manifest_page": manifest}
+
+
 def drop_rooted_bitmap_adjacency_indexes(runtime, write_set, outgoing_root_page, incoming_root_page, *,
                                          table_count, max_children, max_scanned_edges, other_pages=(),
                                          max_directory_pages, max_ranges, max_file_pages, max_owned_pages,

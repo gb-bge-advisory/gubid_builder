@@ -15,14 +15,17 @@ directory and manifest pointers and validates their page ownership. Separate
 discovered primary/index parity through a private, read-only projection.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
 The pinned Windows launcher
-`Windows-Validation/20261224-indexed-directory-batch/validate.ps1` includes
-the seeded-test SQLite cleanup fix and the new directory codecs. Its native
-result is pending. Six earlier snapshots failed on the same unclosed test
+`Windows-Validation/20261224-discovered-index-batch/validate.ps1` includes
+the seeded-test SQLite cleanup fix, new directory codecs, discovery and
+read-only catalog/index parity validation. Its native result is pending.
+Six earlier snapshots failed on the same unclosed test
 connection, not an established storage failure; see Progress for exact runs.
 
-Continue with atomic migration and coordinated indexed mutation under one
-lock, and ensure
-unindexed mutations fail closed or maintain indexes. Atomic migration,
+`stage_discoverable_rooted_bitmap_indexes` now stages the conversion, manifest
+and rebuilt indexes in a private copy, with final parity validation. It does
+not commit or publish. Continue with atomic publication and coordinated
+indexed mutation under one lock, and ensure unindexed mutations fail closed
+or maintain indexes. Atomic migration,
 recovery and failure-injection tests must cover all updated pages. Current
 catalog operations use library 70 and reject `GUBIDD03`; do not simply
 change the magic or permit mutations without index coordination.
