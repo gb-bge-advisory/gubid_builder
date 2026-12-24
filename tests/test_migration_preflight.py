@@ -123,7 +123,7 @@ class MigrationPreflightTests(unittest.TestCase):
         edge_ids = {-(2**63), -1, 0, 1, 2**63 - 1}
         edge_ids.update(rng.sample(range(-10000, 10001), 75))
         tables = {3: [], 8: [], 9: []}
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
                                    [(node, int(NodeKind.BLOCK)) for node in range(1, 7)])
             for edge_id in sorted(edge_ids):
@@ -136,6 +136,8 @@ class MigrationPreflightTests(unittest.TestCase):
                                    (edge_id, source, target, kind, position))
                 table, key, data = encode_catalog_row("edges", row)
                 tables[table].append((key, data))
+        with self.assertRaisesRegex(sqlite3.ProgrammingError, "closed"):
+            connection.execute("SELECT 1")
 
         def records(runtime, write_set, table, *, max_value_bytes, max_records, max_total_bytes):
             rows = sorted(tables[table])
