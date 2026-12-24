@@ -1,5 +1,9 @@
 # Ordered implementation roadmap
 
+**Paused:** the user requested a stop after the current step. Resume only
+when asked; the next-session state and pending Windows validation are in
+[SessionGuide.md](SessionGuide.md) and [Progress.md](Progress.md).
+
 This roadmap sets the order for future autonomous development. Track each
 significant step in [Progress.md](Progress.md) before committing it. Update
 the skill, architecture, knowledge graph, helper and tests when applicable.

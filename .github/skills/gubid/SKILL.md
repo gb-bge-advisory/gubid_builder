@@ -80,12 +80,11 @@ before every project commit.
 - `rooted-edges` scans incoming or outgoing edges from a recovered rooted
   catalog, with bounded results and optional inclusive-cursor pages. Each CLI
   call has a separate snapshot and still validates and scans the catalog;
-  persistent adjacency indexes remain unimplemented.
+  automatic adjacency index discovery and maintenance remain unimplemented.
   `gubid.adjacency_key` and experimental GUBID source library 71 encode
   bytewise-ordered adjacency keys; library 71 also compares key buffers and
   validates and decodes their fields.
-  These are not integrated into a persistent
-  tree or database format.
+  They are used in explicitly located rooted adjacency indexes.
   `gubid.adjacency_leaf` models proposed canonical sorted leaf pages; GUBID
   source library 72 initializes, validates, searches, reads, mutates and explicitly
   splits and merges page buffers. Buffer mutation is not transactional. Neither implements a
@@ -93,7 +92,7 @@ before every project commit.
   `gubid.adjacency_root` models a proposed composite-key routing page;
   GUBID source library 73 initializes, validates, searches, reads and mutates page
   buffers, with quadratic duplicate-ID checking. Neither validates child
-  pages or integrates with the database; mutations are not transactional.
+  pages by itself; standalone page mutations are not transactional.
   `gubid.adjacency_tree.validate_tree` and GUBID library 74 check an explicitly
   supplied two-level root/leaf mapping, not allocator ownership or primary-edge
   parity. Library 74 also checks exact membership, lower-bound keys and
@@ -137,6 +136,14 @@ before every project commit.
   still validates the full catalog and parity for every page.
   `RootedIndexedGraphReadView` reuses parity validation and copied index pages
   under an unchanged caller-held exclusive view.
+  `rooted-indexed-edges` and the indexed graph preview/apply CLI commands use
+  caller-supplied roots; ordinary graph and catalog edits do not maintain the
+  indexes. Library 75 and `gubid.adjacency_manifest` implement a proposed
+  checksummed index-root manifest. Library 76 implements the separate
+  `GUBIDD03` directory codec and buffer-only conversion from `GUBIDD02`;
+  neither format is integrated with catalog operations. See
+  `Human-AI/DatabaseArchitecture.md` for required ownership, atomic migration
+  and fail-closed mutation gates.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such
