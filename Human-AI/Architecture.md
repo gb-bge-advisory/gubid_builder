@@ -104,11 +104,11 @@ An external C compiler builds the executable;
 it prints the result or reports an unhandled error. See
 [IntegerSubset.md](IntegerSubset.md) for precise semantics and limitations.
 Node-kind and built-in IDs in `gubid/data/node-kinds.json` are provisional;
-new databases record registry version 17. Schema 1/2 migrations and version-2 JSON
+new databases record registry version 18. Schema 1/2 migrations and version-2 JSON
 imports have an unknown (`NULL`) registry version and cannot compile until
 their node IDs and meanings are reviewed and the version is explicitly set.
 Version-3 migration retains its recorded language version. Language versions
-1 to 17 are supported; imported library functions require version 2,
+1 to 18 are supported; imported library functions require version 2,
 user-function arguments require version 3, and byte values and their errors
 require version 4. Scoped initialized locals, comparisons and statement-form
 if/while require version 5; scoped cleanup requires version 6; checked
@@ -117,7 +117,8 @@ statement-form for loops require version 9; short-circuit Boolean operations
 require version 10; bitwise int64 operations require version 11; checked-count
 shifts and rotations require version 12; statement try/catch requires version 13;
 fixed aggregate values require version 14, nested aggregates version 15,
-typed checked buffer calls version 16, and aggregate handle fields version 17; see
+typed checked buffer calls version 16, aggregate handle fields version 17,
+and checked immutable-byte copies version 18; see
 [IntegerSubset.md](IntegerSubset.md).
 Full semantic rules, program graph indexes and editing APIs remain future work.
 
@@ -503,7 +504,8 @@ library 6 operations 10-17. It derives definitions from the bound standard
 prototype; compiler checking substitutes distinct numeric-buffer and
 byte-buffer handle types at the documented positions. Create the required
 handle built-ins with `ensure_builtins`. See [MemoryArchitecture.md](MemoryArchitecture.md)
-for lifetime, ABI and ownership limitations.
+for lifetime, ABI and ownership limitations. Registry 18 also permits checked
+library 6 operation 20, which copies an immutable bytes value into a byte buffer.
 
 `buffer_scope` constructs an allocated, checked numeric or byte-buffer local
 and a scoped release around an existing body block:

@@ -258,7 +258,8 @@ before every project commit.
   descriptors while preserving its existing scalar exports and record format.
   Registry 16 adds distinct numeric- and byte-buffer handle types and
   `checked_call` for standard library 5 operations 1-8 and library 6 operations
-  10-17. It derives argument definitions like `call_inferred`, but checks
+  10-17; registry 18 adds library 6 operation 20 for immutable bytes copies.
+  It derives argument definitions like `call_inferred`, but checks
   handle positions and allocator results. Ensure handle built-ins explicitly.
   Copies alias, and freeing invalidates all copies; there is no static ownership
   or automatic scoped cleanup. Registry 17 permits handle fields in aggregates:

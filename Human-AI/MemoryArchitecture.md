@@ -50,6 +50,9 @@ binding and pinned signature, and substitutes the appropriate handle type for
 handle arguments and allocator results. Numeric operations are library 5,
 external IDs 1-8 in the table above. Byte-buffer operations are library 6,
 external IDs 10-17: allocate, length, get, set, fill, copy, resize and free.
+Registry 18 adds external ID 20, copying an entire immutable bytes value to a
+checked byte buffer at the given offset. An invalid range raises a bounds error
+before modifying the buffer.
 The helper does not create type built-ins automatically: use
 `ensure_builtins` for the handle types.
 

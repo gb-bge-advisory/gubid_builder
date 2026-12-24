@@ -1262,6 +1262,7 @@ class HelperTests(unittest.TestCase):
             ("n_fill", 5, 5), ("n_copy", 5, 6), ("n_free", 5, 7), ("n_resize", 5, 8),
             ("b_alloc", 6, 10), ("b_length", 6, 11), ("b_get", 6, 12), ("b_set", 6, 13),
             ("b_fill", 6, 14), ("b_copy", 6, 15), ("b_resize", 6, 16), ("b_free", 6, 17),
+            ("b_copy_bytes", 6, 20),
         )
         for index, (name, library, external) in enumerate(specifications):
             ids[name] = self.base + 10000 + index * 100
@@ -1274,6 +1275,7 @@ class HelperTests(unittest.TestCase):
             *({"op": "node", "as": name, "kind": int(K.INTEGER_CONSTANT), "value": value}
               for name, value in (("zero", 0), ("one", 1), ("two", 2), ("three", 3),
                                   ("four", 4), ("five", 5), ("seven", 7), ("thirty_two", 32))),
+            {"op": "node", "as": "data", "kind": int(K.BYTES_CONSTANT), "value": "0708"},
         ]
         position = 0
 
@@ -1302,6 +1304,14 @@ class HelperTests(unittest.TestCase):
             call(prefix + "_copy", prefix + "_copied", (source, "zero", target, "zero", "two"), True)
             call(prefix + "_resize", prefix + "_resized", (target, "three"), True)
             call(prefix + "_set", prefix + "_set_value", (target, "two", final_value), True)
+            if prefix == "b":
+                call("b_copy_bytes", "b_copied_bytes", (target, "one", "data"), True)
+                call("b_copy_bytes", "b_out_of_bounds_copy", (target, "two", "data"))
+                operations.append({"op": "try", "as": "b_out_of_bounds",
+                                   "body": "b_out_of_bounds_copy",
+                                   "catches": [{"type": BUILTINS["bounds_exception"], "value": "one"}],
+                                   "finally": "zero"})
+                local("b_out_of_bounds_result", BUILTINS["int64_type"], "b_out_of_bounds")
             for suffix, function, args in (
                     ("length", "_length", (target,)),
                     ("middle", "_get", (target, "one")),
@@ -1319,7 +1329,7 @@ class HelperTests(unittest.TestCase):
 
         terms = [prefix + "_" + suffix + "_ref" for prefix in ("n", "b")
                  for suffix in ("length", "middle", "last")]
-        terms.append("b_caught_ref")
+        terms.extend(("b_caught_ref", "b_out_of_bounds_result_ref"))
         total = terms[0]
         for index, term in enumerate(terms[1:]):
             name = f"sum_{index}"
@@ -1330,16 +1340,29 @@ class HelperTests(unittest.TestCase):
              "block": "body", "position": position},
             {"op": "entry", "node": "main"},
         ])
+        invalid = [dict(operation) for operation in operations]
+        copy_index = next(i for i, operation in enumerate(invalid) if operation.get("as") == "b_copied_bytes")
+        invalid[copy_index] = {**invalid[copy_index],
+                               "arguments": [{"value": "b_target_ref"}, {"value": "one"}, {"value": "two"}]}
+        before = export_json(self.path)
+        with self.assertRaisesRegex(ValueError, "incompatible type"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
         apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
         _, executable = build(self.path, "checked-buffer-operations", cc=CC, ar=AR,
                               output_root=self.root / "build")
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
-                                        check=True).stdout, "55\n")
+                                        check=True).stdout, "62\n")
         mingw, mingw_ar = shutil.which("x86_64-w64-mingw32-gcc"), shutil.which("x86_64-w64-mingw32-ar")
         if mingw and mingw_ar:
             _, windows = build(self.path, "checked-buffer-windows", cc=mingw, ar=mingw_ar,
                                windows=True, output_root=self.root / "build")
             self.assertEqual(windows.read_bytes()[:2], b"MZ")
+        from gubid.compiler import compile_c
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 17")
+        with self.assertRaisesRegex(ValueError, "registry version 18"):
+            compile_c(self.path)
 
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
     def test_buffer_scope_releases_on_normal_error_and_return(self):
@@ -1588,7 +1611,7 @@ class HelperTests(unittest.TestCase):
             apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
         self.assertEqual(export_json(self.path), before_old)
         with closing(sqlite3.connect(self.path)) as connection, connection:
-            connection.execute("UPDATE metadata SET language_version = 17")
+            connection.execute("UPDATE metadata SET language_version = 18")
         invalid = [dict(operation) for operation in operations]
         invalid[15] = {**invalid[15], "function": "external"}
         invalid.extend([

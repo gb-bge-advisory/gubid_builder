@@ -141,7 +141,9 @@ on the operating system and filesystem; neither operation implements a journal.
 ## Reusable byte buffers
 
 Bundle 7 extends positioned-file library 6 with explicitly released, mutable
-byte buffers. These are native runtime handles, not a new GUBID pointer type.
+byte buffers. The legacy API uses integer handles; registry 16 also provides a
+distinct checked byte-buffer handle type, not a final GUBID pointer type.
+Registry 18 permits checked calls to the immutable-bytes copy operation.
 They share an ID counter with file handles; other libraries' numeric handles
 are unrelated and must not be mixed with them. Handles are never reused in a
 process. Cleanup releases remaining buffers; explicit free is required to

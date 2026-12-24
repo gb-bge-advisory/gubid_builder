@@ -54,6 +54,7 @@ CHECKED_BUFFER_OPERATIONS = {
     (6, 15): ("byte_buffer_handle_type", (0, 2), False, 5),
     (6, 16): ("byte_buffer_handle_type", (0,), False, 2),
     (6, 17): ("byte_buffer_handle_type", (0,), False, 1),
+    (6, 20): ("byte_buffer_handle_type", (0,), False, 3),
 }
 ARITHMETIC_HELPERS = {
     "subtract": """
@@ -775,28 +776,35 @@ class _Compiler:
         rule = CHECKED_BUFFER_OPERATIONS.get((library_id, external_id))
         if rule is None:
             raise CompileError(f"Checked call {node_id} targets an unsupported buffer function")
+        if (library_id, external_id) == (6, 20) and self.language_version < 18:
+            raise CompileError("Checked byte-buffer copies require language registry version 18")
         handle_name, positions, returns_handle, count = rule
+        parameter_names = ["int64"] * count
+        if (library_id, external_id) == (6, 20):
+            parameter_names[2] = "bytes"
+        parameter_types = [BUILTINS[f"{name}_type"] for name in parameter_names]
         from .stdlib import catalog
         entry = next((item for item in catalog(bundle_version)["libraries"]
                       if item["library_id"] == library_id), None)
         function = (next((item for item in entry["functions"] if item["external_id"] == external_id), None)
                     if entry is not None else None)
-        if (function is None or function["parameters"] != ["int64"] * count
+        if (function is None or function["parameters"] != parameter_names
                 or function["result"] != "int64"):
             raise CompileError(f"Checked call {node_id} has an incompatible standard signature")
         prototype, = self.children(function_id, (CONTAINMENT,))
         definitions = self.prototype(prototype, 1, count)
         if (len(set(definitions)) != len(definitions)
-                or any(self.definition_types[item] != BUILTINS["int64_type"] for item in definitions)
+                or [self.definition_types[item] for item in definitions] != parameter_types
                 or self.prototype_returns[prototype] != [BUILTINS["int64_type"]]):
             raise CompileError(f"Checked call {node_id} has an incompatible prototype")
         handle_type = BUILTINS[handle_name]
         self.value_type(handle_type)
-        expected = [handle_type if index in positions else BUILTINS["int64_type"] for index in range(count)]
+        expected = [handle_type if index in positions else type_id
+                    for index, type_id in enumerate(parameter_types)]
         values = self.arguments(argument_list, definitions, depth, expected)
         self.imports_used.add((library_id, external_id, source, bundle_version))
         self.external_signatures[(library_id, external_id)] = (
-            [BUILTINS["int64_type"]] * count, BUILTINS["int64_type"])
+            parameter_types, BUILTINS["int64_type"])
         self.uses_numeric_buffer |= library_id == 5
         self.uses_positioned_file |= library_id == 6
         temporary = f"v{self.next_temp}"
