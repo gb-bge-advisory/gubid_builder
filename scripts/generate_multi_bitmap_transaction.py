@@ -147,11 +147,30 @@ def build():
         result = validate(s, args, state, cache)
         return result, s.position
 
+    verify_arguments = (
+        "Active staged write set bound to a correctly refreshed, exclusively locked cache.",
+        "Byte buffer containing the complete root-page list.",
+        "Distinct page buffer for reading tree roots.",
+        "Distinct page buffer for reading tree leaves.",
+        "Distinct page buffer for reading overflow pages.",
+        "Distinct marker byte buffer for validating tree ownership.",
+        "Byte buffer containing the stable bitmap-range sequence.",
+        "Distinct descriptor byte buffer for inspecting bitmap ranges.",
+        "Numeric output vector with one bitmap page ID slot per range.",
+        "Distinct page buffer for inspecting allocation bitmaps.",
+        "Numeric output vector sized to the tree inventory count.",
+        "Numeric input vector containing every other reserved ordinary page ID.",
+        "Numeric workspace vector sized to tree and other reserved page counts combined.",
+        "Numeric workspace vector sized to inventory plus bitmap page ID counts.",
+    )
     g.function(1, ("int64",) * 14, "int64",
                "Verify(set, roots, root, leaf, overflow, markers, sequence, descriptor, bitmap_ids, "
                "bitmap_page, tree_ids, other_ids, inventory, owners) returns ordinary inventory count. "
                "Tree_ids has exactly the 67:1 count, inventory tree plus other count, owners inventory "
-               "plus range count, and bitmap_ids one entry per descriptor." + contract, verify)
+               "plus range count, and bitmap_ids one entry per descriptor." + contract, verify,
+               parameter_intentions=verify_arguments,
+               result_intention="Count of validated ordinary tree and other reserved pages.",
+               return_argument_intention="The validated ordinary inventory count.")
 
     def commit(block, args):
         s = Steps(block)
@@ -167,7 +186,20 @@ def build():
                "count. Commit buffers are included in byte alias checks even for an empty set. "
                "After validation succeeds, inherits 18:7 trusted POSIX directory, lock, journal and exact "
                "recovery requirements and uncertain failure: set, cache or file may change on commit "
-               "failure. Windows publication fails closed; no platform durability guarantee." + contract, commit)
+               "failure. Windows publication fails closed; no platform durability guarantee." + contract, commit,
+               parameter_intentions=verify_arguments + (
+                   "Live, exclusively locked writable file handle for the private journal.",
+                   "Positive transaction ID used for this journal.",
+                   "Distinct page-sized commit scratch buffer.",
+                   "Distinct journal page-index workspace buffer.",
+                   "Distinct journal page-image workspace buffer.",
+                   "Trusted directory containing the database and journal names.",
+                   "Simple database filename identifying the locked file.",
+                   "Simple filename of the private journal.",
+                   "Simple filename for the published recovery journal.",
+               ),
+               result_intention="Number of staged pages committed after successful validation.",
+               return_argument_intention="The committed staged-page count.")
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document

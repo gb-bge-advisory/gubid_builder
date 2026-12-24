@@ -31,8 +31,9 @@ before every project commit.
   inspection reports argument and return-definition intentions in signatures.
 - The shared `scripts.generate_page_io.Graph` generator accepts explicit
   parameter, result and return-ghost-argument intentions. The typed page
-  transfers and signed-edge scan definitions document their arguments and
-  results; other generated signatures may still lack intentions.
+  transfers, signed-edge scans and multi-bitmap transaction definitions
+  document their arguments and results; other generated signatures may still
+  lack intentions.
 - CLI JSON escapes non-ASCII characters so redirected output works with legacy
   encodings; JSON decoding preserves the original Unicode values.
 - `rooted-validate` builds a fresh matching runtime and recovers and validates

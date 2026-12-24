@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from gubid.build import build_library
-from gubid.helper import apply_batch
+from gubid.helper import apply_batch, inspect_function
 from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedCatalogReadView, RootedGraphReadSnapshot,
                                            apply_rooted_bitmap_graph_batch,
                                            bootstrap_rooted_bitmap_directory,
@@ -149,8 +149,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(args[1], 16), roots)
         self.assertEqual(self.contents(args[6], 64), sequence)
         self.assertEqual(self.read_locked(file_id), before)
+        document = generate()
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/multi-bitmap-transaction.json").read_text()),
-                         generate())
+                         document)
+        for item in document["public_functions"]:
+            functions = inspect_function(self.root / "transaction.sqlite", item["node_id"])["functions"]
+            signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
+            self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
+            self.assertTrue(signature["returns"][0]["intention"])
         self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], [1, 2])
 
     def test_aliases_before_scratch_mutation(self):
