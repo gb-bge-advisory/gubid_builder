@@ -861,6 +861,34 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(11, 2, cache), (0, 0))
             self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
 
+    def test_auto_split_multiple_leaf_ranges(self):
+        _, before, file_id, cache, ws, runtime, page, leaf, limits, expected = self.rooted_overflow_fixture()
+        limits["max_owned_pages"] = 9
+        edit_limits = limits | {"max_write_set_bytes": self.call(6, 11, ws)[1], "max_staged_pages": 10,
+                                "max_value_bytes": 1000}
+        results = {}
+        for key in (60, 10, 50, 20, 40, 30, 70):
+            payload = bytes([key]) * 1000
+            inserted, new_leaf = stage_rooted_bitmap_inline_auto(runtime, ws, 1, key, payload, **edit_limits)
+            self.assertEqual(inserted, 1)
+            if new_leaf:
+                results[key] = new_leaf
+        self.assertGreaterEqual(len(results), 2)
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits),
+                         expected | {"ordinary_pages": 5 + len(results)})
+        self.assertEqual(self.read_locked(file_id), before)
+        self.assertEqual(self.call(18, 4, ws, 2, page), (0, 1))
+        envelope, output = self.buffer(1032), self.buffer(1000)
+        for key in (10, 20, 30, 40, 50, 60, 70):
+            leaf_id = self.call(14, 3, page, key)[1]
+            self.assertEqual(self.call(18, 4, ws, leaf_id, leaf)[0], 0)
+            self.assertEqual(self.call(13, 4, leaf, key, envelope, 0), (0, 1032))
+            self.assertEqual(self.call(23, 6, envelope, 0, output, 0, 1000), (0, 1000))
+            self.assertEqual(self.contents(output, 1000), bytes([key]) * 1000)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
+
     def test_auto_split_growing_replacement(self):
         _, before, file_id, cache, ws, runtime, page, leaf, limits, expected = self.rooted_overflow_fixture()
         limits["max_owned_pages"] = 6
