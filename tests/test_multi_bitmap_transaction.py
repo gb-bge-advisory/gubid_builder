@@ -23,6 +23,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedCat
                                            apply_rooted_bitmap_graph_batch,
                                            apply_rooted_bitmap_indexed_graph_batch,
                                            bootstrap_rooted_bitmap_directory,
+                                           build_rooted_bitmap_adjacency_indexes,
                                            claim_and_stage_bitmap_directory,
                                            commit_bitmap_directory, commit_rooted_bitmap_catalog,
                                            commit_rooted_bitmap_indexed_catalog,
@@ -1079,6 +1080,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                      **edit_limits, max_value_bytes=256), 1)
         validation = limits | {"table_count": 9, "max_value_bytes": 256, "max_records": 50,
                                "max_total_bytes": 5000}
+        empty_clone = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, empty_clone, 0, size), (0, 0))
+        empty_indexes = build_rooted_bitmap_adjacency_indexes(
+            runtime, empty_clone, **validation, max_children=0, max_scanned_edges=0,
+            max_write_set_bytes=size, max_staged_pages=28)
+        self.assertEqual(empty_indexes, {"outgoing_root": 22, "incoming_root": 23, "edges": 0})
+        self.assertEqual(validate_rooted_bitmap_catalog_adjacency(
+            runtime, empty_clone, 22, 23, **validation, max_children=0, max_scanned_edges=0)["edges"], 0)
         batch = {"format": "gubid-graph-batch", "version": 1, "operations": [
             {"op": "node", "as": "n", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 42, "intention": "value"},
             {"op": "edge", "source": 0, "target": "n", "kind": 1, "position": -2}]}
@@ -1089,6 +1098,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, ws, table_count=9, max_value_bytes=256, max_records=50,
                 max_total_bytes=5000, max_scanned_edges=2)) as rows:
             edge, = rows
+        clone = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
+        clone_before = self.contents(clone, size)
+        build_limits = validation | {"max_children": 1, "max_scanned_edges": 1,
+                                     "max_write_set_bytes": size, "max_staged_pages": 28}
+        for overrides in ({"max_scanned_edges": 0}, {"max_children": 0},
+                          {"max_staged_pages": self.call(18, 3, clone)[1]}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                build_rooted_bitmap_adjacency_indexes(runtime, clone, **(build_limits | overrides))
+            self.assertEqual(self.contents(clone, size), clone_before)
+        with patch.object(bitmap_directory, "insert_rooted_bitmap_adjacency_key",
+                          side_effect=RuntimeError("injected rebuild failure")):
+            with self.assertRaisesRegex(RuntimeError, "injected rebuild"):
+                build_rooted_bitmap_adjacency_indexes(runtime, clone, **build_limits)
+        self.assertEqual(self.contents(clone, size), clone_before)
+        built = build_rooted_bitmap_adjacency_indexes(runtime, clone, **build_limits)
+        self.assertEqual(built, {"outgoing_root": 22, "incoming_root": 23, "edges": 1})
+        self.assertEqual(validate_rooted_bitmap_catalog_adjacency(
+            runtime, clone, built["outgoing_root"], built["incoming_root"], **validation,
+            max_children=1, max_scanned_edges=1)["edges"], 1)
         out_key = outgoing_key(edge["source_id"], edge["position"], edge["id"])
         in_key = incoming_key(edge["target_id"], edge["source_id"], edge["position"], edge["id"])
         out_leaf, _ = insert_leaf(empty_leaf(OUTGOING), out_key)

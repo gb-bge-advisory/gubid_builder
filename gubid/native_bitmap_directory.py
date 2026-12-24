@@ -586,6 +586,90 @@ def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_p
     return {"catalog": catalog, "edges": count}
 
 
+def build_rooted_bitmap_adjacency_indexes(runtime, write_set, *, table_count, max_children, max_scanned_edges,
+                                          other_pages=(), max_directory_pages, max_ranges, max_file_pages,
+                                          max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
+                                          max_records, max_total_bytes):
+    """Build new adjacency indexes from a validated catalog on a private write set.
+
+    The exclusive view and complete other reservations must remain stable.
+    Returns the two new root IDs and edge count; the caller must retain those
+    IDs and commit separately. It does not retire existing indexes or publish
+    root pointers. Discard the original after an unexpected final-copy failure.
+    """
+    from .adjacency_key import incoming_key, outgoing_key
+    from .adjacency_leaf import INCOMING, OUTGOING
+    from .adjacency_root import empty_root
+
+    if type(max_scanned_edges) is not int or not 0 <= max_scanned_edges < 2**63:
+        raise ValueError("Invalid rooted graph edge scan limit")
+    if type(max_children) is not int or not 0 <= max_children < 2**63:
+        raise ValueError("Invalid adjacency child limit")
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    validate_rooted_bitmap_catalog(
+        runtime, write_set, table_count=table_count, **limits, max_value_bytes=max_value_bytes,
+        max_records=max_records, max_total_bytes=max_total_bytes)
+    outgoing, incoming = [], []
+    with closing(_iter_validated_rooted_graph_edges(
+            runtime, write_set, table_count=table_count, max_value_bytes=max_value_bytes, max_records=max_records,
+            max_total_bytes=max_total_bytes, max_scanned_edges=max_scanned_edges)) as edges:
+        for edge in edges:
+            outgoing.append(outgoing_key(edge["source_id"], edge["position"], edge["id"]))
+            incoming.append(incoming_key(edge["target_id"], edge["source_id"], edge["position"], edge["id"]))
+    roots = plan_rooted_bitmap_pages(
+        runtime, write_set, 2, **limits, max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
+    ownership = validate_rooted_bitmap_directory(runtime, write_set, **limits)
+    descriptors, _ = read_bitmap_directory(runtime, write_set, ownership["directory_head"],
+                                           max_pages=max_directory_pages, max_ranges=max_ranges)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, sequence, descriptor = buffer(size), buffer(len(descriptors)), buffer(32)
+        verify, image, bitmap, target = (buffer(4096) for _ in range(4))
+        indexes, images = buffer(16), buffer(8192)
+        ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
+        resources.callback(_invoke, runtime, 7, 10, ids)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        runtime.write_buffer(sequence, descriptors)
+        for page, direction in zip(roots, (OUTGOING, INCOMING)):
+            runtime.write_buffer(image, empty_root(direction))
+            _invoke(runtime, 64, 1, private, sequence, descriptor, ids, verify, page,
+                    image, bitmap, target, indexes, images)
+        if _invoke(runtime, 18, 3, private) > max_staged_pages:
+            raise ValueError("Bitmap directory staged-page limit exceeded")
+        for key in sorted(outgoing):
+            inserted, _ = insert_rooted_bitmap_adjacency_key(
+                runtime, private, roots[0], key, max_children=max_children,
+                **(limits | {"other_pages": (*other_pages, roots[1])}),
+                max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
+            if not inserted:
+                raise ValueError("Duplicate outgoing adjacency key")
+        _, out_leaves = _read_rooted_bitmap_adjacency_tree_pages(
+            runtime, private, roots[0], max_children=max_children, max_file_pages=max_file_pages)
+        for key in sorted(incoming):
+            inserted, _ = insert_rooted_bitmap_adjacency_key(
+                runtime, private, roots[1], key, max_children=max_children,
+                **(limits | {"other_pages": (*other_pages, roots[0], *out_leaves)}),
+                max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
+            if not inserted:
+                raise ValueError("Duplicate incoming adjacency key")
+        validate_rooted_bitmap_catalog_adjacency(
+            runtime, private, *roots, table_count=table_count, max_children=max_children,
+            max_scanned_edges=max_scanned_edges, **limits, max_value_bytes=max_value_bytes,
+            max_records=max_records, max_total_bytes=max_total_bytes)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+    return {"outgoing_root": roots[0], "incoming_root": roots[1], "edges": len(outgoing)}
+
+
 def replace_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, root, leaves, *,
                                          max_children, other_pages=(), max_directory_pages, max_ranges,
                                          max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages):

@@ -2895,6 +2895,14 @@ ownership check and applies explicit catalog and edge-scan limits. The caller
 must hold the view stable and supply all other reservations; index root
 discovery and maintenance remain unimplemented. Catalog validation still
 materializes SQLite state, and parity checking builds in-memory key sets.
+`build_rooted_bitmap_adjacency_indexes` creates a new pair from a validated
+catalog on a private write set: it plans and claims two root pages, inserts
+all bounded primary-edge projections, and verifies final catalog/index parity
+before copying back. The caller must retain the returned root IDs, supply
+complete reservations and commit separately; this does not replace or retire
+existing indexes or install discoverable root pointers. It repeatedly validates
+the catalog/tree and is not performance-qualified. Unexpected final-copy
+failure requires discarding the original write set.
 `stage_rooted_bitmap_indexed_graph_batch` validates initial catalog/index
 parity, stages the graph batch on a private write set, compares bounded
 before/after primary-edge projections, and stages the necessary deletions and

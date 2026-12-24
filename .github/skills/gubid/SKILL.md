@@ -122,6 +122,8 @@ before every project commit.
   ownership and compares them with caller-supplied same-snapshot edge rows.
   `validate_rooted_bitmap_catalog_adjacency` validates a rooted catalog and
   compares its bounded actual edge scan with both explicitly located trees.
+  `build_rooted_bitmap_adjacency_indexes` privately builds a new index pair
+  from catalog edges and returns caller-managed root IDs; it does not commit.
   `stage_rooted_bitmap_indexed_graph_batch` stages graph edits and updates both
   supplied indexes on one private write set; it validates parity but does not
   commit or make the ordinary graph-batch path index-aware.
