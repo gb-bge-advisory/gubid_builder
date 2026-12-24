@@ -2899,6 +2899,15 @@ other code may observe them. It does not choose free pages, change the index
 root pointer, coordinate primary edges or commit. A POSIX test journaled and
 reopened an explicit staged tree; native Windows journal publication remains
 unsupported, and this is not recovery or durability qualification.
+`insert_rooted_bitmap_adjacency_key` composes the Python tree reference,
+lowest-free-page planning and private-write-set staging. It claims a new leaf
+for an empty tree or midpoint split as needed. Its deletion counterpart
+releases emptied leaves but does not merge underfull ones. These operations
+require an explicitly located root and complete caller reservations, do not
+update primary edges, and do not commit. The user must hold the exclusive view
+stable across planning and staging; failures before final write-set copying
+leave the original unchanged. Unexpected final-copy failure requires discarding
+the original write set.
 
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put

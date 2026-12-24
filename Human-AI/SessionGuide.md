@@ -65,6 +65,10 @@ pages, coordinate primary edits or commit.
 IDs and release removed leaves on a private write set, with ownership
 revalidation. POSIX journal commit/reopen has been tested; it does not choose
 free pages or coordinate primary-edge edits.
+`insert_rooted_bitmap_adjacency_key` plans and stages first-leaf creation and
+midpoint splits using the lowest free page; `delete_rooted_bitmap_adjacency_key`
+stages deletion and releases empty leaves. Neither operation updates primary
+edges, maintains catalog pointers or commits.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.

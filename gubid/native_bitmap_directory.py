@@ -643,6 +643,57 @@ def stage_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, root, leav
     return {"claimed": tuple(added), "released": tuple(removed), "updated": len(changed)}
 
 
+def insert_rooted_bitmap_adjacency_key(runtime, write_set, root_page, key, *, max_children, other_pages=(),
+                                       max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                       max_write_set_bytes, max_staged_pages):
+    """Stage a key insertion with a lowest-free-page split when needed.
+
+    The root is caller-located and the caller must keep the exclusive view and
+    reservations stable, coordinate primary edges and commit separately.
+    """
+    from .adjacency_leaf import HEADER_SIZE, KEY_SIZES, PAGE_SIZE, find_leaf, read_leaf
+    from .adjacency_root import read_root, route_root
+    from .adjacency_tree import insert_tree
+
+    limits = dict(max_children=max_children, other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    root, leaves, _ = read_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, **limits)
+    kind, _ = read_root(root)
+    child = route_root(root, key)
+    needs_child = child is None
+    if child is not None:
+        _, present = find_leaf(leaves[child], key)
+        needs_child = not present and len(read_leaf(leaves[child])[1]) == (PAGE_SIZE - HEADER_SIZE) // KEY_SIZES[kind]
+    new_child = None
+    if needs_child:
+        new_child, = plan_rooted_bitmap_pages(
+            runtime, write_set, 1, other_pages=(*other_pages, root_page, *leaves),
+            max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+            max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+            max_staged_pages=max_staged_pages)
+    root, leaves, inserted, used = insert_tree(root, leaves, key, new_child)
+    stage_rooted_bitmap_adjacency_tree(
+        runtime, write_set, root_page, root, leaves, **limits,
+        max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
+    return inserted, used
+
+
+def delete_rooted_bitmap_adjacency_key(runtime, write_set, root_page, key, *, max_children, other_pages=(),
+                                       max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                       max_write_set_bytes, max_staged_pages):
+    """Stage a key deletion and release an emptied leaf; do not merge others."""
+    from .adjacency_tree import delete_tree
+
+    limits = dict(max_children=max_children, other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    root, leaves, _ = read_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, **limits)
+    root, leaves, deleted, released = delete_tree(root, leaves, key)
+    stage_rooted_bitmap_adjacency_tree(
+        runtime, write_set, root_page, root, leaves, **limits,
+        max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
+    return deleted, released
+
+
 def inspect_rooted_bitmap_capacity(runtime, write_set, *, other_pages=(), max_directory_pages,
                                    max_ranges, max_file_pages, max_owned_pages):
     """Report free pages per validated bitmap range in a stable rooted view."""

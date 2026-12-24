@@ -115,6 +115,9 @@ before every project commit.
   `stage_rooted_bitmap_adjacency_tree` additionally claims caller-selected
   added leaves and releases removed leaves privately; it does not choose
   pages, coordinate primary edges or commit.
+  `insert_rooted_bitmap_adjacency_key` plans lowest-free-page creation/splits;
+  `delete_rooted_bitmap_adjacency_key` releases empty leaves. Both stage only
+  an explicitly located index and must be coordinated with primary-edge edits.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such
