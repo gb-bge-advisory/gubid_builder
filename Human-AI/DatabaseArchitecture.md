@@ -2436,6 +2436,12 @@ order, merging all signed-edge partitions and optionally returning an
 inclusive next key. They validate and materialize the selected physical
 tables before paging; the result limit is not a scan-work limit. Separate CLI
 pages do not retain a snapshot and may observe concurrent changes.
+`inspect_rooted_bitmap_nodes` and `rooted-nodes-inspect` return ordered node
+inspections with constants, bindings and immediate incoming/outgoing edges.
+Duplicate requests produce independent results; missing nodes fail the batch.
+Per-node edge and total scanned-edge limits do not bound prior validation or
+lookup work. The path repeatedly validates ownership and scans all edges,
+and is not performance-qualified.
 `publish_verified_rooted_bitmap_catalog` recovers and locks a private rooted
 file, compares it against a pinned SQLite snapshot and publishes it without
 replacement using a hard link, directory sync, private-name unlink and a

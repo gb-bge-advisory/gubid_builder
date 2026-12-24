@@ -786,6 +786,67 @@ def scan_rooted_bitmap_catalog_rows(runtime, write_set, table, *, table_count, m
     return rows, None
 
 
+def inspect_rooted_bitmap_nodes(runtime, write_set, node_ids, *, table_count, max_nodes, max_edges,
+                                max_scanned_edges, other_pages=(), max_directory_pages, max_ranges,
+                                max_file_pages, max_owned_pages, max_value_bytes, max_records, max_total_bytes):
+    """Inspect nodes and immediate edges from one stable rooted catalog view."""
+    from copy import deepcopy
+    from .migration import encode_catalog_key
+    from .native_catalog import _native_nodes_edges
+
+    encode_catalog_key("metadata", 1, table_count=table_count)
+    for limit in (max_nodes, max_edges, max_scanned_edges):
+        if type(limit) is not int or not 0 <= limit < 2**63:
+            raise ValueError("Invalid rooted node inspection limit")
+    if not isinstance(node_ids, (list, tuple)) or len(node_ids) > max_nodes:
+        raise ValueError("Rooted node request count exceeds limit")
+    if any(type(node_id) is not int or not 1 <= node_id < 2**63 for node_id in node_ids):
+        raise ValueError("Node ID must be a positive signed 64-bit integer")
+    if not node_ids:
+        return []
+    unique = list(dict.fromkeys(node_ids))
+    tables = ["raw_nodes", "integer_constants", "text_constants", "public_functions", "library_imports"]
+    if table_count == 10:
+        tables.append("bytes_constants")
+    keys = [("metadata", 1)] + [(table, node_id) for node_id in unique for table in tables]
+    limits = dict(table_count=table_count, other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                  max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    rows = get_rooted_bitmap_catalog_rows(runtime, write_set, keys, max_requests=len(keys), **limits)
+    metadata = rows[0]
+    if metadata is None:
+        raise ValueError("Missing metadata row")
+    records_by_node = {}
+    for index, node_id in enumerate(unique):
+        records = dict(zip(tables, rows[1 + index * len(tables):1 + (index + 1) * len(tables)]))
+        if records["raw_nodes"] is None:
+            raise ValueError(f"Node {node_id} does not exist")
+        records_by_node[node_id] = records
+    edge_rows, _ = scan_rooted_bitmap_catalog_rows(
+        runtime, write_set, "edges", max_results=max_scanned_edges, **limits)
+    edges = _native_nodes_edges((row for row in edge_rows), unique, max_edges)
+    results = {}
+    for node_id, records in records_by_node.items():
+        constants = {}
+        for table, name in (("integer_constants", "integer"), ("text_constants", "text"),
+                            ("bytes_constants", "bytes")):
+            record = records.get(table)
+            if record is not None:
+                constants[name] = record["value"].hex() if name == "bytes" else record["value"]
+        export, binding = records["public_functions"], records["library_imports"]
+        outgoing, incoming = edges[node_id]
+        results[node_id] = {
+            "format": "gubid-node-inspection", "version": 1, "node": records["raw_nodes"],
+            "entry": metadata["entry_function_id"] == node_id, "constants": constants,
+            "export": None if export is None else {"external_id": export["external_id"]},
+            "import": None if binding is None else {
+                "library_id": binding["library_id"], "external_id": binding["external_id"],
+                "source": "standard" if binding["source"] else "external", "bundle_version": binding["bundle_version"]},
+            "outgoing": outgoing, "incoming": incoming,
+        }
+    return [deepcopy(results[node_id]) for node_id in node_ids]
+
+
 def publish_verified_rooted_bitmap_catalog(runtime, snapshot, *, directory_path, private_name,
                                           destination_name, journal_name, identity, capacity,
                                           cache_capacity, profile="draft", other_pages=(), max_directory_pages,

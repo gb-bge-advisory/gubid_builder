@@ -43,6 +43,8 @@ before every project commit.
   edges and bytes constants, after full catalog validation.
   `rooted-scan` pages logical table rows with inclusive continuation keys;
   it materializes the scanned tables and separate CLI pages may differ.
+  `rooted-nodes-inspect` returns node details, constants, bindings and
+  immediate edges in request order with explicit count limits.
 - `rooted-edges` scans incoming or outgoing edges from a recovered rooted
   catalog, with bounded results and optional inclusive-cursor pages. Each CLI
   call has a separate snapshot and still validates and scans the catalog;

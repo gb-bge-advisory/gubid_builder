@@ -271,7 +271,7 @@ def main(argv=None):
     rooted_migrate.add_argument("--build-name", required=True)
     rooted_migrate.add_argument("--cc", default="cc")
     rooted_migrate.add_argument("--ar", default="ar")
-    for name in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-scan",
+    for name in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-scan", "rooted-nodes-inspect",
                  "rooted-edges", "rooted-graph-query-batch",
                  "rooted-graph-apply",
                  "rooted-graph-preview", "rooted-import"):
@@ -280,6 +280,7 @@ def main(argv=None):
                                                  "rooted-compare": "Compare a rooted catalog with a SQLite snapshot",
                                                  "rooted-get": "Look up structured rooted catalog records",
                                                  "rooted-scan": "Scan structured rooted catalog records",
+                                                 "rooted-nodes-inspect": "Inspect rooted nodes and immediate edges",
                                                  "rooted-edges": "Recover and scan rooted graph edges",
                                                  "rooted-graph-query-batch": "Query nodes and edges in one rooted snapshot",
                                                  "rooted-graph-apply": "Recover and apply a rooted graph batch",
@@ -299,6 +300,10 @@ def main(argv=None):
             rooted.add_argument("--upper", type=int, help="Exclusive logical-key upper bound")
             rooted.add_argument("--max-results", type=int, required=True)
             rooted.add_argument("--page", action="store_true")
+        if name == "rooted-nodes-inspect":
+            rooted.add_argument("node_ids", type=int, nargs="+", help="Node IDs in request order")
+            for option in ("nodes", "edges", "scanned-edges"):
+                rooted.add_argument(f"--max-{option}", type=int, required=True)
         if name == "rooted-edges":
             rooted.add_argument("node_id", type=int, help="Node ID (0 for outgoing roots)")
             rooted.add_argument("--direction", choices=("outgoing", "incoming"), default="outgoing")
@@ -701,12 +706,14 @@ def main(argv=None):
                               "destination": path, "journal_name": args.journal, **report},
                              indent=2, ensure_ascii=True))
             return 0
-        if args.command in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-scan", "rooted-edges",
+        if args.command in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-scan",
+                            "rooted-nodes-inspect", "rooted-edges",
                             "rooted-graph-query-batch", "rooted-graph-apply",
                             "rooted-graph-preview", "rooted-import"):
             from .native_bitmap_directory import (RootedGraphReadSnapshot, commit_rooted_bitmap_catalog,
                                                   export_rooted_bitmap_catalog_sqlite,
                                                   get_rooted_bitmap_catalog_rows, import_snapshot_to_rooted_bitmap_catalog,
+                                                  inspect_rooted_bitmap_nodes,
                                                   rooted_bitmap_graph_edges,
                                                   rooted_bitmap_graph_edges_page,
                                                   scan_rooted_bitmap_catalog_rows, stage_rooted_bitmap_graph_batch,
@@ -753,6 +760,11 @@ def main(argv=None):
                 for bound in (args.lower, args.upper):
                     if bound is not None:
                         encode_catalog_key(args.table, bound, table_count=args.table_count)
+            if args.command == "rooted-nodes-inspect":
+                if (any(not 0 <= value < 2**63 for value in (args.max_nodes, args.max_edges, args.max_scanned_edges))
+                        or len(args.node_ids) > args.max_nodes
+                        or any(not 1 <= node_id < 2**63 for node_id in args.node_ids)):
+                    raise ValueError("Invalid rooted node inspection request or limits")
             if args.command == "rooted-graph-query-batch":
                 for value in (args.max_nodes, args.max_edges):
                     if not 0 <= value < 2**63:
@@ -843,6 +855,10 @@ def main(argv=None):
                         if args.table == "bytes_constants":
                             for row in rows:
                                 row["value"] = row["value"].hex()
+                    elif args.command == "rooted-nodes-inspect":
+                        nodes = inspect_rooted_bitmap_nodes(runtime, write_set, args.node_ids, **limits,
+                                                            max_nodes=args.max_nodes, max_edges=args.max_edges,
+                                                            max_scanned_edges=args.max_scanned_edges)
                     elif args.command == "rooted-graph-query-batch":
                         with RootedGraphReadSnapshot(
                                 runtime, write_set, **limits, max_nodes=args.max_nodes, max_edges=args.max_edges,
@@ -902,6 +918,8 @@ def main(argv=None):
                 result = {"format": "gubid-rooted-scan-result", "version": 1, "source": path, "rows": rows}
                 if args.page:
                     result["next_lower"] = next_lower
+            elif args.command == "rooted-nodes-inspect":
+                result = {"format": "gubid-rooted-nodes-inspection", "version": 1, "source": path, "nodes": nodes}
             elif args.command == "rooted-graph-query-batch":
                 result = {"format": "gubid-rooted-graph-query-results", "version": 1, "source": path, "pages": pages}
             elif args.command == "rooted-graph-apply":

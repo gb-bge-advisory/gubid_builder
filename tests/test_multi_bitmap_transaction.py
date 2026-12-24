@@ -22,6 +22,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedGra
                                            delete_rooted_bitmap_value, export_rooted_bitmap_catalog_sqlite,
                                            get_rooted_bitmap_catalog_rows, get_rooted_bitmap_value,
                                            import_snapshot_to_rooted_bitmap_catalog, inspect_rooted_bitmap_capacity,
+                                           inspect_rooted_bitmap_nodes,
                                            merge_rooted_bitmap_leaves, migrate_snapshot_to_rooted_bitmap_catalog,
                                            plan_rooted_bitmap_pages,
                                            publish_verified_rooted_bitmap_catalog,
@@ -1413,6 +1414,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(main(scan), 0, errors.getvalue())
         self.assertEqual(json.loads(output.getvalue())["rows"], [{"node_id": node_id, "value": "00ff80"}])
         self.assertIsNone(json.loads(output.getvalue())["next_lower"])
+        inspect = ["rooted-nodes-inspect", str(self.root / "rooted-bytes"), str(node_id), *options[3:9],
+                   *options[11:], "--max-nodes", "1", "--max-edges", "0", "--max-scanned-edges", "0"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(inspect), 0, errors.getvalue())
+        self.assertEqual(json.loads(output.getvalue())["nodes"][0]["constants"], {"bytes": "00ff80"})
 
     @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
     def test_published_rooted_journal_recovers_partial_page_writes(self):
@@ -1470,6 +1478,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
     def test_seeded_rooted_graph_batches_match_sqlite(self):
         from gubid.__main__ import main
         from gubid.database import initialize
+        from gubid.helper import inspect_nodes
         from gubid.native_catalog import RecoveredNativeCatalog, _invoke
 
         runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
@@ -1496,6 +1505,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 randomizer = random.Random(217)
                 positions = list(range(5))
                 randomizer.shuffle(positions)
+                node_ids = []
                 for index, position in enumerate(positions, 1):
                     document = {"format": "gubid-graph-batch", "version": 1, "operations": [
                         {"op": "node", "as": "n", "kind": int(NodeKind.INTEGER_CONSTANT),
@@ -1506,6 +1516,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                         stage_rooted_bitmap_graph_batch(runtime, ws, document, **(options | {"max_operations": 1}))
                     self.assertEqual(self.contents(ws, size), before)
                     expected = apply_batch(sqlite, document)
+                    node_ids.append(expected["aliases"]["n"])
                     actual = stage_rooted_bitmap_graph_batch(runtime, ws, document, **options)
                     self.assertEqual(actual["graph"], expected)
                     with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
@@ -1528,6 +1539,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
                     self.assertEqual(verify_rooted_bitmap_catalog_snapshot(runtime, snapshot, ws, **common)
                                      ["record_count"], 16)
+                requested = [node_ids[0], node_ids[1], node_ids[0]]
+                inspected = inspect_rooted_bitmap_nodes(runtime, ws, requested, table_count=9, max_nodes=3,
+                                                       max_edges=2, max_scanned_edges=5, **common)
+                self.assertEqual(inspected, inspect_nodes(sqlite, requested, max_nodes=3, max_edges=2))
+                inspected[0]["node"]["intention"] = "changed"
+                self.assertNotEqual(inspected[0], inspected[2])
+                with self.assertRaises(ValueError):
+                    inspect_rooted_bitmap_nodes(runtime, ws, requested, table_count=9, max_nodes=2,
+                                                max_edges=2, max_scanned_edges=5, **common)
+                with self.assertRaises(ValueError):
+                    inspect_rooted_bitmap_nodes(runtime, ws, [node_ids[0]], table_count=9, max_nodes=1,
+                                                max_edges=2, max_scanned_edges=4, **common)
+                with self.assertRaises(ValueError):
+                    inspect_rooted_bitmap_nodes(runtime, ws, [999999], table_count=9, max_nodes=1,
+                                                max_edges=2, max_scanned_edges=5, **common)
             finally:
                 _invoke(runtime, 18, 2, ws)
         query_path = self.root / "rooted-random-query.json"
@@ -1568,6 +1594,17 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(rows[1]["id"], edge_id)
         self.assertIsNone(rows[2])
         self.assertEqual(rows[0], rows[3])
+        inspect_options = ["rooted-nodes-inspect", str(path), str(node_id), str(node_id), "--identity", "123",
+                           "--journal", "rooted-random-update-journal", "--max-nodes", "2", "--max-edges", "2",
+                           "--max-scanned-edges", "5", "--max-directory-pages", "1", "--max-ranges", "1",
+                           "--max-file-pages", "80", "--max-owned-pages", "60", "--max-value-bytes", "256",
+                           "--max-records", "50", "--max-total-bytes", "5000", "--build-root", str(self.root),
+                           "--build-name", "unused"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(inspect_options), 0, errors.getvalue())
+        self.assertEqual(json.loads(output.getvalue())["nodes"], inspect_nodes(sqlite, [node_id, node_id]))
         with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
              redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.assertEqual(main([*options, "--max-edges", "4"]), 2)
