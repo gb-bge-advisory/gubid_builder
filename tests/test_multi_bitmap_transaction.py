@@ -1258,9 +1258,24 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     break
             self.assertEqual(pages, rooted_bitmap_graph_edges(runtime, empty_clone, new_id,
                                                               incoming=True, **query_limits))
+            for source, incoming, kind in ((0, False, None), (node_id, False, 2), (new_id, True, 1)):
+                expected = rooted_bitmap_graph_edges(runtime, empty_clone, source, incoming=incoming,
+                                                      kind=kind, **query_limits)
+                cursor, pages = None, []
+                while True:
+                    batch, cursor = rooted_bitmap_graph_edges_page(
+                        runtime, empty_clone, source, incoming=incoming, kind=kind, max_results=1,
+                        cursor=cursor, **page_limits)
+                    pages.extend(batch)
+                    if cursor is None:
+                        break
+                self.assertEqual(pages, expected)
             with self.assertRaises(ValueError):
                 rooted_bitmap_graph_edges_page(runtime, empty_clone, new_id, incoming=True,
                                                max_results=1, cursor=(0, 0), **page_limits)
+            with self.assertRaises(ValueError):
+                rooted_bitmap_graph_edges_page(runtime, empty_clone, new_id, incoming=True, max_results=1,
+                                               **(page_limits | {"max_scanned_edges": 2}))
             edge_state = self.contents(empty_clone, empty_size)
             for overrides in ({"max_scanned_edges": 2}, {"max_edges": 1}, {"kind": 3}):
                 with self.assertRaises(ValueError):

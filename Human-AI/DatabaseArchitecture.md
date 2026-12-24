@@ -2685,8 +2685,10 @@ not a persistent adjacency index, cursor or performance-qualified query.
 `rooted_bitmap_graph_edges_page` provides the same ordered results with a
 bounded page size and inclusive continuation cursor, using the existing graph
 cursor format. Keep the same exclusively locked view stable across pages.
-Each page still scans and materializes all matching edges up to the scanned
-limit; it is not an efficient persistent cursor or index.
+Each page still scans all edge records up to the scanned limit but retains
+only the smallest page-size-plus-one matching edges after the cursor. Whole
+catalog validation still materializes records; this is not a persistent index
+or a performance qualification.
 
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put

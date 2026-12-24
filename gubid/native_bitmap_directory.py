@@ -1238,23 +1238,11 @@ def migrate_snapshot_to_rooted_bitmap_catalog(
     return {**published, "committed_pages": committed}
 
 
-def rooted_bitmap_graph_edges(runtime, write_set, node_id, *, incoming=False, kind=None, table_count,
-                              other_pages=(), max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
-                              max_value_bytes, max_records, max_total_bytes, max_scanned_edges, max_edges):
-    """Return bounded incoming or outgoing graph edges from a stable rooted view.
-
-    This scans the physical edge tables; it is not a persistent index. The
-    caller must keep the locked view and its reservations stable throughout.
-    """
+def _rooted_graph_edge_matches(runtime, write_set, node_id, *, incoming, kind, table_count,
+                               other_pages, max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                               max_value_bytes, max_records, max_total_bytes, max_scanned_edges):
     from .catalog_interchange import decode_catalog_record
 
-    if (type(incoming) is not bool or type(node_id) is not int
-            or not (1 if incoming else 0) <= node_id < 2**63
-            or (kind is not None and (type(kind) is not int or kind not in (1, 2)))):
-        raise ValueError("Invalid bitmap directory graph edge query")
-    for number, name in ((max_scanned_edges, "scanned edge limit"), (max_edges, "edge result limit")):
-        if type(number) is not int or not 0 <= number < 2**63:
-            raise ValueError(f"Invalid bitmap directory {name}")
     limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
     validate_rooted_bitmap_catalog(
@@ -1263,7 +1251,7 @@ def rooted_bitmap_graph_edges(runtime, write_set, node_id, *, incoming=False, ki
     if node_id and _get_validated_rooted_bitmap_value(
             runtime, write_set, 2, node_id, max_value_bytes=max_value_bytes) is None:
         raise ValueError(f"Node {node_id} does not exist")
-    selected, scanned = [], 0
+    scanned = 0
     for table in (3, 8, 9):
         rows = _iter_validated_rooted_bitmap_values(
             runtime, write_set, table, max_value_bytes=max_value_bytes,
@@ -1276,9 +1264,34 @@ def rooted_bitmap_graph_edges(runtime, write_set, node_id, *, incoming=False, ki
                     continue
                 if kind is not None and row["kind"] != kind:
                     continue
-                if len(selected) >= max_edges:
-                    raise ValueError("Bitmap directory edge result limit exceeded")
-                selected.append(row)
+                yield row
+
+
+def rooted_bitmap_graph_edges(runtime, write_set, node_id, *, incoming=False, kind=None, table_count,
+                              other_pages=(), max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                              max_value_bytes, max_records, max_total_bytes, max_scanned_edges, max_edges):
+    """Return bounded incoming or outgoing graph edges from a stable rooted view.
+
+    This scans the physical edge tables; it is not a persistent index. The
+    caller must keep the locked view and its reservations stable throughout.
+    """
+    if (type(incoming) is not bool or type(node_id) is not int
+            or not (1 if incoming else 0) <= node_id < 2**63
+            or (kind is not None and (type(kind) is not int or kind not in (1, 2)))):
+        raise ValueError("Invalid bitmap directory graph edge query")
+    for number, name in ((max_scanned_edges, "scanned edge limit"), (max_edges, "edge result limit")):
+        if type(number) is not int or not 0 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    selected = []
+    with closing(_rooted_graph_edge_matches(
+            runtime, write_set, node_id, incoming=incoming, kind=kind, table_count=table_count,
+            other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+            max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes,
+            max_records=max_records, max_total_bytes=max_total_bytes, max_scanned_edges=max_scanned_edges)) as matches:
+        for row in matches:
+            if len(selected) >= max_edges:
+                raise ValueError("Bitmap directory edge result limit exceeded")
+            selected.append(row)
     if incoming:
         selected.sort(key=lambda row: (row["source_id"], row["position"], row["id"]))
         return [{name: row[name] for name in ("id", "source_id", "kind", "position")} for row in selected]
@@ -1294,22 +1307,22 @@ def rooted_bitmap_graph_edges_page(runtime, write_set, node_id, *, incoming=Fals
 
     The caller must keep the same locked catalog view stable across pages.
     """
+    from heapq import nsmallest
     from .edge_page import edge_page_key, validate_edge_page
 
     cursor = validate_edge_page(node_id, incoming, kind, max_results, cursor)
-    rows = rooted_bitmap_graph_edges(
-        runtime, write_set, node_id, incoming=incoming, kind=kind, table_count=table_count,
-        other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
-        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes,
-        max_records=max_records, max_total_bytes=max_total_bytes, max_scanned_edges=max_scanned_edges,
-        max_edges=max_scanned_edges)
-    eligible = (row for row in rows if cursor is None or edge_page_key(row, incoming) >= cursor)
-    result = []
-    for row in eligible:
-        if len(result) == max_results:
-            return result, edge_page_key(row, incoming)
-        result.append(row)
-    return result, None
+    if type(max_scanned_edges) is not int or not 0 <= max_scanned_edges < 2**63:
+        raise ValueError("Invalid bitmap directory scanned edge limit")
+    with closing(_rooted_graph_edge_matches(
+            runtime, write_set, node_id, incoming=incoming, kind=kind, table_count=table_count,
+            other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+            max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes,
+            max_records=max_records, max_total_bytes=max_total_bytes, max_scanned_edges=max_scanned_edges)) as matches:
+        eligible = (row for row in matches if cursor is None or edge_page_key(row, incoming) >= cursor)
+        rows = nsmallest(max_results + 1, eligible, key=lambda row: edge_page_key(row, incoming))
+    next_cursor = edge_page_key(rows.pop(), incoming) if len(rows) > max_results else None
+    endpoint = "source_id" if incoming else "target_id"
+    return [{name: row[name] for name in ("id", endpoint, "kind", "position")} for row in rows], next_cursor
 
 
 class RootedGraphReadSnapshot(NativeGraphReadSnapshot):
