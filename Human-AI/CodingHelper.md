@@ -76,7 +76,8 @@ inherit recovery, locking, resource and platform caveats in
 authoritative SQLite helper or provide direct-native compilation.
 `rooted-function-inspect` also uses whole-catalog SQLite staging for inspection.
 `rooted-intention-graph` uses the same bridge and can resolve supplied library
-intention metadata.
+intention metadata. `rooted-compile-c` uses the bridge to emit executable or
+library C, without changing the authoritative store.
 
 ## Target
 

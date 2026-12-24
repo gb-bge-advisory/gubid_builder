@@ -272,7 +272,7 @@ def main(argv=None):
     rooted_migrate.add_argument("--cc", default="cc")
     rooted_migrate.add_argument("--ar", default="ar")
     for name in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-scan", "rooted-nodes-inspect",
-                 "rooted-function-inspect", "rooted-intention-graph",
+                 "rooted-function-inspect", "rooted-intention-graph", "rooted-compile-c",
                  "rooted-edges", "rooted-graph-query-batch",
                  "rooted-graph-apply", "rooted-edit-apply", "rooted-edit-preview", "rooted-compact-apply",
                  "rooted-compact-preview",
@@ -285,6 +285,7 @@ def main(argv=None):
                                                  "rooted-nodes-inspect": "Inspect rooted nodes and immediate edges",
                                                  "rooted-function-inspect": "Inspect a rooted function through SQLite staging",
                                                  "rooted-intention-graph": "Describe rooted intentions through SQLite staging",
+                                                 "rooted-compile-c": "Compile a rooted catalog through SQLite staging",
                                                  "rooted-edges": "Recover and scan rooted graph edges",
                                                  "rooted-graph-query-batch": "Query nodes and edges in one rooted snapshot",
                                                  "rooted-graph-apply": "Recover and apply a rooted graph batch",
@@ -318,6 +319,8 @@ def main(argv=None):
                 rooted.add_argument(f"--max-{option}", type=int, required=True)
         if name == "rooted-intention-graph":
             rooted.add_argument("--library", action="append", default=[], help="Library with published intentions")
+        if name == "rooted-compile-c":
+            rooted.add_argument("--profile", choices=("executable", "library"), default="executable")
         if name == "rooted-edges":
             rooted.add_argument("node_id", type=int, help="Node ID (0 for outgoing roots)")
             rooted.add_argument("--direction", choices=("outgoing", "incoming"), default="outgoing")
@@ -731,12 +734,14 @@ def main(argv=None):
                              indent=2, ensure_ascii=True))
             return 0
         if args.command in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-scan",
-                            "rooted-nodes-inspect", "rooted-function-inspect", "rooted-intention-graph", "rooted-edges",
+                            "rooted-nodes-inspect", "rooted-function-inspect", "rooted-intention-graph",
+                            "rooted-compile-c", "rooted-edges",
                             "rooted-graph-query-batch", "rooted-graph-apply", "rooted-edit-apply", "rooted-edit-preview",
                             "rooted-compact-apply", "rooted-compact-preview",
                             "rooted-graph-preview", "rooted-import"):
             from .native_bitmap_directory import (RootedGraphReadSnapshot, commit_rooted_bitmap_catalog,
                                                   compact_rooted_bitmap_tree_page,
+                                                  compile_rooted_bitmap_executable, compile_rooted_bitmap_library,
                                                   export_rooted_bitmap_catalog_sqlite,
                                                   get_rooted_bitmap_catalog_rows, import_snapshot_to_rooted_bitmap_catalog,
                                                   inspect_rooted_bitmap_function, inspect_rooted_bitmap_intention_graph,
@@ -923,6 +928,10 @@ def main(argv=None):
                         report = inspect_rooted_bitmap_intention_graph(
                             runtime, write_set, args.node_id, args.library, **limits,
                             max_nodes=args.max_nodes, max_edges=args.max_edges)
+                    elif args.command == "rooted-compile-c":
+                        compiler = (compile_rooted_bitmap_executable if args.profile == "executable"
+                                    else compile_rooted_bitmap_library)
+                        source = compiler(runtime, write_set, **limits)[0]
                     elif args.command == "rooted-graph-query-batch":
                         with RootedGraphReadSnapshot(
                                 runtime, write_set, **limits, max_nodes=args.max_nodes, max_edges=args.max_edges,
@@ -1005,6 +1014,9 @@ def main(argv=None):
                             runtime, write_set, output, **limits, profile=args.profile)
                 finally:
                     _invoke(runtime, 18, 2, write_set)
+            if args.command == "rooted-compile-c":
+                sys.stdout.write(source)
+                return 0
             if args.command == "rooted-edges":
                 result = {"format": "gubid-rooted-edges", "version": 1, "source": path,
                           "node_id": args.node_id, "direction": args.direction, "edges": rows}

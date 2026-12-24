@@ -2532,6 +2532,11 @@ requires the caller to keep the locked view and reservations stable.
 `rooted-intention-graph` uses the same staging bridge and accepts optional
 published intention metadata via `--library`. Its node and edge limits do
 not bound library metadata, output bytes or the preceding catalog staging.
+`rooted-compile-c --profile executable|library` also validates and stages the
+complete catalog in memory and writes generated C to standard output. The
+Python APIs return the existing compiler result tuples. Catalog record and
+byte limits do not bound SQLite staging, compiler work or output size. Recovery
+may write first; this bridge is not a switch to direct-native compilation.
 `rooted-graph-apply` recovers a locked rooted catalog, stages a bounded graph
 batch and validates its final view before creating the private journal and
 committing. Its initial staging scans reuse the validated original ownership

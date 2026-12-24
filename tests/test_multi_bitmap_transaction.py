@@ -19,6 +19,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedGra
                                            claim_and_stage_bitmap_directory,
                                            commit_bitmap_directory, commit_rooted_bitmap_catalog,
                                            commit_rooted_bitmap_directory,
+                                           compile_rooted_bitmap_executable,
                                            compact_rooted_bitmap_tree, compact_rooted_bitmap_tree_page,
                                            create_empty_rooted_bitmap_catalog,
                                            delete_rooted_bitmap_value, export_rooted_bitmap_catalog_sqlite,
@@ -1001,12 +1002,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 {"op": "function", "as": "function", "body_as": "body", "return_as": "return",
                  "return_argument_as": "return_arg", "result_type": 1, "arguments": [
                      {"as": "argument", "type": 1, "intention": "Input value."}],
-                 "result_intention": "Result value."}]}
+                 "result_intention": "Result value."},
+                {"op": "function", "as": "main", "body_as": "main_body", "return_as": "main_return",
+                 "return_argument_as": "main_result", "result_type": 1, "arguments": []},
+                {"op": "node", "as": "answer", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 42},
+                {"op": "return", "as": "done", "ghost": "main_return", "definition": "main_result",
+                 "value": "answer", "block": "main_body", "position": 0},
+                {"op": "entry", "node": "main"}]}
             reference = self.root / "rooted-function-reference.sqlite"
             with closing(sqlite3.connect(destination)) as source, closing(sqlite3.connect(reference)) as copy:
                 source.backup(copy)
             function_id = apply_batch(reference, function_document)["aliases"]["function"]
-            function_limits = graph_limits | {"max_operations": 2, "max_touched_rows": 100,
+            function_limits = graph_limits | {"max_operations": 6, "max_touched_rows": 100,
                                                "max_edits": 100, "max_edit_bytes": 10000,
                                                "max_records": 100, "max_total_bytes": 10000}
             with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
@@ -1024,6 +1031,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(validate.call_count, 1)
             self.assertEqual(function, inspect_function(reference, function_id))
             self.assertEqual(function["functions"][0]["signature"]["parameters"][0]["intention"], "Input value.")
+            from gubid.compiler import compile_executable
+            self.assertEqual(compile_rooted_bitmap_executable(runtime, function_clone, **read_limits),
+                             compile_executable(reference))
             from gubid.intention import describe_node
             intention = inspect_rooted_bitmap_intention_graph(runtime, function_clone, function_id,
                                                               max_nodes=100, max_edges=100, **read_limits)
@@ -1602,8 +1612,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             {"op": "function", "as": "function", "body_as": "body", "return_as": "return",
              "return_argument_as": "return_arg", "result_type": 1, "arguments": [
                  {"as": "argument", "type": 1, "intention": "Input value."}],
-             "result_intention": "Result value."}]}
-        node_id = apply_batch(source, document)["aliases"]["function"]
+             "result_intention": "Result value."},
+            {"op": "function", "as": "main", "body_as": "main_body", "return_as": "main_return",
+             "return_argument_as": "main_result", "result_type": 1, "arguments": []},
+            {"op": "node", "as": "answer", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 42},
+            {"op": "return", "as": "done", "ghost": "main_return", "definition": "main_result",
+             "value": "answer", "block": "main_body", "position": 0},
+            {"op": "entry", "node": "main"}]}
+        aliases = apply_batch(source, document)["aliases"]
+        node_id = aliases["function"]
         common = dict(max_directory_pages=1, max_ranges=1, max_file_pages=80, max_owned_pages=60,
                       max_value_bytes=256, max_records=100, max_total_bytes=10000)
         with CatalogSnapshot(source, multi_bitmap=True) as snapshot:
@@ -1633,10 +1650,53 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              redirect_stdout(output), redirect_stderr(errors):
             self.assertEqual(main(intention_options), 0, errors.getvalue())
         self.assertEqual(json.loads(output.getvalue()), describe_node(source, node_id))
+        compile_options = ["rooted-compile-c", options[1], *options[3:]]
+        for option in ("--max-nodes", "--max-edges"):
+            index = compile_options.index(option)
+            del compile_options[index:index + 2]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(compile_options), 0, errors.getvalue())
+        from gubid.compiler import compile_c
+        self.assertEqual(output.getvalue(), compile_c(source))
+        c_path, binary_path = self.root / "rooted-compile.c", self.root / "rooted-compile"
+        c_path.write_text(output.getvalue(), encoding="utf-8")
+        subprocess.run([base.CC, "-std=c99", "-O2", str(c_path), "-o", str(binary_path)],
+                       capture_output=True, text=True, check=True)
+        self.assertEqual(subprocess.run([str(binary_path)], capture_output=True, text=True, check=True).stdout,
+                         "42\n")
+        from gubid.library import export_function, set_library_id
+        set_library_id(source, 300)
+        export_function(source, aliases["main"], 42)
+        with CatalogSnapshot(source, multi_bitmap=True) as snapshot:
+            migrate_snapshot_to_rooted_bitmap_catalog(
+                runtime, snapshot, directory_path=str(self.root), private_name="function-lib-private",
+                destination_name="function-lib-rooted", bootstrap_temporary_name="function-lib-bootstrap-temp",
+                bootstrap_journal_name="function-lib-bootstrap-journal",
+                import_temporary_name="function-lib-import-temp", import_journal_name="function-lib-import-journal",
+                identity=123, bootstrap_transaction=8103, import_transaction=8104, page_count=80,
+                capacity=48, cache_capacity=2, max_write_set_bytes=200000, max_staged_pages=48, **common)
+        library_options = list(compile_options)
+        library_options[1] = str(self.root / "function-lib-rooted")
+        library_options[library_options.index("--journal") + 1] = "function-lib-import-journal"
+        library_output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(library_output), redirect_stderr(errors):
+            self.assertEqual(main([*library_options, "--profile", "library"]), 0, errors.getvalue())
+        from gubid.compiler import compile_library
+        self.assertEqual(library_output.getvalue(), compile_library(source)[0])
+        library_c = self.root / "rooted-library.c"
+        library_o = self.root / "rooted-library.o"
+        library_c.write_text(library_output.getvalue(), encoding="utf-8")
+        subprocess.run([base.CC, "-std=c99", "-O2", "-c", str(library_c), "-o", str(library_o)],
+                       capture_output=True, text=True, check=True)
         with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
              redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.assertEqual(main([*options, "--max-nodes", "1"]), 2)
             self.assertEqual(main([*intention_options, "--max-edges", "0"]), 2)
+            self.assertEqual(main([*compile_options, "--profile", "library"]), 2)
+            self.assertEqual(main([*compile_options, "--max-records", "1"]), 2)
         with patch("gubid.__main__._build_rooted_runtime") as build_runtime, \
              redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.assertEqual(main([*options, "--max-nodes", "-1"]), 2)

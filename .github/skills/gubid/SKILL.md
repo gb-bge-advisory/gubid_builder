@@ -66,6 +66,8 @@ before every project commit.
   SQLite for function inspection; node and edge limits do not bound staging.
   `rooted-intention-graph` uses the same bridge and resolves supplied library
   intention metadata.
+  `rooted-compile-c` emits executable or library C via that staging bridge;
+  it does not switch the compiler to direct-native storage.
 - `rooted-graph-apply` stages and validates a bounded graph batch before
   creating a private journal and committing. Recovery may write first, and
   a commit failure may need exact-journal recovery; Windows remains fail-closed.
