@@ -54,6 +54,8 @@
 30: stage_export_fields(set, root_id, node_id, present, external_id, record, root, leaf, work, envelope)
 31: stage_import_fields(set, root_id, node_id, library_id, external_id, source, version,
                         record, root, leaf, work, envelope)
+32: stage_metadata_fields(set, root_id, entry_present, entry, language_present, language,
+                          library_present, library, record, root, leaf, work, envelope)
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -96,6 +98,7 @@ Operation 27 additionally bounds and reports their cumulative byte length.
 Operation 28 also bounds and reports their logical leaf footprint.
 Operation 29 encodes and stages an inline integer constant from its signed value.
 Operations 30 and 31 encode and stage inline export and import bindings.
+Operation 32 encodes and stages singleton metadata fields.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -133,7 +136,7 @@ def build():
                                       (36, 2, 1), (36, 3, 1), (36, 6, 1),
                                       (39, 2, 1), (39, 3, 1), (39, 4, 1), (39, 6, 1),
                                       (66, 2, 7), (67, 1, 6), (67, 2, 7),
-                                      (39, 1, 3), (39, 5, 5)):
+                                      (39, 1, 3), (39, 5, 5), (36, 1, 7)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
         prototype, definitions = g.prototype(("int64",) * count, "int64")
         g.edge(function, prototype, 1, 0)
@@ -1496,6 +1499,35 @@ def build():
                                      "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte leaf workspace.",
                                      "Distinct 72-byte inline envelope scratch."),
                result_intention="Insertion result or minus one on leaf bounds. Caller validates references, "
+                                "reclaims overflow and discards private set on failure.",
+               return_argument_intention="Insertion result or minus one on leaf bounds failure.")
+
+    def stage_metadata_fields(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check distinct workspaces before encoding.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(8, 13)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.edge(call(36, 1, *(a(args, index) for index in range(2, 9))))
+        return g.call(inline_function, inline_args,
+                      (a(args, 0), a(args, 1), c(1), *(a(args, index) for index in range(8, 13)))), s.position
+
+    g.function(32, ("int64",) * 13, "int64",
+               "Encode singleton metadata and stage it in a private catalog tree.",
+               stage_metadata_fields,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated metadata tree root page ID.",
+                                     "Entry-node presence flag, zero or one.", "Entry ID or zero when absent.",
+                                     "Language-version presence flag, zero or one.",
+                                     "Signed language version or zero when absent.",
+                                     "Library-ID presence flag, zero or one.",
+                                     "Positive library ID or zero when absent.",
+                                     "Distinct 40-byte record scratch.", "Distinct 4096-byte root scratch.",
+                                     "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte leaf workspace.",
+                                     "Distinct 72-byte inline envelope scratch."),
+               result_intention="Insertion result or minus one on leaf bounds. Caller validates the entry reference, "
                                 "reclaims overflow and discards private set on failure.",
                return_argument_intention="Insertion result or minus one on leaf bounds failure.")
 

@@ -3656,6 +3656,10 @@ Operations 30 and 31 similarly encode and stage public-export and library-import
 fields. The caller must separately establish ownership and node references,
 check export-ID uniqueness, reclaim any old overflow value and validate the
 transaction. These operations do not split, update indexes or commit.
+Operation 32 encodes nullable singleton metadata fields and stages the record
+at key 1. The caller must establish ownership, validate any entry reference
+and reclaim any replaced overflow record. This does not commit or validate
+executable semantics.
 
 `validate_rooted_bitmap_catalog_gubid_draft` experimentally composes the
 ownership, record, reference, kind, export and graph checks without SQLite.
