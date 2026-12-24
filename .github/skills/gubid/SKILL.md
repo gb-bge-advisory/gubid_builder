@@ -86,8 +86,9 @@ before every project commit.
   validates and decodes their fields.
   These are not integrated into a persistent
   tree or database format.
-  `gubid.adjacency_leaf` is a Python-only reference for proposed canonical
-  sorted leaf pages, without splitting, allocation or journal integration.
+  `gubid.adjacency_leaf` models proposed canonical sorted leaf pages; GUBID
+  source library 72 initializes and validates them. Neither implements a
+  persistent index, splitting, allocation or journal integration.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

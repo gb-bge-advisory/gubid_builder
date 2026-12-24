@@ -1,10 +1,24 @@
 import bisect
+import ctypes
+import json
+import os
+from pathlib import Path
 import random
+import shutil
+import tempfile
 import unittest
 
 from gubid.adjacency_key import incoming_key, outgoing_key
 from gubid.adjacency_leaf import (HEADER_SIZE, INCOMING, KEY_SIZES, OUTGOING, PAGE_SIZE,
                                   delete_leaf, empty_leaf, find_leaf, insert_leaf, read_leaf)
+from gubid.build import build_library
+from gubid.helper import inspect_function
+from gubid.stdlib import import_source
+from scripts.generate_adjacency_leaf import build as generate
+
+
+CC, AR = shutil.which("cc"), shutil.which("ar")
+MINGW, MINGW_AR = shutil.which("x86_64-w64-mingw32-gcc"), shutil.which("x86_64-w64-mingw32-ar")
 
 
 class AdjacencyLeafTests(unittest.TestCase):
@@ -89,3 +103,134 @@ class AdjacencyLeafTests(unittest.TestCase):
         for bad in (0, 3, True, None):
             with self.assertRaises(ValueError):
                 empty_leaf(bad)
+
+
+@unittest.skipUnless(CC and AR, "C compiler and archiver required")
+class GubidAdjacencyLeafTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.temp.name)
+        database = cls.root / "adjacency-leaf.sqlite"
+        import_source(72, database)
+        _, _, artifact, manifest = build_library(database, "adjacency-leaf", cc=CC, ar=AR,
+                                                   output_root=cls.root / "build", linkage="shared")
+        dependencies = []
+        for dependency in json.loads(manifest.read_text(encoding="utf-8"))["dependencies"]:
+            path = (manifest.parent / dependency).resolve()
+            document = json.loads(path.read_text(encoding="utf-8"))
+            source = path.parent / document["archive"]
+            target = artifact.parent / source.name
+            if source != target:
+                shutil.copyfile(source, target)
+            dependencies.append((document["library_id"], target))
+        if os.name == "nt":
+            cls.dll_directory = os.add_dll_directory(str(artifact.parent))
+        cls.runtimes = {library_id: ctypes.CDLL(str(path)) for library_id, path in dependencies}
+        cls.library = ctypes.CDLL(str(artifact))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.runtimes[6].gubid_positioned_file_cleanup()
+        if 3 in cls.runtimes:
+            cls.runtimes[3].gubid_bytes_cleanup()
+        import _ctypes
+        for library in (cls.library, *cls.runtimes.values()):
+            if os.name == "nt":
+                _ctypes.FreeLibrary(library._handle)
+            else:
+                _ctypes.dlclose(library._handle)
+            library._handle = 0
+        if os.name == "nt":
+            cls.dll_directory.close()
+        cls.temp.cleanup()
+
+    def call(self, library, library_id, operation, *values):
+        result = ctypes.c_int64()
+        function = getattr(library, f"gubid_lib_{library_id}_fn_{operation}")
+        function.argtypes = [ctypes.c_int64] * len(values) + [ctypes.POINTER(ctypes.c_int64)]
+        function.restype = ctypes.c_int64
+        return function(*values, ctypes.byref(result)), result.value
+
+    def write(self, handle, data):
+        for index, value in enumerate(data):
+            self.assertEqual(self.call(self.runtimes[6], 6, 13, handle, index, value)[0], 0)
+
+    def contents(self, handle, size=PAGE_SIZE):
+        return bytes(self.call(self.runtimes[6], 6, 12, handle, index)[1] for index in range(size))
+
+    def test_gubid_initialization_and_validation_match_reference(self):
+        source = Path(__file__).resolve().parents[1] / "gubid/data/stdlib/adjacency-leaf.json"
+        document = generate()
+        self.assertEqual(json.loads(source.read_text(encoding="utf-8")), document)
+        function_id = next(item["node_id"] for item in document["public_functions"] if item["external_id"] == 2)
+        function = inspect_function(self.root / "adjacency-leaf.sqlite", function_id)["functions"][0]
+        self.assertTrue(function["intention"])
+        self.assertTrue(function["signature"]["parameters"][0]["intention"])
+        runtime = self.runtimes[6]
+        page = self.call(runtime, 6, 10, PAGE_SIZE)[1]
+        short = self.call(runtime, 6, 10, PAGE_SIZE - 1)[1]
+        for kind in (OUTGOING, INCOMING):
+            self.assertEqual(self.call(self.library, 72, 1, page, kind), (0, 0))
+            self.assertEqual(self.contents(page), empty_leaf(kind))
+            self.assertEqual(self.call(self.library, 72, 2, page), (0, 0))
+            reference = empty_leaf(kind)
+            capacity = (PAGE_SIZE - HEADER_SIZE) // KEY_SIZES[kind]
+            for value in range(capacity):
+                key = (outgoing_key(value % 5, value - 100, -value) if kind == OUTGOING
+                       else incoming_key(value % 5 + 1, value % 3, value - 100, -value))
+                reference, _ = insert_leaf(reference, key)
+                if value in (0, 1, capacity - 1):
+                    self.write(page, reference)
+                    self.assertEqual(self.call(self.library, 72, 2, page), (0, value + 1))
+                    self.assertEqual(self.contents(page), reference)
+            corruptions = []
+            for offset, value in ((0, 0), (8, 3), (9, 1), (12, 1), (HEADER_SIZE, 128)):
+                altered = bytearray(reference)
+                altered[offset] = value
+                corruptions.append(bytes(altered))
+            altered = bytearray(reference)
+            altered[10:12] = (65535).to_bytes(2, "little")
+            corruptions.append(bytes(altered))
+            altered = bytearray(reference)
+            key_size = KEY_SIZES[kind]
+            altered[HEADER_SIZE + key_size:HEADER_SIZE + 2 * key_size] = altered[HEADER_SIZE:HEADER_SIZE + key_size]
+            corruptions.append(bytes(altered))
+            altered = bytearray(reference)
+            left = bytes(altered[HEADER_SIZE:HEADER_SIZE + key_size])
+            right = bytes(altered[HEADER_SIZE + key_size:HEADER_SIZE + 2 * key_size])
+            altered[HEADER_SIZE:HEADER_SIZE + key_size] = right
+            altered[HEADER_SIZE + key_size:HEADER_SIZE + 2 * key_size] = left
+            corruptions.append(bytes(altered))
+            altered = bytearray(empty_leaf(kind))
+            altered[PAGE_SIZE - 1] = 1
+            corruptions.append(bytes(altered))
+            if kind == INCOMING:
+                altered = bytearray(reference)
+                altered[HEADER_SIZE:HEADER_SIZE + 8] = bytes(8)
+                corruptions.append(bytes(altered))
+                altered = bytearray(reference)
+                altered[HEADER_SIZE + 8] = 128
+                corruptions.append(bytes(altered))
+            for bad in corruptions:
+                with self.subTest(kind=kind, header=bad[:16]):
+                    with self.assertRaises(ValueError):
+                        read_leaf(bad)
+                    self.write(page, bad)
+                    self.assertNotEqual(self.call(self.library, 72, 2, page)[0], 0)
+                    self.assertEqual(self.contents(page), bad)
+        before = self.contents(page)
+        self.assertNotEqual(self.call(self.library, 72, 1, page, 3)[0], 0)
+        self.assertEqual(self.contents(page), before)
+        self.assertNotEqual(self.call(self.library, 72, 1, short, OUTGOING)[0], 0)
+        self.assertNotEqual(self.call(self.library, 72, 2, short)[0], 0)
+        for handle in (page, short):
+            self.assertEqual(self.call(runtime, 6, 17, handle)[0], 0)
+
+    @unittest.skipUnless(MINGW and MINGW_AR, "Windows cross-compiler and archiver required")
+    def test_windows_cross_build(self):
+        _, _, artifact, manifest = build_library(self.root / "adjacency-leaf.sqlite", "adjacency-leaf-windows",
+                                                   cc=MINGW, ar=MINGW_AR,
+                                                   output_root=self.root / "build", linkage="shared")
+        self.assertTrue(artifact.exists())
+        self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["exports"], [1, 2])

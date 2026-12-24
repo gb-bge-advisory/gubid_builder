@@ -2764,16 +2764,20 @@ index still requires a versioned GUBID composite-key tree,
 atomic primary/index updates, rebuild and consistency validation, migration,
 recovery and performance qualification.
 
-`gubid.adjacency_leaf` is a Python-only reference for a proposed fixed-size
+`gubid.adjacency_leaf` is a Python reference for a proposed fixed-size
 composite-key leaf, not a persisted format. Its 4096-byte canonical page has
 magic `GUBIDA01`, a direction byte (1 outgoing, 2 incoming), a zero reserved
 byte, a little-endian 16-bit count and four reserved zero bytes. Sorted unique
 24- or 32-byte keys begin at offset 16; the unused tail is zero. It validates
 key node prefixes and ordering and supports lower-bound lookup, private-copy
 insertion and deletion. Full leaves fail without changing their input.
-This reference has no sibling links, splitting, allocator, journaling,
-transactional coupling to edge rows, or GUBID page implementation. It must
-not be mistaken for an integrated or approved on-disk database format.
+Experimental GUBID source library 72 initializes and validates the same
+page format, returning the key count on successful validation. It checks
+canonical tails, key node prefixes and strict ordering but does not mutate
+individual keys. Linux tests compare its compiled behavior against the Python
+reference and cross-compile it for Windows; native Windows execution is pending.
+There are no sibling links, splitting, allocator, journaling or transactional
+coupling to edge rows. This is not an integrated or approved on-disk format.
 
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put
