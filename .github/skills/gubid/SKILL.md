@@ -248,10 +248,11 @@ before every project commit.
   Registry 14 supports nominal, fixed aggregate values with int64/text/bytes
   fields, compile-time indexed get and value-copy set. `aggregate_type`,
   `aggregate_value`, `aggregate_get` and `aggregate_set` graph operations
-  build them; `ensure_builtins` creates the get/set definitions. Nested
-  aggregates are not supported. The `gubid-aggregate-values-v1` library ABI
-  supports flat scalar-field aggregates with manually authored importing
-  prototypes and build-time structural signature checks. See
+  build them; `ensure_builtins` creates the get/set definitions. Registry 15
+  supports nested by-value aggregates, rejects cycles and limits nesting to
+  100 levels and 100,000 expanded field slots. The `gubid-aggregate-values-v1` library ABI supports flat
+  aggregates, and `gubid-aggregate-values-v2` supports nested aggregates, with
+  manually authored importing prototypes and build-time structural signature checks. See
   `Human-AI/Aggregates.md` for representation, ABI limitations and remaining work.
   Source library 36 uses aggregate values internally for nullable metadata
   descriptors while preserving its existing scalar exports and record format.

@@ -1,6 +1,7 @@
 # Typed aggregate implementation design
 
-Status: an initial executable subset is implemented in registry version 14.
+Status: fixed aggregate values are implemented in registry version 14;
+nested values require registry version 15.
 Structures are fixed-size heterogeneous lists accessed by index, as described
 in the answer to question 14 in [Questions.md](Questions.md). They are not a
 replacement for either of the future pointer and allocation families.
@@ -10,9 +11,10 @@ replacement for either of the future pointer and allocation families.
 - An aggregate type has an ordered, fixed sequence of field types. A field
   index is zero-based in that sequence, not a graph node ID or edge position.
   Graph edge positions order fields and may have gaps; tied positions are
-  invalid. The initial implementation supports existing int64, text and
-  bytes values; nested aggregate values can be added once cycle and layout
-  checks are implemented.
+  invalid. Fields can be int64, text, bytes or another aggregate. Recursive
+  by-value types are rejected; aggregate nesting is limited to 100 levels and
+  100,000 expanded field slots per type. A nested occurrence counts its own
+  slot and all its descendants, including repeated uses of the same type.
 - Aggregate values are independent values. Construction evaluates each field
   expression in order. A get operation yields the indexed field. A set operation
   yields a copy with one field replaced; assigning that result to a variable
@@ -35,8 +37,9 @@ replacement for either of the future pointer and allocation families.
 `AGGREGATE_VALUE` has a reference to its aggregate type followed by contained
 field expressions. Built-ins 113 and 116 are get and set, respectively, and
 their reserved argument-definition IDs are 114-115 and 117-119. Registry
-versions before 14 reject these constructs when inspected by the compiler.
-The compiler rejects nested or unsupported field types in this subset.
+versions before 14 reject these constructs when inspected by the compiler;
+versions before 15 reject nested aggregates. Pointer and handle fields remain
+unsupported.
 
 The graph helper supports forward aliases for these operations:
 
@@ -64,9 +67,13 @@ error/cleanup paths; aggregate support must not weaken scope checking.
 
 ## Library boundary
 
-Aggregate exports use the `gubid-aggregate-values-v1` manifest ABI. Each
+Flat aggregate exports use the `gubid-aggregate-values-v1` manifest ABI;
+exports with nested fields use `gubid-aggregate-values-v2`. Each
 aggregate signature type is encoded as `{"aggregate":["int64","text"]}`,
-including an empty list for an empty aggregate. Field shape and order are
+including an empty list for an empty aggregate; nested fields use the same
+object recursively. V1 manifests reject nested fields; V2 enforces the same
+nesting and expanded-field limits. These limits do not bound manifest parsing
+or total memory. Field shape and order are
 checked during builds, including transitive requirements. Scalar-only
 libraries continue using their existing ABIs; a library with aggregate
 exports may also export scalars.
@@ -89,18 +96,19 @@ rules across the boundary.
 
 1. Implemented: versioned graph constructs and helper builders, with focused
    malformed-input and version-gate tests.
-2. In progress: the initial scalar-field subset implements type checking,
+2. In progress: the aggregate subset implements type checking,
    construction, indexed get/set and C lowering. Tests exercise calls, locals,
    copy updates, empty values, invalid types and indices, and caught errors.
    The GUBID-authored metadata-record codec (source library 36) now groups each
    nullable field's presence flag and value in an aggregate before validating
    and encoding it. Its public scalar ABI and on-disk format are unchanged.
    Expand evaluation-order, cleanup and native-platform validation.
-3. Implemented for scalar-field aggregates: versioned manifest and explicit
+3. Implemented for aggregate values: versioned manifests and explicit
    prototype binding with static, shared and transitive library tests,
    mismatches and existing scalar manifests. Automatic aggregate prototype
    creation remains unsupported; native Windows execution remains unverified.
-4. Add nested types and relevant handle fields only with explicit cycle,
-   lifetime and ownership rules. Validate Linux and native Windows separately.
+4. Nested by-value types and cycle/depth checks are implemented. Add relevant
+   handle fields only with explicit lifetime and ownership rules. Validate Linux
+   and native Windows separately.
 
 The database and broader roadmap remain incomplete until their own gates pass.

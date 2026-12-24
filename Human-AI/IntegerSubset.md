@@ -2,7 +2,7 @@
 
 This is the currently implemented subset, not the complete GUBID language.
 The user approved a signed 64-bit first program, overflow errors, return-ghost
-semantics, provisional IDs, and direct C generation. Registry versions 1 to 14
+semantics, provisional IDs, and direct C generation. Registry versions 1 to 15
 and their IDs are **provisional**. The schema records the registry version in metadata;
 the compiler rejects unknown or mismatched versions. Schema 1/2 migrations are
 marked unknown until reviewed; schema 3 retains its language version.
@@ -38,8 +38,9 @@ describe the first encountered error; they are not complete semantic analysis.
 - Registry version 13 adds statement-form typed try/catch/finally.
 - Registry version 14 adds fixed heterogeneous aggregate values and indexed
   get/copy-set for scalar fields, including explicitly bound aggregate library
-  signatures; see [Aggregates.md](Aggregates.md). Nested aggregates are not yet
-  supported.
+  signatures; see [Aggregates.md](Aggregates.md).
+- Registry version 15 supports nested by-value aggregates, rejecting cycles
+  and limiting nesting to 100 levels and 100,000 expanded field slots.
 - Node IDs 1-999999 are provisionally reserved. Built-in node 1 is the int64
   type, 2 is int64 Add, and 3 and 4 are the left and right Add argument
   definitions. All four must be present in a database that calls Add. The

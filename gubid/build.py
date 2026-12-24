@@ -16,6 +16,7 @@ from .spec import BUILTINS
 ABI = "gubid-int64-noargs-v2"
 TYPED_ABI = "gubid-values-v2"
 AGGREGATE_ABI = "gubid-aggregate-values-v1"
+NESTED_AGGREGATE_ABI = "gubid-aggregate-values-v2"
 _TYPE_NAMES = {BUILTINS["int64_type"]: "int64", BUILTINS["text_type"]: "text",
                BUILTINS["bytes_type"]: "bytes"}
 
@@ -24,19 +25,22 @@ def _signature_document(signature):
     parameters, result = signature
     def encode(item):
         if isinstance(item, tuple) and len(item) == 2 and item[0] == "aggregate":
-            return {"aggregate": [_TYPE_NAMES[field] for field in item[1]]}
+            return {"aggregate": [encode(field) for field in item[1]]}
         return _TYPE_NAMES[item]
     return {"parameters": [encode(item) for item in parameters], "result": encode(result)}
 
 
-def _signature_valid(value, *, aggregates=False):
-    def valid_type(item):
+def _signature_valid(value, *, aggregates=False, nested=False):
+    def valid_type(item, depth=0, budget=None):
         if isinstance(item, str):
             return item in _TYPE_NAMES.values()
-        return (aggregates and isinstance(item, dict) and set(item) == {"aggregate"}
-                and isinstance(item["aggregate"], list)
-                and all(isinstance(field, str) and field in _TYPE_NAMES.values()
-                        for field in item["aggregate"]))
+        if not (depth < (100 if nested else 1) and aggregates
+                and isinstance(item, dict) and set(item) == {"aggregate"}
+                and isinstance(item["aggregate"], list)):
+            return False
+        budget = [100_000] if budget is None else budget
+        budget[0] -= len(item["aggregate"])
+        return budget[0] >= 0 and all(valid_type(field, depth + 1, budget) for field in item["aggregate"])
     return (isinstance(value, dict) and set(value) == {"parameters", "result"}
             and isinstance(value["parameters"], list)
             and all(valid_type(item) for item in value["parameters"]) and valid_type(value["result"]))
@@ -162,7 +166,8 @@ def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=
             or document["format_version"] != 1
             or type(document["library_id"]) is not int
             or not 0 < document["library_id"] < 2**63
-            or document["abi"] not in (ABI, TYPED_ABI, AGGREGATE_ABI, "gubid-text-io-v1", "gubid-bytes-v1",
+            or document["abi"] not in (ABI, TYPED_ABI, AGGREGATE_ABI, NESTED_AGGREGATE_ABI,
+                                        "gubid-text-io-v1", "gubid-bytes-v1",
                                         "gubid-binary-file-v1", "gubid-numeric-buffer-v1",
                                         "gubid-positioned-file-v1", "gubid-storage-path-v1")
             or document["target"] != target
@@ -177,10 +182,11 @@ def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=
         ):
             raise ValueError(f"Invalid or incompatible library manifest: {path}")
         signatures = document.get("signatures")
-        if document["abi"] in (TYPED_ABI, AGGREGATE_ABI):
+        if document["abi"] in (TYPED_ABI, AGGREGATE_ABI, NESTED_AGGREGATE_ABI):
             if (not isinstance(signatures, dict)
                     or set(signatures) != {str(item) for item in document["exports"]}
-                    or any(not _signature_valid(value, aggregates=document["abi"] == AGGREGATE_ABI)
+                    or any(not _signature_valid(value, aggregates=document["abi"] != TYPED_ABI,
+                                                nested=document["abi"] == NESTED_AGGREGATE_ABI)
                            for value in signatures.values())):
                 raise ValueError(f"Invalid or incompatible library manifest: {path}")
         elif signatures is not None:
@@ -202,7 +208,8 @@ def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=
                     or (item["source"] == 1 and
                         (type(item["bundle_version"]) is not int or item["bundle_version"] <= 0))
                     or (item["source"] == 1 and item["signature"] is not None)
-                    or (item["source"] == 0 and not _signature_valid(item["signature"], aggregates=True))):
+                    or (item["source"] == 0
+                        and not _signature_valid(item["signature"], aggregates=True, nested=True))):
                 raise ValueError(f"Invalid or incompatible library manifest: {path}")
         library_id = document["library_id"]
         archive = manifest_path.parent / document["archive"]
@@ -246,7 +253,7 @@ def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=
             raise ValueError(f"Invalid or incompatible library manifest for library {library_id}")
         signatures = document.get("signatures")
         if (library_id, external_id) in expected_signatures:
-            if document["abi"] not in (ABI, TYPED_ABI, AGGREGATE_ABI):
+            if document["abi"] not in (ABI, TYPED_ABI, AGGREGATE_ABI, NESTED_AGGREGATE_ABI):
                 raise ValueError(f"Invalid or incompatible library manifest for library {library_id}")
             actual = ({"parameters": [], "result": "int64"} if signatures is None
                       else signatures[str(external_id)])
@@ -271,7 +278,7 @@ def _libraries(manifests, required, cc, expected_abis=None, expected_signatures=
                     or document.get("bundle_version") != item["bundle_version"]):
                 raise ValueError(f"Invalid or incompatible library manifest for library {library_id}")
         else:
-            if document["abi"] not in (ABI, TYPED_ABI, AGGREGATE_ABI):
+            if document["abi"] not in (ABI, TYPED_ABI, AGGREGATE_ABI, NESTED_AGGREGATE_ABI):
                 raise ValueError(f"Invalid or incompatible library manifest for library {library_id}")
             signatures = document.get("signatures")
             actual = ({"parameters": [], "result": "int64"} if signatures is None
@@ -463,12 +470,16 @@ def build_library(database, name, cc="cc", ar="ar", output_root=None, linkage="s
         "format": f"gubid-{linkage}-library", "format_version": 1,
         "abi": (ABI if all(signature == ((), BUILTINS["int64_type"])
                            for signature in signatures.values()) else
+                NESTED_AGGREGATE_ABI if any(isinstance(item, tuple)
+                                            and any(isinstance(field, tuple) for field in item[1])
+                                            for parameters, result in signatures.values()
+                                            for item in (*parameters, result)) else
                 AGGREGATE_ABI if any(isinstance(item, tuple) for parameters, result in signatures.values()
                                      for item in (*parameters, result)) else TYPED_ABI),
         "target": target, "library_id": library_id, "exports": exports,
         "archive": f"../test-versions/{archive.name}",
     }
-    if document["abi"] in (TYPED_ABI, AGGREGATE_ABI):
+    if document["abi"] in (TYPED_ABI, AGGREGATE_ABI, NESTED_AGGREGATE_ABI):
         document["signatures"] = {str(key): _signature_document(value)
                                   for key, value in signatures.items()}
     if bundle_version is not None:

@@ -112,7 +112,8 @@ The consumer build copies a shared library next to the executable if needed;
 include both when distributing the executable. User libraries with typed exports use `gubid-values-v2`, with parameter and
 result types for each external ID in the manifest. No-argument int64-only
 libraries use `gubid-int64-noargs-v2`. Libraries with aggregate exports use
-`gubid-aggregate-values-v1`. Functions return an int64 error identity
+`gubid-aggregate-values-v1`, or `gubid-aggregate-values-v2` for nested
+aggregates. Functions return an int64 error identity
 and write their result through an output parameter. Text and bytes are immutable views:
 their current backing storage remains valid only according to the existing
 process-lifetime rules; there is no new ownership-transfer or resource ABI.

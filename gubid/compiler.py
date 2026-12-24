@@ -150,6 +150,8 @@ class _Compiler:
         self.definition_types = {}
         self.prototype_returns = {}
         self.aggregate_types = {}
+        self.aggregate_depths = {}
+        self.aggregate_field_counts = {}
         self.parameters = {}
         self.locals = {}
         self.declared_locals = set()
@@ -279,18 +281,35 @@ class _Compiler:
         self.node(node_id, kind)
         self.children(node_id, ())
 
-    def value_type(self, type_id):
+    def value_type(self, type_id, visiting=None):
         if self.nodes[type_id][0] == K.AGGREGATE_TYPE:
             if self.language_version < 14:
                 raise CompileError("Aggregates require language registry version 14")
+            visiting = set() if visiting is None else visiting
+            if visiting and self.language_version < 15:
+                raise CompileError("Nested aggregates require language registry version 15")
+            if type_id in self.aggregate_types:
+                if len(visiting) + self.aggregate_depths[type_id] > 100:
+                    raise CompileError("Aggregate type nesting exceeds the prototype limit of 100")
+                return
+            if type_id in visiting:
+                raise CompileError(f"Aggregate type {type_id} has a recursive value definition")
+            if len(visiting) >= 100:
+                raise CompileError("Aggregate type nesting exceeds the prototype limit of 100")
             self.node(type_id, K.AGGREGATE_TYPE)
             fields = self.children(type_id)
             self.children(type_id, (REFERENCE,) * len(fields))
+            visiting.add(type_id)
             for field in fields:
-                if field not in (BUILTINS["int64_type"], BUILTINS["text_type"], BUILTINS["bytes_type"]):
-                    raise CompileError(f"Aggregate type {type_id} has an unsupported field type {field}")
-                self.value_type(field)
+                self.value_type(field, visiting)
+            visiting.remove(type_id)
+            expanded = sum(1 + self.aggregate_field_counts.get(field, 0) for field in fields)
+            if expanded > 100_000:
+                raise CompileError(f"Aggregate type {type_id} exceeds the expanded field limit of 100000")
             self.aggregate_types[type_id] = tuple(fields)
+            self.aggregate_depths[type_id] = 1 + max(
+                (self.aggregate_depths.get(field, 0) for field in fields), default=0)
+            self.aggregate_field_counts[type_id] = expanded
             return
         if type_id not in (BUILTINS["int64_type"], BUILTINS["text_type"], BUILTINS["bytes_type"]):
             raise CompileError(f"Node {type_id} is an unsupported type")
@@ -688,7 +707,7 @@ class _Compiler:
 
     def signature_type(self, type_id):
         if type_id in self.aggregate_types:
-            return ("aggregate", self.aggregate_types[type_id])
+            return ("aggregate", tuple(self.signature_type(field) for field in self.aggregate_types[type_id]))
         return type_id
 
     def external_signature(self, signature):
@@ -1187,7 +1206,7 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
                 + (" ".join(f"{self.c_type(field)} f{index};" for index, field in enumerate(fields))
                    if fields else "unsigned char _empty;")
                 + f" }} gubid_aggregate_{type_id};\n"
-                for type_id, fields in sorted(self.aggregate_types.items())
+                for type_id, fields in self.aggregate_types.items()
             )
             + helper + matcher + "\n" + external_prototypes + prototypes + "\n" + functions
         )

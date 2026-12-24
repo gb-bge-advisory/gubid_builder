@@ -990,6 +990,11 @@ class HelperTests(unittest.TestCase):
                        capture_output=True, text=True, check=True)
         export_function(self.path, result["aliases"]["identity"], 1)
         self.assertIn("gubid_lib_8888_fn_1", compile_library(self.path)[0])
+        if AR:
+            _, _, _, manifest = build_library(self.path, "flat-aggregate-library", cc=CC, ar=AR,
+                                              output_root=self.root / "build", linkage="static")
+            self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["abi"],
+                             "gubid-aggregate-values-v1")
 
     @unittest.skipUnless(CC, "C compiler required")
     def test_aggregate_empty_value_and_exception_recovery(self):
@@ -1034,11 +1039,107 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(subprocess.run([str(binary)], capture_output=True, text=True,
                                         check=True).stdout, "42\n")
 
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_nested_aggregate_values_and_cycle_rejection(self):
+        operations = [
+            {"op": "ensure_builtins", "ids": [BUILTINS["aggregate_get"], BUILTINS["aggregate_set"],
+                                               BUILTINS["text_type"], BUILTINS["bytes_type"]]},
+            {"op": "aggregate_type", "as": "outer", "fields": ["inner", BUILTINS["bytes_type"]]},
+            {"op": "aggregate_type", "as": "inner", "fields": [BUILTINS["int64_type"], BUILTINS["text_type"]]},
+            {"op": "aggregate_value", "as": "inner_value", "type": "inner", "values": ["forty", "name"]},
+            {"op": "aggregate_value", "as": "outer_value", "type": "outer", "values": ["inner_value", "data"]},
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            {"op": "local", "as": "record", "value_as": "record_value", "type": "outer",
+             "initial": "outer_value", "block": "body", "position": 0},
+            {"op": "aggregate_get", "as": "nested", "value": "record_value", "index": "zero"},
+            {"op": "aggregate_set", "as": "nested_update", "value": "nested", "index": "zero",
+             "field": "answer"},
+            {"op": "aggregate_set", "as": "outer_update", "value": "record_value", "index": "zero",
+             "field": "nested_update"},
+            {"op": "assign", "as": "write", "variable": "record", "value": "outer_update",
+             "block": "body", "position": 1},
+            {"op": "aggregate_get", "as": "new_nested", "value": "record_value", "index": "zero"},
+            {"op": "aggregate_get", "as": "value", "value": "new_nested", "index": "zero"},
+            {"op": "return", "as": "done", "ghost": "ghost", "definition": "result",
+             "value": "value", "block": "body", "position": 2},
+            *({"op": "node", "as": name, "kind": int(K.INTEGER_CONSTANT), "value": value}
+              for name, value in (("zero", 0), ("forty", 40), ("answer", 42))),
+            {"op": "node", "as": "name", "kind": int(K.TEXT_CONSTANT), "value": "nested"},
+            {"op": "node", "as": "data", "kind": int(K.BYTES_CONSTANT), "value": "00ff"},
+            {"op": "entry", "node": "main"},
+        ]
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 14")
+        before = export_json(self.path)
+        with self.assertRaisesRegex(ValueError, "Nested aggregates require language registry version 15"):
+            apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 15")
+        before = export_json(self.path)
+        for fields in (["outer", BUILTINS["text_type"]], ["inner", BUILTINS["text_type"]]):
+            invalid = [dict(operation) for operation in operations]
+            invalid[2] = {**invalid[2], "fields": fields}
+            with self.assertRaisesRegex(ValueError, "recursive value definition"):
+                apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+            self.assertEqual(export_json(self.path), before)
+        apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        from gubid.compiler import compile_c
+        source, binary = self.root / "aggregate-nested.c", self.root / "aggregate-nested"
+        source.write_text(compile_c(self.path), encoding="utf-8")
+        subprocess.run([CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                        str(source), "-o", str(binary)], capture_output=True, text=True, check=True)
+        self.assertEqual(subprocess.run([str(binary)], capture_output=True, text=True,
+                                        check=True).stdout, "42\n")
+
+    def test_nested_aggregate_depth_limit_applies_to_cached_types(self):
+        types = [
+            {"op": "aggregate_type", "as": f"type_{index}",
+             "fields": [f"type_{index + 1}" if index < 100 else BUILTINS["int64_type"]]}
+            for index in range(101)
+        ]
+        operations = [
+            *types,
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"],
+             "arguments": [{"as": "shorter", "type": "type_1"}, {"as": "longer", "type": "type_0"}]},
+            {"op": "node", "as": "zero", "kind": int(K.INTEGER_CONSTANT), "value": 0},
+            {"op": "return", "as": "done", "ghost": "ghost", "definition": "result",
+             "value": "zero", "block": "body", "position": 0},
+            {"op": "entry", "node": "main"},
+        ]
+        before = export_json(self.path)
+        with self.assertRaisesRegex(ValueError, "Aggregate type nesting exceeds"):
+            apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+
+    def test_nested_aggregate_expanded_field_limit(self):
+        types = [{"op": "aggregate_type", "as": "type_0", "fields": [BUILTINS["int64_type"]]}]
+        types.extend({"op": "aggregate_type", "as": f"type_{index}",
+                      "fields": [f"type_{index - 1}", f"type_{index - 1}"]}
+                     for index in range(1, 18))
+        operations = [
+            *types,
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"],
+             "arguments": [{"as": "input", "type": "type_17"}]},
+            {"op": "node", "as": "zero", "kind": int(K.INTEGER_CONSTANT), "value": 0},
+            {"op": "return", "as": "done", "ghost": "ghost", "definition": "result",
+             "value": "zero", "block": "body", "position": 0},
+            {"op": "entry", "node": "main"},
+        ]
+        before = export_json(self.path)
+        with self.assertRaisesRegex(ValueError, "expanded field limit"):
+            apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
     def test_aggregate_library_abi_separate_compilation_and_mismatch(self):
         producer = [
-            {"op": "ensure_builtins", "ids": [BUILTINS["text_type"]]},
-            {"op": "aggregate_type", "as": "record", "fields": [BUILTINS["int64_type"], BUILTINS["text_type"]]},
+            {"op": "ensure_builtins", "ids": [BUILTINS["text_type"], BUILTINS["bytes_type"]]},
+            {"op": "aggregate_type", "as": "record", "fields": ["inner", BUILTINS["bytes_type"]]},
+            {"op": "aggregate_type", "as": "inner", "fields": [BUILTINS["int64_type"], BUILTINS["text_type"]]},
             {"op": "function", "as": "identity", "body_as": "body", "return_as": "ghost",
              "return_argument_as": "result", "result_type": "record",
              "arguments": [{"as": "input", "type": "record"}]},
@@ -1065,9 +1166,12 @@ class HelperTests(unittest.TestCase):
         consumer = self.root / "aggregate-consumer.sqlite"
         create_example(consumer)
         operations = [
-            {"op": "ensure_builtins", "ids": [BUILTINS["aggregate_get"], BUILTINS["text_type"]]},
-            {"op": "aggregate_type", "as": "record", "fields": [BUILTINS["int64_type"], BUILTINS["text_type"]]},
-            {"op": "aggregate_value", "as": "value", "type": "record", "values": ["answer", "name"]},
+            {"op": "ensure_builtins", "ids": [BUILTINS["aggregate_get"], BUILTINS["text_type"],
+                                               BUILTINS["bytes_type"]]},
+            {"op": "aggregate_type", "as": "record", "fields": ["inner", BUILTINS["bytes_type"]]},
+            {"op": "aggregate_type", "as": "inner", "fields": [BUILTINS["int64_type"], BUILTINS["text_type"]]},
+            {"op": "aggregate_value", "as": "inner_value", "type": "inner", "values": ["answer", "name"]},
+            {"op": "aggregate_value", "as": "value", "type": "record", "values": ["inner_value", "data"]},
             {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost",
              "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
             {"op": "node", "as": "external", "kind": int(K.EXTERNAL_FUNCTION)},
@@ -1097,12 +1201,14 @@ class HelperTests(unittest.TestCase):
              "initial": "empty", "block": "body", "position": 0},
             {"op": "call_inferred", "as": "returned", "function": "external",
              "arguments": [{"value": "value"}]},
-            {"op": "aggregate_get", "as": "read", "value": "returned", "index": "zero"},
+            {"op": "aggregate_get", "as": "read_inner", "value": "returned", "index": "zero"},
+            {"op": "aggregate_get", "as": "read", "value": "read_inner", "index": "zero"},
             {"op": "return", "as": "done", "ghost": "ghost", "definition": "result",
              "value": "read", "block": "body", "position": 1},
             {"op": "node", "as": "zero", "kind": int(K.INTEGER_CONSTANT), "value": 0},
             {"op": "node", "as": "answer", "kind": int(K.INTEGER_CONSTANT), "value": 42},
             {"op": "node", "as": "name", "kind": int(K.TEXT_CONSTANT), "value": "page"},
+            {"op": "node", "as": "data", "kind": int(K.BYTES_CONSTANT), "value": "00ff"},
             {"op": "entry", "node": "main"},
         ]
         consumer_result = apply_batch(consumer, self.batch(operations, profile="executable", semantic=True))
@@ -1112,11 +1218,18 @@ class HelperTests(unittest.TestCase):
                 _, _, _, manifest = build_library(self.path, f"aggregate-{linkage}", cc=CC, ar=AR,
                                                    output_root=self.root / "build", linkage=linkage)
                 data = json.loads(manifest.read_text(encoding="utf-8"))
-                self.assertEqual(data["abi"], "gubid-aggregate-values-v1")
-                record = {"aggregate": ["int64", "text"]}
+                self.assertEqual(data["abi"], "gubid-aggregate-values-v2")
+                record = {"aggregate": [{"aggregate": ["int64", "text"]}, "bytes"]}
                 self.assertEqual(data["signatures"]["1"], {"parameters": [record], "result": record})
                 self.assertEqual(data["signatures"]["2"], {"parameters": [], "result": {"aggregate": []}})
                 self.assertEqual(data["signatures"]["3"], {"parameters": [], "result": "int64"})
+                wrong = manifest.with_name(f"aggregate-wrong-{linkage}.json")
+                data["abi"] = "gubid-aggregate-values-v1"
+                wrong.write_text(json.dumps(data), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Invalid or incompatible library manifest"):
+                    build(consumer, f"aggregate-old-abi-{linkage}", cc=CC,
+                          output_root=self.root / "build", libraries=[wrong])
+                data["abi"] = "gubid-aggregate-values-v2"
                 with self.assertRaisesRegex(ValueError, "explicitly authored local prototype"):
                     bind_function(consumer, self.base + 10000, 8888, 1, manifest=manifest)
                 scalar_consumer = self.root / f"aggregate-scalar-{linkage}.sqlite"
@@ -1127,15 +1240,22 @@ class HelperTests(unittest.TestCase):
                 self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                                 check=True).stdout, "42\n")
                 data["signatures"]["1"]["result"] = {"aggregate": ["int64", "bytes"]}
-                wrong = manifest.with_name(f"aggregate-wrong-{linkage}.json")
                 wrong.write_text(json.dumps(data), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "Incompatible signature"):
                     build(consumer, f"aggregate-wrong-{linkage}", cc=CC,
                           output_root=self.root / "build", libraries=[wrong])
-                data["signatures"]["1"]["result"] = {"aggregate": [{"aggregate": []}]}
+                data["signatures"]["1"]["result"] = {"aggregate": [{"aggregate": [{"bad": 1}]}]}
                 wrong.write_text(json.dumps(data), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "Invalid or incompatible library manifest"):
                     build(consumer, f"aggregate-invalid-{linkage}", cc=CC,
+                          output_root=self.root / "build", libraries=[wrong])
+                nested = "int64"
+                for _ in range(101):
+                    nested = {"aggregate": [nested]}
+                data["signatures"]["1"]["result"] = nested
+                wrong.write_text(json.dumps(data), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Invalid or incompatible library manifest"):
+                    build(consumer, f"aggregate-deep-{linkage}", cc=CC,
                           output_root=self.root / "build", libraries=[wrong])
         mingw, mingw_ar = shutil.which("x86_64-w64-mingw32-gcc"), shutil.which("x86_64-w64-mingw32-ar")
         if mingw and mingw_ar:
