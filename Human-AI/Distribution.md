@@ -84,6 +84,9 @@ The output reports the snapshot revision and the validation report directory;
 be large. A pass applies only to that revision and does not qualify skipped
 features. Run the separate PowerShell launcher from the live checkout, not a
 snapshot; snapshots do not contain Git metadata.
+The snapshot uses a short `s` directory, with `w` for the report and its work
+directory, to reduce Windows compiler path-length failures. A very deeply
+nested checkout can still exceed toolchain path limits.
 The user reported a successful native Windows run for the two-level reader
 milestone (`20261222-131758-3c60b0f3`); Linux runs also exercise the harness.
 

@@ -38,7 +38,7 @@ def prepare_snapshot(root, step_script):
     run.mkdir()
     archive = run / "snapshot.zip"
     git("archive", "--format=zip", f"--output={archive}", revision)
-    snapshot = run / "snapshot"
+    snapshot = run / "s"
     snapshot.mkdir()
     with zipfile.ZipFile(archive) as source:
         source.extractall(snapshot)
@@ -53,13 +53,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         snapshot, revision = prepare_snapshot(ROOT, args.step_script)
-        launcher_temp = snapshot / "build" / "windows-validation" / "launcher-temp"
+        launcher_temp = snapshot / "t"
         launcher_temp.mkdir(parents=True)
         environment = os.environ.copy()
         for name in ("TEMP", "TMP", "TMPDIR"):
             environment[name] = str(launcher_temp)
         print(f"Validating committed snapshot {revision} in {snapshot}", flush=True)
-        return subprocess.run([sys.executable, str(snapshot / "scripts" / "windows_validation.py")],
+        return subprocess.run([sys.executable, str(snapshot / "scripts" / "windows_validation.py"),
+                               "--output", str(snapshot / "w")],
                               cwd=snapshot, env=environment, check=False).returncode
     except (OSError, ValueError, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
         print(f"Cannot prepare step validation: {error}", file=sys.stderr)

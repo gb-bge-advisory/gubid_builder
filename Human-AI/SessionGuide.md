@@ -17,6 +17,8 @@ and bounded leaf consolidation. It is not the authoritative compiler store.
 limitations; [ImplementationPlan.md](ImplementationPlan.md) contains the
 detailed implementation history, whose historical ordering does not override
 the current roadmap.
+[CodingHelper.md](CodingHelper.md) explains how AI authors use the current
+helper and the intended direction.
 
 Open database work includes persistent adjacency indexes, complete allocation,
 resizing and balancing, migration and rollback qualification, interrupted

@@ -5,7 +5,7 @@ description: Work on the GUBID machine-authored language and its code database, 
 
 # GUBID development
 
-Read `Requirements/MainRequirement.md`, `Human-AI/LanguageVision.md`, `Human-AI/Questions.md`,
+Read `Requirements/MainRequirement.md`, `Human-AI/LanguageVision.md`, `Human-AI/CodingHelper.md`, `Human-AI/Questions.md`,
 `Human-AI/FirstProgram.md`, `Human-AI/ErrorHandling.md`,
 `Human-AI/MemoryModels.md`, `Human-AI/Architecture.md`, and
 `Human-AI/ImplementationPlan.md`, and `Human-AI/DatabaseArchitecture.md`

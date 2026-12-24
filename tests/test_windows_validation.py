@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts.windows_validation import run
-from scripts.windows_step_validation import prepare_snapshot
+from scripts.windows_step_validation import main as step_main, prepare_snapshot
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +18,20 @@ AR = shutil.which("ar")
 
 
 class ValidationHarnessTests(unittest.TestCase):
+    def test_step_launcher_uses_short_snapshot_work_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            snapshot = Path(directory) / "s"
+            snapshot.mkdir()
+            with patch("scripts.windows_step_validation.prepare_snapshot", return_value=(snapshot, "abc")), \
+                 patch("scripts.windows_step_validation.subprocess.run") as child:
+                child.return_value.returncode = 0
+                self.assertEqual(step_main(["--step-script", "validate.ps1"]), 0)
+            args, kwargs = child.call_args
+            self.assertEqual(args[0][-2:], ["--output", str(snapshot / "w")])
+            self.assertEqual(kwargs["cwd"], snapshot)
+            for name in ("TEMP", "TMP", "TMPDIR"):
+                self.assertEqual(kwargs["env"][name], str(snapshot / "t"))
+
     @unittest.skipUnless(shutil.which("git"), "Git required")
     def test_step_snapshot_pins_launcher_commit_and_excludes_later_edits(self):
         with tempfile.TemporaryDirectory() as directory:
