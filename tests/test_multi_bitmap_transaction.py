@@ -98,6 +98,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         import_source(68, cls.root / "transaction.sqlite")
         import_source(28, cls.root / "utf8.sqlite")
         import_source(27, cls.root / "graph-records.sqlite")
+        for library, name in ((32, "constant-records"), (36, "metadata-records"), (39, "binding-records")):
+            import_source(library, cls.root / f"{name}.sqlite")
         import_source(69, cls.root / "bitmap-directory-page.sqlite")
         import_source(70, cls.root / "bitmap-root-directory.sqlite")
         import_source(71, cls.root / "adjacency-keys.sqlite")
@@ -116,11 +118,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 cls.root / "graph-records.sqlite", f"transaction-graph-records-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                 libraries=[cls.all_manifests[linkage]["page"], utf8])
+            record_manifests = []
+            for name in ("constant-records", "metadata-records", "binding-records"):
+                _, _, _, record_manifest = build_library(
+                    cls.root / f"{name}.sqlite", f"transaction-{name}-{linkage}",
+                    cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                    libraries=[cls.all_manifests[linkage]["page"], utf8])
+                record_manifests.append(record_manifest)
             deps = [cls.inventory_manifests[linkage], cls.ownership_manifests[linkage],
                     directory / f"sequence-vector-{linkage}.library.json",
                     directory / f"inventory-multi-{linkage}.library.json",
                     directory / f"verifier-write-set-{linkage}.library.json",
-                    cls.all_manifests[linkage]["cache"], graph_records]
+                    cls.all_manifests[linkage]["cache"], graph_records, *record_manifests]
             _, _, artifact, manifest = build_library(
                 cls.root / "transaction.sqlite", f"transaction-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build",
@@ -213,7 +222,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], [1, 2, 3, 4, 5, 6, 7, 8, 9])
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 11)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -284,6 +293,44 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.contents(private, size), saved)
             self.assertEqual(self.call(68, 8, *args)[0], 0)
             self.assertEqual(self.contents(source, len(edge)), edge)
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.read_locked(file_id), before)
+
+    def test_gubid_validates_and_stages_inline_catalog_records(self):
+        _, before, file_id, _, trees = self.fixture()
+        ws = trees[0]
+        size = self.call(6, 11, ws)[1]
+        saved = self.contents(ws, size)
+        examples = (
+            ("metadata", {"singleton": 1, "entry_function_id": None, "language_version": 7, "library_id": 1}),
+            ("integer_constants", {"node_id": 2, "value": -(2**63)}),
+            ("text_constants", {"node_id": 2, "value": "\u00e9"}),
+            ("bytes_constants", {"node_id": 2, "value": b"\x00\xff"}),
+            ("public_functions", {"node_id": 2, "external_id": None}),
+            ("library_imports", {"local_node_id": 2, "library_id": 2, "external_id": 3,
+                                 "source": 0, "bundle_version": None}),
+        )
+        for name, row in examples:
+            table, key, record = encode_catalog_row(name, row, table_count=10)
+            private, source, root, leaf, work, envelope = (
+                self.buffer(size), self.buffer(len(record)), self.buffer(), self.buffer(), self.buffer(),
+                self.buffer(len(record) + 32))
+            self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+            args = [private, 2, key, source, root, leaf, work, envelope, table]
+            self.write(source, b"X" + record[1:])
+            self.assertNotEqual(self.call(68, 10, *args)[0], 0)
+            self.assertEqual(self.contents(private, size), saved)
+            self.write(source, record)
+            invalid_table = args.copy()
+            invalid_table[8] = 2
+            self.assertNotEqual(self.call(68, 10, *invalid_table)[0], 0)
+            if table == 1:
+                invalid_key = args.copy()
+                invalid_key[2] = 2
+                self.assertNotEqual(self.call(68, 10, *invalid_key)[0], 0)
+            self.assertEqual(self.contents(private, size), saved)
+            self.assertEqual(self.call(68, 10, *args)[0], 0)
+            self.assertEqual(self.contents(source, len(record)), record)
         self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
 
@@ -5424,8 +5471,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 ("multi", ("page", "cache", "write-set", "vector", "bitmap", "descriptor", "sequence",
                            "verifier", "staging")),
                 ("utf8", ()), ("graph-records", ("page", "utf8")),
+                ("constant-records", ("page", "utf8")), ("metadata-records", ("page",)),
+                ("binding-records", ("page",)),
                 ("transaction", ("tree-inventory", "ownership", "vector", "write-set", "cache", "multi",
-                                 "graph-records")),
+                                 "graph-records", "constant-records", "metadata-records", "binding-records")),
             ):
                 _, _, artifact, manifests[name] = build_library(
                     self.root / f"{name}.sqlite", f"transaction-{name}-windows-{linkage}",

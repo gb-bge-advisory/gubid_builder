@@ -14,6 +14,8 @@
 8: stage_edge(set, root_id, key, edge, root, leaf, work, envelope, table) -> inserted or -1 on leaf bounds
 9: stage_node_overflow(set, sequence, descriptor, ids, verify, node, page_ids,
                        overflow, bitmap, target, indexes, images) -> page count
+10: stage_record(set, root_id, key, record, root, leaf, work, envelope, table)
+    -> inserted or -1 on leaf bounds
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -37,7 +39,8 @@ fails closed. Operations 3 and 4 stage an inline value or delete a record in a
 caller-owned tree. Operation 5 stages a supplied overflow chain and operation 6
 retires a caller-supplied old chain. Operations 7 and 8 validate and stage
 inline node and edge records. Operation 9 validates a node before staging its
-overflow pages. None validates ownership. Use a private
+overflow pages. Operation 10 validates and stages other inline catalog records.
+None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
 """
@@ -55,6 +58,8 @@ def build():
                                       (18, 4, 3), (18, 5, 3), (18, 6, 2), (18, 9, 1), (23, 1, 4),
                                       (27, 7, 1), (27, 8, 1), (27, 13, 1),
                                       (20, 1, 5), (20, 3, 1), (64, 1, 11), (64, 3, 10),
+                                      (32, 2, 1), (32, 4, 1), (32, 8, 1),
+                                      (36, 2, 1), (39, 2, 1), (39, 6, 1),
                                       (66, 2, 7), (67, 1, 6), (67, 2, 7)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
         prototype, definitions = g.prototype(("int64",) * count, "int64")
@@ -484,6 +489,36 @@ def build():
                                      "Distinct 4096-byte leaf workspace.",
                                      "Distinct envelope buffer exactly 32 bytes longer than the record.",
                                      "Physical edge table ID: 3 positive, 8 negative or 9 special."),
+               result_intention="One for insertion, zero for replacement, or minus one on leaf bounds failure.",
+               return_argument_intention="Insertion result or minus one on leaf bounds failure.")
+
+    def stage_record(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the catalog table, key and encoded record.")
+        s.require(op("less", c(0), a(args, 2)), state)
+        matched = s.declare(c(0), "Track the selected catalog record type.")
+        for table, library, operation in ((1, 36, 2), (4, 32, 2), (5, 32, 4),
+                                          (6, 39, 2), (7, 39, 6), (10, 32, 8)):
+            branch, _ = s.branch(eq(a(args, 8), c(table)))
+            if table == 1:
+                branch.require(eq(a(args, 2), c(1)), state)
+            branch.edge(call(library, operation, a(args, 3)))
+            branch.edge(g.assign(matched, c(1)))
+        s.require(eq(v(matched), c(1)), state)
+        return g.call(inline_function, inline_args, tuple(a(args, index) for index in range(8))), s.position
+
+    g.function(10, ("int64",) * 9, "int64",
+               "Validate and stage an inline metadata, constant, export or import record on a private "
+               "write set. Caller supplies its matching tree root, proves ownership, coordinates "
+               "overflow reclamation and validates graph references. Discard the private set on failure.",
+               stage_record,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated catalog tree root page ID.", "Positive physical record key.",
+                                     "Distinct encoded catalog record byte buffer.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                                     "Distinct 4096-byte leaf workspace.",
+                                     "Distinct envelope buffer exactly 32 bytes longer than the record.",
+                                     "Catalog table ID: metadata 1, constants 4, 5 or 10, export 6, import 7."),
                result_intention="One for insertion, zero for replacement, or minus one on leaf bounds failure.",
                return_argument_intention="Insertion result or minus one on leaf bounds failure.")
     document = g.document()

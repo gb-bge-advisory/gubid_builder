@@ -3387,7 +3387,8 @@ Source library 68 combines staged restricted-tree inventory, multi-bitmap
 ownership checking, the fixed-size library 18 journal commit and a separate
 private inline-value staging primitive.
 Import with `gubid stdlib-source DB 68` and provide the transitive manifests for
-libraries 7, 9, 11, 13, 14, 18, 20, 23, 27, 28, 64, 66 and 67 when building.
+libraries 7, 9, 11, 13, 14, 18, 20, 23, 27, 28, 32, 36, 39, 64, 66 and 67
+when building.
 
 | ID | Parameters | Result |
 | --- | --- | --- |
@@ -3400,6 +3401,7 @@ libraries 7, 9, 11, 13, 14, 18, 20, 23, 27, 28, 64, 66 and 67 when building.
 | 7 | private write set, node root page ID, node ID, node record, root scratch, leaf scratch, leaf workspace, envelope scratch | insertion flag, or -1 on leaf bounds failure |
 | 8 | private write set, edge root page ID, physical key, edge record, root scratch, leaf scratch, leaf workspace, envelope scratch, physical edge table | insertion flag, or -1 on leaf bounds failure |
 | 9 | private write set, sequence, descriptor scratch, bitmap IDs, verify scratch, node record, packed page IDs, overflow, bitmap, target, indexes, images | number of overflow pages staged |
+| 10 | private write set, catalog root page ID, key, record, root scratch, leaf scratch, leaf workspace, envelope scratch, table ID | insertion flag, or -1 on leaf bounds failure |
 
 Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
 other reserved ordinary pages. Inventory must have exactly the combined tree
@@ -3449,6 +3451,10 @@ Operation 8 validates an edge record and checks that its signed ID matches
 the physical key in table 3, 8 or 9 before invoking operation 3. Inline signed
 edge puts through the rooted catalog-edit helper use it. It does not validate
 endpoints, indexes, ownership or graph-wide semantics.
+Operation 10 validates inline metadata, integer, text, bytes, export and
+import records for their selected table before invoking operation 3. Rooted
+catalog edits use it for these inline puts; cross-record references and graph
+semantics remain separately validated.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap

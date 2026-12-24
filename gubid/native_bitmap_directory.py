@@ -3042,10 +3042,11 @@ def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete,
         elif overflow_pages is None:
             source, envelope = buffer(len(value)), buffer(32 + len(value))
             runtime.write_buffer(source, value)
-            operation = 7 if _catalog_table == 2 else 8 if _catalog_table in (3, 8, 9) else 3
+            operation = (7 if _catalog_table == 2 else 8 if _catalog_table in (3, 8, 9) else
+                         10 if _catalog_table in (1, 4, 5, 6, 7, 10) else 3)
             arguments = (private, root, key, source, root_page, leaf, scratch, envelope)
             changed = _invoke(runtime, 68, operation, *arguments,
-                              *((_catalog_table,) if operation == 8 else ()))
+                              *((_catalog_table,) if operation in (8, 10) else ()))
             if changed == -1:
                 raise NativeCatalogError(13, 5, 16)
         if first or overflow_pages is not None:
