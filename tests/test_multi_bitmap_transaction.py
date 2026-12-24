@@ -19,7 +19,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedGra
                                            claim_and_stage_bitmap_directory,
                                            commit_bitmap_directory, commit_rooted_bitmap_catalog,
                                            commit_rooted_bitmap_directory,
-                                           compile_rooted_bitmap_executable,
+                                           compile_rooted_bitmap_executable, compile_rooted_bitmap_library,
                                            compact_rooted_bitmap_tree, compact_rooted_bitmap_tree_page,
                                            create_empty_rooted_bitmap_catalog,
                                            delete_rooted_bitmap_value, export_rooted_bitmap_catalog_sqlite,
@@ -1012,7 +1012,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             reference = self.root / "rooted-function-reference.sqlite"
             with closing(sqlite3.connect(destination)) as source, closing(sqlite3.connect(reference)) as copy:
                 source.backup(copy)
-            function_id = apply_batch(reference, function_document)["aliases"]["function"]
+            function_aliases = apply_batch(reference, function_document)["aliases"]
+            function_id = function_aliases["function"]
             function_limits = graph_limits | {"max_operations": 6, "max_touched_rows": 100,
                                                "max_edits": 100, "max_edit_bytes": 10000,
                                                "max_records": 100, "max_total_bytes": 10000}
@@ -1034,6 +1035,25 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             from gubid.compiler import compile_executable
             self.assertEqual(compile_rooted_bitmap_executable(runtime, function_clone, **read_limits),
                              compile_executable(reference))
+            self.assertEqual(compile_rooted_bitmap_executable(runtime, function_clone, include_signatures=True,
+                                                               **read_limits),
+                             compile_executable(reference, include_signatures=True))
+            library_clone = self.buffer(empty_size)
+            self.write(library_clone, before_inspection)
+            library_document = {"format": "gubid-graph-batch", "version": 1, "operations": [
+                {"op": "library_id", "value": 300},
+                {"op": "export", "node": function_aliases["main"], "external_id": 42}]}
+            library_reference = self.root / "rooted-library-reference.sqlite"
+            with closing(sqlite3.connect(reference)) as source, \
+                 closing(sqlite3.connect(library_reference)) as copy:
+                source.backup(copy)
+            apply_batch(library_reference, library_document)
+            stage_rooted_bitmap_graph_batch(runtime, library_clone, library_document, **function_limits)
+            from gubid.compiler import compile_library
+            flags = {"bundle_version": 7, "include_signatures": True, "include_dependencies": True}
+            self.assertEqual(compile_rooted_bitmap_library(runtime, library_clone, **flags, **read_limits),
+                             compile_library(library_reference, **flags))
+            self.assertEqual(self.call(6, 17, library_clone), (0, 0))
             from gubid.intention import describe_node
             intention = inspect_rooted_bitmap_intention_graph(runtime, function_clone, function_id,
                                                               max_nodes=100, max_edges=100, **read_limits)

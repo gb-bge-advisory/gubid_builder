@@ -2535,7 +2535,9 @@ not bound library metadata, output bytes or the preceding catalog staging.
 `rooted-compile-c --profile executable|library` also validates and stages the
 complete catalog in memory and writes generated C to standard output. The
 Python APIs return the existing compiler result tuples. Catalog record and
-byte limits do not bound SQLite staging, compiler work or output size. Recovery
+byte limits do not bound SQLite staging, compiler work or output size. The
+executable API can include signatures; the library API can include signatures,
+dependency information and a bundle version, matching the native staging API. Recovery
 may write first; this bridge is not a switch to direct-native compilation.
 `rooted-graph-apply` recovers a locked rooted catalog, stages a bounded graph
 batch and validates its final view before creating the private journal and

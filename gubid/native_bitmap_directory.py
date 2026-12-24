@@ -934,9 +934,9 @@ def inspect_rooted_bitmap_intention_graph(runtime, write_set, node_id, libraries
     return _resolve_dependencies(result, libraries)
 
 
-def compile_rooted_bitmap_executable(runtime, write_set, *, table_count, other_pages=(), max_directory_pages,
-                                     max_ranges, max_file_pages, max_owned_pages, max_value_bytes, max_records,
-                                     max_total_bytes):
+def compile_rooted_bitmap_executable(runtime, write_set, *, table_count, include_signatures=False,
+                                     other_pages=(), max_directory_pages, max_ranges, max_file_pages,
+                                     max_owned_pages, max_value_bytes, max_records, max_total_bytes):
     """Compile a stable rooted executable through an in-memory SQLite catalog."""
     from .compiler import _compile_executable_connection
 
@@ -945,12 +945,13 @@ def compile_rooted_bitmap_executable(runtime, write_set, *, table_count, other_p
             max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
             max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
             max_total_bytes=max_total_bytes) as connection:
-        return _compile_executable_connection(connection)
+        return _compile_executable_connection(connection, include_signatures=include_signatures)
 
 
-def compile_rooted_bitmap_library(runtime, write_set, *, table_count, other_pages=(), max_directory_pages,
-                                  max_ranges, max_file_pages, max_owned_pages, max_value_bytes, max_records,
-                                  max_total_bytes):
+def compile_rooted_bitmap_library(runtime, write_set, *, table_count, bundle_version=None,
+                                  include_signatures=False, include_dependencies=False, other_pages=(),
+                                  max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                  max_value_bytes, max_records, max_total_bytes):
     """Compile a stable rooted library through an in-memory SQLite catalog."""
     from .compiler import _compile_library_connection
 
@@ -959,7 +960,9 @@ def compile_rooted_bitmap_library(runtime, write_set, *, table_count, other_page
             max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
             max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
             max_total_bytes=max_total_bytes) as connection:
-        return _compile_library_connection(connection)
+        return _compile_library_connection(connection, bundle_version=bundle_version,
+                                           include_signatures=include_signatures,
+                                           include_dependencies=include_dependencies)
 
 
 def publish_verified_rooted_bitmap_catalog(runtime, snapshot, *, directory_path, private_name,
