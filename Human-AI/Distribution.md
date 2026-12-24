@@ -72,13 +72,21 @@ sandbox: third-party tools that ignore them may still write elsewhere.
 The runner never overwrites an existing report or uploads data. Check the report for
 skipped tests and review both files for local paths before sharing them.
 Missing tools or test failures produce a failed report and nonzero exit.
-For an important development step, run its dedicated
-`Windows-Validation/<step>/validate.ps1` after the launcher has been committed.
+For a batch of development steps, run its dedicated
+`Windows-Validation/<batch>/validate.ps1` after the launcher has been committed.
 It locates the last commit containing that launcher, rejects uncommitted changes
 to the launcher, and exports that exact Git revision into a new directory under
 `build/ws/`. The shorter path reduces Windows path-length pressure. It runs
 the full native validation there, isolated from later worktree changes. Git,
 Python, GCC and `ar` must be on PATH.
+The `20261224-batched-validation` launcher also accepts `-ToolchainBin` pointing
+to the directory containing the C compiler and `ar`, for example
+`.\Windows-Validation\20261224-batched-validation\validate.ps1 -ToolchainBin 'C:\path\to\compiler\bin'`.
+Alternatively set `GUBID_TOOLCHAIN_BIN` before launching it. Replace the
+example path with the installed toolchain's actual bin directory; the option
+prepends it only to the validation child process's PATH. Earlier pinned
+launchers do not support this option. If the tools are absent, validation fails
+before running tests.
 The output reports the snapshot revision and the validation report directory;
 `step.json` records the revision. Snapshots and reports remain on disk and may
 be large. A pass applies only to that revision and does not qualify skipped

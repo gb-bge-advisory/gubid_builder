@@ -45,7 +45,8 @@ def run(output, pattern="test*.py", allow_non_windows=False):
         if os.name != "nt" and not allow_non_windows:
             log.write("Native Windows is required; cross-compilation is not runtime validation.\n")
         elif not all(tools.values()):
-            log.write("A C compiler and ar are required on PATH.\n")
+            log.write("A C compiler and ar are required on PATH. For a step launcher, use "
+                      "-ToolchainBin with the directory containing them, or set GUBID_TOOLCHAIN_BIN.\n")
         else:
             if added_path:
                 sys.path.insert(0, str(ROOT))

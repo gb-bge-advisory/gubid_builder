@@ -32,6 +32,39 @@ class ValidationHarnessTests(unittest.TestCase):
             for name in ("TEMP", "TMP", "TMPDIR"):
                 self.assertEqual(kwargs["env"][name], str(snapshot / "t"))
 
+    def test_step_launcher_adds_explicit_toolchain_to_child_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            snapshot, toolchain = root / "s", root / "bin"
+            snapshot.mkdir()
+            toolchain.mkdir()
+            with patch("scripts.windows_step_validation.prepare_snapshot", return_value=(snapshot, "abc")), \
+                 patch("scripts.windows_step_validation.subprocess.run") as child, \
+                 patch.dict(os.environ, {"PATH": "original", "GUBID_TOOLCHAIN_BIN": str(root / "bad")}):
+                child.return_value.returncode = 0
+                self.assertEqual(step_main(["--step-script", "validate.ps1",
+                                            "--toolchain-bin", str(toolchain)]), 0)
+            self.assertEqual(child.call_args.kwargs["env"]["PATH"], str(toolchain) + os.pathsep + "original")
+
+    def test_step_launcher_rejects_missing_toolchain_before_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch("scripts.windows_step_validation.prepare_snapshot") as prepare, \
+             patch.dict(os.environ, {"GUBID_TOOLCHAIN_BIN": str(Path(directory) / "missing")}):
+            self.assertEqual(step_main(["--step-script", "validate.ps1"]), 2)
+            prepare.assert_not_called()
+
+    def test_step_launcher_accepts_toolchain_from_environment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            snapshot = root / "s"
+            snapshot.mkdir()
+            with patch("scripts.windows_step_validation.prepare_snapshot", return_value=(snapshot, "abc")), \
+                 patch("scripts.windows_step_validation.subprocess.run") as child, \
+                 patch.dict(os.environ, {"PATH": "original", "GUBID_TOOLCHAIN_BIN": str(root)}):
+                child.return_value.returncode = 0
+                self.assertEqual(step_main(["--step-script", "validate.ps1"]), 0)
+            self.assertEqual(child.call_args.kwargs["env"]["PATH"], str(root) + os.pathsep + "original")
+
     @unittest.skipUnless(shutil.which("git"), "Git required")
     def test_step_snapshot_pins_launcher_commit_and_excludes_later_edits(self):
         with tempfile.TemporaryDirectory() as directory:

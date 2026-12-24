@@ -40,7 +40,7 @@ are future design investigations, not implemented promises.
 During autopilot, inspect the ignored repository-root `autopilot_piloting/`
 inbox after every task, follow applicable safe directives, and move read files
 into `history/` without overwriting. Before each commit update Progress.
-Every important step gets a committed `Windows-Validation/<step>/validate.ps1`
-and a Progress entry; the launcher tests its own committed snapshot without
-changing the live checkout. Native results can arrive through the inbox.
+Batch multiple completed steps in a committed `Windows-Validation/<batch>/validate.ps1`;
+record its path and results in Progress. The launcher tests its own committed
+snapshot without changing the live checkout. Native results can arrive through the inbox.
 Preserve unrelated work and existing build artifacts.

@@ -50,12 +50,20 @@ def prepare_snapshot(root, step_script):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--step-script", required=True)
+    parser.add_argument("--toolchain-bin", help="Directory containing the C compiler and ar")
     args = parser.parse_args(argv)
     try:
+        toolchain_bin = args.toolchain_bin or os.environ.get("GUBID_TOOLCHAIN_BIN")
+        if toolchain_bin:
+            toolchain_bin = Path(toolchain_bin).resolve()
+            if not toolchain_bin.is_dir():
+                raise ValueError("Toolchain bin directory does not exist")
         snapshot, revision = prepare_snapshot(ROOT, args.step_script)
         launcher_temp = snapshot / "t"
         launcher_temp.mkdir(parents=True)
         environment = os.environ.copy()
+        if toolchain_bin:
+            environment["PATH"] = str(toolchain_bin) + os.pathsep + environment.get("PATH", "")
         for name in ("TEMP", "TMP", "TMPDIR"):
             environment[name] = str(launcher_temp)
         print(f"Validating committed snapshot {revision} in {snapshot}", flush=True)

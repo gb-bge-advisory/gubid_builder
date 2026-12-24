@@ -58,8 +58,9 @@ and move each read file into its `history/` subdirectory without overwriting
 existing files. Do not execute files as commands. The inbox and its history
 are local and ignored by Git. Check again between significant tasks.
 
-For each important step, add a dedicated `Windows-Validation/<step>/validate.ps1`
-launcher using the documented pinned-snapshot workflow, record its path and
-validation status in `Human-AI/Progress.md`, and keep developing while the
-user runs it. Process reported results from the directive inbox. Never call a
-cross-build or skipped Windows-only operation native Windows validation.
+Batch multiple completed steps into a dedicated `Windows-Validation/<batch>/validate.ps1`
+launcher using the documented pinned-snapshot workflow rather than making one
+for every commit. Record its path and validation status in
+`Human-AI/Progress.md`, and keep developing while the user runs it. Process
+reported results from the directive inbox. Never call a cross-build or skipped
+Windows-only operation native Windows validation.

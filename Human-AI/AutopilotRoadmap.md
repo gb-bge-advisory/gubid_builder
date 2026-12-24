@@ -11,10 +11,10 @@ be a general-purpose SQLite replacement.
 
 After each autopilot task, process the ignored `autopilot_piloting/` inbox and
 move read directives into its `history/` without overwriting existing files.
-For each important step, publish a pinned Windows validation launcher and
-record its path and result in [Progress.md](Progress.md). Keep working while
-Windows runs; a reported pass qualifies only the tested snapshot and skips
-remain explicit.
+Batch multiple completed steps into a pinned Windows validation launcher
+instead of making one for every commit; record its path and result in
+[Progress.md](Progress.md). Keep working while Windows runs; a reported pass
+qualifies only the tested snapshot and skips remain explicit.
 
 ## 0. Stabilize the current work
 
