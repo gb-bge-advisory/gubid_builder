@@ -441,11 +441,9 @@ def _rooted_view(runtime, write_set):
         if not count:
             raise ValueError("Bitmap root directory has no trees")
         head = _invoke(runtime, 70, 8, page)
-        roots = sorted(_invoke(runtime, 70, 6, page, index) for index in range(count))
-        root_bytes = b"".join(root.to_bytes(8, "little") for root in roots)
-        root_handle = _invoke(runtime, 6, 10, len(root_bytes))
+        root_handle = _invoke(runtime, 6, 10, count * 8)
         resources.callback(_invoke, runtime, 6, 17, root_handle)
-        runtime.write_buffer(root_handle, root_bytes)
+        _invoke(runtime, 77, 15, 2, page, root_handle)
         yield root_handle, head, count
 
 
@@ -510,10 +508,9 @@ def inspect_rooted_bitmap_index_metadata(runtime, write_set, *, max_children, ot
         if not count:
             raise ValueError("Bitmap root directory has no trees")
         head = _invoke(runtime, library, 8, page)
-        root_ids = sorted(_invoke(runtime, library, 6, page, index) for index in range(count))
-        roots = _invoke(runtime, 6, 10, len(root_ids) * 8)
+        roots = _invoke(runtime, 6, 10, count * 8)
         resources.callback(_invoke, runtime, 6, 17, roots)
-        runtime.write_buffer(roots, b"".join(root.to_bytes(8, "little") for root in root_ids))
+        _invoke(runtime, 77, 15, 2 if library == 70 else 3, page, roots)
         manifest = _invoke(runtime, 76, 10, page) if library == 76 else 0
         outgoing = incoming = None
         reservations = tuple(other_pages)

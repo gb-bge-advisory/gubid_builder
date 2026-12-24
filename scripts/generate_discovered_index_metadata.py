@@ -8,7 +8,7 @@ def build():
     g = Graph()
     imports = {}
     for library, operations in ((9, ((14, 2), (15, 3))), (18, ((3, 1), (4, 3), (5, 3), (9, 1), (12, 3))),
-                                (68, ((19, 14),)), (70, ((1, 2), (3, 3))),
+                                (68, ((19, 14),)), (70, ((1, 2), (2, 1), (3, 3), (6, 2))),
                                 (71, ((1, 4), (2, 5), (3, 2))), (72, ((2, 1), (3, 2), (4, 2), (5, 2), (6, 3), (8, 3))),
                                 (73, ((2, 1), (3, 2), (4, 3), (5, 2))),
                                 (75, ((2, 1), (3, 1), (4, 1))),
@@ -941,6 +941,49 @@ def build():
                               "Distinct 4096-byte version-two projection scratch."),
         result_intention="Number of projected table roots; discard the private set on failure.",
         return_argument_intention="Number of copied table roots.")
+
+    def sorted_directory_roots(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the directory version and distinct buffers.")
+        s.require(op("equal", op("equal", a(args, 1), a(args, 2)), c(0)), state, "bounds_exception")
+        versions = op("add", op("equal", a(args, 0), c(2)), op("equal", a(args, 0), c(3)))
+        s.require(op("equal", versions, c(1)), state, "bounds_exception")
+        count = s.declare(c(0), "Validate the selected directory and count roots.")
+        legacy, indexed = s.branch(op("equal", a(args, 0), c(2)))
+        legacy.edge(g.assign(count, call(70, 2, a(args, 1))))
+        indexed.edge(g.assign(count, call(76, 2, a(args, 1))))
+        length = s.declare(g.native_call(6, 11, a(args, 2)), "Measure the packed root output.")
+        s.require(op("equal", op("remainder", v(length), c(8)), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("divide", v(length), c(8)), v(count)), state, "bounds_exception")
+        index = s.declare(c(0), "Insert each table root into packed page-ID order.")
+        roots = s.loop(op("less", v(index), v(count)))
+        root = roots.declare(c(0), "Read this directory root.")
+        legacy, indexed = roots.branch(op("equal", a(args, 0), c(2)))
+        legacy.edge(g.assign(root, call(70, 6, a(args, 1), v(index))))
+        indexed.edge(g.assign(root, call(76, 6, a(args, 1), v(index))))
+        cursor = roots.declare(v(index), "Find the insertion position.")
+        shifting = roots.declare(c(1), "Continue until the preceding root is not larger.")
+        shift = roots.loop(op("multiply", op("less", c(0), v(cursor)), v(shifting)))
+        previous = shift.declare(call(9, 14, a(args, 2),
+                                     op("multiply", op("subtract", v(cursor), c(1)), c(8))),
+                                 "Read the preceding sorted root.")
+        larger, done = shift.branch(op("less", v(root), v(previous)))
+        larger.edge(call(9, 15, a(args, 2), op("multiply", v(cursor), c(8)), v(previous)))
+        larger.edge(g.assign(cursor, op("subtract", v(cursor), c(1))))
+        done.edge(g.assign(shifting, c(0)))
+        roots.edge(call(9, 15, a(args, 2), op("multiply", v(cursor), c(8)), v(root)))
+        roots.edge(g.assign(index, op("add", v(index), c(1))))
+        return v(count), s.position
+
+    g.function(
+        15, ("int64",) * 3, "int64",
+        "Collect and sort root page IDs from a version-two or version-three directory.",
+        sorted_directory_roots,
+        parameter_intentions=("Directory format version, two or three.",
+                              "Distinct live 4096-byte directory buffer, unchanged.",
+                              "Distinct output buffer of exactly eight bytes per table root."),
+        result_intention="Number of sorted roots; discard output on failure.",
+        return_argument_intention="Number of sorted table roots.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

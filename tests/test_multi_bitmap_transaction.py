@@ -1151,6 +1151,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits), expected)
         return path, before, file_id, cache, ws, runtime, page, leaf, limits, expected
 
+    def test_gubid_sorts_versioned_directory_roots(self):
+        page, roots = self.buffer(), self.buffer(32)
+        for version, library in ((2, 70), (3, 76)):
+            self.assertEqual(self.call(library, 1, page, 2), (0, 0))
+            self.assertEqual(self.call(77, 15, version, page, self.buffer(0)), (0, 0))
+            for table, root in ((1, 19), (3, 4), (7, 50), (9, 3)):
+                self.assertEqual(self.call(library, 3, page, table, root), (0, 0))
+            before = self.contents(page)
+            self.assertEqual(self.call(77, 15, version, page, roots), (0, 4))
+            self.assertEqual(self.contents(roots, 32),
+                             b"".join(root.to_bytes(8, "little") for root in (3, 4, 19, 50)))
+            self.assertEqual(self.contents(page), before)
+            self.assertNotEqual(self.call(77, 15, version, page, page)[0], 0)
+            self.assertNotEqual(self.call(77, 15, version, page, self.buffer(24))[0], 0)
+            self.assertNotEqual(self.call(77, 15, 5, page, roots)[0], 0)
+            self.assertEqual(self.contents(page), before)
+
     def test_discover_versioned_index_metadata_and_validate_ownership(self):
         from scripts.generate_discovered_index_metadata import build as generate
 

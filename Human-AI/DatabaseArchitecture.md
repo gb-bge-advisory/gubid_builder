@@ -2427,6 +2427,10 @@ directory and stages it on a caller-supplied private write set. The write set,
 borrowed cache and both 4096-byte workspaces must be distinct; discard the
 private set after failure. The projection preserves table roots and bitmap
 head but omits the index manifest and does not publish or migrate a catalog.
+Operation 15 validates a version-two or version-three directory and writes its
+root page IDs in ascending order to a distinct, exactly sized packed buffer.
+It does not establish ownership or uniqueness; discard the output on failure.
+Rooted ownership helpers use it in place of Python root collection and sorting.
 
 `validate_discovered_rooted_bitmap_catalog` additionally validates catalog
 records and, when a manifest is present, primary-edge/index parity in the
