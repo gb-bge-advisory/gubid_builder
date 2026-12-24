@@ -2390,8 +2390,10 @@ Library 77 operation 9 validates both staged trees against packed 56-byte
 outgoing/incoming key pairs in strict signed edge-ID order. It checks matching
 pair fields, directions, counts and membership, using distinct input and scratch
 buffers under the same exclusive stable view. The rooted parity helpers
-validate ownership and pack bounded primary rows in Python, then use GUBID
-library 77 operation 11 to sort them and operation 10 to encode their key
+validate ownership in Python. For catalog parity, Python gathers bounded
+physical edge records, then GUBID library 68 operation 17 extracts the
+primary rows; caller-supplied logical rows are still packed in Python. GUBID
+library 77 operation 11 sorts those rows and operation 10 encodes their key
 pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit
 little-endian node IDs, position and edge sign bytes, six reserved zero bytes,
@@ -3421,6 +3423,7 @@ when building.
 | 14 | private write set, node root, node ID, kind, activation, intention buffer, offset, length, record, root scratch, leaf scratch, leaf workspace, envelope scratch, table count | insertion flag, or -1 on leaf bounds failure |
 | 15 | private write set, sequence, descriptor scratch, bitmap IDs, verify scratch, kind, activation, intention buffer, offset, length, record, packed page IDs, overflow, bitmap, target, indexes, images, table count | number of overflow pages staged |
 | 16 | private write set, positive/negative/special roots, edge ID, root scratch, leaf scratch | deletion flag |
+| 17 | packed physical edge records, packed primary rows, record scratch | number of edge records extracted |
 
 Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
 other reserved ordinary pages. Inventory must have exactly the combined tree
@@ -3506,6 +3509,12 @@ Operation 16 selects the signed edge's tree and physical key and deletes it
 on the private set. Missing IDs return zero without staging a leaf. The caller
 establishes ownership, reclaims any old overflow value, and updates indexes
 and references separately; discard the private set after failure.
+Operation 17 validates packed physical edge records and extracts the source,
+target, position and ID fields into library 77's 40-byte primary rows. Each
+72-byte input entry contains a 63-bit little-endian table ID and physical key,
+followed by a 56-byte edge record. The input, output and 56-byte record
+workspace must be distinct; discard output and workspace on failure. This
+checks the record and key mapping, not references or index membership.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap

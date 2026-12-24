@@ -24,7 +24,8 @@ Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates
 both staged indexes against packed primary-edge key pairs. GUBID libraries 77
-and 71 sort and encode their keys in a batch; Python still gathers and packs rows and coordinates ownership, allocation, staging and
+and 71 sort and encode their keys in a batch; library 68 extracts fields from
+physical edge records. Python still gathers records and coordinates ownership, allocation, staging and
 graph edits.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
 Free-page planning, directory-page batch claims and directory/tree retirement

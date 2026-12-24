@@ -29,6 +29,7 @@
                                intention, offset, length, record, page_ids, overflow,
                                bitmap, target, indexes, images, table_count) -> page count
 16: delete_edge(set, positive_root, negative_root, special_root, edge_id, root, leaf) -> deleted
+17: edge_records_to_rows(records, rows, record_scratch) -> count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -57,6 +58,7 @@ operation 11 validates overflow text or byte constants. Operation 12 validates
 the catalog record and physical key without staging. Operations 13 and 14 encode
 and stage signed edge and inline node fields. Operation 15 stages overflow
 pages encoded from node fields. Operation 16 deletes a signed edge by ID.
+Operation 17 validates packed physical edge records and extracts index fields.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -85,6 +87,12 @@ def build():
         g.imports.append({"local_node_id": function, "library_id": library,
                           "external_id": operation, "source": 0, "bundle_version": None})
         imports[library, operation] = function, definitions
+    copy = g.node(K.EXTERNAL_FUNCTION, "Copy bytes between live byte buffers.")
+    prototype, definitions = g.prototype(("int64",) * 5, "int64")
+    g.edge(copy, prototype, 1, 0)
+    g.imports.append({"local_node_id": copy, "library_id": 6, "external_id": 15,
+                      "source": 1, "bundle_version": 7})
+    g.native[6, 15] = copy, definitions
     function = g.node(K.EXTERNAL_FUNCTION, "Commit a validated fixed-size write set.")
     prototype, definitions = g.prototype(("int64",) * 6 + ("text",) * 4, "int64")
     g.edge(function, prototype, 1, 0)
@@ -743,6 +751,48 @@ def build():
                                      "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch."),
                result_intention="One if the edge was deleted, zero if absent.",
                return_argument_intention="Whether the edge ID was deleted.")
+
+    def edge_records_to_rows(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the packed records, output and distinct workspace.")
+        for left in range(3):
+            for right in range(left + 1, 3):
+                s.require(eq(eq(a(args, left), a(args, right)), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the physical edge records.")
+        s.require(eq(op("remainder", v(length), c(72)), c(0)), state)
+        count = s.declare(op("divide", v(length), c(72)), "Count the physical edge records.")
+        output = s.declare(g.native_call(6, 11, a(args, 1)), "Measure the packed primary-row output.")
+        s.require(eq(op("remainder", v(output), c(40)), c(0)), state)
+        s.require(eq(op("divide", v(output), c(40)), v(count)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 2)), c(56)), state)
+        s.edge(g.native_call(6, 14, a(args, 1), c(0), v(output), c(0)))
+        index = s.declare(c(0), "Extract each validated physical edge.")
+        rows = s.loop(op("less", v(index), v(count)))
+        source = rows.declare(op("multiply", v(index), c(72)), "Locate the physical record.")
+        target = rows.declare(op("multiply", v(index), c(40)), "Locate its primary-row output.")
+        table = rows.declare(call(9, 14, a(args, 0), v(source)), "Read the physical edge table.")
+        key = rows.declare(call(9, 14, a(args, 0), op("add", v(source), c(8))), "Read the physical key.")
+        rows.edge(g.native_call(6, 15, a(args, 0), op("add", v(source), c(16)), a(args, 2), c(0), c(56)))
+        check_edge(rows, v(table), v(key), a(args, 2), state)
+        rows.edge(g.native_call(6, 15, a(args, 2), c(24), a(args, 1), v(target), c(16)))
+        for output_offset, record_offset in ((16, 9), (17, 8)):
+            rows.edge(g.native_call(6, 13, a(args, 1), op("add", v(target), c(output_offset)),
+                                    g.native_call(6, 12, a(args, 2), c(record_offset))))
+        for output_offset, record_offset in ((24, 48), (32, 16)):
+            rows.edge(g.native_call(6, 15, a(args, 2), c(record_offset), a(args, 1),
+                                    op("add", v(target), c(output_offset)), c(8)))
+        rows.edge(g.assign(index, op("add", v(index), c(1))))
+        return v(count), s.position
+
+    g.function(17, ("int64",) * 3, "int64",
+               "Validate physical edge records and extract packed primary index rows.",
+               edge_records_to_rows,
+               parameter_intentions=("Distinct input buffer of 72-byte rows: little-endian 63-bit "
+                                     "physical table ID, key and 56-byte edge record.",
+                                     "Distinct 40-byte-per-edge output in library 77 primary-row format.",
+                                     "Distinct 56-byte edge-record validation workspace."),
+               result_intention="Number of validated rows; discard output and workspace on failure.",
+               return_argument_intention="Number of physical edge records extracted.")
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document

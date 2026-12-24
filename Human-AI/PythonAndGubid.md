@@ -35,9 +35,9 @@ and catalog record validation for inline and overflow values (68), adjacency
 keys, leaves, routing and tree checks (71-74), manifest and versioned
 directory codecs (75-76), and staged index discovery, tree checks, key paging,
 limited existing-leaf edits, private leaf splits, endpoint transitions and
-primary/index parity checks (77). Python still gathers and packs the supplied
-primary rows for parity, and coordinates ownership and the stable view;
-GUBID libraries 77 and 71 sort and encode their adjacency keys in a batch.
+primary/index parity checks (77). Python still gathers bounded physical edge
+records, packs caller-supplied logical rows, and coordinates ownership and the
+stable view; GUBID libraries 68, 77 and 71 extract, sort and encode index keys.
 Library 68 also provides direct node and signed-edge field encoding, inline
 staging, signed-edge deletion and node overflow-page staging; these are not yet complete graph
 mutations or index updates.

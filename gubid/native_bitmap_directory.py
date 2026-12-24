@@ -643,10 +643,24 @@ def _validate_staged_adjacency_pairs(runtime, write_set, outgoing_root_page, inc
             encoded_rows.extend(b"\0" * 6)
             for value in (position, edge):
                 encoded_rows.extend(((-value - 1) if value < 0 else value).to_bytes(8, "little"))
-        packed, source = buffer(len(encoded_rows)), buffer(len(pairs) * 56)
+        packed = buffer(len(encoded_rows))
         if encoded_rows:
             runtime.write_buffer(packed, bytes(encoded_rows))
-        _invoke(runtime, 77, 11, packed, buffer(len(encoded_rows)))
+        return _validate_staged_packed_adjacency_pairs(
+            runtime, write_set, outgoing_root_page, incoming_root_page, packed, len(pairs),
+            max_children=max_children, max_edges=max_edges)
+
+
+def _validate_staged_packed_adjacency_pairs(runtime, write_set, outgoing_root_page, incoming_root_page, packed, count,
+                                            *, max_children, max_edges):
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        source = buffer(count * 56)
+        _invoke(runtime, 77, 11, packed, buffer(count * 40))
         _invoke(runtime, 77, 10, packed, source, buffer(24), buffer(32))
         root, leaf = buffer(4096), buffer(4096)
         outgoing = [buffer(24) for _ in range(5)]
@@ -705,11 +719,29 @@ def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_p
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
         max_total_bytes=max_total_bytes)
-    with closing(_iter_validated_rooted_graph_edges(
+    with closing(_iter_validated_rooted_graph_edge_records(
             runtime, write_set, table_count=table_count, max_value_bytes=max_value_bytes, max_records=max_records,
-            max_total_bytes=max_total_bytes, max_scanned_edges=max_scanned_edges)) as edges:
-        count = _validate_staged_adjacency_pairs(
-            runtime, write_set, outgoing_root_page, incoming_root_page, edges,
+            max_total_bytes=max_total_bytes, max_scanned_edges=max_scanned_edges)) as records:
+        encoded = bytearray()
+        for table, key, data in records:
+            if len(data) != 56:
+                raise ValueError("Invalid physical edge record length")
+            encoded.extend(table.to_bytes(8, "little"))
+            encoded.extend(key.to_bytes(8, "little"))
+            encoded.extend(data)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        count = len(encoded) // 72
+        physical, packed = buffer(len(encoded)), buffer(count * 40)
+        if encoded:
+            runtime.write_buffer(physical, bytes(encoded))
+        _invoke(runtime, 68, 17, physical, packed, buffer(56))
+        count = _validate_staged_packed_adjacency_pairs(
+            runtime, write_set, outgoing_root_page, incoming_root_page, packed, count,
             max_children=max_children, max_edges=max_scanned_edges)
     return {"catalog": catalog, "edges": count}
 
@@ -1895,10 +1927,8 @@ class RootedCatalogReadView:
         return _inspect_nodes_in_rooted_view(self, node_ids, max_edges, max_scanned_edges)
 
 
-def _iter_validated_rooted_graph_edges(runtime, write_set, *, table_count, max_value_bytes, max_records,
-                                       max_total_bytes, max_scanned_edges):
-    from .catalog_interchange import decode_catalog_record
-
+def _iter_validated_rooted_graph_edge_records(runtime, write_set, *, table_count, max_value_bytes, max_records,
+                                              max_total_bytes, max_scanned_edges):
     count, total = 0, 0
     for table in (3, 8, 9):
         with closing(_iter_validated_rooted_bitmap_values(
@@ -1909,7 +1939,18 @@ def _iter_validated_rooted_graph_edges(runtime, write_set, *, table_count, max_v
                     raise ValueError("Rooted catalog scan result exceeds limit")
                 count += 1
                 total += len(data)
-                yield decode_catalog_record(table, key, data, table_count=table_count)[1]
+                yield table, key, data
+
+
+def _iter_validated_rooted_graph_edges(runtime, write_set, *, table_count, max_value_bytes, max_records,
+                                       max_total_bytes, max_scanned_edges):
+    from .catalog_interchange import decode_catalog_record
+
+    with closing(_iter_validated_rooted_graph_edge_records(
+            runtime, write_set, table_count=table_count, max_value_bytes=max_value_bytes, max_records=max_records,
+            max_total_bytes=max_total_bytes, max_scanned_edges=max_scanned_edges)) as records:
+        for table, key, data in records:
+            yield decode_catalog_record(table, key, data, table_count=table_count)[1]
 
 
 def inspect_rooted_bitmap_nodes(runtime, write_set, node_ids, *, table_count, max_nodes, max_edges,

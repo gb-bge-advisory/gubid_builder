@@ -222,7 +222,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 17)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 18)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -500,6 +500,33 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.write(source, record)
         self.assertNotEqual(self.call(68, 12, 9, 10, key, source)[0], 0)
         self.assertEqual(self.call(68, 12, 10, 10, key, source), (0, 0))
+
+    def test_gubid_extracts_primary_rows_from_edge_records(self):
+        examples = (1, -1, 0, -(2**63), 2**63 - 1)
+        packed, expected = bytearray(), bytearray()
+        for edge in examples:
+            position = -(2**63) if edge == 0 else 2**63 - 1
+            table, key, record = encode_catalog_row(
+                "edges", {"id": edge, "source_id": 1, "target_id": 2, "kind": 2, "position": position})
+            packed.extend(table.to_bytes(8, "little") + key.to_bytes(8, "little") + record)
+            expected.extend((1).to_bytes(8, "little") + (2).to_bytes(8, "little"))
+            expected.extend((int(position < 0), int(edge < 0)))
+            expected.extend(b"\0" * 6)
+            for value in (position, edge):
+                expected.extend(((-value - 1) if value < 0 else value).to_bytes(8, "little"))
+        source, output, scratch = self.buffer(len(packed)), self.buffer(len(expected)), self.buffer(56)
+        self.write(source, bytes(packed))
+        self.assertEqual(self.call(68, 17, source, output, scratch), (0, len(examples)))
+        self.assertEqual(self.contents(output, len(expected)), bytes(expected))
+        self.assertEqual(self.contents(source, len(packed)), bytes(packed))
+        for offset, replacement in ((0, 4), (8, 2), (16, ord("X")), (25, 2), (56, 3)):
+            invalid = bytearray(packed)
+            invalid[offset] = replacement
+            self.write(source, bytes(invalid))
+            self.assertNotEqual(self.call(68, 17, source, output, scratch)[0], 0)
+        self.assertNotEqual(self.call(68, 17, source, source, scratch)[0], 0)
+        self.assertNotEqual(self.call(68, 17, source, self.buffer(39), scratch)[0], 0)
+        self.assertEqual(self.call(68, 17, self.buffer(0), self.buffer(0), scratch), (0, 0))
 
     def test_gubid_stages_overflow_pages_on_private_set(self):
         _, before, file_id, cache, ws, _, _, _, _, _ = self.rooted_overflow_fixture(20)
@@ -2891,8 +2918,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(64, 1, ws, sequence, descriptor, ids, verify, page_id,
                                        image, bitmap, target, indexes, images), (0, page_id))
         saved = self.contents(ws, size)
-        result = validate_rooted_bitmap_catalog_adjacency(
-            runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)
+        with patch.object(bitmap_directory, "_iter_validated_rooted_graph_edges",
+                          side_effect=AssertionError("parity should use physical edge records")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as invoke:
+            result = validate_rooted_bitmap_catalog_adjacency(
+                runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)
+        self.assertTrue(any(call.args[1:3] == (68, 17) for call in invoke.call_args_list))
         self.assertEqual(result["edges"], 1)
         self.assertEqual(result["catalog"]["record_count"], 4)
         for overrides in ({"max_scanned_edges": 0}, {"max_children": 0}, {"other_pages": (24,)}):
