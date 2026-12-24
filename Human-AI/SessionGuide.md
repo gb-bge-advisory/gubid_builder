@@ -99,8 +99,8 @@ with explicit root IDs. Separate invocations do not share a snapshot.
 `rooted-indexed-graph-preview` and `rooted-indexed-graph-apply` expose
 coordinated graph/index staging and POSIX journal commit. Ordinary graph and
 catalog edit commands do not maintain the indexes.
-`gubid.adjacency_manifest` is only a Python reference codec for a proposed
-versioned manifest; no catalog persists or discovers it yet. The future
+`gubid.adjacency_manifest` and GUBID source library 75 implement only a
+proposed versioned manifest codec; no catalog persists or discovers it yet. The future
 `GUBIDD03` plan and required atomicity and compatibility gates are in
 `DatabaseArchitecture.md`.
 

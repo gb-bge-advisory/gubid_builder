@@ -2283,8 +2283,12 @@ The standalone Python `gubid.adjacency_manifest` codec defines a candidate
 and 16, little-endian; zero bytes from offset 24 through 4091; and the same
 little-endian Adler-32 page checksum used by library 9. Both IDs are distinct
 and within the page-I/O range. This is a corruption check, not authentication.
-The codec does not check page ownership, page existence or index contents and
-is not connected to a catalog. There is deliberately no half-index state.
+Experimental GUBID source library 75 initializes and validates the same format
+and reads each root. Both codecs leave ownership, page existence and index
+contents to the caller; neither is connected to a catalog. There is
+deliberately no half-index state. Library 75 validates inputs before
+initialization, but an unexpected write failure after mutation begins can
+partially change the destination.
 
 Integration must validate the manifest ID, its allocation, the two distinct
 roots, all children, ownership disjointness and primary/index parity under
@@ -2292,8 +2296,8 @@ one stable lock. All supported graph edits must update both indexes; ordinary
 catalog edit/import/compaction paths must maintain or reject indexed catalogs
 before changing pages. Rebuild, retirement, migration and rollback must
 atomically update the manifest and directory with allocation and index pages;
-corrupt-index repair needs a separate safe ownership strategy. A generated
-GUBID codec, old/new format compatibility, injected failure and recovered
+corrupt-index repair needs a separate safe ownership strategy. Old/new
+format compatibility, injected failure and recovered
 journal tests, and native platform qualification remain necessary before
 this design can be used or SQLite replaced.
 
