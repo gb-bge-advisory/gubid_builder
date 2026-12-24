@@ -2830,6 +2830,12 @@ compiled tests and Windows cross-compilation passed; native Windows execution
 remains pending. Neither validator checks allocator ownership, actual file
 identities, indexes against primary edges, mutation atomicity or recovery;
 neither is an authoritative catalog validator.
+Library 74 operation 2 checks exact membership for a distinct, canonical query
+buffer, first validating the complete view and then routing and searching the
+selected leaf. It returns one or zero, leaves source and query buffers
+unchanged and may modify scratch buffers even on failure. It inherits the
+validator's cost and requires the entire ordered leaf sequence in memory; it
+is not a persistent indexed lookup or a performance qualification.
 
 `gubid.adjacency_tree.insert_tree` is a private-copy Python reference for
 insertion into this explicit view. The caller supplies an unused positive child

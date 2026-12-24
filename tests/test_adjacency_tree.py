@@ -237,10 +237,10 @@ class GubidAdjacencyTreeTests(unittest.TestCase):
         source = Path(__file__).resolve().parents[1] / "gubid/data/stdlib/adjacency-tree.json"
         document = generate()
         self.assertEqual(json.loads(source.read_text(encoding="utf-8")), document)
-        function_id = document["public_functions"][0]["node_id"]
         database = self.root / "build" / "compiled-data" / "adjacency-tree-74.sqlite"
-        function = inspect_function(database, function_id)["functions"][0]
-        self.assertTrue(all(argument["intention"] for argument in function["signature"]["parameters"]))
+        for exported in document["public_functions"]:
+            function = inspect_function(database, exported["node_id"])["functions"][0]
+            self.assertTrue(all(argument["intention"] for argument in function["signature"]["parameters"]))
         for kind in (OUTGOING, INCOMING):
             root, leaves = self.tree(kind)
             handles = self.prepare(root, leaves, kind)
@@ -298,6 +298,36 @@ class GubidAdjacencyTreeTests(unittest.TestCase):
             self.assertEqual(self.contents(handles[0]), bad_root)
             empty_handles = self.prepare(empty_root(kind), {}, kind)
             self.assertEqual(self.call(self.libraries[74], 74, 1, *empty_handles, 0), (0, 0))
+
+    def test_compiled_membership_checks_complete_view_and_preserves_sources(self):
+        for kind in (OUTGOING, INCOMING):
+            root, leaves = self.tree(kind)
+            handles = self.prepare(root, leaves, kind)
+            query = self.buffer(bytes(KEY_SIZES[kind]))
+            expected = {self.key(kind, value) for value in range(10)}
+            probes = [self.key(kind, value) for value in range(15)]
+            probes += [(outgoing_key(value, -1, 0) if kind == OUTGOING else
+                        incoming_key(value + 1, 0, -1, 0)) for value in range(10)]
+            for key in probes:
+                self.write(query, key)
+                self.assertEqual(self.call(self.libraries[74], 74, 2, *handles, 3, query),
+                                 (0, int(key in expected)))
+                self.assertEqual(self.contents(query, len(key)), key)
+            for handle in handles:
+                self.assertNotEqual(self.call(self.libraries[74], 74, 2, *handles, 3, handle)[0], 0)
+            self.assertEqual(self.contents(handles[0]), root)
+            ids = b"".join(child.to_bytes(8, "little") for _, child in read_root(root)[1])
+            pages = b"".join(leaves[child] for _, child in read_root(root)[1])
+            self.assertEqual(self.contents(handles[1], len(ids)), ids)
+            self.assertEqual(self.contents(handles[2], len(pages)), pages)
+            empty_handles = self.prepare(empty_root(kind), {}, kind)
+            self.write(query, self.key(kind, 1))
+            self.assertEqual(self.call(self.libraries[74], 74, 2, *empty_handles, 0, query), (0, 0))
+            self.write(query, bytes([128]) + bytes(KEY_SIZES[kind] - 1))
+            self.assertNotEqual(self.call(self.libraries[74], 74, 2, *empty_handles, 0, query)[0], 0)
+            self.write(query, self.key(kind, 1))
+            self.write(handles[2], bytes(PAGE_SIZE) + pages[PAGE_SIZE:])
+            self.assertNotEqual(self.call(self.libraries[74], 74, 2, *handles, 3, query)[0], 0)
 
     @unittest.skipUnless(MINGW and MINGW_AR, "Windows cross-compiler and archiver required")
     def test_windows_cross_build(self):

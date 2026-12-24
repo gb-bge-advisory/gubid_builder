@@ -1,4 +1,4 @@
-"""Generate experimental GUBID two-level adjacency tree validation."""
+"""Generate experimental GUBID two-level adjacency tree operations."""
 
 from gubid.spec import NodeKind as K
 from scripts.generate_page_io import Graph, print_document
@@ -10,8 +10,8 @@ PAGE_SIZE = 4096
 def build():
     g = Graph()
     imports = {}
-    for library, operations in ((71, ((3, 2),)), (72, ((2, 1), (8, 3))),
-                                (73, ((2, 1), (6, 3), (7, 2)))):
+    for library, operations in ((71, ((3, 2),)), (72, ((2, 1), (3, 2), (8, 3))),
+                                (73, ((2, 1), (3, 2), (6, 3), (7, 2)))):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call experimental adjacency library {library}:{operation}.")
             prototype, arguments = g.prototype(("int64",) * count, "int64")
@@ -118,18 +118,56 @@ def build():
         children.edge(g.assign(index, op("add", v(index), c(1))))
         return v(total), s.position
 
-    g.function(1, ("int64",) * 8, "int64",
-               "Validate a complete explicit two-level adjacency routing page and its leaf pages.", validate,
-               parameter_intentions=("Live 4096-byte canonical adjacency routing page.",
-                                     "Distinct buffer of child IDs in routing order, as little-endian int64 values.",
-                                     "Distinct buffer of 4096-byte leaf pages in routing order.",
-                                     "Distinct 4096-byte scratch buffer; may change even if validation fails.",
-                                     "Distinct key-sized scratch buffer for a routing separator.",
-                                     "Distinct key-sized scratch buffer for a leaf minimum.",
-                                     "Distinct key-sized scratch buffer for the previous leaf maximum.",
-                                     "Nonnegative maximum allowed child count."),
-               result_intention="Total number of keys across valid leaves; inconsistency raises an error.",
-               return_argument_intention="The validated total key count.")
+    common_intentions = ("Live 4096-byte canonical adjacency routing page.",
+                         "Distinct buffer of child IDs in routing order, as little-endian int64 values.",
+                         "Distinct buffer of 4096-byte leaf pages in routing order.",
+                         "Distinct 4096-byte scratch buffer; may change even if validation fails.",
+                         "Distinct key-sized scratch buffer for a routing separator.",
+                         "Distinct key-sized scratch buffer for a leaf minimum.",
+                         "Distinct key-sized scratch buffer for the previous leaf maximum.",
+                         "Nonnegative maximum allowed child count.")
+    validate_function, validate_args = g.function(
+        1, ("int64",) * 8, "int64",
+        "Validate a complete explicit two-level adjacency routing page and its leaf pages.", validate,
+        parameter_intentions=common_intentions,
+        result_intention="Total number of keys across valid leaves; inconsistency raises an error.",
+        return_argument_intention="The validated total key count.")
+
+    def contains(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Keep the query separate from source and mutable scratch buffers.")
+        for index in range(7):
+            s.require(op("equal", op("equal", a(args, 8), a(args, index)), c(0)), state, "bounds_exception")
+        s.edge(g.call(validate_function, validate_args, tuple(a(args, index) for index in range(8))))
+        child = s.declare(call(73, 3, a(args, 0), a(args, 8)),
+                          "Route the canonical query to its child, or zero for an empty tree.")
+        result = s.declare(c(0), "Report whether the selected leaf contains the exact key.")
+        present, _ = s.branch(op("less", c(0), v(child)))
+        count = present.declare(call(73, 2, a(args, 0)), "Count the validated child slots.")
+        index = present.declare(c(0), "Find the routed child in the supplied page sequence.")
+        found = present.declare(c(0), "Record when the routed child has been found.")
+        loop = present.loop(op("multiply", op("less", v(index), v(count)), op("equal", v(found), c(0))))
+        match, no_match = loop.branch(op("equal", call(73, 7, a(args, 0), v(index)), v(child)))
+        match.edge(g.assign(found, c(1)))
+        no_match.edge(g.assign(index, op("add", v(index), c(1))))
+        present.require(op("equal", v(found), c(1)), state)
+        present.edge(g.native_call(6, 15, a(args, 2), op("multiply", v(index), c(PAGE_SIZE)),
+                                   a(args, 3), c(0), c(PAGE_SIZE)))
+        slot = present.declare(call(72, 3, a(args, 3), a(args, 8)),
+                               "Locate the first leaf key not less than the query.")
+        leaf_count = present.declare(call(72, 2, a(args, 3)), "Count the selected leaf's keys.")
+        in_range, _ = present.branch(op("less", v(slot), v(leaf_count)))
+        in_range.edge(call(72, 8, a(args, 3), v(slot), a(args, 4)))
+        equal, _ = in_range.branch(op("equal", call(71, 3, a(args, 4), a(args, 8)), c(0)))
+        equal.edge(g.assign(result, c(1)))
+        return v(result), s.position
+
+    g.function(2, ("int64",) * 9, "int64",
+               "Check exact key membership in a complete explicit two-level adjacency tree.", contains,
+               parameter_intentions=common_intentions +
+               ("Distinct live canonical query key matching the routing direction.",),
+               result_intention="One if the key exists, otherwise zero; invalid views or keys raise an error.",
+               return_argument_intention="Whether the complete supplied tree contains the key.")
     document = g.document()
     document["metadata"][0]["library_id"] = 74
     return document
