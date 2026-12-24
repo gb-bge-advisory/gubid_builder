@@ -8,7 +8,7 @@ switch away from SQLite without the roadmap's gates and explicit approval.
 
 | Step | Status | Comment |
 | --- | --- | --- |
-| 0. Finish current work and fix Windows validation | Done | Native Windows validation passed on 2026-12-24: 836 tests, 113 skipped. |
+| 0. Finish current work and fix Windows validation | Validation pending | Earlier native Windows validation passed; run `20261224-093236-0f26ccf7` failed after the rooted runtime bundle test left DLLs loaded. The isolation fix has Linux regression coverage; a new native Windows run is pending. |
 | 1. Language foundations for database work | In progress | Diagnostics, aggregate values, checked file/buffer handles, scope helpers and an explicit handle ABI are implemented and used for typed page transfers. Static ownership, broader database adoption and validation remain. |
 | 2. Complete and qualify the database | In progress | Bounded rooted-tree inline and overflow automatic split retries are implemented; catalog integration, graph transactions/indexes, allocation/resizing, platform recovery, migration and qualification remain. SQLite is authoritative. |
 | 2. Approve and perform database switch | Blocked | Requires phase 2 gates and explicit user approval. |
@@ -19,6 +19,7 @@ switch away from SQLite without the roadmap's gates and explicit approval.
 | Step | Status | Comment |
 | --- | --- | --- |
 | 0. Windows regression and roadmap | Done | SQLite cleanup and ASCII-safe CLI JSON fixes passed native Windows validation `20261224-060114-9274a4bf`: 836 tests, 113 skipped. |
+| 0. Rooted bundle Windows regression | Verified locally | Run `20261224-093236-0f26ccf7` reported a loaded-DLL cleanup error followed by 249 storage-test failures. The bundle smoke test now loads only in a child process, preventing parent-process DLL contamination; four ordered Linux regression tests passed. Native Windows revalidation is pending. |
 | 1. Type and scope diagnostics | Verified locally | Compiler diagnostics identify type mismatches and invalid scope references with IDs; 147 Linux compiler, control-flow, helper and database tests passed. Native Windows validation of this change is pending. |
 | 1. Prototype-derived graph calls | Verified locally | `call_inferred` supports forward function and ghost prototypes, ordered arguments, preview and atomic failure; 53 Linux helper/native-staging tests passed. Native Windows validation is pending. |
 | 1. Aggregate design | Designed | Documented fixed heterogeneous values, indexed get/set, evaluation, type identity and ABI constraints before implementation. |

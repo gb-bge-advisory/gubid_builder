@@ -1,6 +1,5 @@
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
 import io
-import ctypes
 import json
 import os
 from pathlib import Path
@@ -137,20 +136,12 @@ class NativeBuildTests(unittest.TestCase):
             self.assertEqual(invoke.call_args_list[-1].args, (1, 18, 2, 3))
 
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
-    def test_build_rooted_runtime_bundle(self):
-        from gubid.native_catalog import NativeCatalogRuntime, _invoke
-
+    @patch("ctypes.CDLL", side_effect=AssertionError("Rooted bundle must load in a child process"))
+    def test_build_rooted_runtime_bundle(self, _parent_load):
         with tempfile.TemporaryDirectory() as directory:
             artifacts = build_rooted_catalog_libraries(directory, "rooted", cc=CC, ar=AR)
             self.assertTrue(set(ROOTED_CATALOG_LIBRARIES) <= set(artifacts))
             self.assertTrue({5, 6} <= set(artifacts))
-            runtime = NativeCatalogRuntime({library: ctypes.CDLL(str(path)) for library, path in artifacts.items()})
-            page = _invoke(runtime, 6, 10, PAGE_SIZE)
-            try:
-                self.assertEqual(_invoke(runtime, 70, 1, page, 3), 0)
-                self.assertEqual(_invoke(runtime, 70, 8, page), 3)
-            finally:
-                _invoke(runtime, 6, 17, page)
             script = """
 import ctypes, json, sys
 from gubid.native_catalog import NativeCatalogRuntime, _invoke
