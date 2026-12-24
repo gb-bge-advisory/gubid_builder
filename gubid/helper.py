@@ -91,6 +91,38 @@ def _ensure_builtins(connection, requested, created, created_edges):
             created_edges.append(edge.lastrowid)
 
 
+def _call_parameter_definitions(connection, function):
+    row = connection.execute("SELECT kind FROM raw_nodes WHERE id = ?", (function,)).fetchone()
+    if row is None or row[0] not in (K.FUNCTION_DEFINITION, K.EXTERNAL_FUNCTION, K.GHOST_FUNCTION):
+        raise ValueError(f"Node {function} is not a prototype-backed function")
+
+    def children(source):
+        rows = connection.execute(
+            "SELECT edges.target_id, edges.kind, edges.position, raw_nodes.kind "
+            "FROM edges LEFT JOIN raw_nodes ON raw_nodes.id = edges.target_id "
+            "WHERE edges.source_id = ? ORDER BY edges.position, edges.id", (source,)
+        ).fetchall()
+        if len({item[2] for item in rows}) != len(rows):
+            raise ValueError(f"Node {source} has ambiguous edge positions")
+        return rows
+
+    prototypes = [target for target, edge, _, kind in children(function)
+                  if edge == CONTAINMENT and kind == K.FUNCTION_PROTOTYPE]
+    if len(prototypes) != 1:
+        raise ValueError(f"Function {function} must have exactly one prototype")
+    lists = [target for target, edge, _, kind in children(prototypes[0])
+             if edge == CONTAINMENT and kind == K.ARGUMENT_DEFINITIONS_LIST]
+    if len(lists) != 1:
+        raise ValueError(f"Prototype {prototypes[0]} must have exactly one argument definitions list")
+    entries = children(lists[0])
+    if any(edge != CONTAINMENT or kind != K.ARGUMENT_DEFINITION for _, edge, _, kind in entries):
+        raise ValueError(f"Argument definitions list {lists[0]} has invalid entries")
+    definitions = [target for target, _, _, _ in entries]
+    if len(set(definitions)) != len(definitions):
+        raise ValueError(f"Argument definitions list {lists[0]} has duplicate definitions")
+    return definitions
+
+
 def apply_batch(path, document, *, preview=False, max_operations=None):
     """Apply or preview a versioned graph edit atomically."""
     if type(preview) is not bool:
@@ -208,6 +240,7 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
             next_id = max(maximum, RESERVED_NODE_ID_MAX) + 1
             aliases, created, ensured_edges = {}, [], []
             calls, locals_, controls, functions, tries, statement_tries = {}, {}, {}, {}, {}, {}
+            inferred_calls = []
 
             def allocate():
                 nonlocal next_id
@@ -462,7 +495,7 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     created.extend([variable, declaration, value_node])
                     locals_[variable] = (declaration, value_node)
                     continue
-                if operation["op"] in ("call", "return"):
+                if operation["op"] in ("call", "return", "call_inferred"):
                     _fields(operation, ("op", "as", "function", "arguments"),
                             ("intention", "block", "position", "arguments_as"))
                     if ("block" in operation) != ("position" in operation):
@@ -473,7 +506,8 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     if not isinstance(arguments, list):
                         raise ValueError("Call arguments must be a list")
                     for argument in arguments:
-                        _fields(argument, ("definition", "value"), ("as",))
+                        required = ("value",) if operation["op"] == "call_inferred" else ("definition", "value")
+                        _fields(argument, required, ("as",))
                     names = [alias]
                     if "arguments_as" in operation:
                         names.append(operation["arguments_as"])
@@ -704,7 +738,7 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     add_edge(declaration, reference(operation["initial"]), CONTAINMENT, 1)
                     add_edge(value_node, variable, REFERENCE, 0)
                     add_edge(reference(operation["block"]), declaration, CONTAINMENT, position)
-                elif name in ("call", "return"):
+                elif name in ("call", "return", "call_inferred"):
                     call = aliases[operation["as"]]
                     argument_list, argument_nodes = calls[call]
                     function = (typed_reference(operation["function"], K.GHOST_FUNCTION, "a ghost function")
@@ -713,11 +747,14 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     add_edge(call, argument_list, CONTAINMENT, 1)
                     for index, (node, argument) in enumerate(zip(argument_nodes, operation["arguments"])):
                         add_edge(argument_list, node, CONTAINMENT, index)
-                        definition = (typed_reference(argument["definition"], K.ARGUMENT_DEFINITION,
-                                                      "an argument definition")
-                                      if name == "return" else reference(argument["definition"]))
-                        add_edge(node, definition, REFERENCE, 0)
+                        if name != "call_inferred":
+                            definition = (typed_reference(argument["definition"], K.ARGUMENT_DEFINITION,
+                                                          "an argument definition")
+                                          if name == "return" else reference(argument["definition"]))
+                            add_edge(node, definition, REFERENCE, 0)
                         add_edge(node, reference(argument["value"]), CONTAINMENT, 1)
+                    if name == "call_inferred":
+                        inferred_calls.append((call, function, argument_nodes))
                     if "block" in operation:
                         position = operation["position"]
                         if type(position) is not int or not -(2**63) <= position < 2**63:
@@ -933,6 +970,13 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     connection.execute("UPDATE metadata SET entry_function_id = ? WHERE singleton = 1", (node,))
                 else:
                     raise ValueError(f"Unknown graph operation {name!r}")
+            for call, function, arguments in inferred_calls:
+                definitions = _call_parameter_definitions(connection, function)
+                if len(definitions) != len(arguments):
+                    raise ValueError(f"Call {call} has an incorrect argument count: "
+                                     f"expected {len(definitions)}, got {len(arguments)}")
+                for argument, definition in zip(arguments, definitions):
+                    add_edge(argument, definition, REFERENCE, 0)
             issues = _validate_connection(connection, profile)
             if issues:
                 raise ValueError("; ".join(issues))

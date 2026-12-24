@@ -343,8 +343,8 @@ class MigrationPreflightTests(unittest.TestCase):
              "prototype_as": "prototype", "returns_as": "returns", "arguments_as": "arguments",
              "return_definition_as": "return_definition", "ghost_prototype_as": "ghost_prototype",
              "ghost_returns_as": "ghost_returns", "ghost_arguments_as": "ghost_arguments"},
-            {"op": "return", "as": "done", "ghost": "ghost", "definition": "result", "value": "zero",
-             "block": "body", "position": 0},
+            {"op": "call_inferred", "as": "done", "function": "ghost",
+             "arguments": [{"value": "zero", "as": "result_argument"}], "block": "body", "position": 0},
             {"op": "node", "as": "zero", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 0},
         ]}
         expected = apply_batch(path, document, preview=True)
@@ -355,7 +355,8 @@ class MigrationPreflightTests(unittest.TestCase):
             actual = preview_native_graph_batch(None, document, None, 4)
             self.assertEqual(actual["graph"], expected)
             self.assertTrue({"prototype", "returns", "arguments", "return_definition",
-                             "ghost_prototype", "ghost_returns", "ghost_arguments"} <= set(actual["graph"]["aliases"]))
+                             "ghost_prototype", "ghost_returns", "ghost_arguments", "result_argument"}
+                            <= set(actual["graph"]["aliases"]))
             native_write.assert_not_called()
 
     def test_native_graph_scanned_edge_limit_rejects_invalid_values_before_reading(self):

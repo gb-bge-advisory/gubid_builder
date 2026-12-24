@@ -477,6 +477,24 @@ operations; all generated node and edge IDs appear in the result. Optional
 and argument nodes as unique forward-referenceable aliases. The `return`
 shorthand supports `arguments_as` and `argument_as` for the same nodes.
 
+`call_inferred` accepts the same call fields but each argument supplies only
+`value` and optional `as`:
+
+```json
+{"op":"call_inferred", "as":"result", "function":"reader",
+ "arguments":[{"value":"file"}, {"value":"offset"}]}
+```
+
+It resolves a function, external function or ghost's prototype and its ordered
+argument definitions from the final graph in the batch, so the function and
+its prototype may appear later in the batch. It requires exactly one prototype
+and argument-definitions list, unique positions and definitions, valid list
+entries and matching arity. Failures roll back the batch, including in preview.
+It does not infer built-in signatures or create built-ins; use `call`, `binary`
+or `unary` for those. This structural check does not validate all prototype
+structure, argument types, activation or scope; request semantic checking for
+the compiler-supported subset. Native graph staging uses the same builder.
+
 `{"op":"binary", "as":"sum", "operator":"add", "left":"a", "right":"b"}`
 builds the corresponding two-argument built-in call as an expression. Supported
 operators are `add`, `subtract`, `multiply`, `divide`, `remainder`, `less`,

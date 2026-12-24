@@ -786,6 +786,102 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True).stdout, "42\n")
 
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_inferred_calls_use_final_forward_prototypes_and_compile(self):
+        operations = [
+            {"op": "call_inferred", "as": "done", "function": "main_return",
+             "arguments": [{"value": "call", "as": "result_arg"}],
+             "block": "main_body", "position": 0},
+            {"op": "call_inferred", "as": "call", "function": "identity",
+             "arguments": [{"value": "number", "as": "input_arg"}], "arguments_as": "args"},
+            {"op": "call_inferred", "as": "identity_done", "function": "identity_return",
+             "arguments": [{"value": "input_value"}], "block": "identity_body", "position": 0},
+            {"op": "argument_ref", "as": "input_value", "definition": "input"},
+            {"op": "function", "as": "identity", "body_as": "identity_body",
+             "return_as": "identity_return", "return_argument_as": "identity_result",
+             "result_type": BUILTINS["int64_type"],
+             "arguments": [{"as": "input", "type": BUILTINS["int64_type"]}]},
+            {"op": "function", "as": "main", "body_as": "main_body", "return_as": "main_return",
+             "return_argument_as": "main_result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            {"op": "node", "as": "number", "kind": int(K.INTEGER_CONSTANT), "value": 42},
+            {"op": "entry", "node": "main"},
+        ]
+        document = self.batch(operations, profile="executable", semantic=True)
+        before = export_json(self.path)
+        invalid = [dict(operation) for operation in operations]
+        invalid[-2] = {**invalid[-2], "kind": int(K.TEXT_CONSTANT), "value": "wrong type"}
+        with self.assertRaisesRegex(ValueError, "type"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        self.assertTrue(apply_batch(self.path, document, preview=True)["preview"])
+        self.assertEqual(export_json(self.path), before)
+        result = apply_batch(self.path, document)
+        with closing(sqlite3.connect(self.path)) as connection:
+            for argument, definition in (("input_arg", "input"), ("result_arg", "main_result")):
+                self.assertEqual(connection.execute(
+                    "SELECT target_id FROM edges WHERE source_id = ? AND position = 0 AND kind = 2",
+                    (result["aliases"][argument],)).fetchone()[0], result["aliases"][definition])
+        _, executable = build(self.path, "inferred-calls", cc=CC, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "42\n")
+
+    def test_inferred_call_order_external_and_failures_are_atomic(self):
+        setup = [
+            {"op": "function", "as": "function", "body_as": "body", "prototype_as": "proto",
+             "arguments_as": "definitions", "return_as": "ghost", "return_argument_as": "result",
+             "result_type": BUILTINS["int64_type"],
+             "arguments": [{"as": "first", "type": BUILTINS["int64_type"]},
+                           {"as": "second", "type": BUILTINS["int64_type"]}]},
+            {"op": "node", "as": "value", "kind": int(K.INTEGER_CONSTANT), "value": 1},
+        ]
+        call = {"op": "call_inferred", "as": "call", "function": "function",
+                "arguments": [{"value": "value", "as": "arg1"}, {"value": "value", "as": "arg2"}]}
+        before = export_json(self.path)
+        invalid = [
+            ([{**call, "arguments": [{"value": "value"}]}, *setup], "argument count"),
+            ([{**call, "function": "value"}, *setup], "prototype-backed function"),
+            ([call, *setup, {"op": "edge", "source": "definitions", "target": "first",
+                             "kind": 1, "position": 2}], "duplicate definitions"),
+            ([call, *setup, {"op": "node", "as": "other", "kind": int(K.FUNCTION_PROTOTYPE)},
+              {"op": "edge", "source": "function", "target": "other", "kind": 1, "position": 3}],
+             "exactly one prototype"),
+            ([call, *setup, {"op": "edge", "source": "arg1", "target": "first",
+                             "kind": 2, "position": 0}], "already has an edge"),
+            ([{**call, "arguments": [{"value": "value", "definition": "first"}]}, *setup], "fields"),
+            ([{**call, "function": "external"}, *setup,
+              {"op": "node", "as": "external", "kind": int(K.EXTERNAL_FUNCTION)}],
+             "exactly one prototype"),
+            ([{**call, "function": BUILTINS["add_int64"]}, *setup], "prototype-backed function"),
+        ]
+        for operations, error in invalid:
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                apply_batch(self.path, self.batch(operations))
+            self.assertEqual(export_json(self.path), before)
+        result = apply_batch(self.path, self.batch([call, *setup]))
+        with closing(sqlite3.connect(self.path)) as connection:
+            for argument, definition in (("arg1", "first"), ("arg2", "second")):
+                self.assertEqual(connection.execute(
+                    "SELECT target_id FROM edges WHERE source_id = ? AND position = 0 AND kind = 2",
+                    (result["aliases"][argument],)).fetchone()[0], result["aliases"][definition])
+
+        external = [
+            {"op": "call_inferred", "as": "external_call", "function": "external",
+             "arguments": [{"value": "value", "as": "external_arg"}]},
+            {"op": "node", "as": "external", "kind": int(K.EXTERNAL_FUNCTION)},
+            {"op": "node", "as": "proto", "kind": int(K.FUNCTION_PROTOTYPE)},
+            {"op": "node", "as": "parameters", "kind": int(K.ARGUMENT_DEFINITIONS_LIST)},
+            {"op": "node", "as": "parameter", "kind": int(K.ARGUMENT_DEFINITION)},
+            {"op": "node", "as": "value", "kind": int(K.INTEGER_CONSTANT), "value": 2},
+            {"op": "edge", "source": "external", "target": "proto", "kind": 1, "position": 0},
+            {"op": "edge", "source": "proto", "target": "parameters", "kind": 1, "position": 1},
+            {"op": "edge", "source": "parameters", "target": "parameter", "kind": 1, "position": 0},
+        ]
+        result = apply_batch(self.path, self.batch(external))
+        with closing(sqlite3.connect(self.path)) as connection:
+            self.assertEqual(connection.execute(
+                "SELECT target_id FROM edges WHERE source_id = ? AND position = 0 AND kind = 2",
+                (result["aliases"]["external_arg"],)).fetchone()[0], result["aliases"]["parameter"])
+
     def test_return_builder_matches_explicit_call_and_rolls_back(self):
         setup = [
             {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost",

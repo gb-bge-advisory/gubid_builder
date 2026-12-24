@@ -241,6 +241,10 @@ before every project commit.
   and typed exception hierarchies, `throw` and ordered `try`/catch/finally expressions;
   loop builders expose fresh break/continue ghost aliases. Semantic checking
   is needed for types and control scope.
+  `call_inferred` derives ordered argument definitions from a function,
+  external function or ghost prototype in the final batch graph, including
+  forward aliases; it checks arity and relevant structural ambiguity but not
+  types or full semantics. Built-ins still use explicit or dedicated builders.
 - Constants are to be stored in type-specific tables keyed by raw node ID.
   Schema 7 stores byte literals as blobs; registry 8 compiles them and JSON
   and graph batches use even-length hex. The default nine-table native layout
