@@ -1706,6 +1706,79 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(main(compare), 0)
 
     @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
+    def test_rooted_compaction_cli_preview_and_apply(self):
+        from gubid.__main__ import main
+        from gubid.database import initialize
+
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        sqlite = self.root / "compact-source.sqlite"
+        initialize(sqlite)
+        document = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "node", "as": f"n{i}", "kind": int(NodeKind.BLOCK), "intention": "x" * 1000}
+            for i in range(4)]}
+        node_ids = list(apply_batch(sqlite, document)["aliases"].values())
+        common = dict(max_directory_pages=1, max_ranges=1, max_file_pages=40, max_owned_pages=30,
+                      max_value_bytes=1500, max_records=10, max_total_bytes=10000)
+        with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+            migrate_snapshot_to_rooted_bitmap_catalog(
+                runtime, snapshot, directory_path=str(self.root), private_name="compact-private",
+                destination_name="compact", bootstrap_temporary_name="compact-bootstrap-temp",
+                bootstrap_journal_name="compact-bootstrap-journal", import_temporary_name="compact-import-temp",
+                import_journal_name="compact-import-journal", identity=123, bootstrap_transaction=8101,
+                import_transaction=8102, page_count=40, capacity=30, cache_capacity=2,
+                max_write_set_bytes=200000, max_staged_pages=30, **common)
+        path = self.root / "compact"
+        edit = self.root / "compact-edit.json"
+        edit.write_text(json.dumps({"format": "gubid-native-edits", "version": 1, "edits": [
+            {"op": "delete", "table": "raw_nodes", "key": node_ids[0]}]}), encoding="utf-8")
+        options = ["--identity", "123", "--journal", "compact-import-journal", "--capacity", "30",
+                   "--max-directory-pages", "1", "--max-ranges", "1", "--max-file-pages", "40",
+                   "--max-owned-pages", "30", "--max-value-bytes", "1500", "--max-records", "10",
+                   "--max-total-bytes", "10000", "--max-write-set-bytes", "200000", "--max-staged-pages", "30",
+                   "--build-root", str(self.root), "--build-name", "unused"]
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["rooted-edit-apply", str(path), str(edit), *options, "--max-edits", "1",
+                                   "--max-edit-bytes", "0", "--temporary", "compact-edit-temp",
+                                   "--commit-journal", "compact-edit-journal", "--transaction", "8103"]), 0)
+        with closing(sqlite3.connect(sqlite)) as reference:
+            reference.execute("DELETE FROM raw_nodes WHERE id = ?", (node_ids[0],))
+            reference.commit()
+        options[3] = "compact-edit-journal"
+        request = [str(path), "2", *options, "--max-pairs", "1", "--max-merges", "1"]
+        before = path.read_bytes()
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(["rooted-compact-preview", *request]), 0, errors.getvalue())
+        preview = json.loads(output.getvalue())
+        self.assertEqual(len(preview["released_pages"]), 1)
+        self.assertEqual(path.read_bytes(), before)
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["rooted-compact-preview", *request, "--max-pairs", "0"]), 2)
+        self.assertEqual(path.read_bytes(), before)
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(["rooted-compact-apply", *request, "--temporary", "compact-merge-temp",
+                                   "--commit-journal", "compact-merge-journal", "--transaction", "8104"]),
+                             0, errors.getvalue())
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["released_pages"], preview["released_pages"])
+        self.assertEqual(result["next_key"], preview["next_key"])
+        from gubid.native_catalog import RecoveredNativeCatalog, _invoke
+        with RecoveredNativeCatalog(runtime, str(path), 2, 123, directory_path=str(self.root),
+                                    database_name=path.name, journal_name="compact-merge-journal") as recovered:
+            ws = _invoke(runtime, 18, 1, recovered.cache, 1)
+            try:
+                with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+                    self.assertEqual(verify_rooted_bitmap_catalog_snapshot(runtime, snapshot, ws, **common)
+                                     ["record_count"], 4)
+            finally:
+                _invoke(runtime, 18, 2, ws)
+
+    @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
     def test_migrate_pinned_snapshot_to_rooted_catalog(self):
         from gubid.__main__ import main
         from gubid.database import initialize

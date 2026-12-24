@@ -2390,6 +2390,15 @@ pair it advances. Resume against the same locked, stable staged view; unrelated
 mutations or separate commits between pages can change routing and results.
 Like the nonpaged helper, it stages but does not commit or validate graph
 semantics, and the per-page budgets do not bound all validation work.
+`rooted-compact-preview` and `rooted-compact-apply` recover and exclusively
+lock the catalog, validate the chosen profile before and after consolidation,
+and report released physical page IDs and a physical-key continuation for a
+specified physical table. Preview does not commit; apply commits with a
+private journal. Recovery can still write before preview or rejection, and
+commit failure may require exact-journal recovery. Separate CLI calls do not
+hold a shared snapshot, so their continuations do not guarantee stable results
+if the catalog changes; preview continuation describes an uncommitted view.
+The commands do not resize the file and remain fail-closed on Windows.
 
 `get_rooted_bitmap_value` validates the complete rooted ownership view and
 reads one table/key from staged-or-original pages. It returns `None` for an

@@ -273,7 +273,8 @@ def main(argv=None):
     rooted_migrate.add_argument("--ar", default="ar")
     for name in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-scan", "rooted-nodes-inspect",
                  "rooted-edges", "rooted-graph-query-batch",
-                 "rooted-graph-apply", "rooted-edit-apply", "rooted-edit-preview",
+                 "rooted-graph-apply", "rooted-edit-apply", "rooted-edit-preview", "rooted-compact-apply",
+                 "rooted-compact-preview",
                  "rooted-graph-preview", "rooted-import"):
         rooted = commands.add_parser(name, help={"rooted-validate": "Recover and validate an experimental rooted catalog",
                                                  "rooted-export": "Recover and export a rooted catalog to SQLite",
@@ -287,6 +288,8 @@ def main(argv=None):
                                                  "rooted-graph-preview": "Stage a rooted graph batch without committing",
                                                  "rooted-edit-apply": "Apply structured rooted catalog edits",
                                                  "rooted-edit-preview": "Stage rooted catalog edits without committing",
+                                                 "rooted-compact-apply": "Journal rooted leaf consolidation",
+                                                 "rooted-compact-preview": "Preview rooted leaf consolidation",
                                                  "rooted-import": "Import SQLite into an empty rooted catalog"}[name])
         rooted.add_argument("path", help="Path to the rooted native catalog")
         if name == "rooted-export":
@@ -328,11 +331,16 @@ def main(argv=None):
                     rooted.add_argument(f"--max-{option}", type=int, required=True)
         if name == "rooted-import":
             rooted.add_argument("sqlite", help="Source SQLite database")
+        if name in ("rooted-compact-apply", "rooted-compact-preview"):
+            rooted.add_argument("table", type=int, help="Physical rooted table ID")
+            rooted.add_argument("--start-key", type=int, default=1, help="Inclusive physical-key continuation")
+            rooted.add_argument("--max-pairs", type=int, required=True)
+            rooted.add_argument("--max-merges", type=int, required=True)
         if name in ("rooted-graph-apply", "rooted-graph-preview", "rooted-edit-apply", "rooted-edit-preview",
-                    "rooted-import"):
+                    "rooted-compact-apply", "rooted-compact-preview", "rooted-import"):
             for option in ("write-set-bytes", "staged-pages"):
                 rooted.add_argument(f"--max-{option}", type=int, required=True)
-        if name in ("rooted-graph-apply", "rooted-edit-apply", "rooted-import"):
+        if name in ("rooted-graph-apply", "rooted-edit-apply", "rooted-compact-apply", "rooted-import"):
             rooted.add_argument("--temporary", required=True, help="New private journal filename")
             rooted.add_argument("--commit-journal", required=True, help="New published journal filename")
             rooted.add_argument("--transaction", type=int, required=True)
@@ -340,7 +348,7 @@ def main(argv=None):
         rooted.add_argument("--journal", required=True, help="Exact prior recovery journal filename")
         rooted.add_argument("--table-count", type=int, choices=(9, 10), default=9)
         if name in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-import",
-                    "rooted-edit-apply", "rooted-edit-preview"):
+                    "rooted-edit-apply", "rooted-edit-preview", "rooted-compact-apply", "rooted-compact-preview"):
             rooted.add_argument("--profile", choices=("draft", "executable", "library"), default="draft")
         rooted.add_argument("--capacity", type=int, default=16, help="Read write-set capacity")
         rooted.add_argument("--cache-capacity", type=int, default=2)
@@ -716,8 +724,10 @@ def main(argv=None):
         if args.command in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-scan",
                             "rooted-nodes-inspect", "rooted-edges",
                             "rooted-graph-query-batch", "rooted-graph-apply", "rooted-edit-apply", "rooted-edit-preview",
+                            "rooted-compact-apply", "rooted-compact-preview",
                             "rooted-graph-preview", "rooted-import"):
             from .native_bitmap_directory import (RootedGraphReadSnapshot, commit_rooted_bitmap_catalog,
+                                                  compact_rooted_bitmap_tree_page,
                                                   export_rooted_bitmap_catalog_sqlite,
                                                   get_rooted_bitmap_catalog_rows, import_snapshot_to_rooted_bitmap_catalog,
                                                   inspect_rooted_bitmap_nodes,
@@ -786,16 +796,21 @@ def main(argv=None):
                         query_document = json.load(source)
                 requests = _graph_query_requests(query_document, args.max_requests, args.max_total_results)
             if args.command in ("rooted-graph-apply", "rooted-graph-preview", "rooted-edit-apply",
-                                "rooted-edit-preview", "rooted-import"):
+                                "rooted-edit-preview", "rooted-compact-apply", "rooted-compact-preview",
+                                "rooted-import"):
                 if not 1 <= args.max_write_set_bytes < 2**63:
                     raise ValueError("Write-set byte limit must be a positive int64")
                 if not 0 <= args.max_staged_pages < 2**63:
                     raise ValueError("Invalid staged-page limit")
-            if args.command in ("rooted-graph-apply", "rooted-edit-apply", "rooted-import"):
+            if args.command in ("rooted-graph-apply", "rooted-edit-apply", "rooted-compact-apply", "rooted-import"):
                 _catalog_names(directory, (database_name, args.journal, args.temporary))
                 _catalog_names(directory, (database_name, args.temporary, args.commit_journal))
                 if not 1 <= args.transaction < 2**63:
                     raise ValueError("Transaction must be a positive int64")
+            if args.command in ("rooted-compact-apply", "rooted-compact-preview"):
+                if not 1 <= args.table <= args.table_count or any(
+                        not 1 <= number < 2**63 for number in (args.start_key, args.max_pairs, args.max_merges)):
+                    raise ValueError("Invalid rooted compaction table or limits")
             if args.command in ("rooted-import", "rooted-compare"):
                 sqlite_path = os.path.abspath(args.sqlite)
                 forbidden_names = (database_name, args.journal)
@@ -924,6 +939,25 @@ def main(argv=None):
                                     profile=args.profile, directory_path=directory, database_name=database_name,
                                     temporary_name=args.temporary, journal_name=args.commit_journal,
                                     max_staged_pages=args.max_staged_pages)
+                    elif args.command in ("rooted-compact-apply", "rooted-compact-preview"):
+                        validate_rooted_bitmap_catalog(runtime, write_set, **limits, profile=args.profile)
+                        directory_limits = {name: limits[name] for name in
+                                            ("other_pages", "max_directory_pages", "max_ranges", "max_file_pages",
+                                             "max_owned_pages")}
+                        report = compact_rooted_bitmap_tree_page(
+                            runtime, write_set, args.table, start_key=args.start_key,
+                            max_pairs=args.max_pairs, max_merges=args.max_merges, **directory_limits,
+                            max_write_set_bytes=args.max_write_set_bytes, max_staged_pages=args.max_staged_pages)
+                        validate_rooted_bitmap_catalog(runtime, write_set, **limits, profile=args.profile)
+                        if args.command == "rooted-compact-preview":
+                            report["staged_pages"] = _invoke(runtime, 18, 3, write_set)
+                        else:
+                            with NativeCatalogJournal(runtime, os.path.join(directory, args.temporary)) as journal:
+                                report["committed_pages"] = commit_rooted_bitmap_catalog(
+                                    runtime, write_set, journal.handle, args.transaction, **limits,
+                                    profile=args.profile, directory_path=directory, database_name=database_name,
+                                    temporary_name=args.temporary, journal_name=args.commit_journal,
+                                    max_staged_pages=args.max_staged_pages)
                     elif args.command == "rooted-import":
                         import_limits = dict(limits)
                         del import_limits["table_count"]
@@ -974,6 +1008,12 @@ def main(argv=None):
                 result = {"format": ("gubid-rooted-edit-result" if args.command == "rooted-edit-apply"
                                      else "gubid-rooted-edit-preview"), "version": 1, "source": path, **report}
                 if args.command == "rooted-edit-apply":
+                    result["journal_name"] = args.commit_journal
+            elif args.command in ("rooted-compact-apply", "rooted-compact-preview"):
+                result = {"format": ("gubid-rooted-compact-result" if args.command == "rooted-compact-apply"
+                                     else "gubid-rooted-compact-preview"), "version": 1, "source": path,
+                          "table": args.table, "start_key": args.start_key, **report}
+                if args.command == "rooted-compact-apply":
                     result["journal_name"] = args.commit_journal
             elif args.command == "rooted-import":
                 result = {"format": "gubid-rooted-import-result", "version": 1, "source": sqlite_path,

@@ -79,6 +79,8 @@ before every project commit.
   to reclaim pages; it is not automatic balancing or a journaled commit.
   `compact_rooted_bitmap_tree_page` provides a continuation for the same
   stable staged view, avoiding starvation of later leaf pairs.
+  `rooted-compact-preview` and `rooted-compact-apply` expose profile-validated
+  preview and journaled compaction; separate CLI calls are separate views.
 - Compiler-subset type and scope errors identify relevant node and type IDs.
   They report the first encountered failure, not complete semantic validation.
 - Optimize for generated-program performance and for agents understanding and

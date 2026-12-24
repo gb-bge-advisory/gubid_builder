@@ -135,6 +135,33 @@ class NativeBuildTests(unittest.TestCase):
                 self.assertEqual(main(["rooted-validate", path, *options]), 2)
             self.assertEqual(invoke.call_args_list[-1].args, (1, 18, 2, 3))
 
+    def test_rooted_compaction_cli_validates_and_forwards(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "catalog")
+            options = [path, "2", "--identity", "1", "--journal", "prior", "--max-pairs", "2",
+                       "--max-merges", "1", "--start-key", "7", "--max-write-set-bytes", "9000",
+                       "--max-staged-pages", "2", "--max-directory-pages", "1", "--max-ranges", "1",
+                       "--max-file-pages", "30", "--max-owned-pages", "20", "--max-value-bytes", "100",
+                       "--max-records", "4", "--max-total-bytes", "200", "--build-root", directory,
+                       "--build-name", "rooted"]
+            output = io.StringIO()
+            with redirect_stdout(output), patch("gubid.__main__._build_rooted_runtime", return_value=1), \
+                 patch("gubid.native_catalog._require_posix_publication"), \
+                 patch("gubid.native_catalog.RecoveredNativeCatalog",
+                       return_value=nullcontext(SimpleNamespace(cache=2))), \
+                 patch("gubid.native_catalog._invoke", side_effect=[3, 1, 0]), \
+                 patch("gubid.native_bitmap_directory.validate_rooted_bitmap_catalog") as validate, \
+                 patch("gubid.native_bitmap_directory.compact_rooted_bitmap_tree_page",
+                       return_value={"released_pages": (8,), "examined_pairs": 1, "next_key": 7}) as compact:
+                self.assertEqual(main(["rooted-compact-preview", *options]), 0)
+            self.assertEqual(validate.call_count, 2)
+            self.assertEqual(compact.call_args.kwargs["start_key"], 7)
+            self.assertEqual(json.loads(output.getvalue())["released_pages"], [8])
+            for flag, value in (("--max-pairs", "0"), ("--max-merges", "-1"), ("--start-key", "0")):
+                with redirect_stderr(io.StringIO()), patch("gubid.__main__._build_rooted_runtime") as build:
+                    self.assertEqual(main(["rooted-compact-preview", *options, flag, value]), 2)
+                build.assert_not_called()
+
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
     @patch("ctypes.CDLL", side_effect=AssertionError("Rooted bundle must load in a child process"))
     def test_build_rooted_runtime_bundle(self, _parent_load):
