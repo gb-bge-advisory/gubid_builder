@@ -3486,6 +3486,7 @@ when building.
 | 23 | write set, node root, metadata root, node root/leaf scratch, metadata root/leaf scratch, overflow, two envelope workspaces, metadata record scratch | entry presence flag |
 | 24 | packed physical edges, edge record scratch, cycle workspace | number of edges checked |
 | 25 | write set, export root, record limit, mode, numeric IDs, root/leaf/overflow scratch, two envelope workspaces, export record scratch | number of non-null external IDs |
+| 26 | write set, catalog root, table count, table ID, record limit, value byte limit, root/leaf/overflow scratch | number of canonical records scanned |
 
 Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
 other reserved ordinary pages. Inventory must have exactly the combined tree
@@ -3632,6 +3633,13 @@ null IDs are permitted. Count mode does not check uniqueness. Rooted catalog
 validation runs both passes after SQLite-backed validation. The view must stay
 stable; caller establishes ownership and node references, and discards scratch
 and vector on failure. The write set is unchanged.
+Operation 26 scans a caller-validated rooted catalog tree, reads bounded inline
+or overflow values, and validates each physical key and record with operation
+12. Rooted catalog validation applies it to every table and compares its total
+with the SQLite-backed scan. Scoped record buffers are released on error.
+The caller supplies stable, owned trees and separately checks cross-record
+references and semantics; scratch and cache may change but the write set does
+not. Repeated validation and allocation are not performance-qualified.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap

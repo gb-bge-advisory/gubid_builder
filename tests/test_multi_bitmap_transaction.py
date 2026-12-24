@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 26)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 27)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -3581,6 +3581,16 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         size = self.call(6, 11, ws)[1]
         saved = self.contents(ws, size)
         self.assertEqual(self.call(68, 23, *metadata_args), (0, 0))
+        record_args = [ws, 4, 9, 1, 1, 40, *(self.buffer() for _ in range(3))]
+        self.assertEqual(self.call(68, 26, *record_args), (0, 1))
+        empty_record_args = record_args.copy()
+        empty_record_args[1], empty_record_args[3], empty_record_args[4] = 6, 2, 0
+        self.assertEqual(self.call(68, 26, *empty_record_args), (0, 0))
+        for index, replacement in ((2, 8), (3, 10), (4, 0), (5, 39), (6, record_args[7])):
+            invalid = record_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 26, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
         invalid_args = metadata_args.copy()
         invalid_args[3] = metadata_args[4]
         self.assertNotEqual(self.call(68, 23, *invalid_args)[0], 0)
@@ -3621,6 +3631,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(validate_rooted_bitmap_catalog(runtime, ws, **validation),
                              {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
         self.assertEqual(validate.call_count, 1)
+        self.assertEqual(sum(call.args[1:3] == (68, 26) for call in native.call_args_list), 9)
         self.assertEqual(sum(call.args[1:3] == (68, 19) for call in native.call_args_list), 2)
         self.assertEqual(sum(call.args[1:3] == (68, 20) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (68, 24) for call in native.call_args_list), 1)
@@ -3655,6 +3666,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             validate_rooted_bitmap_catalog(runtime, clone, **validation)
         self.assertEqual(stage_rooted_bitmap_inline(runtime, clone, 1, 1, b"x" * 40,
                                                      **edit_limits, max_value_bytes=100), 0)
+        record_args[0] = clone
+        malformed_before = self.contents(clone, size)
+        self.assertNotEqual(self.call(68, 26, *record_args)[0], 0)
+        self.assertEqual(self.contents(clone, size), malformed_before)
         with self.assertRaises(ValueError):
             validate_rooted_bitmap_catalog(runtime, clone, **validation)
         self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
@@ -3678,6 +3693,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         metadata_args[0] = metadata_overflow
         overflow_before = self.contents(metadata_overflow, size)
         self.assertEqual(self.call(68, 23, *metadata_args), (0, 1))
+        self.assertEqual(self.contents(metadata_overflow, size), overflow_before)
+        record_args[0] = metadata_overflow
+        self.assertEqual(self.call(68, 26, *record_args), (0, 1))
         self.assertEqual(self.contents(metadata_overflow, size), overflow_before)
         long_clone = self.buffer(size)
         self.assertEqual(self.call(6, 15, clone, 0, long_clone, 0, size), (0, 0))

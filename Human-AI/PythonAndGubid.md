@@ -44,7 +44,7 @@ Library 68 also provides direct node and signed-edge field encoding, inline
 staging, signed-edge deletion, node overflow-page staging and staged node-tree
 checks for edge endpoints, node-keyed references, constant node kinds and
 metadata entry references, export ID uniqueness and containment cycles over
-supplied physical edges;
+supplied physical edges, and scans rooted catalog trees for canonical records;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in

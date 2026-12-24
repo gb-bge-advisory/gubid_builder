@@ -1667,6 +1667,14 @@ def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="
         directory, node_page, node_leaf, reference_page, reference_leaf, overflow = (buffer() for _ in range(6))
         _invoke(runtime, 18, 4, write_set, 1, directory)
         node_root = _invoke(runtime, 70, 4, directory, 2)
+        native_count = 0
+        for table in tables:
+            root = _invoke(runtime, 70, 4, directory, table)
+            native_count += _invoke(runtime, 68, 26, write_set, root, table_count, table,
+                                    max_records - native_count, max_value_bytes,
+                                    reference_page, reference_leaf, overflow)
+        if native_count != count:
+            raise ValueError("Rooted catalog view changed during record validation")
         kinds = {4: NodeKind.INTEGER_CONSTANT, 5: NodeKind.TEXT_CONSTANT, 10: NodeKind.BYTES_CONSTANT}
         for table in (4, 5, 6, 7, *((10,) if table_count == 10 else ())):
             root = _invoke(runtime, 70, 4, directory, table)
