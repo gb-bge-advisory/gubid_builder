@@ -120,6 +120,8 @@ before every project commit.
   an explicitly located index and must be coordinated with primary-edge edits.
   `validate_rooted_bitmap_adjacency_indexes` checks both trees' combined
   ownership and compares them with caller-supplied same-snapshot edge rows.
+  `validate_rooted_bitmap_catalog_adjacency` validates a rooted catalog and
+  compares its bounded actual edge scan with both explicitly located trees.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

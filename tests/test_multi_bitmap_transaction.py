@@ -52,7 +52,8 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedCat
                                            stage_rooted_bitmap_overflow_auto_split,
                                            stage_rooted_bitmap_tree, validate_bitmap_directory,
                                            verify_rooted_bitmap_catalog_snapshot,
-                                           validate_rooted_bitmap_adjacency_indexes, validate_rooted_bitmap_catalog,
+                                           validate_rooted_bitmap_adjacency_indexes, validate_rooted_bitmap_catalog_adjacency,
+                                           validate_rooted_bitmap_catalog,
                                            validate_rooted_bitmap_directory)
 from gubid.migration import BITMAP_CAPACITY, CatalogSnapshot, encode_catalog_row
 from gubid.spec import NodeKind
@@ -1045,6 +1046,80 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 validate_rooted_bitmap_adjacency_indexes(
                     runtime, ws, 4, 10, rows, **({"max_children": 1, "max_edges": 1} | limits | overrides))
             self.assertEqual(self.contents(ws, len(saved)), saved)
+        self.assertEqual(self.read_locked(file_id), before)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
+
+    def test_validate_rooted_catalog_adjacency_against_primary_edges(self):
+        ranges = [(2, 28, 2)]
+        path, _, file_id, cache = self.database(30, ranges, releases={2: tuple(range(3, 30))})
+        blank = self.buffer()
+        self.assertEqual(self.call(6, 14, blank, 0, PAGE_SIZE, 0), (0, 0))
+        self.assertEqual(self.call(9, 6, file_id, 1, blank), (0, 0))
+        before = self.read_locked(file_id)
+        self.assertEqual(self.call(11, 4, cache, blank), (0, 0))
+        _, ws = self.call(18, 1, cache, 28)
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        source, _, _ = self.work(ranges)
+        descriptors = self.contents(source, 32)
+        tables = tuple((index, index * 2 + 2, index * 2 + 3) for index in range(1, 10))
+        limits = dict(max_directory_pages=1, max_ranges=1, max_file_pages=30, max_owned_pages=27)
+        size = self.call(6, 11, ws)[1]
+        edit_limits = limits | {"max_write_set_bytes": size, "max_staged_pages": 28}
+        self.assertEqual(bootstrap_rooted_bitmap_directory(runtime, ws, descriptors, tables, (3,), **edit_limits), 9)
+        _, _, metadata = encode_catalog_row(
+            "metadata", {"singleton": 1, "entry_function_id": None, "language_version": 22, "library_id": None})
+        self.assertEqual(stage_rooted_bitmap_inline(runtime, ws, 1, 1, metadata,
+                                                     **edit_limits, max_value_bytes=256), 1)
+        validation = limits | {"table_count": 9, "max_value_bytes": 256, "max_records": 50,
+                               "max_total_bytes": 5000}
+        batch = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "node", "as": "n", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 42, "intention": "value"},
+            {"op": "edge", "source": 0, "target": "n", "kind": 1, "position": -2}]}
+        stage_rooted_bitmap_graph_batch(
+            runtime, ws, batch, **validation, max_write_set_bytes=size, max_staged_pages=28,
+            max_operations=2, max_touched_rows=3, max_edits=3, max_edit_bytes=1000)
+        with closing(bitmap_directory._iter_validated_rooted_graph_edges(
+                runtime, ws, table_count=9, max_value_bytes=256, max_records=50,
+                max_total_bytes=5000, max_scanned_edges=2)) as rows:
+            edge, = rows
+        out_key = outgoing_key(edge["source_id"], edge["position"], edge["id"])
+        in_key = incoming_key(edge["target_id"], edge["source_id"], edge["position"], edge["id"])
+        out_leaf, _ = insert_leaf(empty_leaf(OUTGOING), out_key)
+        in_leaf, _ = insert_leaf(empty_leaf(INCOMING), in_key)
+        out_root = insert_root(empty_root(OUTGOING), out_key, 24)
+        in_root = insert_root(empty_root(INCOMING), in_key, 25)
+        sequence = self.buffer(32)
+        self.write(sequence, descriptors)
+        descriptor = self.buffer(32)
+        verify, image, bitmap, target = (self.buffer() for _ in range(4))
+        ids = self.vector([0])
+        indexes, images = self.buffer(16), self.buffer(2 * PAGE_SIZE)
+        for page_id, content in ((22, out_root), (23, in_root), (24, out_leaf), (25, in_leaf)):
+            self.write(image, content)
+            self.assertEqual(self.call(64, 1, ws, sequence, descriptor, ids, verify, page_id,
+                                       image, bitmap, target, indexes, images), (0, page_id))
+        saved = self.contents(ws, size)
+        result = validate_rooted_bitmap_catalog_adjacency(
+            runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)
+        self.assertEqual(result["edges"], 1)
+        self.assertEqual(result["catalog"]["record_count"], 4)
+        for overrides in ({"max_scanned_edges": 0}, {"max_children": 0}, {"other_pages": (24,)}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                validate_rooted_bitmap_catalog_adjacency(
+                    runtime, ws, 22, 23, **(validation | {"max_children": 1, "max_scanned_edges": 1} | overrides))
+            self.assertEqual(self.contents(ws, size), saved)
+        wrong_key = outgoing_key(edge["source_id"], edge["position"], edge["id"] + 1)
+        wrong_leaf, _ = insert_leaf(empty_leaf(OUTGOING), wrong_key)
+        for page_id, content in ((22, insert_root(empty_root(OUTGOING), wrong_key, 24)), (24, wrong_leaf)):
+            self.write(image, content)
+            self.assertEqual(self.call(18, 5, ws, page_id, image)[0], 0)
+        mismatched = self.contents(ws, size)
+        with self.assertRaisesRegex(ValueError, "do not match"):
+            validate_rooted_bitmap_catalog_adjacency(
+                runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)
+        self.assertEqual(self.contents(ws, size), mismatched)
         self.assertEqual(self.read_locked(file_id), before)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))

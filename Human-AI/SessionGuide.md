@@ -72,6 +72,9 @@ edges, maintains catalog pointers or commits.
 `validate_rooted_bitmap_adjacency_indexes` checks combined ownership and
 compares both explicitly located trees against caller-supplied edge rows from
 the same snapshot; it does not load primary rows or validate graph semantics.
+`validate_rooted_bitmap_catalog_adjacency` instead validates a rooted catalog
+and compares its actual bounded edge scan against both supplied index roots.
+It still uses SQLite-backed catalog validation and requires a stable view.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.

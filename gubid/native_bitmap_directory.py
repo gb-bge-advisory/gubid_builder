@@ -553,6 +553,39 @@ def validate_rooted_bitmap_adjacency_indexes(runtime, write_set, outgoing_root_p
     return {"edges": count, "ownership": ownership}
 
 
+def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_page, incoming_root_page, *,
+                                             table_count, max_children, max_scanned_edges, profile="draft",
+                                             other_pages=(), max_directory_pages, max_ranges, max_file_pages,
+                                             max_owned_pages, max_value_bytes, max_records, max_total_bytes):
+    """Validate a rooted catalog and both indexes against its own edge rows.
+
+    The exclusive write-set/cache view and complete other reservations must
+    remain stable. Root IDs are supplied by the caller, not catalog metadata.
+    """
+    from .adjacency_tree import validate_indexes
+
+    if type(max_scanned_edges) is not int or not 0 <= max_scanned_edges < 2**63:
+        raise ValueError("Invalid rooted graph edge scan limit")
+    if (type(max_owned_pages) is not int or not 1 <= max_owned_pages < 2**63 or
+            not isinstance(other_pages, (tuple, list)) or len(other_pages) > max_owned_pages):
+        raise ValueError("Invalid bitmap directory reservations")
+    out_root, out_leaves = _read_rooted_bitmap_adjacency_tree_pages(
+        runtime, write_set, outgoing_root_page, max_children=max_children, max_file_pages=max_file_pages)
+    in_root, in_leaves = _read_rooted_bitmap_adjacency_tree_pages(
+        runtime, write_set, incoming_root_page, max_children=max_children, max_file_pages=max_file_pages)
+    reservations = (*other_pages, outgoing_root_page, *out_leaves, incoming_root_page, *in_leaves)
+    catalog = validate_rooted_bitmap_catalog(
+        runtime, write_set, table_count=table_count, profile=profile, other_pages=reservations,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes)
+    with closing(_iter_validated_rooted_graph_edges(
+            runtime, write_set, table_count=table_count, max_value_bytes=max_value_bytes, max_records=max_records,
+            max_total_bytes=max_total_bytes, max_scanned_edges=max_scanned_edges)) as edges:
+        count = validate_indexes(out_root, out_leaves, in_root, in_leaves, edges, max_edges=max_scanned_edges)
+    return {"catalog": catalog, "edges": count}
+
+
 def replace_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, root, leaves, *,
                                          max_children, other_pages=(), max_directory_pages, max_ranges,
                                          max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages):

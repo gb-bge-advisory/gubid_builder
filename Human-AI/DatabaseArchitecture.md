@@ -2888,6 +2888,13 @@ ownership and compares both against bounded caller-supplied edge rows. The
 caller must supply rows from that same snapshot and all other reservations;
 the function does not discover index roots, read primary rows itself or check
 node and edge semantics.
+`validate_rooted_bitmap_catalog_adjacency` validates a rooted graph catalog,
+then streams its actual edge rows and checks exact parity with both explicitly
+located adjacency trees. It includes both trees in the complete bitmap
+ownership check and applies explicit catalog and edge-scan limits. The caller
+must hold the view stable and supply all other reservations; index root
+discovery and maintenance remain unimplemented. Catalog validation still
+materializes SQLite state, and parity checking builds in-memory key sets.
 `replace_rooted_bitmap_adjacency_tree` validates the currently owned tree and
 stages changed same-direction root/leaf images with exactly the same child IDs
 on a private write set. It checks staged-page and write-set budgets, validates
