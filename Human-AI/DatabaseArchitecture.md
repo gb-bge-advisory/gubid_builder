@@ -3409,6 +3409,7 @@ when building.
 | 12 | table count, table ID, key, record | zero after successful canonical record validation |
 | 13 | private write set, positive/negative/special roots, edge ID, source, target, kind, position, record, root scratch, leaf scratch, leaf workspace, envelope scratch | insertion flag, or -1 on leaf bounds failure |
 | 14 | private write set, node root, node ID, kind, activation, intention buffer, offset, length, record, root scratch, leaf scratch, leaf workspace, envelope scratch, table count | insertion flag, or -1 on leaf bounds failure |
+| 15 | private write set, sequence, descriptor scratch, bitmap IDs, verify scratch, kind, activation, intention buffer, offset, length, record, packed page IDs, overflow, bitmap, target, indexes, images, table count | number of overflow pages staged |
 
 Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
 other reserved ordinary pages. Inventory must have exactly the combined tree
@@ -3485,6 +3486,11 @@ record workspace is 32 bytes longer than the intention and the envelope is
 32 bytes longer than the record. The caller still establishes ownership,
 reclaims previous overflow values and validates references and semantics.
 Discard the private set after failure; this primitive neither splits nor commits.
+Operation 15 validates and encodes node fields before staging a caller-supplied
+overflow chain. Its input, record, cache and byte workspaces must be distinct.
+The caller proves pages free and unreserved, supplies the stable bitmap
+descriptors and separately updates the owning record and validates graph
+references. A failure can leave partial claims in the private set: discard it.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap

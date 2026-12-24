@@ -25,6 +25,9 @@
 14: stage_node_fields(set, root_id, node_id, kind, active, intention, offset, length,
                       record, root, leaf, work, envelope, table_count)
     -> inserted or -1 on leaf bounds
+15: stage_node_overflow_fields(set, sequence, descriptor, ids, verify, kind, active,
+                               intention, offset, length, record, page_ids, overflow,
+                               bitmap, target, indexes, images, table_count) -> page count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -51,7 +54,8 @@ inline node and edge records. Operation 9 validates a node before staging its
 overflow pages. Operation 10 validates and stages other inline catalog records;
 operation 11 validates overflow text or byte constants. Operation 12 validates
 the catalog record and physical key without staging. Operations 13 and 14 encode
-and stage signed edge and node fields. None validates ownership. Use a private
+and stage signed edge and inline node fields. Operation 15 stages overflow
+pages encoded from node fields. None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
 """
@@ -675,6 +679,45 @@ def build():
                                      "Catalog table count, either nine or ten."),
                result_intention="One for insertion, zero for replacement, or minus one on leaf bounds failure.",
                return_argument_intention="Insertion result or minus one on leaf bounds failure.")
+
+    def stage_node_overflow_fields(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the catalog version and distinct workspaces.")
+        s.require(op("less", c(0), op("add", eq(a(args, 17), c(9)), eq(a(args, 17), c(10)))), state)
+        legacy, _ = s.branch(eq(a(args, 17), c(9)))
+        legacy.require(eq(eq(a(args, 5), c(int(K.BYTES_CONSTANT))), c(0)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in (1, 2, 4, 7, 10, 11, 12, 13, 14, 15, 16)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.edge(call(27, 14, *(a(args, i) for i in (5, 6, 7, 8, 9, 10))))
+        return g.call(overflow_function, overflow_args,
+                      tuple(a(args, i) for i in (0, 1, 2, 3, 4, 10, 11, 12, 13, 14, 15, 16))), s.position
+
+    g.function(15, ("int64",) * 18, "int64",
+               "Encode validated node fields and stage their overflow pages on a disposable private "
+               "write set. Caller proves pages free and unreserved, keeps the exclusive view stable, "
+               "and separately updates the owning record and validates graph references.",
+               stage_node_overflow_fields,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Complete stable bitmap descriptor sequence.",
+                                     "Distinct 32-byte descriptor scratch buffer.",
+                                     "Numeric vector for bitmap IDs.",
+                                     "Distinct 4096-byte verification scratch buffer.",
+                                     "Signed node kind.", "Activation flag, zero or one.",
+                                     "Distinct UTF-8 intention source buffer.", "Nonnegative source offset.",
+                                     "Nonnegative UTF-8 byte length.",
+                                     "Distinct record scratch, exactly 32 bytes longer than the intention.",
+                                     "Distinct packed 8-byte little-endian overflow page IDs in chain order.",
+                                     "Distinct 4096-byte overflow image scratch buffer.",
+                                     "Distinct 4096-byte bitmap scratch buffer.",
+                                     "Distinct 4096-byte target scratch buffer.",
+                                     "Distinct 16-byte index batch scratch buffer.",
+                                     "Distinct 8192-byte image batch scratch buffer.",
+                                     "Catalog table count, either nine or ten."),
+               result_intention="Number of encoded and claimed overflow pages; discard private set on failure.",
+               return_argument_intention="Number of staged overflow pages.")
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document

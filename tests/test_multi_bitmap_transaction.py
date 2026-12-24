@@ -222,7 +222,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 15)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 16)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -546,6 +546,49 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.write(value, node)
         self.assertEqual(self.call(68, 9, *args), (0, 2))
         self.assertEqual(self.contents(value, len(node)), node)
+        self.assertEqual(self.read_locked(file_id), before)
+
+    def test_gubid_encodes_node_fields_to_overflow_pages(self):
+        _, before, file_id, _, ws, _, _, _, _, _ = self.rooted_overflow_fixture(20)
+        sequence, descriptor, ids = self.work([(2, 5, 7), (7, 6, 3)])
+        verify, overflow, bitmap, target = (self.buffer() for _ in range(4))
+        text, record, pages, indexes, images, output = (
+            self.buffer(4029), self.buffer(4061), self.buffer(16), self.buffer(16),
+            self.buffer(8192), self.buffer(4061))
+        self.write(text, b"x" * 4029)
+        self.write(pages, (4).to_bytes(8, "little") + (8).to_bytes(8, "little"))
+        _, _, expected = encode_catalog_row(
+            "raw_nodes", {"id": 2, "kind": int(NodeKind.BLOCK), "intention": "x" * 4029, "activated": 1})
+        args = [ws, sequence, descriptor, ids, verify, int(NodeKind.BLOCK), 1, text, 0, 4029,
+                record, pages, overflow, bitmap, target, indexes, images, 9]
+        size = self.call(6, 11, ws)[1]
+        saved = self.contents(ws, size)
+        for index, value in ((5, int(NodeKind.BYTES_CONSTANT)), (17, 8), (7, record), (6, 2)):
+            invalid = args.copy()
+            invalid[index] = value
+            self.assertNotEqual(self.call(68, 15, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+        self.write(text, b"\xff" + b"x" * 4028)
+        self.assertNotEqual(self.call(68, 15, *args)[0], 0)
+        self.assertEqual(self.contents(ws, size), saved)
+        self.write(text, b"x" * 4029)
+        private, duplicate = self.buffer(size), self.buffer(16)
+        self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+        self.write(duplicate, (4).to_bytes(8, "little") * 2)
+        invalid = args.copy()
+        invalid[0], invalid[11] = private, duplicate
+        self.assertNotEqual(self.call(68, 15, *invalid)[0], 0)
+        self.assertNotEqual(self.contents(private, size), saved)
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.call(68, 15, *args), (0, 2))
+        self.assertEqual(self.contents(record, 4061), expected)
+        self.assertEqual(self.call(18, 4, ws, 4, overflow), (0, 1))
+        self.assertEqual(self.call(20, 3, overflow), (0, 8))
+        self.assertEqual(self.call(20, 4, overflow, 0, output, 0, 4060), (0, 4060))
+        self.assertEqual(self.call(18, 4, ws, 8, overflow), (0, 1))
+        self.assertEqual(self.call(20, 4, overflow, 0, output, 4060, 1), (0, 1))
+        self.assertEqual(self.contents(output, 4061), expected)
+        self.assertEqual(self.contents(text, 4029), b"x" * 4029)
         self.assertEqual(self.read_locked(file_id), before)
 
     def test_gubid_validates_overflow_constants_before_staging(self):
