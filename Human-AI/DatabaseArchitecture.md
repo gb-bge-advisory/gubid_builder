@@ -3619,10 +3619,11 @@ Operation 24 checks canonical physical edges for containment cycles using a
 34-byte-per-edge workspace and repeated scans. Root edges and non-containment
 edges do not create containment dependencies. The caller must supply the
 complete edge list and independently validate endpoint references and
-ownership. Rooted catalog adjacency validation calls it after scanning all
-three signed-edge partitions and checking endpoints; SQLite-backed graph
-validation remains in place. Input is unchanged; scratch must be discarded on
-failure. This quadratic-style scan is not performance-qualified.
+ownership. Rooted catalog validation calls it after scanning all three
+signed-edge partitions and checking endpoints; indexed adjacency validation
+also checks the edge list used for parity. SQLite-backed graph validation
+remains in place. Input is unchanged; scratch must be discarded on failure.
+This repeated-scan algorithm is not performance-qualified.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap

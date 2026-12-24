@@ -3585,10 +3585,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         invalid_args[3] = metadata_args[4]
         self.assertNotEqual(self.call(68, 23, *invalid_args)[0], 0)
         with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
-                   wraps=validate_rooted_bitmap_directory) as validate:
+                   wraps=validate_rooted_bitmap_directory) as validate, \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(validate_rooted_bitmap_catalog(runtime, ws, **validation),
                              {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
         self.assertEqual(validate.call_count, 1)
+        self.assertEqual(sum(call.args[1:3] == (68, 19) for call in native.call_args_list), 2)
+        self.assertEqual(sum(call.args[1:3] == (68, 20) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (68, 24) for call in native.call_args_list), 1)
         with patch("gubid.migration.BITMAP_CAPACITY", 0):
             self.assertEqual(validate_rooted_bitmap_catalog(runtime, ws, **validation),
                              {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
