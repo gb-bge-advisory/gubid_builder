@@ -70,6 +70,9 @@ CHECKED_FILE_OPERATIONS = {
     18: (("positioned_file_handle", "int64", "byte_buffer_handle", "int64", "int64"), "int64"),
     19: (("positioned_file_handle", "int64", "byte_buffer_handle", "int64", "int64"), "int64"),
     21: (("positioned_file_handle",), "int64"),
+    22: (("positioned_file_handle", "positioned_file_handle", "text", "text", "text", "text"), "int64"),
+    23: (("positioned_file_handle", "positioned_file_handle", "text", "text", "text"), "int64"),
+    24: (("positioned_file_handle", "positioned_file_handle", "text", "text", "text"), "int64"),
 }
 ARITHMETIC_HELPERS = {
     "subtract": """
@@ -798,6 +801,8 @@ class _Compiler:
         if file_rule is not None:
             if self.language_version < 19:
                 raise CompileError("Checked positioned files require language registry version 19")
+            if external_id in (22, 23, 24) and self.language_version < 20:
+                raise CompileError("Checked journal operations require language registry version 20")
             typed_names, result_name = file_rule
             expected = [BUILTINS[f"{name}_type"] for name in typed_names]
             result_type = BUILTINS[f"{result_name}_type"]

@@ -73,13 +73,19 @@ are not reused during the process. Remaining files and read buffers are
 released on normal exit or an uncaught GUBID exception.
 
 Checked calls cover operations 1-9, buffered operations 18-19 and lock-mode
-operation 21. Buffered operations require a file handle and a distinct checked
-byte-buffer handle at their respective positions. The checked subset does not
-yet cover journal operations 22-25 or provide implicit file ownership. File
+operation 21. Registry 20 adds journal publication, checking and removal
+operations 22-24. Buffered operations require a file handle and a distinct
+checked byte-buffer handle at their respective positions; journal operations
+require two file handles. Journal discovery operation 25 remains untyped: its
+result is either zero or a handle, and optional-handle semantics are not yet
+implemented. The checked subset does not provide implicit file ownership. File
 handles can be copied or used in aggregates, with alias invalidation on close;
 they cannot appear in imported or exported library signatures, including nested
 aggregate fields. Existing integer APIs remain available, so this is not static
 ownership, exclusive access or thread safety.
+Typed calls do not change journal locking, path verification or platform
+durability guarantees. Windows publication, checking and removal remain
+fail-closed, and native Windows recovery has not been qualified.
 
 The graph helper's `file_scope` explicitly constructs checked open and
 scoped close, including error and control-transfer paths. Failed open skips

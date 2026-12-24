@@ -72,8 +72,9 @@ ownership and resource management remain future work. Registry 19 adds a separat
 handle for checked open, close, read, write, size, truncate, sync, lock,
 unlock, buffered read/write and lock-mode operations. File and byte-buffer
 handles share the runtime's identity space but are distinct types. Closing
-invalidates every copy, including copies in aggregates. Checked journal
-operations and static file ownership remain future work; see
+invalidates every copy, including copies in aggregates. Registry 20 also
+supports checked journal publication, checking and removal. Checked discovery
+and static file ownership remain future work; see
 [FileIO.md](FileIO.md#checked-positioned-file-handles).
 
 The graph helper's `buffer_scope` composes allocation and release for a
