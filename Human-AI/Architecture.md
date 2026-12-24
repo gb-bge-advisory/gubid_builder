@@ -265,7 +265,8 @@ library metadata, output bytes, SQLite sorting or native staging memory.
 
 `python -m gubid function-inspect DB FUNCTION_ID` returns JSON with the
 function's ID-based signature, contained calls, intentions, activation and
-imports. It follows explicit calls to local functions and groups calls by
+imports. Each signature parameter and return includes its definition ID,
+intention and referenced type IDs. It follows explicit calls to local functions and groups calls by
 containing function; it is a static graph view, not a control-flow or
 side-effect analysis. It queries only reached nodes. For published external
 intention graphs, use `intention-graph` with the relevant `--library` files.

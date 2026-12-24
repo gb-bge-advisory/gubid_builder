@@ -1411,6 +1411,7 @@ def _inspect_function_snapshot(node_id, max_nodes, max_edges, connect, owned):
                         if edge_kind == CONTAINMENT:
                             signature[category].append({
                                 "definition_id": definition,
+                                "intention": node(definition)["intention"],
                                 "type_ids": [target for target, role in children(definition)
                                              if role == REFERENCE],
                             })

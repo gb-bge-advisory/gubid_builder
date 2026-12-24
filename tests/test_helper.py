@@ -749,6 +749,13 @@ class HelperTests(unittest.TestCase):
         self.assertEqual([item["node"]["intention"] for item in nodes],
                          ["Return the input.", "Value to return.", "The input value, unchanged.",
                           "Value returned to the caller."])
+        signature = inspect_function(self.path, aliases["identity"])["functions"][0]["signature"]
+        self.assertEqual(signature["parameters"], [
+            {"definition_id": aliases["input"], "intention": "Value to return.",
+             "type_ids": [BUILTINS["int64_type"]]}])
+        self.assertEqual(signature["returns"], [
+            {"definition_id": aliases["result"], "intention": "The input value, unchanged.",
+             "type_ids": [BUILTINS["int64_type"]]}])
 
     @unittest.skipUnless(CC, "C compiler required")
     @unittest.skipUnless(CC, "C compiler required")

@@ -27,7 +27,8 @@ before every project commit.
   a general SQLite replacement. See `Human-AI/LanguageVision.md` for scoped
   ghost functions and the exploratory incomplete-prototype build mode.
   The helper `function` builder accepts argument `intention`,
-  `result_intention` and `return_argument_intention` fields.
+  `result_intention` and `return_argument_intention` fields. Function
+  inspection reports argument and return-definition intentions in signatures.
 - CLI JSON escapes non-ASCII characters so redirected output works with legacy
   encodings; JSON decoding preserves the original Unicode values.
 - `rooted-validate` builds a fresh matching runtime and recovers and validates

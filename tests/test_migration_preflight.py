@@ -1041,6 +1041,11 @@ class MigrationPreflightTests(unittest.TestCase):
             *({"op": "node", "id": BUILTINS[name], "kind": int(NodeKind.ARGUMENT_DEFINITION)}
               for name in ("try_body_argument", "try_catches_argument", "try_finally_argument")),
         ], "profile": "executable", "semantic": True})
+        with closing(sqlite3.connect(executable)) as connection:
+            entry = connection.execute("SELECT entry_function_id FROM metadata").fetchone()[0]
+            definition = inspect_function(executable, entry)["functions"][0]["signature"]["returns"][0]["definition_id"]
+            connection.execute("UPDATE raw_nodes SET intention = ? WHERE id = ?", ("Computed answer.", definition))
+            connection.commit()
         calls = []
 
         class Workspace:
@@ -1081,6 +1086,8 @@ class MigrationPreflightTests(unittest.TestCase):
                     calls.clear()
                     inspection = inspect_native_function(None, 1, 4, entry)
                     self.assertEqual(inspection, inspect_function(path, entry))
+                    self.assertEqual(inspection["functions"][0]["signature"]["returns"][0]["intention"],
+                                     "Computed answer.")
                     self.assertTrue(inspection["functions"][0]["exception_constructs"])
                     self.assertTrue(inspection["functions"][0]["value_constructs"])
                     self.assertEqual(calls, [("workspace", 3), (18, 1), (18, 2), ("workspace-close",)])
