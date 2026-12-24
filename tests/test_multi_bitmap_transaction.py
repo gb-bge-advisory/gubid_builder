@@ -222,7 +222,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 11)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 12)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -385,6 +385,32 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.write(value, node)
         self.assertEqual(self.call(68, 9, *args), (0, 2))
         self.assertEqual(self.contents(value, len(node)), node)
+        self.assertEqual(self.read_locked(file_id), before)
+
+    def test_gubid_validates_overflow_constants_before_staging(self):
+        _, before, file_id, _, ws, _, _, _, _, _ = self.rooted_overflow_fixture(20)
+        sequence, descriptor, ids = self.work([(2, 5, 7), (7, 6, 3)])
+        verify, overflow, bitmap, target = (self.buffer() for _ in range(4))
+        pages, indexes, images = self.buffer(16), self.buffer(16), self.buffer(8192)
+        self.write(pages, (4).to_bytes(8, "little") + (8).to_bytes(8, "little"))
+        size = self.call(6, 11, ws)[1]
+        saved = self.contents(ws, size)
+        for name, content in (("text_constants", "x" * 4045), ("bytes_constants", b"x" * 4045)):
+            table, _, record = encode_catalog_row(name, {"node_id": 2, "value": content}, table_count=10)
+            private, value = self.buffer(size), self.buffer(len(record))
+            self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+            self.write(value, b"X" + record[1:])
+            args = [private, sequence, descriptor, ids, verify, value, pages,
+                    overflow, bitmap, target, indexes, images, table]
+            self.assertNotEqual(self.call(68, 11, *args)[0], 0)
+            self.assertEqual(self.contents(private, size), saved)
+            self.write(value, record)
+            invalid_table = args.copy()
+            invalid_table[12] = 4
+            self.assertNotEqual(self.call(68, 11, *invalid_table)[0], 0)
+            self.assertEqual(self.call(68, 11, *args), (0, 2))
+            self.assertEqual(self.contents(value, len(record)), record)
+        self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
 
     def test_gubid_retires_bounded_overflow_chain(self):
@@ -2945,6 +2971,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                       "max_total_bytes": len(long_node) + 40, "max_edit_bytes": len(long_node)}
         self.assertEqual(stage_rooted_bitmap_catalog_edits(
             runtime, long_clone, [("put", 2, node_id, long_node)], **long_limits), [0])
+        self.assertEqual(self.contents(clone, size), staged)
+        text_clone = self.buffer(size)
+        self.assertEqual(self.call(6, 15, clone, 0, text_clone, 0, size), (0, 0))
+        text_id = node_id + 1
+        _, _, text_node = encode_catalog_row(
+            "raw_nodes", {"id": text_id, "kind": int(NodeKind.TEXT_CONSTANT), "intention": "", "activated": 1})
+        _, _, text_record = encode_catalog_row("text_constants", {"node_id": text_id, "value": "x" * 4045})
+        text_limits = batch_limits | {"max_owned_pages": 21, "max_value_bytes": len(text_record),
+                                      "max_records": 4, "max_total_bytes": 5000, "max_edit_bytes": 5000}
+        self.assertEqual(stage_rooted_bitmap_catalog_edits(
+            runtime, text_clone, [("put", 2, text_id, text_node), ("put", 5, text_id, text_record)],
+            **text_limits), [1, 1])
         self.assertEqual(self.contents(clone, size), staged)
         for invalid, overrides in (([("delete", 2, node_id)], {}),
                                    (edits, {"max_edits": 1}),

@@ -3402,6 +3402,7 @@ when building.
 | 8 | private write set, edge root page ID, physical key, edge record, root scratch, leaf scratch, leaf workspace, envelope scratch, physical edge table | insertion flag, or -1 on leaf bounds failure |
 | 9 | private write set, sequence, descriptor scratch, bitmap IDs, verify scratch, node record, packed page IDs, overflow, bitmap, target, indexes, images | number of overflow pages staged |
 | 10 | private write set, catalog root page ID, key, record, root scratch, leaf scratch, leaf workspace, envelope scratch, table ID | insertion flag, or -1 on leaf bounds failure |
+| 11 | private write set, sequence, descriptor scratch, bitmap IDs, verify scratch, constant record, packed page IDs, overflow, bitmap, target, indexes, images, table ID | number of overflow pages staged |
 
 Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
 other reserved ordinary pages. Inventory must have exactly the combined tree
@@ -3455,6 +3456,9 @@ Operation 10 validates inline metadata, integer, text, bytes, export and
 import records for their selected table before invoking operation 3. Rooted
 catalog edits use it for these inline puts; cross-record references and graph
 semantics remain separately validated.
+Operation 11 validates overflow text or byte constant records before invoking
+operation 5. Rooted catalog edits use it for those records; ownership,
+references and final graph semantics remain separate.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap

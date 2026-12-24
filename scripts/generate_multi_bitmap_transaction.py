@@ -16,6 +16,8 @@
                        overflow, bitmap, target, indexes, images) -> page count
 10: stage_record(set, root_id, key, record, root, leaf, work, envelope, table)
     -> inserted or -1 on leaf bounds
+11: stage_constant_overflow(set, sequence, descriptor, ids, verify, record, page_ids,
+                            overflow, bitmap, target, indexes, images, table) -> page count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -39,8 +41,8 @@ fails closed. Operations 3 and 4 stage an inline value or delete a record in a
 caller-owned tree. Operation 5 stages a supplied overflow chain and operation 6
 retires a caller-supplied old chain. Operations 7 and 8 validate and stage
 inline node and edge records. Operation 9 validates a node before staging its
-overflow pages. Operation 10 validates and stages other inline catalog records.
-None validates ownership. Use a private
+overflow pages. Operation 10 validates and stages other inline catalog records;
+operation 11 validates overflow text or byte constants. None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
 """
@@ -521,6 +523,36 @@ def build():
                                      "Catalog table ID: metadata 1, constants 4, 5 or 10, export 6, import 7."),
                result_intention="One for insertion, zero for replacement, or minus one on leaf bounds failure.",
                return_argument_intention="Insertion result or minus one on leaf bounds failure.")
+
+    def stage_constant_overflow(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the overflow constant table and encoded record.")
+        text, other = s.branch(eq(a(args, 12), c(5)))
+        text.edge(call(32, 4, a(args, 5)))
+        other.require(eq(a(args, 12), c(10)), state)
+        other.edge(call(32, 8, a(args, 5)))
+        return g.call(overflow_function, overflow_args, tuple(a(args, index) for index in range(12))), s.position
+
+    g.function(11, ("int64",) * 13, "int64",
+               "Validate a text or byte constant and stage its overflow pages on a disposable private "
+               "write set. Caller proves pages free and unreserved, keeps the exclusive view stable, "
+               "and separately updates the owning record and validates graph references. Discard on failure.",
+               stage_constant_overflow,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Complete stable bitmap descriptor sequence.",
+                                     "Distinct 32-byte descriptor scratch buffer.",
+                                     "Numeric vector for bitmap IDs.",
+                                     "Distinct 4096-byte verification scratch buffer.",
+                                     "Distinct encoded text or byte constant record buffer.",
+                                     "Distinct packed 8-byte little-endian overflow page IDs in chain order.",
+                                     "Distinct 4096-byte overflow image scratch buffer.",
+                                     "Distinct 4096-byte bitmap scratch buffer.",
+                                     "Distinct 4096-byte target scratch buffer.",
+                                     "Distinct 16-byte index batch scratch buffer.",
+                                     "Distinct 8192-byte image batch scratch buffer.",
+                                     "Catalog table ID: text 5 or bytes 10."),
+               result_intention="Number of encoded and claimed overflow pages.",
+               return_argument_intention="Number of staged overflow pages.")
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document

@@ -3070,8 +3070,10 @@ def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete,
                 runtime.write_buffer(source, value)
                 packed = buffer(len(overflow_pages) * 8)
                 runtime.write_buffer(packed, b"".join(page.to_bytes(8, "little") for page in overflow_pages))
-                _invoke(runtime, 68, 9 if _catalog_table == 2 else 5, private, sequence, descriptor, ids, verify,
-                        source, packed, overflow, bitmap, target, indexes, images)
+                operation = 9 if _catalog_table == 2 else 11 if _catalog_table in (5, 10) else 5
+                _invoke(runtime, 68, operation, private, sequence, descriptor, ids, verify,
+                        source, packed, overflow, bitmap, target, indexes, images,
+                        *((_catalog_table,) if operation == 11 else ()))
                 _invoke(runtime, 23, 2, len(value), overflow_pages[0], envelope)
                 changed = _invoke(runtime, 13, 5, leaf, key, envelope, 0, 32, scratch)
         if overflow_pages is not None:
