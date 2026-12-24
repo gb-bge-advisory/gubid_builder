@@ -24,7 +24,8 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedGra
                                            delete_rooted_bitmap_value, export_rooted_bitmap_catalog_sqlite,
                                            get_rooted_bitmap_catalog_rows, get_rooted_bitmap_value,
                                            import_snapshot_to_rooted_bitmap_catalog, inspect_rooted_bitmap_capacity,
-                                           inspect_rooted_bitmap_function, inspect_rooted_bitmap_nodes,
+                                           inspect_rooted_bitmap_function, inspect_rooted_bitmap_intention_graph,
+                                           inspect_rooted_bitmap_nodes,
                                            merge_rooted_bitmap_leaves, migrate_snapshot_to_rooted_bitmap_catalog,
                                            plan_rooted_bitmap_pages,
                                            publish_verified_rooted_bitmap_catalog,
@@ -1023,10 +1024,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(validate.call_count, 1)
             self.assertEqual(function, inspect_function(reference, function_id))
             self.assertEqual(function["functions"][0]["signature"]["parameters"][0]["intention"], "Input value.")
+            from gubid.intention import describe_node
+            intention = inspect_rooted_bitmap_intention_graph(runtime, function_clone, function_id,
+                                                              max_nodes=100, max_edges=100, **read_limits)
+            self.assertEqual(intention, describe_node(reference, function_id))
+            with patch("gubid.intention.read_library", return_value={"library_id": 300, "exports": []}) as reader:
+                self.assertEqual(inspect_rooted_bitmap_intention_graph(
+                    runtime, function_clone, function_id, ["library"], max_nodes=100, max_edges=100,
+                    **read_limits), intention)
+                reader.assert_called_once_with("library")
             for overrides in ({"max_nodes": 1}, {"max_edges": 0}, {"max_nodes": None}, {"max_edges": None}):
                 with self.assertRaises(ValueError):
                     inspect_rooted_bitmap_function(runtime, function_clone, function_id, **read_limits,
                                                     **({"max_nodes": 100, "max_edges": 100} | overrides))
+                with self.assertRaises(ValueError):
+                    inspect_rooted_bitmap_intention_graph(runtime, function_clone, function_id, **read_limits,
+                                                           **({"max_nodes": 100, "max_edges": 100} | overrides))
             with self.assertRaises(ValueError):
                 inspect_rooted_bitmap_function(runtime, function_clone, 999999, max_nodes=100, max_edges=100,
                                                 **read_limits)
@@ -1613,9 +1626,17 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              redirect_stdout(output), redirect_stderr(errors):
             self.assertEqual(main(options), 0, errors.getvalue())
         self.assertEqual(json.loads(output.getvalue()), inspect_function(source, node_id))
+        from gubid.intention import describe_node
+        intention_options = ["rooted-intention-graph", *options[1:]]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(intention_options), 0, errors.getvalue())
+        self.assertEqual(json.loads(output.getvalue()), describe_node(source, node_id))
         with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
              redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.assertEqual(main([*options, "--max-nodes", "1"]), 2)
+            self.assertEqual(main([*intention_options, "--max-edges", "0"]), 2)
         with patch("gubid.__main__._build_rooted_runtime") as build_runtime, \
              redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.assertEqual(main([*options, "--max-nodes", "-1"]), 2)

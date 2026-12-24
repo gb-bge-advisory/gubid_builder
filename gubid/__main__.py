@@ -272,7 +272,7 @@ def main(argv=None):
     rooted_migrate.add_argument("--cc", default="cc")
     rooted_migrate.add_argument("--ar", default="ar")
     for name in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-scan", "rooted-nodes-inspect",
-                 "rooted-function-inspect",
+                 "rooted-function-inspect", "rooted-intention-graph",
                  "rooted-edges", "rooted-graph-query-batch",
                  "rooted-graph-apply", "rooted-edit-apply", "rooted-edit-preview", "rooted-compact-apply",
                  "rooted-compact-preview",
@@ -284,6 +284,7 @@ def main(argv=None):
                                                  "rooted-scan": "Scan structured rooted catalog records",
                                                  "rooted-nodes-inspect": "Inspect rooted nodes and immediate edges",
                                                  "rooted-function-inspect": "Inspect a rooted function through SQLite staging",
+                                                 "rooted-intention-graph": "Describe rooted intentions through SQLite staging",
                                                  "rooted-edges": "Recover and scan rooted graph edges",
                                                  "rooted-graph-query-batch": "Query nodes and edges in one rooted snapshot",
                                                  "rooted-graph-apply": "Recover and apply a rooted graph batch",
@@ -311,10 +312,12 @@ def main(argv=None):
             rooted.add_argument("node_ids", type=int, nargs="+", help="Node IDs in request order")
             for option in ("nodes", "edges", "scanned-edges"):
                 rooted.add_argument(f"--max-{option}", type=int, required=True)
-        if name == "rooted-function-inspect":
-            rooted.add_argument("node_id", type=int, help="Function definition ID")
+        if name in ("rooted-function-inspect", "rooted-intention-graph"):
+            rooted.add_argument("node_id", type=int, help="Root node ID")
             for option in ("nodes", "edges"):
                 rooted.add_argument(f"--max-{option}", type=int, required=True)
+        if name == "rooted-intention-graph":
+            rooted.add_argument("--library", action="append", default=[], help="Library with published intentions")
         if name == "rooted-edges":
             rooted.add_argument("node_id", type=int, help="Node ID (0 for outgoing roots)")
             rooted.add_argument("--direction", choices=("outgoing", "incoming"), default="outgoing")
@@ -728,7 +731,7 @@ def main(argv=None):
                              indent=2, ensure_ascii=True))
             return 0
         if args.command in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-scan",
-                            "rooted-nodes-inspect", "rooted-function-inspect", "rooted-edges",
+                            "rooted-nodes-inspect", "rooted-function-inspect", "rooted-intention-graph", "rooted-edges",
                             "rooted-graph-query-batch", "rooted-graph-apply", "rooted-edit-apply", "rooted-edit-preview",
                             "rooted-compact-apply", "rooted-compact-preview",
                             "rooted-graph-preview", "rooted-import"):
@@ -736,7 +739,8 @@ def main(argv=None):
                                                   compact_rooted_bitmap_tree_page,
                                                   export_rooted_bitmap_catalog_sqlite,
                                                   get_rooted_bitmap_catalog_rows, import_snapshot_to_rooted_bitmap_catalog,
-                                                  inspect_rooted_bitmap_function, inspect_rooted_bitmap_nodes,
+                                                  inspect_rooted_bitmap_function, inspect_rooted_bitmap_intention_graph,
+                                                  inspect_rooted_bitmap_nodes,
                                                   rooted_bitmap_graph_edges,
                                                   rooted_bitmap_graph_edges_page,
                                                   scan_rooted_bitmap_catalog_rows, stage_rooted_bitmap_catalog_edits,
@@ -789,7 +793,7 @@ def main(argv=None):
                         or len(args.node_ids) > args.max_nodes
                         or any(not 1 <= node_id < 2**63 for node_id in args.node_ids)):
                     raise ValueError("Invalid rooted node inspection request or limits")
-            if args.command == "rooted-function-inspect":
+            if args.command in ("rooted-function-inspect", "rooted-intention-graph"):
                 from .helper import _validate_function_inspection
 
                 _validate_function_inspection(args.node_id, args.max_nodes, args.max_edges)
@@ -915,6 +919,10 @@ def main(argv=None):
                     elif args.command == "rooted-function-inspect":
                         report = inspect_rooted_bitmap_function(runtime, write_set, args.node_id, **limits,
                                                                 max_nodes=args.max_nodes, max_edges=args.max_edges)
+                    elif args.command == "rooted-intention-graph":
+                        report = inspect_rooted_bitmap_intention_graph(
+                            runtime, write_set, args.node_id, args.library, **limits,
+                            max_nodes=args.max_nodes, max_edges=args.max_edges)
                     elif args.command == "rooted-graph-query-batch":
                         with RootedGraphReadSnapshot(
                                 runtime, write_set, **limits, max_nodes=args.max_nodes, max_edges=args.max_edges,
@@ -1010,7 +1018,7 @@ def main(argv=None):
                     result["next_lower"] = next_lower
             elif args.command == "rooted-nodes-inspect":
                 result = {"format": "gubid-rooted-nodes-inspection", "version": 1, "source": path, "nodes": nodes}
-            elif args.command == "rooted-function-inspect":
+            elif args.command in ("rooted-function-inspect", "rooted-intention-graph"):
                 result = report
             elif args.command == "rooted-graph-query-batch":
                 result = {"format": "gubid-rooted-graph-query-results", "version": 1, "source": path, "pages": pages}

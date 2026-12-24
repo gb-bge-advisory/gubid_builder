@@ -2529,6 +2529,9 @@ total memory. Record and byte limits apply separately to the catalog scan.
 Recovery can write before inspection; the command does not compile directly
 from rooted storage or make it authoritative. The corresponding Python API
 requires the caller to keep the locked view and reservations stable.
+`rooted-intention-graph` uses the same staging bridge and accepts optional
+published intention metadata via `--library`. Its node and edge limits do
+not bound library metadata, output bytes or the preceding catalog staging.
 `rooted-graph-apply` recovers a locked rooted catalog, stages a bounded graph
 batch and validates its final view before creating the private journal and
 committing. Its initial staging scans reuse the validated original ownership

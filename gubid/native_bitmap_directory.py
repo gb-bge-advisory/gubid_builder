@@ -866,22 +866,14 @@ def inspect_rooted_bitmap_nodes(runtime, write_set, node_ids, *, table_count, ma
     return [deepcopy(results[node_id]) for node_id in node_ids]
 
 
-def inspect_rooted_bitmap_function(runtime, write_set, node_id, *, table_count, max_nodes, max_edges,
-                                   other_pages=(), max_directory_pages, max_ranges, max_file_pages,
-                                   max_owned_pages, max_value_bytes, max_records, max_total_bytes):
-    """Inspect a rooted function through an in-memory SQLite catalog.
-
-    The exclusive lock, cache, staged view and reservations must remain stable.
-    Catalog validation and staging are not bounded by the inspection limits.
-    """
+@contextmanager
+def _rooted_catalog_connection(runtime, write_set, *, table_count, other_pages, max_directory_pages,
+                               max_ranges, max_file_pages, max_owned_pages, max_value_bytes, max_records,
+                               max_total_bytes):
     from contextlib import closing
     import sqlite3
     from .catalog_interchange import _load_records
-    from .helper import _inspect_function_connection, _validate_function_inspection
 
-    if max_nodes is None or max_edges is None:
-        raise ValueError("Rooted function inspection limits are required")
-    _validate_function_inspection(node_id, max_nodes, max_edges)
     limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
     validate_rooted_bitmap_catalog(
@@ -897,7 +889,49 @@ def inspect_rooted_bitmap_function(runtime, write_set, node_id, *, table_count, 
             total += len(data)
     with closing(sqlite3.connect(":memory:")) as connection:
         _load_records(connection, iter(records), table_count=table_count, multi_bitmap=True)
+        yield connection
+
+
+def inspect_rooted_bitmap_function(runtime, write_set, node_id, *, table_count, max_nodes, max_edges,
+                                   other_pages=(), max_directory_pages, max_ranges, max_file_pages,
+                                   max_owned_pages, max_value_bytes, max_records, max_total_bytes):
+    """Inspect a rooted function through an in-memory SQLite catalog.
+
+    The exclusive lock, cache, staged view and reservations must remain stable.
+    Catalog validation and staging are not bounded by the inspection limits.
+    """
+    from .helper import _inspect_function_connection, _validate_function_inspection
+
+    if max_nodes is None or max_edges is None:
+        raise ValueError("Rooted function inspection limits are required")
+    _validate_function_inspection(node_id, max_nodes, max_edges)
+    with _rooted_catalog_connection(
+            runtime, write_set, table_count=table_count, other_pages=other_pages,
+            max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+            max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+            max_total_bytes=max_total_bytes) as connection:
         return _inspect_function_connection(connection, node_id, max_nodes=max_nodes, max_edges=max_edges)
+
+
+def inspect_rooted_bitmap_intention_graph(runtime, write_set, node_id, libraries=(), *, table_count,
+                                          max_nodes, max_edges, other_pages=(), max_directory_pages,
+                                          max_ranges, max_file_pages, max_owned_pages, max_value_bytes,
+                                          max_records, max_total_bytes):
+    """Describe rooted intentions through SQLite staging and supplied library metadata."""
+    from .helper import _integer
+    from .intention import _describe_node_connection, _resolve_dependencies, _validate_intention_limits
+
+    _integer(node_id, "Node ID", 1)
+    if max_nodes is None or max_edges is None:
+        raise ValueError("Rooted intention graph limits are required")
+    _validate_intention_limits(max_nodes, max_edges)
+    with _rooted_catalog_connection(
+            runtime, write_set, table_count=table_count, other_pages=other_pages,
+            max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+            max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+            max_total_bytes=max_total_bytes) as connection:
+        result = _describe_node_connection(connection, node_id, max_nodes=max_nodes, max_edges=max_edges)
+    return _resolve_dependencies(result, libraries)
 
 
 def publish_verified_rooted_bitmap_catalog(runtime, snapshot, *, directory_path, private_name,
