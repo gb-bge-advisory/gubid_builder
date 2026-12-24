@@ -11,6 +11,12 @@ MAGIC = b"GUBIDA01"
 
 def build():
     g = Graph()
+    copy = g.node(K.EXTERNAL_FUNCTION, "Move bytes within or between live byte buffers.")
+    copy_prototype, copy_args = g.prototype(("int64",) * 5, "int64")
+    g.edge(copy, copy_prototype, 1, 0)
+    g.imports.append({"local_node_id": copy, "library_id": 6, "external_id": 15,
+                      "source": 1, "bundle_version": 7})
+    g.native[(6, 15)] = copy, copy_args
 
     def c(value):
         return g.constant(value)
@@ -171,12 +177,72 @@ def build():
         at_or_after.edge(g.assign(right, v(middle)))
         return v(left), s.position
 
-    g.function(3, ("int64", "int64"), "int64",
-               "Find the lower-bound slot for a canonical adjacency key in a validated leaf.", lower_bound,
-               parameter_intentions=("Live canonical 4096-byte adjacency leaf buffer.",
+    lower_function, lower_args = g.function(
+        3, ("int64", "int64"), "int64",
+        "Find the lower-bound slot for a canonical adjacency key in a validated leaf.", lower_bound,
+        parameter_intentions=("Live canonical 4096-byte adjacency leaf buffer.",
+                              "Live canonical key buffer matching the page direction."),
+        result_intention="The first slot whose key is not less than the query, or the key count.",
+        return_argument_intention="The lower-bound slot.")
+
+    def mutate(block, args, insert):
+        s = Steps(block)
+        slot = s.declare(g.call(lower_function, lower_args, (a(args, 0), a(args, 1))),
+                         "Validate the page and key and find the insertion or deletion slot.")
+        count = s.declare(op("add", read(a(args, 0), c(10)),
+                             op("multiply", read(a(args, 0), c(11)), c(256))), "Current number of keys.")
+        size = s.declare(g.native_call(6, 11, a(args, 1)), "Validated key size.")
+        offset = s.declare(op("add", c(HEADER_SIZE), op("multiply", v(slot), v(size))), "Selected slot offset.")
+        found = s.declare(c(0), "Whether the selected slot already contains the key.")
+        exists, _ = s.branch(op("less", v(slot), v(count)))
+        equal = exists.declare(c(1), "Assume equality until a differing byte is found.")
+        cursor = exists.declare(c(0), "Index of the key byte being compared.")
+        condition = op("multiply", op("less", v(cursor), v(size)), op("equal", v(equal), c(1)))
+        compare = exists.loop(condition)
+        equal_byte = op("equal", read(a(args, 0), op("add", v(offset), v(cursor))),
+                        read(a(args, 1), v(cursor)))
+        compare.edge(g.assign(equal, equal_byte))
+        compare.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        exists.edge(g.assign(found, v(equal)))
+        result = s.declare(c(0), "Report whether this operation changed the leaf.")
+        if insert:
+            missing, _ = s.branch(op("equal", v(found), c(0)))
+            state = missing.declare(c(0), "Reject a full leaf before moving any bytes.")
+            capacity = op("divide", c(PAGE_SIZE - HEADER_SIZE), v(size))
+            missing.require(op("less", v(count), capacity), state, "bounds_exception")
+            length = op("multiply", op("subtract", v(count), v(slot)), v(size))
+            missing.edge(g.native_call(6, 15, a(args, 0), v(offset), a(args, 0),
+                                       op("add", v(offset), v(size)), length))
+            missing.edge(g.native_call(6, 15, a(args, 1), c(0), a(args, 0), v(offset), v(size)))
+            missing.edge(g.assign(count, op("add", v(count), c(1))))
+            missing.edge(g.native_call(6, 13, a(args, 0), c(10), op("remainder", v(count), c(256))))
+            missing.edge(g.native_call(6, 13, a(args, 0), c(11), op("divide", v(count), c(256))))
+            missing.edge(g.assign(result, c(1)))
+        else:
+            present, _ = s.branch(op("equal", v(found), c(1)))
+            length = op("multiply", op("subtract", op("subtract", v(count), v(slot)), c(1)), v(size))
+            present.edge(g.native_call(6, 15, a(args, 0), op("add", v(offset), v(size)),
+                                       a(args, 0), v(offset), length))
+            present.edge(g.assign(count, op("subtract", v(count), c(1))))
+            tail = op("add", c(HEADER_SIZE), op("multiply", v(count), v(size)))
+            present.edge(g.native_call(6, 14, a(args, 0), tail, v(size), c(0)))
+            present.edge(g.native_call(6, 13, a(args, 0), c(10), op("remainder", v(count), c(256))))
+            present.edge(g.native_call(6, 13, a(args, 0), c(11), op("divide", v(count), c(256))))
+            present.edge(g.assign(result, c(1)))
+        return v(result), s.position
+
+    g.function(4, ("int64", "int64"), "int64",
+               "Insert a canonical key into a validated adjacency leaf.", lambda block, args: mutate(block, args, True),
+               parameter_intentions=("Live canonical 4096-byte leaf buffer to update.",
                                      "Live canonical key buffer matching the page direction."),
-               result_intention="The first slot whose key is not less than the query, or the key count.",
-               return_argument_intention="The lower-bound slot.")
+               result_intention="One if inserted, zero if already present; a full leaf raises an error.",
+               return_argument_intention="Whether a new key was inserted.")
+    g.function(5, ("int64", "int64"), "int64",
+               "Delete a canonical key from a validated adjacency leaf.", lambda block, args: mutate(block, args, False),
+               parameter_intentions=("Live canonical 4096-byte leaf buffer to update.",
+                                     "Live canonical key buffer matching the page direction."),
+               result_intention="One if deleted, zero if absent.",
+               return_argument_intention="Whether an existing key was deleted.")
     document = g.document()
     document["metadata"][0]["library_id"] = 72
     return document

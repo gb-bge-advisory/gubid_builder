@@ -255,10 +255,73 @@ class GubidAdjacencyLeafTests(unittest.TestCase):
         for handle in (page, short, out_key, in_key):
             self.assertEqual(self.call(runtime, 6, 17, handle)[0], 0)
 
+    def test_gubid_mutations_match_reference_and_preserve_failed_page(self):
+        runtime = self.runtimes[6]
+        page = self.call(runtime, 6, 10, PAGE_SIZE)[1]
+        for kind in (OUTGOING, INCOMING):
+            key_buffer = self.call(runtime, 6, 10, KEY_SIZES[kind])[1]
+            self.assertEqual(self.call(self.library, 72, 1, page, kind), (0, 0))
+            reference = empty_leaf(kind)
+            rng = random.Random(20261228)
+
+            def key(value):
+                return (outgoing_key(value % 5, value - 100, -value) if kind == OUTGOING else
+                        incoming_key(value % 5 + 1, value % 3, value - 100, -value))
+
+            for step in range(300):
+                probe = key(rng.randrange(100))
+                self.write(key_buffer, probe)
+                if rng.randrange(2):
+                    reference, changed = insert_leaf(reference, probe)
+                    operation = 4
+                else:
+                    reference, changed = delete_leaf(reference, probe)
+                    operation = 5
+                self.assertEqual(self.call(self.library, 72, operation, page, key_buffer), (0, int(changed)))
+                if step % 20 == 0:
+                    self.assertEqual(self.contents(page), reference)
+            self.assertEqual(self.contents(page), reference)
+
+            self.assertEqual(self.call(self.library, 72, 1, page, kind), (0, 0))
+            reference = empty_leaf(kind)
+            capacity = (PAGE_SIZE - HEADER_SIZE) // KEY_SIZES[kind]
+            for value in range(capacity):
+                probe = key(value)
+                reference, _ = insert_leaf(reference, probe)
+                self.write(key_buffer, probe)
+                self.assertEqual(self.call(self.library, 72, 4, page, key_buffer), (0, 1))
+            self.assertEqual(self.contents(page), reference)
+            self.assertEqual(self.call(self.library, 72, 4, page, key_buffer), (0, 0))
+            self.write(key_buffer, key(capacity))
+            self.assertNotEqual(self.call(self.library, 72, 4, page, key_buffer)[0], 0)
+            self.assertEqual(self.contents(page), reference)
+            self.assertEqual(self.call(self.library, 72, 5, page, key_buffer), (0, 0))
+            self.assertEqual(self.call(runtime, 6, 13, key_buffer, 0, 128)[0], 0)
+            self.assertNotEqual(self.call(self.library, 72, 4, page, key_buffer)[0], 0)
+            self.assertNotEqual(self.call(self.library, 72, 5, page, key_buffer)[0], 0)
+            self.assertEqual(self.contents(page), reference)
+            self.write(key_buffer, key(capacity // 2))
+            reference, changed = delete_leaf(reference, key(capacity // 2))
+            self.assertTrue(changed)
+            self.assertEqual(self.call(self.library, 72, 5, page, key_buffer), (0, 1))
+            self.assertEqual(self.contents(page), reference)
+            reference, changed = insert_leaf(reference, key(capacity // 2))
+            self.assertTrue(changed)
+            self.assertEqual(self.call(self.library, 72, 4, page, key_buffer), (0, 1))
+            self.assertEqual(self.contents(page), reference)
+            malformed = bytearray(reference)
+            malformed[0] = 0
+            self.write(page, malformed)
+            self.assertNotEqual(self.call(self.library, 72, 4, page, key_buffer)[0], 0)
+            self.assertNotEqual(self.call(self.library, 72, 5, page, key_buffer)[0], 0)
+            self.assertEqual(self.contents(page), bytes(malformed))
+            self.assertEqual(self.call(runtime, 6, 17, key_buffer)[0], 0)
+        self.assertEqual(self.call(runtime, 6, 17, page)[0], 0)
+
     @unittest.skipUnless(MINGW and MINGW_AR, "Windows cross-compiler and archiver required")
     def test_windows_cross_build(self):
         _, _, artifact, manifest = build_library(self.root / "adjacency-leaf.sqlite", "adjacency-leaf-windows",
                                                    cc=MINGW, ar=MINGW_AR,
                                                    output_root=self.root / "build", linkage="shared")
         self.assertTrue(artifact.exists())
-        self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["exports"], [1, 2, 3])
+        self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["exports"], [1, 2, 3, 4, 5])
