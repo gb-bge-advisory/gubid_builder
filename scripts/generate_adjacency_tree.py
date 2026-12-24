@@ -80,6 +80,18 @@ def build():
                                              read(buffer, op("add", offset, c(byte))))))
         return value
 
+    def find_child_slot(steps, args, child, count, state):
+        index = steps.declare(c(0), "Find the routed child in the supplied page sequence.")
+        found = steps.declare(c(0), "Record when the routed child has been found.")
+        loop = steps.loop(op("multiply", op("less", v(index), v(count)), op("equal", v(found), c(0))))
+        candidate = decode_child(loop, a(args, 1), op("multiply", v(index), c(8)),
+                                 "Decode the already validated supplied child ID.")
+        match, no_match = loop.branch(op("equal", v(candidate), v(child)))
+        match.edge(g.assign(found, c(1)))
+        no_match.edge(g.assign(index, op("add", v(index), c(1))))
+        steps.require(op("equal", v(found), c(1)), state)
+        return index
+
     def validate(block, args):
         s = Steps(block)
         state = s.declare(c(0), "Check the complete supplied view before validating child pages.")
@@ -156,15 +168,7 @@ def build():
         count = present.declare(op("add", read(a(args, 0), c(10)),
                                    op("multiply", read(a(args, 0), c(11)), c(256))),
                                 "Count the already validated child slots.")
-        index = present.declare(c(0), "Find the routed child in the supplied page sequence.")
-        found = present.declare(c(0), "Record when the routed child has been found.")
-        loop = present.loop(op("multiply", op("less", v(index), v(count)), op("equal", v(found), c(0))))
-        candidate = decode_child(loop, a(args, 1), op("multiply", v(index), c(8)),
-                                 "Decode the already validated supplied child ID.")
-        match, no_match = loop.branch(op("equal", v(candidate), v(child)))
-        match.edge(g.assign(found, c(1)))
-        no_match.edge(g.assign(index, op("add", v(index), c(1))))
-        present.require(op("equal", v(found), c(1)), state)
+        index = find_child_slot(present, args, child, count, state)
         present.edge(g.native_call(6, 15, a(args, 2), op("multiply", v(index), c(PAGE_SIZE)),
                                    a(args, 3), c(0), c(PAGE_SIZE)))
         slot = present.declare(call(72, 3, a(args, 3), a(args, 8)),
@@ -182,6 +186,51 @@ def build():
                ("Distinct live canonical query key matching the routing direction.",),
                result_intention="One if the key exists, otherwise zero; invalid views or keys raise an error.",
                return_argument_intention="Whether the complete supplied tree contains the key.")
+
+    def lower_bound(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Keep query and output distinct from every source and scratch buffer.")
+        for index in range(7):
+            for other in (8, 9):
+                s.require(op("equal", op("equal", a(args, other), a(args, index)), c(0)),
+                          state, "bounds_exception")
+        s.require(op("equal", op("equal", a(args, 8), a(args, 9)), c(0)), state, "bounds_exception")
+        s.edge(g.call(validate_function, validate_args, tuple(a(args, index) for index in range(8))))
+        key_size = s.declare(c(24), "Size of an output key for the routing direction.")
+        incoming, _ = s.branch(op("equal", read(a(args, 0), c(8)), c(2)))
+        incoming.edge(g.assign(key_size, c(32)))
+        s.require(op("equal", g.native_call(6, 11, a(args, 9)), v(key_size)), state, "bounds_exception")
+        child = s.declare(call(73, 3, a(args, 0), a(args, 8)),
+                          "Route the canonical query, or return no key for an empty tree.")
+        result = s.declare(c(0), "Report whether a qualifying key was copied.")
+        present, _ = s.branch(op("less", c(0), v(child)))
+        count = present.declare(op("add", read(a(args, 0), c(10)),
+                                   op("multiply", read(a(args, 0), c(11)), c(256))),
+                                "Count the already validated child slots.")
+        index = find_child_slot(present, args, child, count, state)
+        present.edge(g.native_call(6, 15, a(args, 2), op("multiply", v(index), c(PAGE_SIZE)),
+                                   a(args, 3), c(0), c(PAGE_SIZE)))
+        slot = present.declare(call(72, 3, a(args, 3), a(args, 8)),
+                               "Find the lower-bound slot in the routed leaf.")
+        leaf_count = present.declare(call(72, 2, a(args, 3)), "Count the selected leaf's keys.")
+        advance, _ = present.branch(op("equal", v(slot), v(leaf_count)))
+        advance.edge(g.assign(index, op("add", v(index), c(1))))
+        next_leaf, _ = advance.branch(op("less", v(index), v(count)))
+        next_leaf.edge(g.native_call(6, 15, a(args, 2), op("multiply", v(index), c(PAGE_SIZE)),
+                                     a(args, 3), c(0), c(PAGE_SIZE)))
+        next_leaf.edge(g.assign(slot, c(0)))
+        available, _ = present.branch(op("less", v(index), v(count)))
+        available.edge(call(72, 8, a(args, 3), v(slot), a(args, 9)))
+        available.edge(g.assign(result, c(1)))
+        return v(result), s.position
+
+    g.function(3, ("int64",) * 10, "int64",
+               "Copy the first adjacency tree key not less than a query, if one exists.", lower_bound,
+               parameter_intentions=common_intentions +
+               ("Distinct live canonical query key matching the routing direction.",
+                "Distinct key-sized output buffer, unchanged when no key is found."),
+               result_intention="One if a key was copied, zero if none exists; invalid inputs raise an error.",
+               return_argument_intention="Whether the output contains a qualifying key.")
     document = g.document()
     document["metadata"][0]["library_id"] = 74
     return document

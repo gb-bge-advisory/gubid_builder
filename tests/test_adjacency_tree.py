@@ -1,3 +1,4 @@
+import bisect
 import ctypes
 import json
 import os
@@ -379,6 +380,47 @@ class GubidAdjacencyTreeTests(unittest.TestCase):
             self.write(query, self.key(kind, 1))
             self.write(handles[2], bytes(PAGE_SIZE) + pages[PAGE_SIZE:])
             self.assertNotEqual(self.call(self.libraries[74], 74, 2, *handles, 3, query)[0], 0)
+
+    def test_compiled_lower_bound_across_leaf_ranges(self):
+        for kind in (OUTGOING, INCOMING):
+            root, leaves = self.tree(kind)
+            handles = self.prepare(root, leaves, kind)
+            size = KEY_SIZES[kind]
+            query, output = self.buffer(bytes(size)), self.buffer(bytes([42]) * size)
+            keys = [self.key(kind, value) for value in range(10)]
+            between = [(outgoing_key(value, 1, 0) if kind == OUTGOING else
+                        incoming_key(value + 1, 0, 1, 0)) for value in range(10)]
+            before = (outgoing_key(0, -1, 0) if kind == OUTGOING else incoming_key(1, 0, -1, 0))
+            for key in [before, *keys, *between, self.key(kind, 14)]:
+                self.write(query, key)
+                self.write(output, bytes([42]) * size)
+                slot = bisect.bisect_left(keys, key)
+                self.assertEqual(self.call(self.libraries[74], 74, 3, *handles, 3, query, output),
+                                 (0, int(slot < len(keys))))
+                self.assertEqual(self.contents(output, size),
+                                 keys[slot] if slot < len(keys) else bytes([42]) * size)
+                self.assertEqual(self.contents(query, size), key)
+            self.write(query, self.key(kind, 1))
+            self.write(output, bytes([42]) * size)
+            for handle in (*handles, query):
+                self.assertNotEqual(self.call(self.libraries[74], 74, 3, *handles, 3, query, handle)[0], 0)
+            bad_output = self.buffer(bytes(size - 1))
+            self.assertNotEqual(self.call(self.libraries[74], 74, 3, *handles, 3, query, bad_output)[0], 0)
+            self.assertEqual(self.contents(bad_output, size - 1), bytes(size - 1))
+            self.assertEqual(self.contents(output, size), bytes([42]) * size)
+            empty_handles = self.prepare(empty_root(kind), {}, kind)
+            self.assertEqual(self.call(self.libraries[74], 74, 3, *empty_handles, 0, query, output), (0, 0))
+            self.assertEqual(self.contents(output, size), bytes([42]) * size)
+            self.assertEqual(self.contents(handles[0]), root)
+            pages = b"".join(leaves[child] for _, child in read_root(root)[1])
+            self.assertEqual(self.contents(handles[2], len(pages)), pages)
+            self.write(query, bytes([128]) + bytes(size - 1))
+            self.assertNotEqual(self.call(self.libraries[74], 74, 3, *empty_handles, 0, query, output)[0], 0)
+            self.assertEqual(self.contents(output, size), bytes([42]) * size)
+            self.write(query, self.key(kind, 1))
+            self.write(handles[2], bytes(PAGE_SIZE) + pages[PAGE_SIZE:])
+            self.assertNotEqual(self.call(self.libraries[74], 74, 3, *handles, 3, query, output)[0], 0)
+            self.assertEqual(self.contents(output, size), bytes([42]) * size)
 
     @unittest.skipUnless(MINGW and MINGW_AR, "Windows cross-compiler and archiver required")
     def test_windows_cross_build(self):

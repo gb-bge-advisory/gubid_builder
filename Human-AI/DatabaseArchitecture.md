@@ -2836,7 +2836,12 @@ buffer, first validating the complete view and then routing and searching the
 selected leaf. It returns one or zero, leaves source and query buffers
 unchanged and may modify scratch buffers even on failure. It inherits the
 validator's cost and requires the entire ordered leaf sequence in memory; it
-is not a persistent indexed lookup or a performance qualification.
+is not a persistent indexed lookup or a performance qualification. Operation 3
+copies the first key not less than a canonical query into a distinct
+key-sized output buffer, including across leaf boundaries; it returns zero
+without changing that buffer when no key qualifies. Inputs must remain stable.
+Unexpected runtime failure during the final output copy can partially modify
+the output buffer; discard it after such a failure.
 
 `gubid.adjacency_tree.insert_tree` is a private-copy Python reference for
 insertion into this explicit view. The caller supplies an unused positive child
