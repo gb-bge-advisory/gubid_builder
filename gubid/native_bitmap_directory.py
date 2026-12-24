@@ -686,44 +686,44 @@ def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete,
         _invoke(runtime, 18, 4, private, root, root_page)
         leaf_id = _invoke(runtime, 14, 3, root_page, key)
         _invoke(runtime, 18, 4, private, leaf_id, leaf)
+        first = 0
+        if reclaim_overflow and _invoke(runtime, 13, 2, leaf, key) != -1:
+            previous = buffer(_invoke(runtime, 13, 3, leaf, key))
+            _invoke(runtime, 13, 4, leaf, key, previous, 0)
+            if _invoke(runtime, 23, 3, previous) == 1:
+                first = _invoke(runtime, 23, 5, previous)
         if delete:
-            first = 0
-            if reclaim_overflow and _invoke(runtime, 13, 2, leaf, key) != -1:
-                envelope = buffer(_invoke(runtime, 13, 3, leaf, key))
-                _invoke(runtime, 13, 4, leaf, key, envelope, 0)
-                if _invoke(runtime, 23, 3, envelope) == 1:
-                    first = _invoke(runtime, 23, 5, envelope)
             changed = _invoke(runtime, 13, 6, leaf, key)
             if not changed:
                 if _invoke(runtime, 18, 3, private) > max_staged_pages:
                     raise ValueError("Bitmap directory staged-page limit exceeded")
                 return 0
-            if first:
-                head = _invoke(runtime, 70, 8, directory)
-                descriptors, _ = read_bitmap_directory(
-                    runtime, private, head, max_pages=max_directory_pages, max_ranges=max_ranges)
-                sequence, descriptor, verify = buffer(len(descriptors)), buffer(32), buffer(4096)
-                bitmap, target, indexes, images, overflow = (buffer(length) for length in
-                                                               (4096, 4096, 8, 4096, 4096))
-                ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
-                resources.callback(_invoke, runtime, 7, 10, ids)
-                runtime.write_buffer(sequence, descriptors)
-                seen = set()
-                while first:
-                    if first in seen or len(seen) >= max_owned_pages:
-                        raise ValueError("Invalid bitmap directory overflow chain")
-                    seen.add(first)
-                    _invoke(runtime, 18, 4, private, first, overflow)
-                    following = _invoke(runtime, 20, 3, overflow)
-                    _invoke(runtime, 18, 6, private, first)
-                    _invoke(runtime, 64, 3, private, sequence, descriptor, ids, verify, first,
-                            bitmap, target, indexes, images)
-                    first = following
         else:
             source, envelope = buffer(len(value)), buffer(32 + len(value))
             runtime.write_buffer(source, value)
             _invoke(runtime, 23, 1, source, 0, len(value), envelope)
             changed = _invoke(runtime, 13, 5, leaf, key, envelope, 0, 32 + len(value), scratch)
+        if first:
+            head = _invoke(runtime, 70, 8, directory)
+            descriptors, _ = read_bitmap_directory(
+                runtime, private, head, max_pages=max_directory_pages, max_ranges=max_ranges)
+            sequence, descriptor, verify = buffer(len(descriptors)), buffer(32), buffer(4096)
+            bitmap, target, indexes, images, overflow = (buffer(length) for length in
+                                                           (4096, 4096, 8, 4096, 4096))
+            ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
+            resources.callback(_invoke, runtime, 7, 10, ids)
+            runtime.write_buffer(sequence, descriptors)
+            seen = set()
+            while first:
+                if first in seen or len(seen) >= max_owned_pages:
+                    raise ValueError("Invalid bitmap directory overflow chain")
+                seen.add(first)
+                _invoke(runtime, 18, 4, private, first, overflow)
+                following = _invoke(runtime, 20, 3, overflow)
+                _invoke(runtime, 18, 6, private, first)
+                _invoke(runtime, 64, 3, private, sequence, descriptor, ids, verify, first,
+                        bitmap, target, indexes, images)
+                first = following
         _invoke(runtime, 18, 5, private, leaf_id, leaf)
         if _invoke(runtime, 18, 3, private) > max_staged_pages:
             raise ValueError("Bitmap directory staged-page limit exceeded")
@@ -736,14 +736,19 @@ def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete,
 
 def stage_rooted_bitmap_inline(runtime, write_set, table, key, value, *, other_pages=(),
                                max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
-                               max_write_set_bytes, max_staged_pages, max_value_bytes):
+                               max_write_set_bytes, max_staged_pages, max_value_bytes,
+                               reclaim_overflow=False):
     """Insert or replace a fitting inline value on a private write-set copy.
 
     The caller validates table and graph semantics. This does not split leaves,
-    allocate overflow pages, or reclaim an existing overflow value.
+    allocate overflow pages, or reclaim an existing overflow value unless
+    reclaim_overflow is explicitly enabled.
     """
+    if type(reclaim_overflow) is not bool:
+        raise ValueError("Invalid bitmap directory overflow reclamation flag")
     return _stage_rooted_bitmap_value(
-        runtime, write_set, table, key, value, delete=False, reclaim_overflow=False, other_pages=other_pages,
+        runtime, write_set, table, key, value, delete=False, reclaim_overflow=reclaim_overflow,
+        other_pages=other_pages,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
         max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes)

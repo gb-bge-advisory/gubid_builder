@@ -2320,8 +2320,9 @@ modify the existing catalog format.
 in a selected rooted tree, using a private write-set copy. It validates rooted
 ownership before and after the edit, bounds input and workspaces, and returns
 1 for an inserted key or 0 for a replacement. A full leaf fails rather than
-splitting, and the helper does not allocate or reclaim overflow pages. An
-unaccounted overflow chain left by replacement fails ownership validation.
+splitting, and the helper does not allocate overflow pages. By default an
+unaccounted overflow chain left by replacement fails ownership validation;
+`reclaim_overflow=True` releases the old chain across bitmap ranges.
 The caller supplies other reservations and validates table and graph semantics;
 commit remains separate. A pre-replacement failure leaves the original set
 unchanged, though cache may change; discard it after an unexpected replacement

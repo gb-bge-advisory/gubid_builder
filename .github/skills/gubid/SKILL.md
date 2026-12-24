@@ -646,8 +646,8 @@ commit remain separate.
 overflow pages on a private copy, retaining at least one tree. Callers retire
 references and validate graph semantics before commit.
 `stage_rooted_bitmap_inline` stages a fitting inline tree value with rooted
-ownership checks. It does not split leaves, reclaim overflow values or validate
-graph semantics.
+ownership checks. `reclaim_overflow=True` releases a replaced overflow chain.
+It does not split leaves, allocate overflow pages or validate graph semantics.
 `delete_rooted_bitmap_value` stages a key deletion with rooted ownership checks,
 or leaves the write set unchanged if absent. `reclaim_overflow=True` releases
 the deleted chain across bitmap ranges. It does not merge leaves or validate
