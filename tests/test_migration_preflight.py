@@ -215,6 +215,31 @@ class MigrationPreflightTests(unittest.TestCase):
                     self.fail("Failed loader must not expose a connection")
         self.assertEqual(closed, [1])
 
+    def test_rooted_node_edge_stream_closes_on_per_node_limit(self):
+        from gubid.native_bitmap_directory import _iter_validated_rooted_graph_edges
+
+        seen, closed = [], []
+
+        def records(runtime, write_set, table, **kwargs):
+            try:
+                if table == 3:
+                    for edge_id in range(1, 4):
+                        seen.append(edge_id)
+                        _, key, data = encode_catalog_row(
+                            "edges", {"id": edge_id, "source_id": 1, "target_id": 2, "kind": 2, "position": 0})
+                        yield key, data
+            finally:
+                closed.append(table)
+
+        with patch("gubid.native_bitmap_directory._iter_validated_rooted_bitmap_values", side_effect=records):
+            edges = _iter_validated_rooted_graph_edges(
+                None, None, table_count=9, max_value_bytes=100, max_records=3,
+                max_total_bytes=300, max_scanned_edges=3)
+            with self.assertRaisesRegex(ValueError, "edge result exceeds limit"):
+                _native_nodes_edges(edges, [1], max_edges=1)
+        self.assertEqual(seen, [1, 2])
+        self.assertEqual(closed, [3])
+
     def test_native_graph_operation_limit_rejects_before_staging_or_recovery(self):
         document = {"format": "gubid-graph-batch", "version": 1, "operations": [{"op": "node"}]}
         options = dict(directory_path=str(self.path.parent), database_name="db",

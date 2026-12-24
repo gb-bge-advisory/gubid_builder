@@ -2518,7 +2518,8 @@ catalog validation work are not bounded by the request/result limits.
 inspections with constants, bindings and immediate incoming/outgoing edges.
 Duplicate requests produce independent results; missing nodes fail the batch.
 Per-node edge and total scanned-edge limits do not bound prior validation or
-lookup work. The path validates once and scans all edges, and is not
+lookup work. The path validates once, streams all edges and retains only
+edges adjacent to requested nodes up to the per-node limit; it is not
 performance-qualified.
 `publish_verified_rooted_bitmap_catalog` recovers and locks a private rooted
 file, compares it against a pinned SQLite snapshot and publishes it without

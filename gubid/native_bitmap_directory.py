@@ -1044,6 +1044,23 @@ class RootedCatalogReadView:
             max_total_bytes=self._max_total_bytes)
 
 
+def _iter_validated_rooted_graph_edges(runtime, write_set, *, table_count, max_value_bytes, max_records,
+                                       max_total_bytes, max_scanned_edges):
+    from .catalog_interchange import decode_catalog_record
+
+    count, total = 0, 0
+    for table in (3, 8, 9):
+        with closing(_iter_validated_rooted_bitmap_values(
+                runtime, write_set, table, max_value_bytes=max_value_bytes,
+                max_records=max_records - count, max_total_bytes=max_total_bytes - total)) as rows:
+            for key, data in rows:
+                if count == max_scanned_edges:
+                    raise ValueError("Rooted catalog scan result exceeds limit")
+                count += 1
+                total += len(data)
+                yield decode_catalog_record(table, key, data, table_count=table_count)[1]
+
+
 def inspect_rooted_bitmap_nodes(runtime, write_set, node_ids, *, table_count, max_nodes, max_edges,
                                 max_scanned_edges, other_pages=(), max_directory_pages, max_ranges,
                                 max_file_pages, max_owned_pages, max_value_bytes, max_records, max_total_bytes):
@@ -1081,8 +1098,10 @@ def inspect_rooted_bitmap_nodes(runtime, write_set, node_ids, *, table_count, ma
             if records["raw_nodes"] is None:
                 raise ValueError(f"Node {node_id} does not exist")
             records_by_node[node_id] = records
-        edge_rows, _ = view.scan_rows("edges", max_results=max_scanned_edges)
-    edges = _native_nodes_edges((row for row in edge_rows), unique, max_edges)
+        edge_rows = _iter_validated_rooted_graph_edges(
+            runtime, write_set, table_count=table_count, max_value_bytes=max_value_bytes,
+            max_records=max_records, max_total_bytes=max_total_bytes, max_scanned_edges=max_scanned_edges)
+        edges = _native_nodes_edges(edge_rows, unique, max_edges)
     results = {}
     for node_id, records in records_by_node.items():
         constants = {}
