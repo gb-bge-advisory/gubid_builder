@@ -5,6 +5,7 @@
 2: commit(the same 14 arguments, journal, transaction_id, commit_page,
           indexes, images, directory, database_name, temporary_name, published_name)
 3: stage_inline(set, root_id, key, value, root, leaf, work, envelope) -> inserted or -1 on leaf bounds
+4: stage_delete(set, root_id, key, root, leaf) -> deleted
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -24,8 +25,8 @@ unchanged. Discard scratch outputs after failure. The commit begins only after
 full validation and inherits library 18:7's POSIX trusted-directory, exact
 journal recovery and uncertain-failure requirements; after a commit attempt
 the write set, cache and file may change even on error. Windows publication
-fails closed. Operation 3 stages an inline value in a caller-owned tree; it
-does not validate ownership or reclaim a previous overflow value. Use a private
+fails closed. Operations 3 and 4 stage an inline value or delete a record in a
+caller-owned tree; they do not validate ownership or reclaim a previous overflow value. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
 """
@@ -39,7 +40,7 @@ def build():
     g.node(K.BUILTIN_TYPE, node_id=BUILTINS["text_type"])
     imports = {}
     for library, operation, count in ((7, 2, 1), (7, 3, 2), (7, 4, 3),
-                                      (11, 6, 1), (13, 5, 6), (14, 3, 2),
+                                      (11, 6, 1), (13, 5, 6), (13, 6, 2), (14, 3, 2),
                                       (18, 4, 3), (18, 5, 3), (18, 9, 1), (23, 1, 4),
                                       (66, 2, 7), (67, 1, 6), (67, 2, 7)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -249,6 +250,36 @@ def build():
                                      "Distinct envelope buffer exactly 32 bytes longer than the value."),
                result_intention="One for insertion, zero for replacement, or minus one on leaf bounds failure.",
                return_argument_intention="Insertion result or minus one on leaf bounds failure.")
+
+    def stage_delete(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the distinct buffers before staging a deletion.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 3), a(args, 4))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        for index in (3, 4):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(4096)), state)
+        s.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 3)))
+        child = s.declare(call(14, 3, a(args, 3), a(args, 2)), "Route the key in the supplied tree.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 4)))
+        deleted = s.declare(call(13, 6, a(args, 4), a(args, 2)), "Remove the key from the private leaf.")
+        success, missing = g.node(K.BLOCK), g.node(K.BLOCK)
+        g.edge(success, call(18, 5, a(args, 0), v(child), a(args, 4)), 1, 0)
+        s.edge(g.branch(op("less", c(0), v(deleted)), success, missing))
+        return v(deleted), s.position
+
+    g.function(4, ("int64",) * 5, "int64",
+               "Route and stage deletion in a caller-owned tree on a private write set. Caller proves "
+               "ownership, keeps the exclusive view stable and reclaims any old overflow chain separately. "
+               "Discard private buffers and set on failure; no commit.",
+               stage_delete,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated root page ID.", "Positive record key.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch."),
+               result_intention="One if the key was deleted, zero if it was absent.",
+               return_argument_intention="Whether a key was deleted.")
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document

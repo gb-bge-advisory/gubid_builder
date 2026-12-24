@@ -3208,8 +3208,9 @@ fail conservatively. It repeatedly validates and copies bounded workspaces and
 is not performance-qualified.
 
 `delete_rooted_bitmap_value` deletes a key from a selected rooted tree on a
-private write-set copy, returning 1 when present and 0 without staging changes
-when absent. It validates rooted ownership and explicit workspace budgets.
+private write-set copy, using GUBID library 68 operation 4 to route and stage
+the deletion. It returns 1 when present and 0 without staging changes when
+absent, and validates rooted ownership and explicit workspace budgets.
 By default it does not reclaim overflow pages, so deletion leaving an
 unaccounted chain fails final validation. With `reclaim_overflow=True`, it
 removes staged chain images and releases their allocation bits on the private
@@ -3391,6 +3392,7 @@ libraries 7, 11, 13, 14, 18, 23, 66 and 67 when building.
 | 1 | write set, roots, root scratch, leaf scratch, overflow scratch, markers, sequence, descriptor scratch, bitmap IDs, bitmap scratch, tree IDs, other IDs, inventory, owners | number of ordinary pages |
 | 2 | same parameters, journal file, transaction ID, commit page, indexes, images, directory, database name, temporary name, published name | committed staged-page count |
 | 3 | private write set, root page ID, key, value, root scratch, leaf scratch, leaf workspace, envelope scratch | insertion flag, or -1 on leaf bounds failure |
+| 4 | private write set, root page ID, key, root scratch, leaf scratch | deletion flag |
 
 Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
 other reserved ordinary pages. Inventory must have exactly the combined tree
@@ -3417,6 +3419,9 @@ leaf, preserving the caller's ability to compact or split; other failures raise.
 Scratch may change even on failure. The caller must validate ownership,
 coordinate reclamation of any previous overflow value, and discard the private
 write set on failure. Operation 3 does not check graph semantics or commit.
+Operation 4 routes and deletes a key, staging its leaf only when found. Its
+root, leaf, write set and cache buffers must be distinct; the same ownership,
+overflow-reclamation, private-set and graph-semantics limitations apply.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap

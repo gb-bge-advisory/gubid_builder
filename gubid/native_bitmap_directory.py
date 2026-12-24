@@ -3034,7 +3034,7 @@ def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete,
             if _invoke(runtime, 23, 3, previous) == 1:
                 first = _invoke(runtime, 23, 5, previous)
         if delete:
-            changed = _invoke(runtime, 13, 6, leaf, key)
+            changed = _invoke(runtime, 68, 4, private, root, key, root_page, leaf)
             if not changed:
                 if _invoke(runtime, 18, 3, private) > max_staged_pages:
                     raise ValueError("Bitmap directory staged-page limit exceeded")
@@ -3079,7 +3079,7 @@ def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete,
                             overflow, bitmap, target, indexes, images)
                 _invoke(runtime, 23, 2, len(value), overflow_pages[0], envelope)
                 changed = _invoke(runtime, 13, 5, leaf, key, envelope, 0, 32, scratch)
-        if delete or overflow_pages is not None:
+        if overflow_pages is not None:
             _invoke(runtime, 18, 5, private, leaf_id, leaf)
         if _invoke(runtime, 18, 3, private) > max_staged_pages:
             raise ValueError("Bitmap directory staged-page limit exceeded")
