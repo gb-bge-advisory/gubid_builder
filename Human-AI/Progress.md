@@ -8,6 +8,7 @@ switch away from SQLite without the roadmap's gates and explicit approval.
 
 | Step | Status | Comment |
 | --- | --- | --- |
+| 2. Discoverable indexed graph reads | Verified locally | Added bounded edge pages using discovered version 3 indexes with full catalog/parity validation and a private read-only projection. Focused Linux tests passed for outgoing/incoming reads, filters, continuation, nonexistent nodes, limits and unchanged staged input. Revalidating the full graph on every page is not performance-qualified; native Windows validation is pending and this step is newer than the latest pinned batch. |
 | 0. Finish current work and fix Windows validation | Validation pending | Native Windows snapshot `52b1f66` passed 898 tests (124 skipped); six later snapshots failed from the same unclosed SQLite test connection. Run `Windows-Validation/20261224-indexed-directory-batch/validate.ps1` for the fix and later work. Skipped Windows journal publication/recovery remains unqualified. |
 | 1. Language foundations for database work | In progress | Diagnostics, aggregate values, checked file/buffer handles, scope helpers and an explicit handle ABI are implemented and used for typed page transfers. Static ownership, broader database adoption and validation remain. |
 | 2. Complete and qualify the database | In progress | Bounded rooted-tree inline and overflow automatic split retries are implemented; catalog integration, graph transactions/indexes, allocation/resizing, platform recovery, migration and qualification remain. SQLite is authoritative. |

@@ -2106,6 +2106,45 @@ def rooted_bitmap_indexed_graph_edges_page(runtime, write_set, outgoing_root_pag
         max_scanned_index_keys=max_scanned_index_keys)
 
 
+def discovered_rooted_bitmap_indexed_graph_edges_page(
+        runtime, write_set, node_id, *, incoming=False, kind=None, max_results, cursor=None, table_count,
+        max_children, max_scanned_edges, max_scanned_index_keys, max_write_set_bytes, other_pages=(),
+        max_directory_pages, max_ranges, max_file_pages, max_owned_pages, max_value_bytes, max_records,
+        max_total_bytes):
+    """Read an edge page from discovered indexes on a stable exclusive view.
+
+    Full catalog and index parity are validated on each call; the private
+    version 2 projection is never published. Keep the view and all external
+    reservations stable across continuation pages.
+    """
+    from .edge_page import validate_edge_page
+
+    cursor = validate_edge_page(node_id, incoming, kind, max_results, cursor)
+    if type(max_scanned_index_keys) is not int or not 0 <= max_scanned_index_keys < 2**63:
+        raise ValueError("Invalid bitmap directory scanned index key limit")
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    metadata = validate_discovered_rooted_bitmap_catalog(
+        runtime, write_set, table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
+        max_write_set_bytes=max_write_set_bytes, **limits, max_value_bytes=max_value_bytes,
+        max_records=max_records, max_total_bytes=max_total_bytes)["metadata"]
+    if metadata["version"] != 3 or metadata["manifest_page"] is None:
+        raise ValueError("A version 3 indexed catalog is required")
+    root_page = metadata["incoming_root"] if incoming else metadata["outgoing_root"]
+    root, leaves = _read_rooted_bitmap_adjacency_tree_pages(
+        runtime, write_set, root_page, max_children=max_children, max_file_pages=max_file_pages)
+    size = _invoke(runtime, 6, 11, write_set)
+    with ExitStack() as resources:
+        private = _invoke(runtime, 6, 10, size)
+        resources.callback(_invoke, runtime, 6, 17, private)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        _stage_legacy_root_projection(runtime, private)
+        return _rooted_indexed_graph_edges_page(
+            runtime, private, root, leaves, node_id, incoming=incoming, kind=kind, max_results=max_results,
+            cursor=cursor, table_count=table_count, max_value_bytes=max_value_bytes,
+            max_scanned_index_keys=max_scanned_index_keys)
+
+
 def _rooted_indexed_graph_edges_page(runtime, write_set, root, leaves, node_id, *, incoming, kind, max_results,
                                      cursor, table_count, max_value_bytes, max_scanned_index_keys):
     from bisect import bisect_left

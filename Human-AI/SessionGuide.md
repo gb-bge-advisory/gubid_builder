@@ -31,6 +31,8 @@ view; POSIX commit/reopen and a simulated interrupted rollback were tested.
 discovered indexes together in a private view, with parity validation before
 copying it back. `apply_discoverable_rooted_bitmap_graph_batch` stages and
 journals these edits; POSIX commit/reopen and simulated rollback were tested.
+`discovered_rooted_bitmap_indexed_graph_edges_page` reads bounded pages from
+discovered indexes, validating the whole catalog and parity on each call.
 Continue integrating and
 testing coordinated indexed mutation under one lock, and ensure unindexed
 mutations fail closed or maintain indexes. More atomic migration,

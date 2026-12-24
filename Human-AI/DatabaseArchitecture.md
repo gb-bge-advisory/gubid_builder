@@ -2350,6 +2350,12 @@ publication before staging; after staging, a commit failure may require
 exact-journal recovery. POSIX commit/reopen and simulated rollback of a
 partially applied graph/index transaction have been tested.
 
+`discovered_rooted_bitmap_indexed_graph_edges_page` validates the complete
+catalog and index parity, then seeks a discovered index and resolves primary
+rows through a private root projection. The caller must keep the exclusive
+view stable across continuation pages. Whole-graph validation on each page
+means this read is not performance-qualified.
+
 Integration must validate the manifest ID, its allocation, the two distinct
 roots, all children, ownership disjointness and primary/index parity under
 one stable lock. All supported graph edits must update both indexes; ordinary

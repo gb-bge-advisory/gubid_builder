@@ -1394,6 +1394,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         discovery_limits = validation | {"max_children": 1, "max_scanned_edges": 1,
                                          "max_write_set_bytes": size}
         self.assertEqual(discovered(runtime, clone, **discovery_limits)["edges"], 1)
+        read_discovered = bitmap_directory.discovered_rooted_bitmap_indexed_graph_edges_page
+        read_limits = discovery_limits | {"max_results": 1, "max_scanned_index_keys": 1}
+        outgoing, next_cursor = read_discovered(runtime, clone, edge["source_id"], **read_limits)
+        self.assertEqual(outgoing, [{key: edge[key] for key in ("id", "target_id", "kind", "position")}])
+        self.assertIsNone(next_cursor)
+        incoming, next_cursor = read_discovered(runtime, clone, edge["target_id"], incoming=True, **read_limits)
+        self.assertEqual(incoming, [{key: edge[key] for key in ("id", "source_id", "kind", "position")}])
+        self.assertIsNone(next_cursor)
+        self.assertEqual(read_discovered(runtime, clone, edge["source_id"], kind=edge["kind"] + 1,
+                                         **read_limits), ([], None))
+        for overrides in ({"max_scanned_index_keys": 0}, {"max_scanned_edges": 0}):
+            with self.assertRaises(ValueError):
+                read_discovered(runtime, clone, edge["source_id"], **(read_limits | overrides))
+            self.assertEqual(self.contents(clone, size), migrated_state)
+        with self.assertRaisesRegex(ValueError, "does not exist"):
+            read_discovered(runtime, clone, 999, **read_limits)
+        self.assertEqual(self.contents(clone, size), migrated_state)
         with self.assertRaises(NativeCatalogError):
             validate_rooted_bitmap_catalog(runtime, clone, **validation)
         with self.assertRaises(NativeCatalogError):
@@ -1449,6 +1466,16 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         added = discovered_stage(runtime, clone, add, **graph_limits)
         self.assertEqual((added["outgoing_changes"], added["incoming_changes"]), (1, 1))
         self.assertEqual(discovered(runtime, clone, **discovery_limits)["edges"], 1)
+        second = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "edge", "source": 0, "target": edge["target_id"], "kind": 1, "position": 5}]}
+        discovered_stage(runtime, clone, second, **(graph_limits | {"max_scanned_edges": 2}))
+        page_limits = read_limits | {"max_scanned_edges": 2, "max_scanned_index_keys": 2}
+        first_page, cursor = read_discovered(runtime, clone, 0, **page_limits)
+        self.assertEqual([row["position"] for row in first_page], [4])
+        self.assertIsNotNone(cursor)
+        second_page, cursor = read_discovered(runtime, clone, 0, cursor=cursor, **page_limits)
+        self.assertEqual([row["position"] for row in second_page], [5])
+        self.assertIsNone(cursor)
         self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
         built = build_rooted_bitmap_adjacency_indexes(runtime, clone, **build_limits)
         self.assertEqual(built, {"outgoing_root": 22, "incoming_root": 23, "edges": 1})

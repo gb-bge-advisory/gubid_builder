@@ -170,6 +170,9 @@ before every project commit.
   `apply_discoverable_rooted_bitmap_graph_batch` composes that staging with
   validated journal publication. POSIX commit/reopen and simulated rollback
   have been tested; Windows publication fails closed before staging.
+  `discovered_rooted_bitmap_indexed_graph_edges_page` reads bounded pages
+  using discovered indexes, but validates full graph/index parity per call;
+  hold the exclusive view stable across pages.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such
