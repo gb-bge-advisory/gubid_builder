@@ -74,6 +74,7 @@ and perform bounded journaled native commits on supported platforms. They
 inherit recovery, locking, resource and platform caveats in
 [DatabaseArchitecture.md](DatabaseArchitecture.md); they do not replace the
 authoritative SQLite helper or provide direct-native compilation.
+`rooted-function-inspect` also uses whole-catalog SQLite staging for inspection.
 
 ## Target
 

@@ -24,7 +24,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedGra
                                            delete_rooted_bitmap_value, export_rooted_bitmap_catalog_sqlite,
                                            get_rooted_bitmap_catalog_rows, get_rooted_bitmap_value,
                                            import_snapshot_to_rooted_bitmap_catalog, inspect_rooted_bitmap_capacity,
-                                           inspect_rooted_bitmap_nodes,
+                                           inspect_rooted_bitmap_function, inspect_rooted_bitmap_nodes,
                                            merge_rooted_bitmap_leaves, migrate_snapshot_to_rooted_bitmap_catalog,
                                            plan_rooted_bitmap_pages,
                                            publish_verified_rooted_bitmap_catalog,
@@ -988,6 +988,42 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                      "max_operations": 1, "max_touched_rows": 1, "max_edits": 1,
                                      "max_edit_bytes": 100}
             before_graph = self.contents(empty_clone, empty_size)
+            function_clone = self.buffer(empty_size)
+            self.write(function_clone, before_graph)
+            function_document = {"format": "gubid-graph-batch", "version": 1, "operations": [
+                {"op": "ensure_builtins", "ids": [1]},
+                {"op": "function", "as": "function", "body_as": "body", "return_as": "return",
+                 "return_argument_as": "return_arg", "result_type": 1, "arguments": [
+                     {"as": "argument", "type": 1, "intention": "Input value."}],
+                 "result_intention": "Result value."}]}
+            reference = self.root / "rooted-function-reference.sqlite"
+            with closing(sqlite3.connect(destination)) as source, closing(sqlite3.connect(reference)) as copy:
+                source.backup(copy)
+            function_id = apply_batch(reference, function_document)["aliases"]["function"]
+            function_limits = graph_limits | {"max_operations": 2, "max_touched_rows": 100,
+                                               "max_edits": 100, "max_edit_bytes": 10000,
+                                               "max_records": 100, "max_total_bytes": 10000}
+            stage_rooted_bitmap_graph_batch(runtime, function_clone, function_document, **function_limits)
+            from gubid.helper import inspect_function
+            read_limits = limits | {"table_count": 9, "max_value_bytes": 100,
+                                    "max_records": 100, "max_total_bytes": 10000}
+            before_inspection = self.contents(function_clone, empty_size)
+            with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
+                       wraps=validate_rooted_bitmap_directory) as validate:
+                function = inspect_rooted_bitmap_function(runtime, function_clone, function_id,
+                                                           max_nodes=100, max_edges=100, **read_limits)
+            self.assertEqual(validate.call_count, 1)
+            self.assertEqual(function, inspect_function(reference, function_id))
+            self.assertEqual(function["functions"][0]["signature"]["parameters"][0]["intention"], "Input value.")
+            for overrides in ({"max_nodes": 1}, {"max_edges": 0}, {"max_nodes": None}, {"max_edges": None}):
+                with self.assertRaises(ValueError):
+                    inspect_rooted_bitmap_function(runtime, function_clone, function_id, **read_limits,
+                                                    **({"max_nodes": 100, "max_edges": 100} | overrides))
+            with self.assertRaises(ValueError):
+                inspect_rooted_bitmap_function(runtime, function_clone, 999999, max_nodes=100, max_edges=100,
+                                                **read_limits)
+            self.assertEqual(self.contents(function_clone, empty_size), before_inspection)
+            self.assertEqual(self.call(6, 17, function_clone), (0, 0))
             for overrides in ({"max_operations": 0}, {"max_touched_rows": 0}, {"max_edits": 0},
                               {"max_edit_bytes": 0}, {"max_records": 2}):
                 with self.assertRaises((ValueError, sqlite3.IntegrityError)):
@@ -1530,6 +1566,54 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 _invoke(runtime, 18, 2, ws)
         self.assertEqual(path.read_bytes(), original)
         self.assertFalse((self.root / published).exists())
+
+    @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
+    def test_rooted_function_inspection_cli_matches_sqlite(self):
+        from gubid.__main__ import main
+        from gubid.database import initialize
+        from gubid.helper import inspect_function
+
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        source = self.root / "rooted-function-cli.sqlite"
+        initialize(source)
+        document = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "ensure_builtins", "ids": [1]},
+            {"op": "function", "as": "function", "body_as": "body", "return_as": "return",
+             "return_argument_as": "return_arg", "result_type": 1, "arguments": [
+                 {"as": "argument", "type": 1, "intention": "Input value."}],
+             "result_intention": "Result value."}]}
+        node_id = apply_batch(source, document)["aliases"]["function"]
+        common = dict(max_directory_pages=1, max_ranges=1, max_file_pages=80, max_owned_pages=60,
+                      max_value_bytes=256, max_records=100, max_total_bytes=10000)
+        with CatalogSnapshot(source, multi_bitmap=True) as snapshot:
+            migrate_snapshot_to_rooted_bitmap_catalog(
+                runtime, snapshot, directory_path=str(self.root), private_name="function-private",
+                destination_name="function-rooted", bootstrap_temporary_name="function-bootstrap-temp",
+                bootstrap_journal_name="function-bootstrap-journal", import_temporary_name="function-import-temp",
+                import_journal_name="function-import-journal", identity=123, bootstrap_transaction=8101,
+                import_transaction=8102, page_count=80, capacity=48, cache_capacity=2,
+                max_write_set_bytes=200000, max_staged_pages=48, **common)
+        path = self.root / "function-rooted"
+        before = path.read_bytes()
+        options = ["rooted-function-inspect", str(path), str(node_id), "--identity", "123", "--journal",
+                   "function-import-journal", "--max-nodes", "100", "--max-edges", "100",
+                   "--max-directory-pages", "1", "--max-ranges", "1", "--max-file-pages", "80",
+                   "--max-owned-pages", "60", "--max-value-bytes", "256", "--max-records", "100",
+                   "--max-total-bytes", "10000", "--build-root", str(self.root), "--build-name", "unused"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(options), 0, errors.getvalue())
+        self.assertEqual(json.loads(output.getvalue()), inspect_function(source, node_id))
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main([*options, "--max-nodes", "1"]), 2)
+        with patch("gubid.__main__._build_rooted_runtime") as build_runtime, \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main([*options, "--max-nodes", "-1"]), 2)
+            self.assertEqual(main([options[0], options[1], "0", *options[3:]]), 2)
+            build_runtime.assert_not_called()
+        self.assertEqual(path.read_bytes(), before)
 
     @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
     def test_seeded_rooted_graph_batches_match_sqlite(self):
