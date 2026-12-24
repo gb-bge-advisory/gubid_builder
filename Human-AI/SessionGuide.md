@@ -49,7 +49,9 @@ The Python `insert_tree` reference plans a midpoint split and returns a private
 updated view given an explicitly supplied unused child ID; it does not
 allocate pages or persist or atomically publish changes. `delete_tree` returns
 emptied child IDs for caller-managed reclamation without merging underfull
-leaves.
+leaves. `validate_indexes` compares both explicit trees with bounded supplied
+primary-edge rows, but does not establish a shared storage snapshot or validate
+allocator ownership or node existence.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.

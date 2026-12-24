@@ -101,7 +101,9 @@ before every project commit.
   `gubid.adjacency_tree.insert_tree` is a private-copy insertion and midpoint
   split reference with an explicitly supplied child ID, not an allocator or
   persistent transaction. `delete_tree` returns emptied child IDs to the
-  caller, but does not merge underfull leaves.
+  caller, but does not merge underfull leaves. `validate_indexes` compares
+  explicit outgoing/incoming trees with bounded primary-edge rows; it does not
+  establish a shared snapshot or check allocator ownership.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

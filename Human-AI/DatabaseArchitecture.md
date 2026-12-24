@@ -2848,6 +2848,12 @@ updates atomic. `delete_tree` similarly returns a private updated view,
 updating the separator when the minimum changes and returning an emptied child
 ID for caller-managed reclamation. It leaves nonempty underfull leaves in
 place rather than merging or rebalancing them.
+`validate_indexes` compares complete explicit outgoing and incoming trees
+against bounded supplied primary-edge rows, rejecting duplicate edge IDs and
+missing or extra index keys. It materializes key sets and validates only the
+provided views: the caller must establish a stable shared snapshot, and node
+existence, ownership, file identity, transactions and recovery remain outside
+its scope. This Python reference is not connected to the catalog.
 
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put

@@ -11,7 +11,7 @@ from gubid.adjacency_key import incoming_key, outgoing_key
 from gubid.adjacency_leaf import (HEADER_SIZE, INCOMING, KEY_SIZES, OUTGOING, PAGE_SIZE,
                                   empty_leaf, insert_leaf, read_leaf, split_leaf)
 from gubid.adjacency_root import empty_root, insert_root, read_root
-from gubid.adjacency_tree import delete_tree, insert_tree, validate_tree
+from gubid.adjacency_tree import delete_tree, insert_tree, validate_indexes, validate_tree
 from gubid.helper import inspect_function
 from gubid.native_build import _build_catalog_libraries
 from scripts.generate_adjacency_tree import build as generate
@@ -177,6 +177,48 @@ class AdjacencyTreeTests(unittest.TestCase):
                 delete_tree(root, leaves, b"bad")
             with self.assertRaises(ValueError):
                 delete_tree(root, {9: empty_leaf(kind)}, self.key(kind, 1))
+
+    def test_primary_edge_and_both_index_consistency(self):
+        rng = random.Random(20261229)
+        rows = [{"id": edge, "source_id": rng.randrange(8), "target_id": rng.randrange(1, 9),
+                 "position": rng.choice((-(2**63), -1, 0, 1, 2**63 - 1))}
+                for edge in range(-120, 120)]
+        roots, mappings = {}, {}
+        for kind in (OUTGOING, INCOMING):
+            root, leaves = empty_root(kind), {}
+            for row in rows:
+                key = (outgoing_key(row["source_id"], row["position"], row["id"])
+                       if kind == OUTGOING else
+                       incoming_key(row["target_id"], row["source_id"], row["position"], row["id"]))
+                root, leaves, _, _ = insert_tree(root, leaves, key, max(leaves, default=0) + 1)
+            roots[kind], mappings[kind] = root, leaves
+        args = (roots[OUTGOING], mappings[OUTGOING], roots[INCOMING], mappings[INCOMING])
+        self.assertEqual(validate_indexes(*args, iter(rows), max_edges=len(rows)), len(rows))
+        with self.assertRaisesRegex(ValueError, "limit"):
+            validate_indexes(*args, iter(rows), max_edges=len(rows) - 1)
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            validate_indexes(*args, rows + [rows[0]], max_edges=len(rows) + 1)
+        with self.assertRaises(ValueError):
+            validate_indexes(*args, rows, max_edges=True)
+        with self.assertRaises(ValueError):
+            validate_indexes(*args, rows + [{"id": 200}], max_edges=len(rows) + 1)
+        with self.assertRaises(ValueError):
+            validate_indexes(*args, rows + [rows[0] | {"id": 200, "target_id": 0}],
+                             max_edges=len(rows) + 1)
+        with self.assertRaisesRegex(ValueError, "directions"):
+            validate_indexes(roots[INCOMING], mappings[INCOMING], roots[OUTGOING], mappings[OUTGOING],
+                             rows, max_edges=len(rows))
+        first = rows[0]
+        removed = incoming_key(first["target_id"], first["source_id"], first["position"], first["id"])
+        root, leaves, _, _ = delete_tree(roots[INCOMING], mappings[INCOMING], removed)
+        with self.assertRaisesRegex(ValueError, "do not match"):
+            validate_indexes(roots[OUTGOING], mappings[OUTGOING], root, leaves, rows, max_edges=len(rows))
+        extra = outgoing_key(0, 0, 999)
+        root, leaves, _, _ = insert_tree(roots[OUTGOING], mappings[OUTGOING], extra,
+                                         max(mappings[OUTGOING]) + 1)
+        with self.assertRaisesRegex(ValueError, "do not match"):
+            validate_indexes(root, leaves, roots[INCOMING], mappings[INCOMING], rows, max_edges=len(rows))
+        self.assertEqual(validate_indexes(empty_root(OUTGOING), {}, empty_root(INCOMING), {}, [], max_edges=0), 0)
 
 
 @unittest.skipUnless(CC and AR, "C compiler and archiver required")

@@ -1,7 +1,8 @@
 """Experimental two-level composite adjacency tree reference operations."""
 
-from .adjacency_leaf import (HEADER_SIZE, KEY_SIZES, PAGE_SIZE, delete_leaf, empty_leaf,
-                             insert_leaf, read_leaf, split_leaf)
+from .adjacency_key import incoming_key, outgoing_key
+from .adjacency_leaf import (HEADER_SIZE, INCOMING, KEY_SIZES, OUTGOING, PAGE_SIZE,
+                             delete_leaf, empty_leaf, insert_leaf, read_leaf, split_leaf)
 from .adjacency_root import delete_root, insert_root, read_root, route_root
 
 
@@ -107,3 +108,38 @@ def delete_tree(root, leaves, key):
         root, _ = delete_root(root, keys[0])
         root = insert_root(root, remaining[0], child)
     return root, result, True, None
+
+
+def validate_indexes(out_root, out_leaves, in_root, in_leaves, edges, *, max_edges):
+    """Compare explicit outgoing and incoming trees with bounded primary rows.
+
+    Every row supplies id, source_id, target_id and position. This validates
+    the supplied views, not their storage ownership or transactional snapshot.
+    """
+    if type(max_edges) is not int or max_edges < 0:
+        raise ValueError("Invalid adjacency edge limit")
+    validate_tree(out_root, out_leaves)
+    validate_tree(in_root, in_leaves)
+    out_kind, out_entries = read_root(out_root)
+    in_kind, in_entries = read_root(in_root)
+    if out_kind != OUTGOING or in_kind != INCOMING:
+        raise ValueError("Adjacency index directions are incorrect")
+    expected_out, expected_in, ids = set(), set(), set()
+    for row in edges:
+        if len(ids) == max_edges:
+            raise ValueError("Adjacency edge limit exceeded")
+        if type(row) is not dict or not {"id", "source_id", "target_id", "position"} <= row.keys():
+            raise ValueError("Invalid primary edge row")
+        edge, source, target, position = (row["id"], row["source_id"], row["target_id"], row["position"])
+        out_key = outgoing_key(source, position, edge)
+        in_key = incoming_key(target, source, position, edge)
+        if edge in ids:
+            raise ValueError("Duplicate primary edge ID")
+        ids.add(edge)
+        expected_out.add(out_key)
+        expected_in.add(in_key)
+    actual_out = {key for _, child in out_entries for key in read_leaf(out_leaves[child])[1]}
+    actual_in = {key for _, child in in_entries for key in read_leaf(in_leaves[child])[1]}
+    if actual_out != expected_out or actual_in != expected_in:
+        raise ValueError("Adjacency indexes do not match primary edges")
+    return len(ids)
