@@ -1472,6 +1472,29 @@ finally:
             self.assertIn("total requested scanned edges", errors.getvalue())
             build_runtime.assert_not_called()
 
+    def test_rooted_catalog_batch_node_inspection_limits(self):
+        def document(requests):
+            return {"format": "gubid-rooted-catalog-query-requests", "version": 1, "requests": requests}
+
+        node = {"type": "inspect_nodes", "node_ids": [4, 4], "max_edges": 5, "max_scanned_edges": 8}
+        edge = {"type": "edges", "node_id": 4, "max_results": 1, "max_scanned_edges": 7}
+        requests = _rooted_catalog_query_requests(document([node, edge]), 9, 2, 3, 15)
+        view = Mock()
+        view.inspect_nodes.return_value = [{"id": 4}, {"id": 4}]
+        view.edges_page.return_value = ([], None)
+        results = _rooted_catalog_queries(view, requests)
+        self.assertEqual(results[0]["nodes"], [{"id": 4}, {"id": 4}])
+        view.inspect_nodes.assert_called_once_with([4, 4], max_nodes=2, max_edges=5, max_scanned_edges=8)
+        for bad in (node | {"node_ids": [True]}, node | {"node_ids": [0]},
+                    node | {"node_ids": "4"}, node | {"max_edges": -1},
+                    node | {"max_scanned_edges": True}, node | {"extra": 0}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                _rooted_catalog_query_requests(document([bad]), 9, 1, 2)
+        with self.assertRaisesRegex(ValueError, "total requested results"):
+            _rooted_catalog_query_requests(document([node, edge]), 9, 2, 2, 15)
+        with self.assertRaisesRegex(ValueError, "total requested scanned edges"):
+            _rooted_catalog_query_requests(document([node, edge]), 9, 2, 3, 14)
+
     def test_native_get_rejects_invalid_input_before_building(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

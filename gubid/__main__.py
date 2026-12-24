@@ -82,7 +82,7 @@ def _native_lookup_keys(document, table_count, max_requests):
 def _rooted_catalog_query_requests(document, table_count, max_requests, max_total_results,
                                    max_total_scanned_edges=None):
     from .migration import encode_catalog_key
-    from .native_bitmap_directory import _validate_rooted_catalog_scan
+    from .native_bitmap_directory import _validate_rooted_catalog_scan, _validate_rooted_node_inspection
 
     if (not isinstance(document, dict) or set(document) != {"format", "version", "requests"} or
             document["format"] != "gubid-rooted-catalog-query-requests" or
@@ -137,6 +137,16 @@ def _rooted_catalog_query_requests(document, table_count, max_requests, max_tota
             if max_total_scanned_edges is not None and scanned > max_total_scanned_edges:
                 raise ValueError("Rooted catalog total requested scanned edges exceeds limit")
             result.append({"type": kind, **normalized})
+        elif kind == "inspect_nodes" and set(request) == {"type", "node_ids", "max_edges", "max_scanned_edges"}:
+            ids = request["node_ids"]
+            if not isinstance(ids, list):
+                raise ValueError("Invalid rooted node inspection IDs")
+            _validate_rooted_node_inspection(ids, len(ids), request["max_edges"], request["max_scanned_edges"])
+            total += len(ids)
+            scanned += request["max_scanned_edges"]
+            if max_total_scanned_edges is not None and scanned > max_total_scanned_edges:
+                raise ValueError("Rooted catalog total requested scanned edges exceeds limit")
+            result.append({**request, "node_ids": list(ids)})
         else:
             raise ValueError("Invalid rooted catalog query fields")
         if total > max_total_results:
@@ -160,7 +170,7 @@ def _rooted_catalog_queries(view, requests):
                 rows, next_lower = view.scan_rows(
                     request["table"], max_results=request["max_results"], page=True,
                     lower=lower, upper=request["upper"])
-        else:
+        elif request["type"] == "edges":
             has_previous = "continue_from" in request
             cursor = results[request["continue_from"]]["next_cursor"] if has_previous else request["cursor"]
             if has_previous and cursor is None:
@@ -171,6 +181,12 @@ def _rooted_catalog_queries(view, requests):
                     max_results=request["max_results"], cursor=cursor,
                     max_scanned_edges=request["max_scanned_edges"])
             results.append({**request, "cursor": cursor, "edges": edges, "next_cursor": next_cursor})
+            continue
+        else:
+            nodes = view.inspect_nodes(request["node_ids"], max_nodes=len(request["node_ids"]),
+                                       max_edges=request["max_edges"],
+                                       max_scanned_edges=request["max_scanned_edges"])
+            results.append({**request, "nodes": nodes})
             continue
         if request["table"] == "bytes_constants":
             for row in rows:

@@ -2519,15 +2519,21 @@ preserve request order; lookup rows contain one value or null, and scans return
 Instead of `lower`, a scan may specify `lower_from` as the zero-based index
 of an earlier scan of the same table with the same upper bound. It uses that
 scan's `next_lower`; if the earlier scan is exhausted, this scan returns an
-empty page without restarting. An edge request such as
+empty page without restarting. An inspection request such as
+`{"type":"inspect_nodes","node_ids":[1,1],"max_edges":10,"max_scanned_edges":100}`
+returns `nodes` in request order. Duplicate IDs count toward requested results,
+and `max_edges` applies per node, counting a self-edge in both directions.
+An edge request such as
 `{"type":"edges","node_id":1,"max_results":10,"max_scanned_edges":100}`
 returns `edges` and an inclusive `next_cursor`; optional `direction`, `kind`
 and `cursor` follow the graph edge-page API. Instead of `cursor`, it may use
 `continue_from` to reference an earlier edge request with the same node,
 direction and kind. An exhausted chain stays empty. Each edge page scans the
 edge tables independently against its own required `max_scanned_edges` limit.
-Optional `--max-total-scanned-edges` bounds the sum of those requested limits
-before opening the catalog; exhausted continuations still count conservatively.
+Optional `--max-total-scanned-edges` bounds the sum of edge-page and node
+inspection scan limits before opening the catalog; exhausted continuations and
+empty node requests still count conservatively. Nested inspection edges do not
+count toward `--max-total-results`.
 Continuations still count against both request and result limits.
 Separate invocations recover and lock separately and may see changes.
 Input/output bytes and full catalog validation work are not bounded by the

@@ -1280,12 +1280,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                         {"type": "edges", "node_id": new_id, "direction": "incoming",
                          "max_results": 2, "max_scanned_edges": 3},
                         {"type": "edges", "node_id": new_id, "direction": "incoming",
-                         "max_results": 2, "max_scanned_edges": 3, "continue_from": 1}]}
-                    requests = _rooted_catalog_query_requests(document, 9, 3, 5)
+                         "max_results": 2, "max_scanned_edges": 3, "continue_from": 1},
+                        {"type": "inspect_nodes", "node_ids": [new_id, node_id, new_id],
+                         "max_edges": 3, "max_scanned_edges": 3}]}
+                    requests = _rooted_catalog_query_requests(document, 9, 4, 8, 9)
                     results = _rooted_catalog_queries(read_view, requests)
                     self.assertEqual(results[0]["rows"][0]["id"], new_id)
                     self.assertEqual(results[1]["edges"] + results[2]["edges"],
                                      edge_queries[3][3])
+                    self.assertEqual(results[3]["nodes"], inspected_nodes)
                     with self.assertRaises(ValueError):
                         read_view.edges_page(new_id, incoming=True, max_results=1, max_scanned_edges=2)
                     with self.assertRaises(ValueError):
