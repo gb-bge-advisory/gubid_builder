@@ -209,8 +209,9 @@
   caller-selected free or reclaimed pages across ranges. A separate bounded
   leaf split accepts a caller-selected pivot and free page before retrying
   insertion, and a fitting adjacent merge reclaims the right leaf. A bounded
-  planner can select currently free pages without reserving them. Automatic
-  pivot selection, retry and general balancing remain open.
+  planner can select currently free pages without reserving them, and an
+  overflow staging helper composes planning and claiming. Automatic pivot
+  selection, retry and general balancing remain open.
   Existing
   single-bitmap catalogs remain unchanged; initialization of graph records,
   table/graph validation, integration and migration remain open.

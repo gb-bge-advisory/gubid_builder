@@ -13,7 +13,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap
                                            read_bitmap_directory, release_bitmap_directory, release_rooted_bitmap_tree,
                                            replace_rooted_bitmap_directory, split_rooted_bitmap_leaf, stage_bitmap_directory,
                                            stage_bitmap_directory_head, stage_rooted_bitmap_inline,
-                                           stage_rooted_bitmap_overflow,
+                                           stage_rooted_bitmap_overflow, stage_rooted_bitmap_overflow_auto,
                                            stage_rooted_bitmap_tree, validate_bitmap_directory,
                                            validate_rooted_bitmap_directory)
 from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
@@ -745,9 +745,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(pages, (4, 8))
         self.assertEqual(plan_rooted_bitmap_pages(runtime, ws, 2, **plan_limits), pages)
         self.assertEqual(self.contents(ws, size), saved)
+        with self.assertRaises(ValueError):
+            stage_rooted_bitmap_overflow_auto(runtime, ws, 1, 43, b"too long", **plan_limits, max_value_bytes=1)
+        self.assertEqual(self.contents(ws, size), saved)
+        clone = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
+        self.assertEqual(stage_rooted_bitmap_overflow_auto(
+            runtime, clone, 1, 42, b"new", **plan_limits, max_value_bytes=3, reclaim_overflow=True),
+            (0, (4,)))
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, clone, **limits),
+                         expected | {"ordinary_pages": 4})
+        self.assertEqual(self.call(6, 17, clone), (0, 0))
+        self.assertEqual(self.contents(ws, size), saved)
         data = b"x" * 4061
-        self.assertEqual(stage_rooted_bitmap_overflow(
-            runtime, ws, 1, 43, data, pages, **plan_limits, max_value_bytes=len(data)), 1)
+        self.assertEqual(stage_rooted_bitmap_overflow_auto(
+            runtime, ws, 1, 43, data, **plan_limits, max_value_bytes=len(data)), (1, pages))
         self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits),
                          expected | {"ordinary_pages": 7})
         self.assertEqual(self.read_locked(file_id), before)

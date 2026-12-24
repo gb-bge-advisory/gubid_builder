@@ -1008,3 +1008,28 @@ def plan_rooted_bitmap_pages(runtime, write_set, count, *, other_pages=(),
                 raise ValueError("Bitmap directory staged-page limit exceeded")
             pages.append(page)
         return tuple(pages)
+
+
+def stage_rooted_bitmap_overflow_auto(runtime, write_set, table, key, value, *, other_pages=(),
+                                      max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                      max_write_set_bytes, max_staged_pages, max_value_bytes,
+                                      reclaim_overflow=False):
+    """Plan currently free pages and stage an overflow value without splitting.
+
+    Returns (inserted, page IDs). Planning does not reuse an old chain being
+    reclaimed and is conservative about the current ownership budget.
+    """
+    if type(reclaim_overflow) is not bool:
+        raise ValueError("Invalid bitmap directory overflow reclamation flag")
+    if (type(max_value_bytes) is not int or not 0 <= max_value_bytes < 2**63
+            or not isinstance(value, bytes) or not value or len(value) > max_value_bytes):
+        raise ValueError("Invalid bitmap directory overflow value")
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                  max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
+    count = (len(value) + OVERFLOW_CAPACITY - 1) // OVERFLOW_CAPACITY
+    pages = plan_rooted_bitmap_pages(runtime, write_set, count, **limits)
+    inserted = stage_rooted_bitmap_overflow(
+        runtime, write_set, table, key, value, pages, **limits,
+        max_value_bytes=max_value_bytes, reclaim_overflow=reclaim_overflow)
+    return inserted, pages

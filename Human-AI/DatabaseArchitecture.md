@@ -2363,6 +2363,14 @@ candidate already has a staged image. Keep the same exclusive lock, cache
 and write set stable between planning and actual claims; otherwise the result
 is stale.
 
+`stage_rooted_bitmap_overflow_auto` composes free-page planning and overflow
+staging while the caller maintains that lock and view. It returns the insert
+result and selected page IDs, and leaves the write set unchanged on failures
+before the final private-copy replacement. Planning uses only currently free
+pages and the current ownership budget even when old overflow pages will be
+reclaimed, so it may fail where a caller-planned replacement could succeed.
+It does not split a full leaf, resize, commit, or validate graph semantics.
+
 `merge_rooted_bitmap_leaves` merges the leaf selected by a caller-supplied key
 with its right neighbor if their records fit, then releases the right page on
 a private write-set copy. Tagged values and overflow references are retained;

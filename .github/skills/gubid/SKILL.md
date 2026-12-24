@@ -659,6 +659,8 @@ pages, split leaves, resize, commit or validate table and graph semantics.
 insert retries, pivot selection, balancing and graph validation are separate.
 `plan_rooted_bitmap_pages` selects lowest free pages on a private copy without
 reserving them; retain the stable lock and view until claiming those pages.
+`stage_rooted_bitmap_overflow_auto` plans currently free pages and stages an
+overflow value; it cannot plan pages reclaimed from the value being replaced.
 `merge_rooted_bitmap_leaves` merges a selected leaf with its fitting right
 neighbor and reclaims that page; graph validation and commit remain separate.
 Library 26 can stage bitmap claims with page images and stage releases in a
