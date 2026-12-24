@@ -170,6 +170,8 @@ before every project commit.
   `apply_discoverable_rooted_bitmap_graph_batch` composes that staging with
   validated journal publication. POSIX commit/reopen and simulated rollback
   have been tested; Windows publication fails closed before staging.
+  POSIX SIGKILL recovery tests cover publication before and during graph-page
+  writes, but do not establish power-loss durability.
   `discovered_rooted_bitmap_indexed_graph_edges_page` reads bounded pages
   using discovered indexes, but validates full graph/index parity per call;
   hold the exclusive view stable across pages.

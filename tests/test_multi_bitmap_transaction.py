@@ -1380,6 +1380,54 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             finally:
                 _invoke(runtime, 18, 2, recovered_ws)
         self.assertEqual(path.read_bytes(), before_graph)
+        if hasattr(os, "fork"):
+            from gubid.native_catalog import NativeCatalogJournal
+            for scenario, writes in enumerate(((), ((graph_changed[0], 17), (graph_changed[1], PAGE_SIZE)))):
+                temporary = f"discoverable-kill-temp-{scenario}"
+                published = f"discoverable-kill-journal-{scenario}"
+                child = os.fork()
+                if child == 0:
+                    try:
+                        with RecoveredNativeCatalog(
+                                runtime, str(path), 1, 123, directory_path=str(self.root),
+                                database_name=path.name, journal_name="discoverable-graph-journal") as recovered:
+                            scratch, indexes, replacement = self.buffer(), self.buffer(len(graph_changed) * 8), self.buffer()
+                            self.write(indexes, b"".join(page.to_bytes(8, "little") for page in graph_changed))
+                            with NativeCatalogJournal(runtime, str(self.root / temporary)) as journal:
+                                _invoke(runtime, 11, 7, recovered.cache)
+                                publish = runtime.libraries[10].gubid_lib_10_fn_9
+                                publish.argtypes = [ctypes.c_int64] * 6 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+                                publish.restype = ctypes.c_int64
+                                result = ctypes.c_int64()
+                                self.assertEqual(publish(recovered.database, journal.handle, scratch, 123, 7509,
+                                                         indexes, value(str(self.root).encode()), value(path.name.encode()),
+                                                         value(temporary.encode()), value(published.encode()),
+                                                         ctypes.byref(result)), 0)
+                                for page, length in writes:
+                                    self.write(replacement, after_graph[page * PAGE_SIZE:(page + 1) * PAGE_SIZE])
+                                    self.assertEqual(self.call(6, 19, recovered.database, page * PAGE_SIZE,
+                                                               replacement, 0, length), (0, 0))
+                                os.kill(os.getpid(), signal.SIGKILL)
+                    except BaseException:
+                        import traceback
+                        traceback.print_exc()
+                        os._exit(1)
+                    os._exit(1)
+                _, status = os.waitpid(child, 0)
+                self.assertTrue(os.WIFSIGNALED(status))
+                self.assertEqual(os.WTERMSIG(status), signal.SIGKILL)
+                self.assertTrue((self.root / published).exists())
+                for _ in range(2):
+                    with RecoveredNativeCatalog(runtime, str(path), 1, 123, directory_path=str(self.root),
+                                                database_name=path.name, journal_name=published) as recovered:
+                        recovered_ws = _invoke(runtime, 18, 1, recovered.cache, 28)
+                        try:
+                            self.assertEqual(bitmap_directory.validate_discovered_rooted_bitmap_catalog(
+                                runtime, recovered_ws, **limits, **validation, max_write_set_bytes=size)["edges"], 0)
+                        finally:
+                            _invoke(runtime, 18, 2, recovered_ws)
+                    self.assertEqual(path.read_bytes(), before_graph)
+                    self.assertFalse((self.root / published).exists())
         after = path.read_bytes()
         changed = [page for page in range(1, 30)
                    if before[page * PAGE_SIZE:(page + 1) * PAGE_SIZE] != after[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]]
