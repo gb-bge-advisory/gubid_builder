@@ -42,6 +42,8 @@
 23: validate_metadata_entry(set, node_root, metadata_root, node_root_page, node_leaf,
                             metadata_root_page, metadata_leaf, overflow, envelope32, envelope72, record) -> presence
 24: validate_containment_cycles(physical_edges, record, workspace) -> edge count
+25: validate_export_ids(set, export_root, limit, mode, ids, root, leaf, overflow,
+                        envelope32, envelope56, record) -> present ID count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -78,6 +80,7 @@ Operation 21 checks node-keyed reference trees against a caller-validated node t
 Operation 22 additionally validates the referenced node kind.
 Operation 23 validates the singleton metadata record's optional node reference.
 Operation 24 detects containment cycles in a caller-supplied complete physical edge list.
+Operation 25 checks nullable export IDs for uniqueness in a caller-validated tree.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -101,7 +104,7 @@ def build():
                           "source": 1, "bundle_version": 7})
         g.native[6, operation] = function, definitions
     imports = {}
-    for library, operation, count in ((7, 2, 1), (7, 3, 2), (7, 4, 3), (9, 14, 2), (9, 15, 3),
+    for library, operation, count in ((7, 2, 1), (7, 3, 2), (7, 4, 3), (7, 26, 1), (9, 14, 2), (9, 15, 3),
                                       (11, 6, 1), (13, 2, 2), (13, 3, 2), (13, 4, 4), (13, 5, 6),
                                       (13, 6, 2), (13, 7, 2), (14, 2, 1), (14, 3, 2), (14, 5, 2),
                                       (18, 4, 3), (18, 5, 3), (18, 6, 2), (18, 9, 1),
@@ -112,7 +115,8 @@ def build():
                                       (27, 13, 1), (27, 14, 6),
                                       (20, 1, 5), (20, 3, 1), (64, 1, 11), (64, 3, 10),
                                       (32, 2, 1), (32, 4, 1), (32, 8, 1),
-                                      (36, 2, 1), (36, 3, 1), (36, 6, 1), (39, 2, 1), (39, 6, 1),
+                                      (36, 2, 1), (36, 3, 1), (36, 6, 1),
+                                      (39, 2, 1), (39, 3, 1), (39, 4, 1), (39, 6, 1),
                                       (66, 2, 7), (67, 1, 6), (67, 2, 7)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
         prototype, definitions = g.prototype(("int64",) * count, "int64")
@@ -1203,6 +1207,79 @@ def build():
                                      "Distinct cycle workspace, exactly 34 bytes per edge."),
                result_intention="Number of checked edges; scratch may change on failure.",
                return_argument_intention="Number of edges checked for containment cycles.")
+
+    def validate_export_ids(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct byte workspaces.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(5, 11)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(op("less", c(1), a(args, 1)), state)
+        s.require(le(c(0), a(args, 2)), state)
+        s.require(eq(op("add", eq(a(args, 3), c(0)), eq(a(args, 3), c(1))), c(1)), state)
+        for index, size in ((5, 4096), (6, 4096), (7, 4096), (8, 32), (9, 56), (10, 24)):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state)
+        capacity = s.declare(call(7, 2, a(args, 4)), "Measure the numeric ID workspace.")
+        counting, _ = s.branch(eq(a(args, 3), c(0)))
+        counting.require(eq(v(capacity), c(0)), state)
+        s.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 5)))
+        children = s.declare(call(14, 2, a(args, 5)), "Count the export tree's routed leaves.")
+        records = s.declare(c(0), "Count all validated export records.")
+        ids = s.declare(c(0), "Count non-null external IDs.")
+        child_index = s.declare(c(0), "Visit every export leaf.")
+        leaves = s.loop(op("less", v(child_index), v(children)))
+        child = leaves.declare(call(14, 5, a(args, 5), v(child_index)), "Read the export leaf page ID.")
+        leaves.edge(call(18, 4, a(args, 0), v(child), a(args, 6)))
+        key = leaves.declare(call(13, 7, a(args, 6), c(0)), "Find the first export record.")
+        entries = leaves.loop(op("less", c(0), v(key)))
+        entries.require(op("less", v(records), a(args, 2)), state)
+        length = entries.declare(call(13, 3, a(args, 6), v(key)), "Measure the export envelope.")
+        envelope = entries.declare(a(args, 8), "Select the exact inline or overflow envelope.")
+        inline_size, other = entries.branch(eq(v(length), c(56)))
+        inline_size.edge(g.assign(envelope, a(args, 9)))
+        other.require(eq(v(length), c(32)), state, "binary_format_exception")
+        entries.edge(call(13, 4, a(args, 6), v(key), v(envelope), c(0)))
+        entries.require(eq(call(23, 4, v(envelope)), c(24)), state, "binary_format_exception")
+        kind = entries.declare(call(23, 3, v(envelope)), "Select inline or overflow reading.")
+        inline, external = entries.branch(eq(v(kind), c(0)))
+        inline.edge(call(23, 6, v(envelope), c(0), a(args, 10), c(0), c(24)))
+        first = external.declare(call(23, 5, v(envelope)), "Read the first export overflow page.")
+        external.require(eq(call(21, 5, a(args, 0), v(first), a(args, 7), a(args, 10), c(0)), c(24)),
+                         state, "binary_format_exception")
+        check_other_record(entries, c(6), v(key), a(args, 10), state)
+        present, _ = entries.branch(eq(call(39, 3, a(args, 10)), c(1)))
+        writing, _ = present.branch(eq(a(args, 3), c(1)))
+        writing.require(op("less", v(ids), v(capacity)), state)
+        writing.edge(call(7, 4, a(args, 4), v(ids), call(39, 4, a(args, 10))))
+        present.edge(g.assign(ids, op("add", v(ids), c(1))))
+        entries.edge(g.assign(records, op("add", v(records), c(1))))
+        entries.edge(g.assign(key, call(13, 7, a(args, 6), v(key))))
+        leaves.edge(g.assign(child_index, op("add", v(child_index), c(1))))
+        collecting, _ = s.branch(eq(a(args, 3), c(1)))
+        collecting.require(eq(v(capacity), v(ids)), state)
+        collecting.edge(call(7, 26, a(args, 4)))
+        index = collecting.declare(c(1), "Reject duplicate sorted external IDs.")
+        duplicates = collecting.loop(op("less", v(index), v(ids)))
+        duplicates.require(eq(eq(call(7, 3, a(args, 4), op("subtract", v(index), c(1))),
+                                 call(7, 3, a(args, 4), v(index))), c(0)), state, "binary_format_exception")
+        duplicates.edge(g.assign(index, op("add", v(index), c(1))))
+        return v(ids), s.position
+
+    g.function(25, ("int64",) * 11, "int64",
+               "Count or validate unique non-null external IDs in a staged public export tree.",
+               validate_export_ids,
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated public export root page ID.",
+                                     "Nonnegative maximum number of export records to scan.",
+                                     "Zero to count, one to collect and check uniqueness.",
+                                     "Distinct numeric vector: empty for count or one slot per present ID.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                                     "Distinct 4096-byte overflow scratch.", "Distinct 32-byte envelope scratch.",
+                                     "Distinct 56-byte envelope scratch.", "Distinct 24-byte export record scratch."),
+               result_intention="Number of present IDs; discard workspaces and vector on failure.",
+               return_argument_intention="Number of non-null external IDs.")
 
     def scan_all_edge_trees(block, args):
         s = Steps(block)

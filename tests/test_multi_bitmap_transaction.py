@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 25)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 26)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -3584,6 +3584,37 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         invalid_args = metadata_args.copy()
         invalid_args[3] = metadata_args[4]
         self.assertNotEqual(self.call(68, 23, *invalid_args)[0], 0)
+        export_set = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, export_set, 0, size), (0, 0))
+        export_args = [export_set, 14, 4, 0, self.vector([]), *(self.buffer() for _ in range(3)),
+                       self.buffer(32), self.buffer(56), self.buffer(24)]
+        self.assertEqual(self.call(68, 25, *export_args), (0, 0))
+        for node_id, external_id in ((11, 22), (12, None), (13, 11), (14, None)):
+            _, _, exported = encode_catalog_row("public_functions", {"node_id": node_id, "external_id": external_id})
+            self.assertEqual(stage_rooted_bitmap_inline(runtime, export_set, 6, node_id, exported,
+                                                        **edit_limits, max_value_bytes=100), 1)
+        self.assertEqual(self.call(68, 25, *export_args), (0, 2))
+        export_args[3], export_args[4] = 1, self.vector([0, 0])
+        self.assertEqual(self.call(68, 25, *export_args), (0, 2))
+        self.assertEqual(self.values(export_args[4]), [11, 22])
+        exports_before = self.contents(export_set, size)
+        for index, replacement in ((2, 3), (3, 2), (4, self.vector([0])), (5, export_args[6])):
+            invalid = export_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 25, *invalid)[0], 0)
+            self.assertEqual(self.contents(export_set, size), exports_before)
+        _, _, exported = encode_catalog_row("public_functions", {"node_id": 11, "external_id": 22})
+        self.assertEqual(stage_rooted_bitmap_overflow(
+            runtime, export_set, 6, 11, exported, (22,), **(edit_limits | {"max_owned_pages": 20}),
+            max_value_bytes=100), 0)
+        self.assertEqual(self.call(68, 25, *export_args), (0, 2))
+        _, _, duplicate = encode_catalog_row("public_functions", {"node_id": 13, "external_id": 22})
+        self.assertEqual(stage_rooted_bitmap_inline(
+            runtime, export_set, 6, 13, duplicate, **(edit_limits | {"max_owned_pages": 20}),
+            max_value_bytes=100), 0)
+        duplicate_before = self.contents(export_set, size)
+        self.assertNotEqual(self.call(68, 25, *export_args)[0], 0)
+        self.assertEqual(self.contents(export_set, size), duplicate_before)
         with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
                    wraps=validate_rooted_bitmap_directory) as validate, \
              patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:

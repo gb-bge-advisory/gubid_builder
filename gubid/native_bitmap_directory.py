@@ -1659,6 +1659,11 @@ def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="
             resources.callback(_invoke, runtime, 6, 17, handle)
             return handle
 
+        def vector(length):
+            handle = _invoke(runtime, 7, 1, length)
+            resources.callback(_invoke, runtime, 7, 10, handle)
+            return handle
+
         directory, node_page, node_leaf, reference_page, reference_leaf, overflow = (buffer() for _ in range(6))
         _invoke(runtime, 18, 4, write_set, 1, directory)
         node_root = _invoke(runtime, 70, 4, directory, 2)
@@ -1674,6 +1679,13 @@ def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="
         metadata_root = _invoke(runtime, 70, 4, directory, 1)
         _invoke(runtime, 68, 23, write_set, node_root, metadata_root, node_page, node_leaf,
                 reference_page, reference_leaf, overflow, buffer(32), buffer(72), buffer(40))
+        export_root = _invoke(runtime, 70, 4, directory, 6)
+        export_scratch = (reference_page, reference_leaf, overflow, buffer(32), buffer(56), buffer(24))
+        export_count = _invoke(runtime, 68, 25, write_set, export_root, max_records, 0,
+                               vector(0), *export_scratch)
+        if _invoke(runtime, 68, 25, write_set, export_root, max_records, 1,
+                   vector(export_count), *export_scratch) != export_count:
+            raise ValueError("Rooted export view changed during validation")
         edge_roots = tuple(_invoke(runtime, 70, 4, directory, table) for table in (3, 8, 9))
         short, inline, record = buffer(32), buffer(88), buffer(56)
         edge_args = (write_set, *edge_roots, max_records)
