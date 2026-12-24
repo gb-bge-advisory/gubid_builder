@@ -16,7 +16,7 @@ from gubid.catalog_interchange import catalog_records_json, write_catalog_sqlite
 from gubid.compiler import compile_executable, compile_library
 from gubid.database import DEFAULT_LANGUAGE_VERSION, graph_edges_page, incoming_edges, initialize, outgoing_edges
 from gubid.example import create_example, create_library_example
-from gubid.helper import apply_batch, inspect_node, search_nodes
+from gubid.helper import apply_batch, inspect_function, inspect_node, search_nodes
 from gubid.interchange import export_json
 from gubid.migration import CatalogSnapshot, verify_catalog_snapshot
 from gubid.native_catalog import (
@@ -1256,6 +1256,13 @@ class SignedEdgesTests(unittest.TestCase):
     def test_signed_edges_and_ordered_scans(self):
         source = json.loads((base.ROOT / "gubid/data/stdlib/signed-edges.json").read_text(encoding="utf-8"))
         self.assertEqual(source, generate())
+        exports = {item["external_id"]: item["node_id"] for item in source["public_functions"]}
+        for operation, bound in ((5, "Exclusive"), (6, "Inclusive"), (7, "Unused")):
+            functions = inspect_function(self.root / "signed-edges.sqlite", exports[operation])["functions"]
+            signature = next(item["signature"] for item in functions if item["node_id"] == exports[operation])
+            self.assertTrue(signature["parameters"][3]["intention"].startswith(bound))
+            self.assertTrue(all(parameter["intention"] for parameter in signature["parameters"]))
+            self.assertEqual(signature["returns"][0]["intention"], "One if an edge was copied, otherwise zero.")
         directory, bitmap, root, leaf, scratch = (self.buffer() for _ in range(5))
         self.assertEqual(self.call(44, 1, directory, 2), (0, 0))
         self.assertEqual(self.call(25, 1, bitmap, 2, 19), (0, 0))

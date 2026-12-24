@@ -185,11 +185,31 @@ def build():
         read_record(hit, args, v(selected), a(args, 4), state)
         return v(found), s.position
 
+    def scan_intentions(bound):
+        return (
+            "Staged write set for the locked, unchanged catalog view.",
+            "Distinct page buffer for the directory.",
+            "Distinct root-list buffer with eight bytes per directory entry.",
+            bound,
+            "Distinct edge-sized output buffer; unchanged if no edge is found.",
+            "Distinct page buffer for the selected tree root.",
+            "Distinct page buffer for the selected tree leaf.",
+            "Distinct page buffer for overflow reads.",
+            "Distinct ownership buffer covering every physical page.",
+            "Distinct page buffer for bitmap validation.",
+        )
+
     scan_functions = {}
     for external, forward in ((5, True), (6, False)):
         scan_functions[external] = g.function(
-            external, ("int64",) * 10, "int64", "Find a signed edge and copy its checked record.",
-            lambda block, args, forward=forward: scan(block, args, forward))
+            external, ("int64",) * 10, "int64",
+            ("Find the first signed edge strictly above the bound." if forward
+             else "Find the greatest signed edge at or below the bound."),
+            lambda block, args, forward=forward: scan(block, args, forward),
+            parameter_intentions=scan_intentions(
+                "Exclusive signed edge ID bound." if forward else "Inclusive signed edge ID upper bound."),
+            result_intention="One if an edge was copied, otherwise zero.",
+            return_argument_intention="Whether a matching edge was copied.")
 
     def first(block, args):
         s = Steps(block)
@@ -204,7 +224,10 @@ def build():
                                            *(a(args, i) for i in range(4, 10))))))
         return v(result), s.position
 
-    g.function(7, ("int64",) * 10, "int64", "Find the first signed edge, including the minimum ID.", first)
+    g.function(7, ("int64",) * 10, "int64", "Find the first signed edge, including the minimum ID.", first,
+               parameter_intentions=scan_intentions("Unused bound, retained for the shared scan signature."),
+               result_intention="One if an edge was copied, otherwise zero.",
+               return_argument_intention="Whether the first edge was copied.")
     g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["scoped_cleanup"])
     for name in ("scoped_body_argument", "scoped_finally_argument"):
         g.node(K.ARGUMENT_DEFINITION, node_id=BUILTINS[name])
