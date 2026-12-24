@@ -3668,6 +3668,11 @@ Operation 34 encodes the same source slices and stages a caller-supplied
 overflow chain. The caller must prove pages free and unreserved, update the
 owning record and validate references; a failed attempt can change the private
 write set and must be discarded. It does not commit or validate graph semantics.
+Operation 35 stages an overflow-reference envelope in a caller-owned tree.
+The caller proves the chain and ownership, validates its value and graph
+semantics, and reclaims any replaced chain. A leaf bounds failure returns
+minus one without staging that leaf; the caller must discard the private set
+after an error. This operation does not allocate, split or commit.
 
 `validate_rooted_bitmap_catalog_gubid_draft` experimentally composes the
 ownership, record, reference, kind, export and graph checks without SQLite.

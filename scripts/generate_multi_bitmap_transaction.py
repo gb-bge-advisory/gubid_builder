@@ -60,6 +60,7 @@
                           root, leaf, work, envelope, table, table_count)
 34: stage_constant_overflow_fields(set, sequence, descriptor, ids, verify, source, offset, length,
                                    record, pages, overflow, bitmap, target, indexes, images, table, table_count)
+35: stage_overflow_reference(set, root_id, key, length, first_page, root, leaf, work, envelope)
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -105,6 +106,7 @@ Operations 30 and 31 encode and stage inline export and import bindings.
 Operation 32 encodes and stages singleton metadata fields.
 Operation 33 encodes and stages inline text or byte constant fields.
 Operation 34 encodes those fields and stages their overflow pages.
+Operation 35 stages a caller-validated overflow reference in a tree.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -142,7 +144,8 @@ def build():
                                       (36, 2, 1), (36, 3, 1), (36, 6, 1),
                                       (39, 2, 1), (39, 3, 1), (39, 4, 1), (39, 6, 1),
                                       (66, 2, 7), (67, 1, 6), (67, 2, 7),
-                                      (39, 1, 3), (39, 5, 5), (36, 1, 7), (32, 3, 4), (32, 7, 4)):
+                                      (39, 1, 3), (39, 5, 5), (36, 1, 7), (32, 3, 4), (32, 7, 4),
+                                      (23, 2, 3)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
         prototype, definitions = g.prototype(("int64",) * count, "int64")
         g.edge(function, prototype, 1, 0)
@@ -1611,6 +1614,49 @@ def build():
                result_intention="Number of staged overflow pages. Caller proves pages free and unreserved, "
                                 "updates the owning record and validates references; discard private set on failure.",
                return_argument_intention="Number of staged overflow pages.")
+
+    def stage_overflow_reference(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the key and distinct page workspaces.")
+        s.require(op("less", c(0), a(args, 2)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(5, 9)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        for index in (5, 6, 7):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(4096)), state)
+        s.edge(call(23, 2, a(args, 3), a(args, 4), a(args, 8)))
+        s.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 5)))
+        child = s.declare(call(14, 3, a(args, 5), a(args, 2)), "Route the key in the supplied tree.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 6)))
+        attempt, clauses, clause = (g.node(K.TRY_CATCH_FINALLY), g.node(K.CATCH_LIST), g.node(K.CATCH))
+        g.edge(attempt, call(13, 5, a(args, 6), a(args, 2), a(args, 8), c(0), c(32), a(args, 7)), 1, 0)
+        g.edge(attempt, clauses, 1, 1)
+        g.edge(attempt, c(0), 1, 2)
+        g.edge(clauses, clause, 1, 0)
+        g.edge(clause, BUILTINS["bounds_exception"], 2, 0)
+        g.edge(clause, c(-1), 1, 1)
+        inserted = s.declare(attempt, "Apply the overflow reference to the private leaf.")
+        success, failed = g.node(K.BLOCK), g.node(K.BLOCK)
+        g.edge(success, call(18, 5, a(args, 0), v(child), a(args, 6)), 1, 0)
+        s.edge(g.branch(le(c(0), v(inserted)), success, failed))
+        return v(inserted), s.position
+
+    g.function(35, ("int64",) * 9, "int64",
+               "Stage an overflow reference in a caller-owned tree on a private write set.",
+               stage_overflow_reference,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated tree root page ID.", "Positive physical record key.",
+                                     "Positive length of the complete overflow value.",
+                                     "First page ID of the caller-validated overflow chain.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                                     "Distinct 4096-byte leaf workspace.",
+                                     "Distinct 32-byte overflow envelope scratch."),
+               result_intention="One for insertion, zero for replacement, or minus one on leaf bounds. "
+                                "Caller validates chain ownership, record contents and graph semantics, and "
+                                "reclaims any old overflow chain; discard private set on failure.",
+               return_argument_intention="Insertion result or minus one on leaf bounds failure.")
 
     def scan_all_edge_trees(block, args):
         s = Steps(block)

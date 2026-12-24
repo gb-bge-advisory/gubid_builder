@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 35)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 36)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -904,6 +904,34 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(20, 4, overflow, 0, output, 4060, 1), (0, 1))
             self.assertEqual(self.contents(output, 4061), expected)
             self.assertEqual(self.contents(source, len(content)), content)
+            root, leaf, work, envelope = self.buffer(), self.buffer(), self.buffer(), self.buffer(32)
+            link = [private, 2, 43, len(expected), 4, root, leaf, work, envelope]
+            staged = self.contents(private, size)
+            for index, value in ((2, 0), (3, 0), (4, 0), (5, leaf), (8, self.buffer(31))):
+                invalid = link.copy()
+                invalid[index] = value
+                self.assertNotEqual(self.call(68, 35, *invalid)[0], 0)
+                self.assertEqual(self.contents(private, size), staged)
+            self.assertEqual(self.call(68, 35, *link), (0, 1))
+            self.assertEqual(self.call(68, 35, *link), (0, 0))
+            self.assertEqual(self.call(18, 4, private, 5, leaf), (0, 1))
+            self.assertEqual(self.call(13, 4, leaf, 43, envelope, 0), (0, 32))
+            self.assertEqual(self.call(23, 3, envelope), (0, 1))
+            self.assertEqual(self.call(23, 4, envelope), (0, len(expected)))
+            self.assertEqual(self.call(23, 5, envelope), (0, 4))
+            self.assertEqual(self.call(21, 5, private, 4, overflow, output, 0), (0, len(expected)))
+            self.assertEqual(self.contents(output, len(expected)), expected)
+            if table == 10:
+                for key in range(100, 200):
+                    link[2] = key
+                    prior = self.contents(private, size)
+                    result = self.call(68, 35, *link)
+                    if result == (0, -1):
+                        self.assertEqual(self.contents(private, size), prior)
+                        break
+                    self.assertEqual(result, (0, 1))
+                else:
+                    self.fail("Expected the leaf to reach its capacity")
         self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
 
