@@ -38,13 +38,13 @@ handles ownership and graph coordination. Library 68 also encodes and stages
 node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
-The pinned Windows launcher
-`Windows-Validation/20261224-gubid-discovered-parity/validate.ps1` includes
-GUBID's versioned parity discovery, private projection and earlier work.
+The newest pinned Windows launcher
+`Windows-Validation/20261224-gubid-ownership-collection/validate.ps1` includes
+GUBID's directory-root and index-reservation collection and earlier work.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced
 documents. Native Windows snapshot `a079882` passed 950 tests with 131 skipped,
-including the snapshot fix. Native validation of the newer discovered-parity snapshot is
+including the snapshot fix. Native validation of the newer ownership-collection snapshot is
 pending. POSIX-only publication and recovery remain
 skipped or unsupported on Windows.
 Native Windows snapshot `0176b5c` passed 943 tests with 130 skipped, including
