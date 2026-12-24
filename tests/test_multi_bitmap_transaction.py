@@ -2785,10 +2785,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         migrated = migrate(runtime, clone, **build_limits)
         self.assertEqual(migrated, {"outgoing_root": 22, "incoming_root": 23, "manifest_page": 26, "edges": 1})
         migrated_state = self.contents(clone, size)
+        discovery_scratch = [self.buffer() for _ in range(4)]
+        empty = [self.buffer(0) for _ in range(4)]
+        parity_scratch = [self.buffer(), self.buffer(), self.buffer(), self.buffer(32),
+                          self.buffer(88), self.buffer(56)]
+        parity_keys = [self.buffer(24) for _ in range(5)] + [self.buffer(32) for _ in range(5)]
+        native = [clone, 1, 1, 0, *discovery_scratch, *empty, *parity_scratch, *parity_keys]
+        self.assertEqual(self.call(77, 13, *native), (0, 1))
+        native[3], native[8:12] = 1, [self.buffer(72), self.buffer(40), self.buffer(40), self.buffer(56)]
+        self.assertEqual(self.call(77, 13, *native), (0, 1))
+        for index, replacement in ((0, ws), (2, 0), (4, native[5]), (10, native[9])):
+            invalid = native.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 13, *invalid)[0], 0)
+            self.assertEqual(self.contents(clone, size), migrated_state)
         discovered = bitmap_directory.validate_discovered_rooted_bitmap_catalog
         discovery_limits = validation | {"max_children": 1, "max_scanned_edges": 1,
                                          "max_write_set_bytes": size}
-        self.assertEqual(discovered(runtime, clone, **discovery_limits)["edges"], 1)
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as discover_calls:
+            self.assertEqual(discovered(runtime, clone, **discovery_limits)["edges"], 1)
+        self.assertEqual(sum(call.args[1:3] == (77, 13) for call in discover_calls.call_args_list), 2)
         read_discovered = bitmap_directory.discovered_rooted_bitmap_indexed_graph_edges_page
         read_limits = discovery_limits | {"max_results": 1, "max_scanned_index_keys": 1}
         outgoing, next_cursor = read_discovered(runtime, clone, edge["source_id"], **read_limits)

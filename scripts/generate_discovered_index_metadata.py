@@ -11,7 +11,7 @@ def build():
                                 (68, ((19, 14),)), (71, ((1, 4), (2, 5), (3, 2))), (72, ((2, 1), (3, 2), (4, 2), (5, 2), (6, 3), (8, 3))),
                                 (73, ((2, 1), (3, 2), (4, 3), (5, 2))),
                                 (75, ((2, 1), (3, 1), (4, 1))),
-                                (76, ((2, 1), (6, 2), (8, 1), (10, 1)))):
+                                (76, ((2, 1), (4, 2), (6, 2), (8, 1), (10, 1)))):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call storage library {library}:{operation}.")
             prototype, arguments = g.prototype(("int64",) * count, "int64")
@@ -105,7 +105,7 @@ def build():
             present.require(op("equal", g.native_call(6, 12, a(args, scratch), c(8)), c(direction)), state)
         return v(manifest), s.position
 
-    g.function(
+    discover_function, discover_args = g.function(
         1, ("int64",) * 6, "int64",
         "Discover a version 3 directory, optional manifest and direction-checked adjacency roots.", discover,
         parameter_intentions=("Active write-set buffer bound to a stable exclusively locked cache.",
@@ -827,7 +827,7 @@ def build():
             counting.require(op("equal", g.native_call(6, 11, a(args, index)), c(0)), state, "bounds_exception")
         return v(count), s.position
 
-    g.function(
+    catalog_parity_function, catalog_parity_args = g.function(
         12, ("int64",) * 29, "int64",
         "Count primary edges or validate staged primary/index parity in one bounded operation.",
         validate_catalog_index_parity,
@@ -855,6 +855,60 @@ def build():
                               "Distinct 32-byte incoming result scratch."),
         result_intention="Number of primary edges; discard all workspaces on failure.",
         return_argument_intention="Number of counted or parity-validated edges.")
+
+    def validate_discovered_parity(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct discovery and parity workspaces.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(4, 28)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        manifest = s.declare(g.call(discover_function, discover_args,
+            (a(args, 0), *(a(args, index) for index in range(4, 8)), a(args, 1))),
+            "Discover the version-three directory and index manifest.")
+        s.require(op("less", c(0), v(manifest)), state)
+        roots = [s.declare(call(76, 4, a(args, 4), c(table)),
+                           "Find the physical edge table root.") for table in (3, 8, 9)]
+        for root in roots:
+            s.require(op("less", c(0), v(root)), state)
+        outgoing = s.declare(call(75, 3, a(args, 5)), "Find the outgoing index root.")
+        incoming = s.declare(call(75, 4, a(args, 5)), "Find the incoming index root.")
+        return g.call(catalog_parity_function, catalog_parity_args,
+                      (a(args, 0), *(v(root) for root in roots), v(outgoing), v(incoming),
+                       a(args, 1), a(args, 2), a(args, 3),
+                       *(a(args, index) for index in range(8, 28)))), s.position
+
+    g.function(
+        13, ("int64",) * 28, "int64",
+        "Discover a version-three catalog and validate its primary/index parity.",
+        validate_discovered_parity,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Nonnegative maximum index children.", "Nonnegative maximum scanned edges.",
+                              "Zero to count, one to validate parity.",
+                              "Distinct 4096-byte version-three directory scratch.",
+                              "Distinct 4096-byte manifest scratch.",
+                              "Distinct 4096-byte outgoing routing scratch.",
+                              "Distinct 4096-byte incoming routing scratch.",
+                              "Distinct empty count-mode buffer or 72-byte-per-edge physical workspace.",
+                              "Distinct empty count-mode buffer or 40-byte-per-edge primary workspace.",
+                              "Distinct empty count-mode buffer or equally sized primary sort workspace.",
+                              "Distinct empty count-mode buffer or 56-byte-per-edge key-pair workspace.",
+                              "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                              "Distinct 4096-byte overflow scratch.", "Distinct 32-byte envelope scratch.",
+                              "Distinct 88-byte envelope scratch.", "Distinct 56-byte edge-record scratch.",
+                              "Distinct 24-byte outgoing separator scratch.",
+                              "Distinct 24-byte outgoing minimum scratch.",
+                              "Distinct 24-byte outgoing maximum scratch.",
+                              "Distinct 24-byte outgoing query scratch.",
+                              "Distinct 24-byte outgoing result scratch.",
+                              "Distinct 32-byte incoming separator scratch.",
+                              "Distinct 32-byte incoming minimum scratch.",
+                              "Distinct 32-byte incoming maximum scratch.",
+                              "Distinct 32-byte incoming query scratch.",
+                              "Distinct 32-byte incoming result scratch."),
+        result_intention="Number of counted or parity-validated edges; discard workspaces on failure.",
+        return_argument_intention="Number of primary edges.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

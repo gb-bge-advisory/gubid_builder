@@ -698,7 +698,8 @@ def validate_rooted_bitmap_adjacency_indexes(runtime, write_set, outgoing_root_p
 def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_page, incoming_root_page, *,
                                              table_count, max_children, max_scanned_edges, profile="draft",
                                              other_pages=(), max_directory_pages, max_ranges, max_file_pages,
-                                             max_owned_pages, max_value_bytes, max_records, max_total_bytes):
+                                             max_owned_pages, max_value_bytes, max_records, max_total_bytes,
+                                             _discovered_write_set=None):
     """Validate a rooted catalog and both indexes against its own edge rows.
 
     The exclusive write-set/cache view and complete other reservations must
@@ -730,15 +731,22 @@ def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_p
         short, envelope, record = buffer(32), buffer(88), buffer(56)
         outgoing = [buffer(24) for _ in range(5)]
         incoming = [buffer(32) for _ in range(5)]
-        _invoke(runtime, 18, 4, write_set, 1, directory)
-        roots = [_invoke(runtime, 70, 4, directory, table) for table in (3, 8, 9)]
-        arguments = (write_set, *roots, outgoing_root_page, incoming_root_page, max_children, max_scanned_edges)
+        if _discovered_write_set is None:
+            _invoke(runtime, 18, 4, write_set, 1, directory)
+            roots = [_invoke(runtime, 70, 4, directory, table) for table in (3, 8, 9)]
+            operation = 12
+            arguments = (write_set, *roots, outgoing_root_page, incoming_root_page, max_children, max_scanned_edges)
+            discovery = ()
+        else:
+            operation = 13
+            arguments = (_discovered_write_set, max_children, max_scanned_edges)
+            discovery = (directory, *(buffer(4096) for _ in range(3)))
         scratch = (root, leaf, overflow, short, envelope, record, *outgoing, *incoming)
-        count = _invoke(runtime, 77, 12, *arguments, 0, *empties, *scratch)
+        count = _invoke(runtime, 77, operation, *arguments, 0, *discovery, *empties, *scratch)
         if count > (2**63 - 1) // 72:
             raise ValueError("Rooted edge scan output exceeds limit")
         physical, packed, sort, pairs = (buffer(count * size) for size in (72, 40, 40, 56))
-        actual = _invoke(runtime, 77, 12, *arguments, 1, physical, packed, sort, pairs, *scratch)
+        actual = _invoke(runtime, 77, operation, *arguments, 1, *discovery, physical, packed, sort, pairs, *scratch)
         if actual != count:
             raise ValueError("Rooted edge view changed during scan")
     return {"catalog": catalog, "edges": count}
@@ -797,7 +805,8 @@ def validate_discovered_rooted_bitmap_catalog(runtime, write_set, *, table_count
             validation["other_pages"] = (*other_pages, manifest)
             result = validate_rooted_bitmap_catalog_adjacency(
                 runtime, projected, metadata["outgoing_root"], metadata["incoming_root"],
-                max_children=max_children, max_scanned_edges=max_scanned_edges, **validation)
+                max_children=max_children, max_scanned_edges=max_scanned_edges,
+                _discovered_write_set=write_set, **validation)
             catalog, edges = result["catalog"], result["edges"]
         return {"metadata": metadata, "catalog": catalog, "edges": edges}
 

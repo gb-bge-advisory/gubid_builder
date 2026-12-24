@@ -2417,12 +2417,18 @@ exactly 72, 40, 40 and 56 bytes per edge respectively. The caller supplies
 all five owned roots and distinct scratch buffers, keeps the exclusive view
 stable across passes, and separately establishes ownership and graph
 semantics. Discard workspaces after failure. Library 77 now depends on 68.
+Operation 13 discovers the version-three directory, manifest and all five
+roots before running operation 12 against the original staged view. The
+caller still proves complete ownership and graph semantics and keeps the view
+stable across the count and validation passes; all discovery and parity
+workspaces must be distinct and discarded after failure.
 
 `validate_discovered_rooted_bitmap_catalog` additionally validates catalog
 records and, when a manifest is present, primary-edge/index parity in the
 same caller-held stable view. For version 3 it reconstructs a version 2 root
-directory only in a private write-set copy, reserves the manifest, and runs
-the existing catalog and parity validators. It never publishes that copy.
+directory only in a private write-set copy and reserves the manifest for
+catalog validation. Parity is checked against the original version-three
+view through library 77 operation 13. It never publishes the copy.
 The copy is limited by `max_write_set_bytes` and must have room to stage page
 1 if it was not already staged. No manifest means there is no index parity
 claim; the result reports `edges` as `None`.
