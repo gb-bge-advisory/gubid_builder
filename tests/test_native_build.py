@@ -1359,6 +1359,38 @@ finally:
             with self.assertRaises(ValueError):
                 _rooted_catalog_query_requests(document([get, scan]), table_count, max_requests, max_results)
 
+    def test_rooted_catalog_batch_continuations(self):
+        def document(requests):
+            return {"format": "gubid-rooted-catalog-query-requests", "version": 1, "requests": requests}
+
+        first = {"type": "scan", "table": "edges", "max_results": 2, "upper": 5}
+        second = {"type": "scan", "table": "edges", "max_results": 2, "upper": 5, "lower_from": 0}
+        third = second | {"lower_from": 1}
+        requests = _rooted_catalog_query_requests(document([first, second, third]), 9, 3, 6)
+
+        class View:
+            def __init__(self):
+                self.bounds = []
+
+            def scan_rows(self, table, **kwargs):
+                self.bounds.append(kwargs["lower"])
+                return ([{"id": -1}, {"id": 0}], 1) if kwargs["lower"] is None else ([{"id": 1}], None)
+
+        view = View()
+        results = _rooted_catalog_queries(view, requests)
+        self.assertEqual(view.bounds, [None, 1])
+        self.assertEqual([row["id"] for result in results for row in result["rows"]], [-1, 0, 1])
+        self.assertEqual(results[1]["lower"], 1)
+        self.assertEqual(results[2]["rows"], [])
+        self.assertIsNone(results[2]["next_lower"])
+        for bad in (second | {"lower_from": True}, second | {"lower_from": 1}, second | {"lower": 1},
+                    second | {"table": "raw_nodes"}, second | {"upper": 4}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                _rooted_catalog_query_requests(document([first, bad]), 9, 2, 4)
+        with self.assertRaises(ValueError):
+            _rooted_catalog_query_requests(document([{"type": "get", "table": "edges", "key": 1}, second]),
+                                            9, 2, 3)
+
     def test_native_get_rejects_invalid_input_before_building(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

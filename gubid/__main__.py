@@ -102,8 +102,14 @@ def _rooted_catalog_query_requests(document, table_count, max_requests, max_tota
             total += 1
             result.append(dict(request))
         elif (kind == "scan" and {"type", "table", "max_results"} <= set(request) and
-              not set(request) - {"type", "table", "max_results", "lower", "upper"}):
+              not set(request) - {"type", "table", "max_results", "lower", "upper", "lower_from"}):
             lower, upper = request.get("lower"), request.get("upper")
+            if "lower_from" in request:
+                previous = request["lower_from"]
+                if ("lower" in request or type(previous) is not int or not 0 <= previous < len(result) or
+                        result[previous]["type"] != "scan" or result[previous]["table"] != request["table"] or
+                        result[previous]["upper"] != upper):
+                    raise ValueError("Invalid rooted catalog scan continuation reference")
             _validate_rooted_catalog_scan(request["table"], table_count, request["max_results"], True, lower, upper)
             total += request["max_results"]
             result.append({**request, "lower": lower, "upper": upper})
@@ -121,14 +127,21 @@ def _rooted_catalog_queries(view, requests):
             row = view.get_rows([(request["table"], request["key"])], max_requests=1)[0]
             rows, next_lower = [row], None
         else:
-            rows, next_lower = view.scan_rows(
-                request["table"], max_results=request["max_results"], page=True,
-                lower=request["lower"], upper=request["upper"])
+            lower = request["lower"]
+            if "lower_from" in request:
+                lower = results[request["lower_from"]]["next_lower"]
+            if "lower_from" in request and lower is None:
+                rows, next_lower = [], None
+            else:
+                rows, next_lower = view.scan_rows(
+                    request["table"], max_results=request["max_results"], page=True,
+                    lower=lower, upper=request["upper"])
         if request["table"] == "bytes_constants":
             for row in rows:
                 if row is not None:
                     row["value"] = row["value"].hex()
-        results.append({**request, "rows": rows, **({"next_lower": next_lower} if request["type"] == "scan" else {})})
+        results.append({**request, "rows": rows, **(
+            {"lower": lower, "next_lower": next_lower} if request["type"] == "scan" else {})})
     return results
 
 

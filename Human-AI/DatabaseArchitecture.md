@@ -2511,9 +2511,13 @@ and `--max-total-results`: each lookup counts as one requested result and each
 scan contributes its requested page size, even if fewer rows exist. Results
 preserve request order; lookup rows contain one value or null, and scans return
 `rows` and the inclusive `next_lower` or null. Byte constants are hex.
-Requests in a batch cannot refer to earlier results; separate invocations
-recover and lock separately and may see changes. Input/output bytes and full
-catalog validation work are not bounded by the request/result limits.
+Instead of `lower`, a scan may specify `lower_from` as the zero-based index
+of an earlier scan of the same table with the same upper bound. It uses that
+scan's `next_lower`; if the earlier scan is exhausted, this scan returns an
+empty page without restarting. Continuations still count against both limits.
+Separate invocations recover and lock separately and may see changes.
+Input/output bytes and full catalog validation work are not bounded by the
+request/result limits.
 `inspect_rooted_bitmap_nodes` and `rooted-nodes-inspect` return ordered node
 inspections with constants, bindings and immediate incoming/outgoing edges.
 Duplicate requests produce independent results; missing nodes fail the batch.

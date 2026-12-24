@@ -61,8 +61,10 @@ before every project commit.
   an unchanged file, cache, staged write set and reservations. It is not a
   copied snapshot and must be closed before changing the view.
   `rooted-catalog-query-batch` serves bounded structured lookups and logical
-  table pages under one recovered locked view; the request/result limits do
-  not bound validation or JSON bytes, and later invocations may differ.
+  table pages under one recovered locked view. A scan can use `lower_from` to
+  continue an earlier same-table, same-upper scan in the batch; exhausted
+  chains stay exhausted. Request/result limits do not bound validation or
+  JSON bytes, and later invocations may differ.
   `rooted_bitmap_values_page` and `rooted_bitmap_values_reverse_page` seek and
   page physical keys under one stable caller-held lock; ownership validation
   still covers the full view.

@@ -1957,10 +1957,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 {"type": "get", "table": "raw_nodes", "key": node_id},
                 {"type": "get", "table": "edges", "key": 999999},
                 {"type": "scan", "table": "raw_nodes", "max_results": 2},
-                {"type": "scan", "table": "edges", "lower": edge_id, "max_results": 1}]}), encoding="utf-8")
+                {"type": "scan", "table": "raw_nodes", "max_results": 2, "lower_from": 2},
+                {"type": "scan", "table": "edges", "lower": edge_id, "max_results": 1},
+                {"type": "scan", "table": "edges", "max_results": 1, "lower_from": 4}]}), encoding="utf-8")
         catalog_options = ["rooted-catalog-query-batch", str(path), str(catalog_query_path),
                            "--identity", "123", "--journal", "rooted-random-update-journal",
-                           "--max-requests", "4", "--max-total-results", "5",
+                           "--max-requests", "6", "--max-total-results", "8",
                            *lookup_options[lookup_options.index("--max-directory-pages"):]]
         output, errors = io.StringIO(), io.StringIO()
         with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
@@ -1975,10 +1977,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(catalog_result["results"][1]["rows"], [None])
         self.assertEqual(len(catalog_result["results"][2]["rows"]), 2)
         self.assertIsNotNone(catalog_result["results"][2]["next_lower"])
-        self.assertEqual(catalog_result["results"][3]["rows"][0]["id"], edge_id)
+        self.assertEqual(catalog_result["results"][3]["lower"], catalog_result["results"][2]["next_lower"])
+        self.assertEqual(len(catalog_result["results"][3]["rows"]), 2)
+        self.assertEqual(catalog_result["results"][4]["rows"][0]["id"], edge_id)
+        self.assertEqual(catalog_result["results"][5]["lower"], catalog_result["results"][4]["next_lower"])
+        self.assertEqual(len(catalog_result["results"][5]["rows"]), 1)
         with patch("gubid.__main__._build_rooted_runtime") as build, \
              redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-            self.assertEqual(main([*catalog_options, "--max-total-results", "4"]), 2)
+            self.assertEqual(main([*catalog_options, "--max-total-results", "7"]), 2)
             build.assert_not_called()
         inspect_options = ["rooted-nodes-inspect", str(path), str(node_id), str(node_id), "--identity", "123",
                            "--journal", "rooted-random-update-journal", "--max-nodes", "2", "--max-edges", "2",
