@@ -1415,6 +1415,42 @@ finally:
             _rooted_catalog_query_requests(document([{"type": "get", "table": "edges", "key": 1}, second]),
                                             9, 2, 3)
 
+    def test_rooted_catalog_batch_graph_edge_continuations(self):
+        def document(requests):
+            return {"format": "gubid-rooted-catalog-query-requests", "version": 1, "requests": requests}
+
+        first = {"type": "edges", "node_id": 7, "direction": "incoming",
+                 "max_results": 1, "max_scanned_edges": 4}
+        second = first | {"continue_from": 0}
+        third = first | {"continue_from": 1}
+        requests = _rooted_catalog_query_requests(document([first, second, third]), 9, 3, 3)
+
+        class View:
+            def __init__(self):
+                self.cursors = []
+
+            def edges_page(self, node_id, **kwargs):
+                self.cursors.append(kwargs["cursor"])
+                if kwargs["cursor"] is None:
+                    return [{"id": -1}], (1, 2, 3)
+                return [{"id": 0}], None
+
+        view = View()
+        results = _rooted_catalog_queries(view, requests)
+        self.assertEqual(view.cursors, [None, (1, 2, 3)])
+        self.assertEqual([edge["id"] for result in results for edge in result["edges"]], [-1, 0])
+        self.assertEqual(results[2]["edges"], [])
+        self.assertIsNone(results[2]["next_cursor"])
+        for bad in (second | {"continue_from": True}, second | {"continue_from": 1},
+                    second | {"node_id": 8}, second | {"direction": "outgoing"},
+                    second | {"cursor": [1, 2, 3]}, first | {"max_scanned_edges": -1},
+                    {key: value for key, value in first.items() if key != "max_scanned_edges"},
+                    first | {"extra": 0}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                _rooted_catalog_query_requests(document([first, bad]), 9, 2, 2)
+        with self.assertRaises(ValueError):
+            _rooted_catalog_query_requests(document([first, second]), 9, 2, 1)
+
     def test_native_get_rejects_invalid_input_before_building(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

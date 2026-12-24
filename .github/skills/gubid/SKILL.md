@@ -64,7 +64,9 @@ before every project commit.
   reservations. Graph pages still scan the edge tables for each page. It is
   not a copied snapshot and must be closed before changing the view.
   `rooted-catalog-query-batch` serves bounded structured lookups and logical
-  table pages under one recovered locked view. A scan can use `lower_from` to
+  table pages and bounded graph edge pages under one recovered locked view.
+  Graph edge requests require `max_scanned_edges` per page and can chain with
+  `continue_from` for matching node, direction and kind. A scan can use `lower_from` to
   continue an earlier same-table, same-upper scan in the batch; exhausted
   chains stay exhausted. Request/result limits do not bound validation or
   JSON bytes, and later invocations may differ.

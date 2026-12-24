@@ -113,6 +113,23 @@ def _rooted_catalog_query_requests(document, table_count, max_requests, max_tota
             _validate_rooted_catalog_scan(request["table"], table_count, request["max_results"], True, lower, upper)
             total += request["max_results"]
             result.append({**request, "lower": lower, "upper": upper})
+        elif kind == "edges":
+            fields = {key: value for key, value in request.items() if key not in ("type", "continue_from")}
+            if "max_scanned_edges" not in fields:
+                raise ValueError("Rooted graph edge query requires a scanned edge limit")
+            normalized = _edge_page_requests(
+                {"format": "gubid-edge-page-requests", "version": 1, "requests": [fields]},
+                1, max_total_results)[0]
+            if "continue_from" in request:
+                previous = request["continue_from"]
+                if ("cursor" in fields or type(previous) is not int or not 0 <= previous < len(result)
+                        or result[previous]["type"] != "edges"
+                        or any(result[previous][field] != normalized[field]
+                               for field in ("node_id", "direction", "kind"))):
+                    raise ValueError("Invalid rooted graph edge continuation reference")
+                normalized["continue_from"] = previous
+            total += normalized["max_results"]
+            result.append({"type": kind, **normalized})
         else:
             raise ValueError("Invalid rooted catalog query fields")
         if total > max_total_results:
@@ -126,7 +143,7 @@ def _rooted_catalog_queries(view, requests):
         if request["type"] == "get":
             row = view.get_rows([(request["table"], request["key"])], max_requests=1)[0]
             rows, next_lower = [row], None
-        else:
+        elif request["type"] == "scan":
             lower = request["lower"]
             if "lower_from" in request:
                 lower = results[request["lower_from"]]["next_lower"]
@@ -136,6 +153,18 @@ def _rooted_catalog_queries(view, requests):
                 rows, next_lower = view.scan_rows(
                     request["table"], max_results=request["max_results"], page=True,
                     lower=lower, upper=request["upper"])
+        else:
+            has_previous = "continue_from" in request
+            cursor = results[request["continue_from"]]["next_cursor"] if has_previous else request["cursor"]
+            if has_previous and cursor is None:
+                edges, next_cursor = [], None
+            else:
+                edges, next_cursor = view.edges_page(
+                    request["node_id"], incoming=request["direction"] == "incoming", kind=request["kind"],
+                    max_results=request["max_results"], cursor=cursor,
+                    max_scanned_edges=request["max_scanned_edges"])
+            results.append({**request, "cursor": cursor, "edges": edges, "next_cursor": next_cursor})
+            continue
         if request["table"] == "bytes_constants":
             for row in rows:
                 if row is not None:

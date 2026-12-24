@@ -2517,7 +2517,14 @@ preserve request order; lookup rows contain one value or null, and scans return
 Instead of `lower`, a scan may specify `lower_from` as the zero-based index
 of an earlier scan of the same table with the same upper bound. It uses that
 scan's `next_lower`; if the earlier scan is exhausted, this scan returns an
-empty page without restarting. Continuations still count against both limits.
+empty page without restarting. An edge request such as
+`{"type":"edges","node_id":1,"max_results":10,"max_scanned_edges":100}`
+returns `edges` and an inclusive `next_cursor`; optional `direction`, `kind`
+and `cursor` follow the graph edge-page API. Instead of `cursor`, it may use
+`continue_from` to reference an earlier edge request with the same node,
+direction and kind. An exhausted chain stays empty. Each edge page scans the
+edge tables independently against its own required `max_scanned_edges` limit.
+Continuations still count against both request and result limits.
 Separate invocations recover and lock separately and may see changes.
 Input/output bytes and full catalog validation work are not bounded by the
 request/result limits.

@@ -1236,7 +1236,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                 **snapshot_limits)
             edge_queries = [(endpoint, incoming, kind, rooted_bitmap_graph_edges(
                 runtime, empty_clone, endpoint, incoming=incoming, kind=kind, **query_limits))
-                for endpoint, incoming, kind in ((0, False, None), (node_id, False, 2), (new_id, True, 1))]
+                for endpoint, incoming, kind in ((0, False, None), (node_id, False, 2),
+                                                 (new_id, True, 1), (new_id, True, None))]
             with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_catalog",
                        wraps=validate_rooted_bitmap_catalog) as validate:
                 with RootedCatalogReadView(runtime, empty_clone, **snapshot_limits) as read_view:
@@ -1257,6 +1258,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                             if cursor is None:
                                 break
                         self.assertEqual(edges, expected)
+                    from gubid.__main__ import _rooted_catalog_queries, _rooted_catalog_query_requests
+                    document = {"format": "gubid-rooted-catalog-query-requests", "version": 1, "requests": [
+                        {"type": "get", "table": "raw_nodes", "key": new_id},
+                        {"type": "edges", "node_id": new_id, "direction": "incoming",
+                         "max_results": 2, "max_scanned_edges": 3},
+                        {"type": "edges", "node_id": new_id, "direction": "incoming",
+                         "max_results": 2, "max_scanned_edges": 3, "continue_from": 1}]}
+                    requests = _rooted_catalog_query_requests(document, 9, 3, 5)
+                    results = _rooted_catalog_queries(read_view, requests)
+                    self.assertEqual(results[0]["rows"][0]["id"], new_id)
+                    self.assertEqual(results[1]["edges"] + results[2]["edges"],
+                                     edge_queries[3][3])
                     with self.assertRaises(ValueError):
                         read_view.edges_page(new_id, incoming=True, max_results=1, max_scanned_edges=2)
                     with self.assertRaises(ValueError):
