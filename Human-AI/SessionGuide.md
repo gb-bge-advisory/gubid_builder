@@ -15,10 +15,11 @@ directory and manifest pointers and validates their page ownership. Separate
 discovered primary/index parity through a private, read-only projection.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
 The pinned Windows launcher
-`Windows-Validation/20261224-index-migration-batch/validate.ps1` includes
+`Windows-Validation/20261224-discoverable-graph-batch/validate.ps1` includes
 the seeded-test SQLite cleanup fix, new directory codecs, discovery and
-catalog/index parity validation, and migration staging. Its native result is
-pending; POSIX-only publication and recovery tests are skipped on Windows.
+catalog/index parity validation, migration staging and indexed graph edits.
+Its native result is pending; POSIX-only publication and recovery tests are
+skipped on Windows.
 Six earlier snapshots failed on the same unclosed test
 connection, not an established storage failure; see Progress for exact runs.
 
@@ -28,7 +29,9 @@ and rebuilt indexes in a private copy, with final parity validation.
 view; POSIX commit/reopen and a simulated interrupted rollback were tested.
 `stage_discoverable_rooted_bitmap_graph_batch` stages graph edits and both
 discovered indexes together in a private view, with parity validation before
-copying it back; publication remains separate. Continue integrating and
+copying it back. `apply_discoverable_rooted_bitmap_graph_batch` stages and
+journals these edits; POSIX commit/reopen and simulated rollback were tested.
+Continue integrating and
 testing coordinated indexed mutation under one lock, and ensure unindexed
 mutations fail closed or maintain indexes. More atomic migration,
 recovery and failure-injection tests must cover all updated pages. Current

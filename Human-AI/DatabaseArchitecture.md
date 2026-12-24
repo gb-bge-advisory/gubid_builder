@@ -2344,6 +2344,12 @@ It stages only; the exclusive lock and all external reservations must remain
 stable, and an unexpected final-copy failure requires discarding the original
 write set. Other version 3 mutation paths remain fail-closed.
 
+`apply_discoverable_rooted_bitmap_graph_batch` composes that staged edit and
+the version 3 validated journal commit. It rejects unsupported Windows
+publication before staging; after staging, a commit failure may require
+exact-journal recovery. POSIX commit/reopen and simulated rollback of a
+partially applied graph/index transaction have been tested.
+
 Integration must validate the manifest ID, its allocation, the two distinct
 roots, all children, ownership disjointness and primary/index parity under
 one stable lock. All supported graph edits must update both indexes; ordinary

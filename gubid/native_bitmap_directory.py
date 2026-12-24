@@ -3614,6 +3614,40 @@ def stage_discoverable_rooted_bitmap_graph_batch(runtime, write_set, document, *
         return graph
 
 
+def apply_discoverable_rooted_bitmap_graph_batch(runtime, write_set, document, journal, transaction, *,
+                                                 directory_path, database_name, temporary_name, journal_name,
+                                                 table_count, max_children, max_scanned_edges, other_pages=(),
+                                                 max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                                 max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
+                                                 max_total_bytes, max_operations, max_touched_rows, max_edits,
+                                                 max_edit_bytes):
+    """Stage and journal discovered indexed graph edits under one stable lock.
+
+    Stage failures before replacement preserve the original write set; commit
+    failures may require exact-journal recovery. Windows publication is
+    unsupported and rejected before staging.
+    """
+    from .native_catalog import _catalog_names, _require_posix_publication
+
+    if type(transaction) is not int or not 1 <= transaction < 2**63:
+        raise ValueError("Transaction must be a positive int64")
+    _catalog_names(directory_path, (database_name, temporary_name, journal_name))
+    _require_posix_publication()
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    validation = dict(table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
+                      max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    graph = stage_discoverable_rooted_bitmap_graph_batch(
+        runtime, write_set, document, **limits, **validation, max_operations=max_operations,
+        max_touched_rows=max_touched_rows, max_edits=max_edits, max_edit_bytes=max_edit_bytes)
+    profile = document.get("profile", "draft") if document.get("semantic", False) else "draft"
+    committed = commit_discoverable_rooted_bitmap_catalog(
+        runtime, write_set, journal, transaction, directory_path=directory_path, database_name=database_name,
+        temporary_name=temporary_name, journal_name=journal_name, profile=profile, **limits, **validation)
+    return {**graph, "committed_pages": committed}
+
+
 def apply_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_page, incoming_root_page,
                                             document, journal, transaction, *, directory_path, database_name,
                                             temporary_name, journal_name, table_count, max_children,

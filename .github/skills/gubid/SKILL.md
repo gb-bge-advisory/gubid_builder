@@ -167,6 +167,9 @@ before every project commit.
   and discovered-index edits using a private projection, restores version 3
   metadata and validates parity before copying back. Publication is separate;
   discard the original after an unexpected final-copy failure.
+  `apply_discoverable_rooted_bitmap_graph_batch` composes that staging with
+  validated journal publication. POSIX commit/reopen and simulated rollback
+  have been tested; Windows publication fails closed before staging.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

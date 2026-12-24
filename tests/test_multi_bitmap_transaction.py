@@ -1222,9 +1222,58 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                          (3, 0, 1))
         with self.assertRaises(NativeCatalogError):
             validate_rooted_bitmap_directory(runtime, ws, **limits)
+        before_graph = self.read_locked(reopened.value)
+        batch = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "node", "as": "n", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 42, "intention": "value"},
+            {"op": "edge", "source": 0, "target": "n", "kind": 1, "position": -2}]}
+        graph_validation = validation | {"max_children": 1, "max_scanned_edges": 1}
+        graph_args = args | {"temporary_name": "discoverable-graph-temp", "journal_name": "discoverable-graph-journal"}
+        graph_journal = self.open_journal("discoverable-graph-temp")
+        apply = bitmap_directory.apply_discoverable_rooted_bitmap_graph_batch
+        graph_limits = graph_validation | edits | {"max_operations": 2, "max_touched_rows": 3,
+                                                     "max_edits": 3, "max_edit_bytes": 1000}
+        saved = self.contents(ws, size)
+        with patch("gubid.native_catalog._require_posix_publication",
+                   side_effect=ValueError("injected unsupported platform")):
+            with self.assertRaisesRegex(ValueError, "unsupported platform"):
+                apply(runtime, ws, batch, graph_journal, 7505, **graph_args, **graph_limits)
+        self.assertEqual(self.contents(ws, size), saved)
+        applied = apply(runtime, ws, batch, graph_journal, 7505, **graph_args, **graph_limits)
+        self.assertGreater(applied["committed_pages"], 0)
+        self.assertEqual((applied["outgoing_changes"], applied["incoming_changes"]), (1, 1))
+        self.assertEqual(self.call(6, 2, graph_journal)[0], 0)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+        from gubid.native_catalog import RecoveredNativeCatalog, _invoke
+        with RecoveredNativeCatalog(runtime, str(path), 1, 123, directory_path=str(self.root),
+                                    database_name=path.name, journal_name="discoverable-graph-journal") as recovered:
+            recovered_ws = _invoke(runtime, 18, 1, recovered.cache, 28)
+            try:
+                self.assertEqual(bitmap_directory.validate_discovered_rooted_bitmap_catalog(
+                    runtime, recovered_ws, **limits, **graph_validation, max_write_set_bytes=size)["edges"], 1)
+            finally:
+                _invoke(runtime, 18, 2, recovered_ws)
+        after_graph = path.read_bytes()
+        graph_changed = [page for page in range(1, 30) if before_graph[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
+                         != after_graph[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]]
+        self.assertGreater(len(graph_changed), 1)
+        graph_partial = bytearray(before_graph)
+        for page in graph_changed[::2]:
+            graph_partial[page * PAGE_SIZE:(page + 1) * PAGE_SIZE] = after_graph[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
+        path.write_bytes(graph_partial)
+        graph_recovery = self.root / "discoverable-graph-interrupted"
+        graph_recovery.write_bytes(journal_image(123, 30, 7506, [
+            (page, before_graph[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]) for page in graph_changed]))
+        with RecoveredNativeCatalog(runtime, str(path), 1, 123, directory_path=str(self.root),
+                                    database_name=path.name, journal_name=graph_recovery.name) as recovered:
+            recovered_ws = _invoke(runtime, 18, 1, recovered.cache, 28)
+            try:
+                self.assertEqual(bitmap_directory.validate_discovered_rooted_bitmap_catalog(
+                    runtime, recovered_ws, **limits, **validation, max_write_set_bytes=size)["edges"], 0)
+            finally:
+                _invoke(runtime, 18, 2, recovered_ws)
+        self.assertEqual(path.read_bytes(), before_graph)
         after = path.read_bytes()
         changed = [page for page in range(1, 30)
                    if before[page * PAGE_SIZE:(page + 1) * PAGE_SIZE] != after[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]]
@@ -1238,7 +1287,6 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         image = journal_image(123, 30, 7504, [
             (page, before[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]) for page in changed])
         journal_path.write_bytes(image[:-1])
-        from gubid.native_catalog import RecoveredNativeCatalog, _invoke
         with self.assertRaises(NativeCatalogError):
             with RecoveredNativeCatalog(runtime, str(path), 1, 123, directory_path=str(self.root),
                                         database_name=path.name, journal_name=journal_path.name):
@@ -1356,6 +1404,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                        "max_edits": 3, "max_edit_bytes": 1000}
         update = {"format": "gubid-graph-batch", "version": 1,
                   "operations": [{"op": "update_edge", "id": edge["id"], "position": 5}]}
+        with patch("gubid.native_catalog._require_posix_publication",
+                   side_effect=ValueError("injected unsupported platform")):
+            with self.assertRaisesRegex(ValueError, "unsupported platform"):
+                bitmap_directory.apply_discoverable_rooted_bitmap_graph_batch(
+                    runtime, clone, update, 1, 7501, directory_path=str(self.root), database_name="database",
+                    temporary_name="temporary", journal_name="journal", **graph_limits)
+        self.assertEqual(self.contents(clone, size), migrated_state)
         legacy_graph_limits = {key: value for key, value in graph_limits.items()
                                if key not in ("max_children", "max_scanned_edges")}
         with self.assertRaises(NativeCatalogError):
