@@ -2168,6 +2168,39 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         empty = self.buffer(0)
         self.assertEqual(self.call(77, 10, empty, self.buffer(0), outgoing, incoming), (0, 0))
 
+    def test_gubid_sorts_packed_primary_edges(self):
+        rng = random.Random(871)
+        edge_ids = [-(2**63), 2**63 - 1, 0, -1, 1, 1] + [rng.randrange(-50, 51) for _ in range(31)]
+        rng.shuffle(edge_ids)
+        rows = []
+        for index, edge in enumerate(edge_ids):
+            row = bytearray(40)
+            row[0:8] = index.to_bytes(8, "little")
+            row[17] = int(edge < 0)
+            row[32:40] = ((-edge - 1) if edge < 0 else edge).to_bytes(8, "little")
+            rows.append((edge, bytes(row)))
+        for length in (0, 1, 2, 3, 5, len(rows)):
+            original = b"".join(row for _, row in rows[:length])
+            expected = b"".join(row for _, row in sorted(rows[:length], key=lambda item: item[0]))
+            source, work = self.buffer(len(original)), self.buffer(len(original))
+            if original:
+                self.write(source, original)
+            self.assertEqual(self.call(77, 11, source, work), (0, length))
+            self.assertEqual(self.contents(source, len(original)), expected)
+        source, work = self.buffer(40), self.buffer(40)
+        invalid = bytearray(rows[0][1])
+        invalid[17] = 2
+        self.write(source, bytes(invalid))
+        self.assertNotEqual(self.call(77, 11, source, work)[0], 0)
+        self.assertEqual(self.contents(source, 40), bytes(invalid))
+        invalid[17] = 0
+        invalid[39] = 128
+        self.write(source, bytes(invalid))
+        self.assertNotEqual(self.call(77, 11, source, work)[0], 0)
+        self.assertEqual(self.contents(source, 40), bytes(invalid))
+        self.assertNotEqual(self.call(77, 11, source, source)[0], 0)
+        self.assertNotEqual(self.call(77, 11, source, self.buffer(39))[0], 0)
+
     def test_validate_owned_adjacency_indexes_against_edges(self):
         _, before, file_id, cache, ws, runtime, _, _, limits, expected = self.rooted_overflow_fixture(20)
         limits["max_owned_pages"] = 12
@@ -2195,6 +2228,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, ws, 4, 10, [edge], max_children=1, max_edges=1, **limits),
                              {"edges": 1, "ownership": expected | {"ordinary_pages": 9}})
         self.assertTrue(any(call.args[1:3] == (77, 10) for call in invoke.call_args_list))
+        self.assertTrue(any(call.args[1:3] == (77, 11) for call in invoke.call_args_list))
         for rows, overrides in (([], {}), ([edge], {"max_edges": 0}), ([edge], {"other_pages": (8,)}),
                                 ([edge | {"id": 2**63}], {}), ([edge | {"id": True}], {}),
                                 ([edge | {"source_id": -1}], {}), ([edge | {"target_id": 0}], {}),

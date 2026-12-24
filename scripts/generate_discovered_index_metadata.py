@@ -732,6 +732,73 @@ def build():
                               "Distinct 32-byte incoming-key workspace."),
         result_intention="Number of encoded pairs; discard output and workspaces on failure.",
         return_argument_intention="Number of primary edge rows encoded.")
+
+    def sort_primary_rows(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the distinct equally sized packed-row buffers.")
+        s.require(op("equal", op("equal", a(args, 0), a(args, 1)), c(0)), state, "bounds_exception")
+        length = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the primary rows.")
+        s.require(op("equal", g.native_call(6, 11, a(args, 1)), v(length)), state, "bounds_exception")
+        s.require(op("equal", op("remainder", v(length), c(40)), c(0)), state, "bounds_exception")
+        count = s.declare(op("divide", v(length), c(40)), "Count the primary rows.")
+        check_index = s.declare(c(0), "Validate every edge ID before sorting.")
+        check = s.loop(op("less", v(check_index), v(count)))
+        offset = check.declare(op("multiply", v(check_index), c(40)), "Locate this primary row.")
+        check.require(op("less", g.native_call(6, 12, a(args, 0), op("add", v(offset), c(17))), c(2)), state)
+        check.edge(call(9, 14, a(args, 0), op("add", v(offset), c(32))))
+        check.edge(g.assign(check_index, op("add", v(check_index), c(1))))
+        width = s.declare(c(1), "Double sorted run width after each merge pass.")
+        passes = s.loop(op("less", v(width), v(count)))
+        start = passes.declare(c(0), "Locate the next adjacent pair of sorted runs.")
+        runs = passes.loop(op("less", v(start), v(count)))
+        middle = runs.declare(v(count), "Bound the end of the left run.")
+        has_middle, _ = runs.branch(op("less", v(width), op("subtract", v(count), v(start))))
+        has_middle.edge(g.assign(middle, op("add", v(start), v(width))))
+        end = runs.declare(v(count), "Bound the end of the right run.")
+        has_end, _ = runs.branch(op("less", v(width), op("subtract", v(count), v(middle))))
+        has_end.edge(g.assign(end, op("add", v(middle), v(width))))
+        left = runs.declare(v(start), "Track the next left-run row.")
+        right = runs.declare(v(middle), "Track the next right-run row.")
+        destination = runs.declare(v(start), "Track the next output row.")
+        merge = runs.loop(op("less", v(destination), v(end)))
+        selected = merge.declare(v(right), "Prefer the right row until the left is selected.")
+        use_left = merge.declare(c(0), "Track which run supplied the selected row.")
+        left_available, _ = merge.branch(op("less", v(left), v(middle)))
+        left_available.edge(g.assign(selected, v(left)))
+        left_available.edge(g.assign(use_left, c(1)))
+        right_available, _ = left_available.branch(op("less", v(right), v(end)))
+        edge_ids = []
+        for side in (left, right):
+            row_offset = right_available.declare(op("multiply", v(side), c(40)), "Locate a candidate row.")
+            value = right_available.declare(call(9, 14, a(args, 0), op("add", v(row_offset), c(32))),
+                                            "Read a candidate edge-ID magnitude.")
+            negative, _ = right_available.branch(op("equal",
+                g.native_call(6, 12, a(args, 0), op("add", v(row_offset), c(17))), c(1)))
+            negative.edge(g.assign(value, op("subtract", op("subtract", c(0), v(value)), c(1))))
+            edge_ids.append(value)
+        right_first, _ = right_available.branch(op("less", v(edge_ids[1]), v(edge_ids[0])))
+        right_first.edge(g.assign(selected, v(right)))
+        right_first.edge(g.assign(use_left, c(0)))
+        merge.edge(g.native_call(6, 15, a(args, 0), op("multiply", v(selected), c(40)),
+                                 a(args, 1), op("multiply", v(destination), c(40)), c(40)))
+        selected_left, selected_right = merge.branch(op("equal", v(use_left), c(1)))
+        selected_left.edge(g.assign(left, op("add", v(left), c(1))))
+        selected_right.edge(g.assign(right, op("add", v(right), c(1))))
+        merge.edge(g.assign(destination, op("add", v(destination), c(1))))
+        runs.edge(g.assign(start, v(end)))
+        passes.edge(g.native_call(6, 15, a(args, 1), c(0), a(args, 0), c(0), v(length)))
+        final_width, double_width = passes.branch(op("less", op("subtract", v(count), v(width)), v(width)))
+        final_width.edge(g.assign(width, v(count)))
+        double_width.edge(g.assign(width, op("add", v(width), v(width))))
+        return v(count), s.position
+
+    g.function(
+        11, ("int64",) * 2, "int64",
+        "Sort packed primary edge rows stably by signed edge ID.", sort_primary_rows,
+        parameter_intentions=("Mutable packed 40-byte primary rows as accepted by operation 10.",
+                              "Distinct workspace of exactly the input buffer's size."),
+        result_intention="Number of rows sorted; discard both buffers on failure.",
+        return_argument_intention="Number of primary rows sorted.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

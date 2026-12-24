@@ -629,7 +629,6 @@ def _validate_staged_adjacency_pairs(runtime, write_set, outgoing_root_page, inc
                 any(type(value) is not int or not -(2**63) <= value < 2**63 for value in (edge, position))):
             raise ValueError("Invalid primary edge row")
         pairs.append((edge, source, target, position))
-    pairs.sort(key=lambda pair: pair[0])
     with ExitStack() as resources:
         def buffer(length):
             handle = _invoke(runtime, 6, 10, length)
@@ -647,6 +646,7 @@ def _validate_staged_adjacency_pairs(runtime, write_set, outgoing_root_page, inc
         packed, source = buffer(len(encoded_rows)), buffer(len(pairs) * 56)
         if encoded_rows:
             runtime.write_buffer(packed, bytes(encoded_rows))
+        _invoke(runtime, 77, 11, packed, buffer(len(encoded_rows)))
         _invoke(runtime, 77, 10, packed, source, buffer(24), buffer(32))
         root, leaf = buffer(4096), buffer(4096)
         outgoing = [buffer(24) for _ in range(5)]
