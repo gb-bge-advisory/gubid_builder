@@ -41,6 +41,7 @@
                             node_root_page, node_leaf, reference_root_page, reference_leaf, overflow) -> count
 23: validate_metadata_entry(set, node_root, metadata_root, node_root_page, node_leaf,
                             metadata_root_page, metadata_leaf, overflow, envelope32, envelope72, record) -> presence
+24: validate_containment_cycles(physical_edges, record, workspace) -> edge count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -76,6 +77,7 @@ Operation 20 checks physical edges' endpoint IDs against a caller-validated node
 Operation 21 checks node-keyed reference trees against a caller-validated node tree.
 Operation 22 additionally validates the referenced node kind.
 Operation 23 validates the singleton metadata record's optional node reference.
+Operation 24 detects containment cycles in a caller-supplied complete physical edge list.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -105,7 +107,8 @@ def build():
                                       (18, 4, 3), (18, 5, 3), (18, 6, 2), (18, 9, 1),
                                       (21, 5, 5), (23, 1, 4), (23, 3, 1), (23, 4, 1),
                                       (23, 5, 1), (23, 6, 5),
-                                      (27, 3, 1), (27, 6, 6), (27, 7, 1), (27, 8, 1), (27, 9, 1), (27, 10, 1),
+                                      (27, 3, 1), (27, 6, 6), (27, 7, 1), (27, 8, 1), (27, 9, 1),
+                                      (27, 10, 1), (27, 11, 1),
                                       (27, 13, 1), (27, 14, 6),
                                       (20, 1, 5), (20, 3, 1), (64, 1, 11), (64, 3, 10),
                                       (32, 2, 1), (32, 4, 1), (32, 8, 1),
@@ -1111,6 +1114,95 @@ def build():
                                      "Distinct 72-byte envelope scratch.", "Distinct 40-byte metadata record scratch."),
                result_intention="One if a valid entry is present, zero if absent; scratch may change on failure.",
                return_argument_intention="Whether metadata contains an existing entry node.")
+
+    def validate_containment_cycles(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the distinct input and cycle workspaces.")
+        for left in range(3):
+            for right in range(left + 1, 3):
+                s.require(eq(eq(a(args, left), a(args, right)), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the physical edge records.")
+        s.require(eq(op("remainder", v(length), c(72)), c(0)), state)
+        edges = s.declare(op("divide", v(length), c(72)), "Count the physical edges.")
+        s.require(eq(g.native_call(6, 11, a(args, 1)), c(56)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 2)), op("multiply", v(edges), c(34))), state)
+        s.edge(g.native_call(6, 14, a(args, 2), c(0), op("multiply", v(edges), c(34)), c(0)))
+        nodes = s.declare(c(0), "Count distinct containment endpoints.")
+
+        def slot(index):
+            return op("multiply", index, c(17))
+
+        def locate(steps, node, add):
+            index = steps.declare(c(0), "Search the known containment endpoints.")
+            found = steps.declare(c(-1), "Remember the matching node slot.")
+            search = steps.loop(op("less", v(index), v(nodes)))
+            match, _ = search.branch(eq(call(9, 14, a(args, 2), slot(v(index))), node))
+            match.edge(g.assign(found, v(index)))
+            search.edge(g.assign(index, op("add", v(index), c(1))))
+            missing, _ = steps.branch(op("less", v(found), c(0)))
+            if add:
+                missing.require(op("less", v(nodes), op("multiply", v(edges), c(2))), state)
+                missing.edge(call(9, 15, a(args, 2), slot(v(nodes)), node))
+                missing.edge(g.assign(found, v(nodes)))
+                missing.edge(g.assign(nodes, op("add", v(nodes), c(1))))
+            else:
+                missing.require(c(0), state, "binary_format_exception")
+            return found
+
+        index = s.declare(c(0), "Validate edges and build containment indegrees.")
+        rows = s.loop(op("less", v(index), v(edges)))
+        offset = rows.declare(op("multiply", v(index), c(72)), "Locate the physical record.")
+        table = rows.declare(call(9, 14, a(args, 0), v(offset)), "Read the signed-edge table.")
+        key = rows.declare(call(9, 14, a(args, 0), op("add", v(offset), c(8))), "Read the physical key.")
+        rows.edge(g.native_call(6, 15, a(args, 0), op("add", v(offset), c(16)), a(args, 1), c(0), c(56)))
+        check_edge(rows, v(table), v(key), a(args, 1), state)
+        containment, _ = rows.branch(eq(call(27, 11, a(args, 1)), c(1)))
+        source = containment.declare(call(27, 9, a(args, 1)), "Read the containment source.")
+        nonroot, _ = containment.branch(op("less", c(0), v(source)))
+        locate(nonroot, v(source), True)
+        target = nonroot.declare(call(27, 10, a(args, 1)), "Read the containment target.")
+        position = locate(nonroot, v(target), True)
+        degree_offset = op("add", slot(v(position)), c(8))
+        degree = nonroot.declare(call(9, 14, a(args, 2), degree_offset), "Read the incoming edge count.")
+        nonroot.edge(call(9, 15, a(args, 2), degree_offset, op("add", v(degree), c(1))))
+        rows.edge(g.assign(index, op("add", v(index), c(1))))
+        remaining = s.declare(v(nodes), "Remove nodes without incoming containment edges.")
+        remove = s.loop(op("less", c(0), v(remaining)))
+        cursor = remove.declare(c(0), "Find a removable node.")
+        selected = remove.declare(c(-1), "Reject a cycle if no node can be removed.")
+        search = remove.loop(op("less", v(cursor), v(nodes)))
+        unselected, _ = search.branch(op("less", v(selected), c(0)))
+        available, _ = unselected.branch(eq(g.native_call(6, 12, a(args, 2),
+                                                           op("add", slot(v(cursor)), c(16))), c(0)))
+        zero, _ = available.branch(eq(call(9, 14, a(args, 2), op("add", slot(v(cursor)), c(8))), c(0)))
+        zero.edge(g.assign(selected, v(cursor)))
+        search.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        remove.require(le(c(0), v(selected)), state, "binary_format_exception")
+        node = remove.declare(call(9, 14, a(args, 2), slot(v(selected))), "Read the selected node ID.")
+        remove.edge(g.native_call(6, 13, a(args, 2), op("add", slot(v(selected)), c(16)), c(1)))
+        remove.edge(g.assign(remaining, op("subtract", v(remaining), c(1))))
+        remove.edge(g.assign(index, c(0)))
+        scan = remove.loop(op("less", v(index), v(edges)))
+        offset = scan.declare(op("multiply", v(index), c(72)), "Locate a previously validated edge.")
+        containment, _ = scan.branch(eq(call(9, 14, a(args, 0), op("add", v(offset), c(56))), c(1)))
+        matching, _ = containment.branch(eq(call(9, 14, a(args, 0), op("add", v(offset), c(40))), v(node)))
+        target = matching.declare(call(9, 14, a(args, 0), op("add", v(offset), c(48))), "Read its target.")
+        position = locate(matching, v(target), False)
+        degree_offset = op("add", slot(v(position)), c(8))
+        degree = matching.declare(call(9, 14, a(args, 2), degree_offset), "Read its incoming count.")
+        matching.require(op("less", c(0), v(degree)), state, "binary_format_exception")
+        matching.edge(call(9, 15, a(args, 2), degree_offset, op("subtract", v(degree), c(1))))
+        scan.edge(g.assign(index, op("add", v(index), c(1))))
+        return v(edges), s.position
+
+    g.function(24, ("int64",) * 3, "int64",
+               "Detect containment cycles in a complete list of canonical physical edge records.",
+               validate_containment_cycles,
+               parameter_intentions=("Distinct input buffer of 72-byte physical edge records.",
+                                     "Distinct 56-byte edge-record scratch.",
+                                     "Distinct cycle workspace, exactly 34 bytes per edge."),
+               result_intention="Number of checked edges; scratch may change on failure.",
+               return_argument_intention="Number of edges checked for containment cycles.")
 
     def scan_all_edge_trees(block, args):
         s = Steps(block)

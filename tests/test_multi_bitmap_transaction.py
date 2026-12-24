@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 24)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 25)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -2839,6 +2839,54 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, ws, table_count=9, max_value_bytes=256, max_records=50,
                 max_total_bytes=5000, max_scanned_edges=2)) as rows:
             edge, = rows
+        def packed_edges(entries):
+            output = bytearray()
+            for edge_id, source, target, kind in entries:
+                table, key, data = encode_catalog_row(
+                    "edges", {"id": edge_id, "source_id": source, "target_id": target,
+                              "kind": kind, "position": 0})
+                output.extend(table.to_bytes(8, "little") + key.to_bytes(8, "little") + data)
+            return bytes(output)
+
+        for entries, succeeds in (
+            ([], True),
+            ([(0, 0, 1, 1)], True),
+            ([(-1, 1, 2, 1), (0, 1, 2, 1), (1, 2, 3, 1), (2, 3, 1, 2)], True),
+            ([(0, 1, 1, 1)], False),
+            ([(-1, 1, 2, 1), (0, 2, 1, 1)], False),
+            ([(1, 1, 2, 1), (2, 2, 3, 1), (3, 3, 1, 1)], False),
+        ):
+            data = packed_edges(entries)
+            source, scratch, workspace = self.buffer(len(data)), self.buffer(56), self.buffer(len(entries) * 34)
+            self.write(source, data)
+            error, count = self.call(68, 24, source, scratch, workspace)
+            self.assertEqual(error == 0, succeeds)
+            if succeeds:
+                self.assertEqual(count, len(entries))
+            self.assertEqual(self.contents(source, len(data)), data)
+        self.assertNotEqual(self.call(68, 24, source, source, workspace)[0], 0)
+        self.assertNotEqual(self.call(68, 24, source, scratch, self.buffer(0))[0], 0)
+        from graphlib import CycleError, TopologicalSorter
+        rng = random.Random(16824)
+        for _ in range(64):
+            entries = []
+            graph = TopologicalSorter()
+            for index in range(rng.randrange(11)):
+                source_id, target_id = rng.randrange(6), rng.randrange(1, 6)
+                kind = rng.randrange(1, 3) if source_id else 1
+                entries.append((index - 5, source_id, target_id, kind))
+                if source_id and kind == 1:
+                    graph.add(target_id, source_id)
+            try:
+                graph.prepare()
+                acyclic = True
+            except CycleError:
+                acyclic = False
+            data = packed_edges(entries)
+            source, scratch, workspace = self.buffer(len(data)), self.buffer(56), self.buffer(len(entries) * 34)
+            self.write(source, data)
+            self.assertEqual(self.call(68, 24, source, scratch, workspace)[0] == 0, acyclic, entries)
+            self.assertEqual(self.contents(source, len(data)), data)
         physical, node_root, node_leaf, record = self.buffer(72), self.buffer(), self.buffer(), self.buffer(56)
         edge_table, edge_key, edge_record = encode_catalog_row("edges", edge)
         self.write(physical, edge_table.to_bytes(8, "little") + edge_key.to_bytes(8, "little") + edge_record)
