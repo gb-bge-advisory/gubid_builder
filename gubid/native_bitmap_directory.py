@@ -1043,6 +1043,20 @@ class RootedCatalogReadView:
             max_value_bytes=self._max_value_bytes, max_records=self._max_records,
             max_total_bytes=self._max_total_bytes)
 
+    def edges_page(self, node_id, *, incoming=False, kind=None, max_results, cursor=None, max_scanned_edges):
+        """Page graph edges while reusing this view's catalog validation."""
+        self._ensure_open()
+        from .edge_page import validate_edge_page
+
+        cursor = validate_edge_page(node_id, incoming, kind, max_results, cursor)
+        if type(max_scanned_edges) is not int or not 0 <= max_scanned_edges < 2**63:
+            raise ValueError("Invalid bitmap directory scanned edge limit")
+        matches = _iter_validated_rooted_graph_edge_matches(
+            self._runtime, self._write_set, node_id, incoming=incoming, kind=kind,
+            table_count=self._table_count, max_value_bytes=self._max_value_bytes,
+            max_total_bytes=self._max_total_bytes, max_scanned_edges=max_scanned_edges)
+        return _rooted_graph_edge_page_from_matches(matches, incoming, max_results, cursor)
+
 
 def _iter_validated_rooted_graph_edges(runtime, write_set, *, table_count, max_value_bytes, max_records,
                                        max_total_bytes, max_scanned_edges):
@@ -1339,13 +1353,20 @@ def migrate_snapshot_to_rooted_bitmap_catalog(
 def _rooted_graph_edge_matches(runtime, write_set, node_id, *, incoming, kind, table_count,
                                other_pages, max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                max_value_bytes, max_records, max_total_bytes, max_scanned_edges):
-    from .catalog_interchange import decode_catalog_record
-
     limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
     validate_rooted_bitmap_catalog(
         runtime, write_set, table_count=table_count, **limits, max_value_bytes=max_value_bytes,
         max_records=max_records, max_total_bytes=max_total_bytes)
+    yield from _iter_validated_rooted_graph_edge_matches(
+        runtime, write_set, node_id, incoming=incoming, kind=kind, table_count=table_count,
+        max_value_bytes=max_value_bytes, max_total_bytes=max_total_bytes, max_scanned_edges=max_scanned_edges)
+
+
+def _iter_validated_rooted_graph_edge_matches(runtime, write_set, node_id, *, incoming, kind, table_count,
+                                              max_value_bytes, max_total_bytes, max_scanned_edges):
+    from .catalog_interchange import decode_catalog_record
+
     if node_id and _get_validated_rooted_bitmap_value(
             runtime, write_set, 2, node_id, max_value_bytes=max_value_bytes) is None:
         raise ValueError(f"Node {node_id} does not exist")
@@ -1405,17 +1426,24 @@ def rooted_bitmap_graph_edges_page(runtime, write_set, node_id, *, incoming=Fals
 
     The caller must keep the same locked catalog view stable across pages.
     """
-    from heapq import nsmallest
-    from .edge_page import edge_page_key, validate_edge_page
+    from .edge_page import validate_edge_page
 
     cursor = validate_edge_page(node_id, incoming, kind, max_results, cursor)
     if type(max_scanned_edges) is not int or not 0 <= max_scanned_edges < 2**63:
         raise ValueError("Invalid bitmap directory scanned edge limit")
-    with closing(_rooted_graph_edge_matches(
+    matches = _rooted_graph_edge_matches(
             runtime, write_set, node_id, incoming=incoming, kind=kind, table_count=table_count,
             other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
             max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes,
-            max_records=max_records, max_total_bytes=max_total_bytes, max_scanned_edges=max_scanned_edges)) as matches:
+            max_records=max_records, max_total_bytes=max_total_bytes, max_scanned_edges=max_scanned_edges)
+    return _rooted_graph_edge_page_from_matches(matches, incoming, max_results, cursor)
+
+
+def _rooted_graph_edge_page_from_matches(matches, incoming, max_results, cursor):
+    from heapq import nsmallest
+    from .edge_page import edge_page_key
+
+    with closing(matches):
         eligible = (row for row in matches if cursor is None or edge_page_key(row, incoming) >= cursor)
         rows = nsmallest(max_results + 1, eligible, key=lambda row: edge_page_key(row, incoming))
     next_cursor = edge_page_key(rows.pop(), incoming) if len(rows) > max_results else None

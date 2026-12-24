@@ -1234,6 +1234,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 scan_rooted_bitmap_catalog_rows(runtime, empty_clone, "edges", max_results=0, page=True,
                                                 **snapshot_limits)
+            edge_queries = [(endpoint, incoming, kind, rooted_bitmap_graph_edges(
+                runtime, empty_clone, endpoint, incoming=incoming, kind=kind, **query_limits))
+                for endpoint, incoming, kind in ((0, False, None), (node_id, False, 2), (new_id, True, 1))]
             with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_catalog",
                        wraps=validate_rooted_bitmap_catalog) as validate:
                 with RootedCatalogReadView(runtime, empty_clone, **snapshot_limits) as read_view:
@@ -1245,6 +1248,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     self.assertIsNone(cursor)
                     nodes, _ = read_view.scan_rows("raw_nodes", max_results=2)
                     self.assertEqual([row["id"] for row in nodes], ordered_nodes)
+                    for endpoint, incoming, kind, expected in edge_queries:
+                        cursor, edges = None, []
+                        while True:
+                            page, cursor = read_view.edges_page(endpoint, incoming=incoming, kind=kind,
+                                                                max_results=1, cursor=cursor, max_scanned_edges=3)
+                            edges.extend(page)
+                            if cursor is None:
+                                break
+                        self.assertEqual(edges, expected)
+                    with self.assertRaises(ValueError):
+                        read_view.edges_page(new_id, incoming=True, max_results=1, max_scanned_edges=2)
+                    with self.assertRaises(ValueError):
+                        read_view.edges_page(999999, max_results=1, max_scanned_edges=3)
+                    with self.assertRaises(ValueError):
+                        read_view.edges_page(new_id, incoming=True, cursor=(0, 0), max_results=1,
+                                             max_scanned_edges=3)
                     with self.assertRaises(ValueError):
                         read_view.get_rows(keys, max_requests=5)
                     with self.assertRaises(ValueError):
@@ -1252,6 +1271,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 self.assertEqual(validate.call_count, 1)
             for operation in (lambda: read_view.get_rows([], max_requests=0),
                               lambda: read_view.scan_rows("edges", max_results=1),
+                              lambda: read_view.edges_page(node_id, max_results=1, max_scanned_edges=3),
                               read_view.__enter__):
                 with self.assertRaisesRegex(ValueError, "closed"):
                     operation()
