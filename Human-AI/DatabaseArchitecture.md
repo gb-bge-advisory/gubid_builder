@@ -2895,6 +2895,16 @@ ownership check and applies explicit catalog and edge-scan limits. The caller
 must hold the view stable and supply all other reservations; index root
 discovery and maintenance remain unimplemented. Catalog validation still
 materializes SQLite state, and parity checking builds in-memory key sets.
+`stage_rooted_bitmap_indexed_graph_batch` validates initial catalog/index
+parity, stages the graph batch on a private write set, compares bounded
+before/after primary-edge projections, and stages the necessary deletions and
+insertions in both explicitly located indexes. It revalidates final catalog
+semantics, combined ownership and index parity before copying back. All
+reservations and the exclusive view must remain stable. This repeatedly scans
+and validates the catalog and trees, materializes key sets, and is not
+performance-qualified. It does not publish or commit; unexpected failure
+during the final write-set copy requires discarding the original. Ordinary
+unindexed graph staging does not maintain these indexes.
 `replace_rooted_bitmap_adjacency_tree` validates the currently owned tree and
 stages changed same-direction root/leaf images with exactly the same child IDs
 on a private write set. It checks staged-page and write-set budgets, validates

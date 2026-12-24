@@ -75,6 +75,10 @@ the same snapshot; it does not load primary rows or validate graph semantics.
 `validate_rooted_bitmap_catalog_adjacency` instead validates a rooted catalog
 and compares its actual bounded edge scan against both supplied index roots.
 It still uses SQLite-backed catalog validation and requires a stable view.
+`stage_rooted_bitmap_indexed_graph_batch` stages graph edits and both supplied
+indexes together on a private write set with final parity validation; it does
+not commit or add catalog root discovery, and the ordinary graph batch remains
+unindexed.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.

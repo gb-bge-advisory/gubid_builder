@@ -48,6 +48,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedCat
                                            stage_rooted_bitmap_inline_auto, stage_rooted_bitmap_inline_compact,
                                            stage_rooted_bitmap_catalog_edits, stage_rooted_bitmap_graph_batch,
                                            stage_rooted_bitmap_adjacency_tree,
+                                           stage_rooted_bitmap_indexed_graph_batch,
                                            stage_rooted_bitmap_overflow, stage_rooted_bitmap_overflow_auto,
                                            stage_rooted_bitmap_overflow_auto_split,
                                            stage_rooted_bitmap_tree, validate_bitmap_directory,
@@ -1120,6 +1121,61 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             validate_rooted_bitmap_catalog_adjacency(
                 runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)
         self.assertEqual(self.contents(ws, size), mismatched)
+        for page_id, content in ((22, out_root), (24, out_leaf)):
+            self.write(image, content)
+            self.assertEqual(self.call(18, 5, ws, page_id, image)[0], 0)
+        self.assertEqual(self.contents(ws, size), saved)
+        indexed_limits = validation | {"max_children": 1, "max_scanned_edges": 1,
+                                       "max_write_set_bytes": size, "max_staged_pages": 28,
+                                       "max_operations": 2, "max_touched_rows": 3,
+                                       "max_edits": 3, "max_edit_bytes": 1000}
+        update = {"format": "gubid-graph-batch", "version": 1,
+                  "operations": [{"op": "update_edge", "id": edge["id"], "position": 5}]}
+        with patch.object(bitmap_directory, "insert_rooted_bitmap_adjacency_key",
+                          side_effect=RuntimeError("injected index failure")):
+            with self.assertRaisesRegex(RuntimeError, "injected index"):
+                stage_rooted_bitmap_indexed_graph_batch(runtime, ws, 22, 23, update, **indexed_limits)
+        self.assertEqual(self.contents(ws, size), saved)
+        validate = bitmap_directory.validate_rooted_bitmap_catalog_adjacency
+        checks = []
+
+        def fail_final_validation(*args, **kwargs):
+            checks.append(1)
+            if len(checks) == 2:
+                raise RuntimeError("injected final validation failure")
+            return validate(*args, **kwargs)
+
+        with patch.object(bitmap_directory, "validate_rooted_bitmap_catalog_adjacency",
+                          side_effect=fail_final_validation):
+            with self.assertRaisesRegex(RuntimeError, "injected final validation"):
+                stage_rooted_bitmap_indexed_graph_batch(runtime, ws, 22, 23, update, **indexed_limits)
+        self.assertEqual(len(checks), 2)
+        self.assertEqual(self.contents(ws, size), saved)
+        with self.assertRaises(ValueError):
+            stage_rooted_bitmap_indexed_graph_batch(
+                runtime, ws, 22, 23, update, **(indexed_limits | {"max_scanned_edges": 0}))
+        self.assertEqual(self.contents(ws, size), saved)
+        updated = stage_rooted_bitmap_indexed_graph_batch(runtime, ws, 22, 23, update, **indexed_limits)
+        self.assertEqual((updated["outgoing_changes"], updated["incoming_changes"]), (2, 2))
+        self.assertEqual(validate_rooted_bitmap_catalog_adjacency(
+            runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)["edges"], 1)
+        node_only = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "node", "as": "n", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 55, "intention": "other"}]}
+        unchanged_indexes = stage_rooted_bitmap_indexed_graph_batch(
+            runtime, ws, 22, 23, node_only, **indexed_limits)
+        self.assertEqual((unchanged_indexes["outgoing_changes"], unchanged_indexes["incoming_changes"]), (0, 0))
+        remove = {"format": "gubid-graph-batch", "version": 1,
+                  "operations": [{"op": "remove_edge", "id": edge["id"]}]}
+        removed = stage_rooted_bitmap_indexed_graph_batch(runtime, ws, 22, 23, remove, **indexed_limits)
+        self.assertEqual((removed["outgoing_changes"], removed["incoming_changes"]), (1, 1))
+        self.assertEqual(validate_rooted_bitmap_catalog_adjacency(
+            runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)["edges"], 0)
+        add = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "edge", "source": 0, "target": edge["target_id"], "kind": 1, "position": 4}]}
+        added = stage_rooted_bitmap_indexed_graph_batch(runtime, ws, 22, 23, add, **indexed_limits)
+        self.assertEqual((added["outgoing_changes"], added["incoming_changes"]), (1, 1))
+        self.assertEqual(validate_rooted_bitmap_catalog_adjacency(
+            runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)["edges"], 1)
         self.assertEqual(self.read_locked(file_id), before)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))

@@ -2957,6 +2957,85 @@ def stage_rooted_bitmap_graph_batch(runtime, write_set, document, *, table_count
                 "deletes": sum(item["op"] == "delete" for item in changes)}
 
 
+def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_page, incoming_root_page,
+                                            document, *, table_count, max_children, max_scanned_edges,
+                                            other_pages=(), max_directory_pages, max_ranges, max_file_pages,
+                                            max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
+                                            max_records, max_total_bytes, max_operations, max_touched_rows,
+                                            max_edits, max_edit_bytes):
+    """Stage graph edits and both caller-located indexes on one private write set.
+
+    Validate initial and final graph/index parity. The exclusive view and all
+    reservations must stay stable; publication and recovery remain separate.
+    An unexpected failure during the final copy requires discarding the
+    original write set.
+    """
+    from .adjacency_key import incoming_key, outgoing_key
+
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    catalog_limits = dict(table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
+                          max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    validate_rooted_bitmap_catalog_adjacency(
+        runtime, write_set, outgoing_root_page, incoming_root_page, **limits, **catalog_limits)
+
+    def keys(view):
+        outgoing, incoming = set(), set()
+        with closing(_iter_validated_rooted_graph_edges(
+                runtime, view, table_count=table_count, max_value_bytes=max_value_bytes, max_records=max_records,
+                max_total_bytes=max_total_bytes, max_scanned_edges=max_scanned_edges)) as edges:
+            for edge in edges:
+                outgoing.add(outgoing_key(edge["source_id"], edge["position"], edge["id"]))
+                incoming.add(incoming_key(edge["target_id"], edge["source_id"], edge["position"], edge["id"]))
+        return outgoing, incoming
+
+    before_out, before_in = keys(write_set)
+    with ExitStack() as resources:
+        private = _invoke(runtime, 6, 10, size)
+        resources.callback(_invoke, runtime, 6, 17, private)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        _, out_leaves = _read_rooted_bitmap_adjacency_tree_pages(
+            runtime, private, outgoing_root_page, max_children=max_children, max_file_pages=max_file_pages)
+        _, in_leaves = _read_rooted_bitmap_adjacency_tree_pages(
+            runtime, private, incoming_root_page, max_children=max_children, max_file_pages=max_file_pages)
+        reservations = (*other_pages, outgoing_root_page, *out_leaves, incoming_root_page, *in_leaves)
+        graph = stage_rooted_bitmap_graph_batch(
+            runtime, private, document, table_count=table_count, **(limits | {"other_pages": reservations}),
+            max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+            max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
+            max_operations=max_operations, max_touched_rows=max_touched_rows,
+            max_edits=max_edits, max_edit_bytes=max_edit_bytes)
+        after_out, after_in = keys(private)
+        for root_page, other_root, old, new in ((outgoing_root_page, incoming_root_page, before_out, after_out),
+                                                (incoming_root_page, outgoing_root_page, before_in, after_in)):
+            _, other_leaves = _read_rooted_bitmap_adjacency_tree_pages(
+                runtime, private, other_root, max_children=max_children, max_file_pages=max_file_pages)
+            index_limits = limits | {"other_pages": (*other_pages, other_root, *other_leaves)}
+            for key in sorted(old - new):
+                deleted, _ = delete_rooted_bitmap_adjacency_key(
+                    runtime, private, root_page, key, max_children=max_children, **index_limits,
+                    max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
+                if not deleted:
+                    raise ValueError("Adjacency index is missing a deleted key")
+            for key in sorted(new - old):
+                inserted, _ = insert_rooted_bitmap_adjacency_key(
+                    runtime, private, root_page, key, max_children=max_children, **index_limits,
+                    max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
+                if not inserted:
+                    raise ValueError("Adjacency index already contains a new key")
+        profile = document.get("profile", "draft") if document.get("semantic", False) else "draft"
+        validate_rooted_bitmap_catalog_adjacency(
+            runtime, private, outgoing_root_page, incoming_root_page, profile=profile, **limits, **catalog_limits)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+    return {**graph, "outgoing_changes": len(before_out ^ after_out),
+            "incoming_changes": len(before_in ^ after_in)}
+
+
 def apply_rooted_bitmap_graph_batch(runtime, write_set, document, journal, transaction, *,
                                     directory_path, database_name, temporary_name, journal_name,
                                     table_count, other_pages=(), max_directory_pages, max_ranges,
