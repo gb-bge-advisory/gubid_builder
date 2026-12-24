@@ -1692,6 +1692,7 @@ def validate_rooted_bitmap_catalog_gubid_draft(runtime, write_set, *, table_coun
 
 def _validate_rooted_catalog_gubid(runtime, write_set, tables, *, table_count, max_records,
                                    max_value_bytes, max_total_bytes):
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
     from .spec import NodeKind
 
     with ExitStack() as resources:
@@ -1709,14 +1710,14 @@ def _validate_rooted_catalog_gubid(runtime, write_set, tables, *, table_count, m
         _invoke(runtime, 18, 4, write_set, 1, directory)
         node_root = _invoke(runtime, 70, 4, directory, 2)
         native_count, native_total = 0, 0
-        byte_count = buffer(8)
+        totals = buffer(16)
         for table in tables:
             root = _invoke(runtime, 70, 4, directory, table)
-            native_count += _invoke(runtime, 68, 27, write_set, root, table_count, table,
+            native_count += _invoke(runtime, 68, 28, write_set, root, table_count, table,
                                     max_records - native_count, max_value_bytes,
                                     reference_page, reference_leaf, overflow, max_total_bytes - native_total,
-                                    byte_count)
-            native_total += int.from_bytes(runtime.read_buffer(byte_count, 8), "little")
+                                    totals, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER))
+            native_total += int.from_bytes(runtime.read_buffer(totals, 16)[:8], "little")
         kinds = {4: NodeKind.INTEGER_CONSTANT, 5: NodeKind.TEXT_CONSTANT, 10: NodeKind.BYTES_CONSTANT}
         for table in (4, 5, 6, 7, *((10,) if table_count == 10 else ())):
             root = _invoke(runtime, 70, 4, directory, table)

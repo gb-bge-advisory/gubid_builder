@@ -3640,8 +3640,13 @@ The caller supplies stable, owned trees and separately checks cross-record
 references and semantics; scratch and cache may change but the write set does
 not. Repeated validation and allocation are not performance-qualified.
 Operation 27 additionally bounds and reports cumulative record bytes in a
-distinct eight-byte output. Rooted catalog validation uses it for each table
-and compares record counts and byte totals with the SQLite-backed scan.
+distinct eight-byte output. Operation 28 also bounds and reports the logical
+leaf footprint used by SQLite migration preflight: 56 bytes per record plus
+its length when at most 4008 bytes, regardless of its physical storage. Rooted
+catalog validation uses operation 28 for each table, enforces the reference
+routing capacity and compares record counts and bytes with the SQLite scan.
+This footprint is a reference-model lower-bound calculation, not a measurement
+of actual allocated pages or a performance guarantee.
 
 `validate_rooted_bitmap_catalog_gubid_draft` experimentally composes the
 ownership, record, reference, kind, export and graph checks without SQLite.
