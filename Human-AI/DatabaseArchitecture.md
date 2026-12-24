@@ -2375,6 +2375,8 @@ remains unsupported.
 `rooted-discovered-migrate-preview` and `rooted-discovered-migrate-apply`
 likewise expose version 2 conversion and index rebuilding through recovered
 POSIX views, either without publication or with a validated journal commit.
+`rooted-discovered-compare` exposes versioned snapshot comparison through a
+recovered POSIX view, including index parity when a manifest is present.
 
 Integration must validate the manifest ID, its allocation, the two distinct
 roots, all children, ownership disjointness and primary/index parity under

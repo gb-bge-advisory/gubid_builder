@@ -412,7 +412,8 @@ def main(argv=None):
     rooted_migrate.add_argument("--build-name", required=True)
     rooted_migrate.add_argument("--cc", default="cc")
     rooted_migrate.add_argument("--ar", default="ar")
-    for name in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-scan", "rooted-nodes-inspect",
+    for name in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-discovered-compare",
+                 "rooted-get", "rooted-scan", "rooted-nodes-inspect",
                  "rooted-function-inspect", "rooted-intention-graph", "rooted-compile-c",
                  "rooted-edges", "rooted-indexed-edges", "rooted-discovered-edges",
                  "rooted-graph-query-batch", "rooted-catalog-query-batch",
@@ -425,6 +426,7 @@ def main(argv=None):
         rooted = commands.add_parser(name, help={"rooted-validate": "Recover and validate an experimental rooted catalog",
                                                  "rooted-export": "Recover and export a rooted catalog to SQLite",
                                                  "rooted-compare": "Compare a rooted catalog with a SQLite snapshot",
+                                                 "rooted-discovered-compare": "Compare a versioned catalog with SQLite",
                                                  "rooted-get": "Look up structured rooted catalog records",
                                                  "rooted-scan": "Scan structured rooted catalog records",
                                                  "rooted-nodes-inspect": "Inspect rooted nodes and immediate edges",
@@ -452,8 +454,12 @@ def main(argv=None):
         rooted.add_argument("path", help="Path to the rooted native catalog")
         if name == "rooted-export":
             rooted.add_argument("--output", required=True, help="New SQLite destination in a trusted directory")
-        if name == "rooted-compare":
+        if name in ("rooted-compare", "rooted-discovered-compare"):
             rooted.add_argument("sqlite", help="SQLite database to compare")
+        if name == "rooted-discovered-compare":
+            rooted.add_argument("--max-children", type=int, required=True)
+            rooted.add_argument("--max-scanned-edges", type=int, required=True)
+            rooted.add_argument("--max-write-set-bytes", type=int, required=True)
         if name == "rooted-get":
             rooted.add_argument("batch", help="Native lookup JSON path, or - for standard input")
             rooted.add_argument("--max-requests", type=int, required=True)
@@ -549,7 +555,7 @@ def main(argv=None):
         rooted.add_argument("--identity", type=int, required=True)
         rooted.add_argument("--journal", required=True, help="Exact prior recovery journal filename")
         rooted.add_argument("--table-count", type=int, choices=(9, 10), default=9)
-        if name in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-import",
+        if name in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-discovered-compare", "rooted-import",
                     "rooted-edit-apply", "rooted-edit-preview", "rooted-compact-apply", "rooted-compact-preview"):
             rooted.add_argument("--profile", choices=("draft", "executable", "library"), default="draft")
         rooted.add_argument("--capacity", type=int, default=16, help="Read write-set capacity")
@@ -923,7 +929,8 @@ def main(argv=None):
                               "destination": path, "journal_name": args.journal, **report},
                              indent=2, ensure_ascii=True))
             return 0
-        if args.command in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-scan",
+        if args.command in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-discovered-compare",
+                            "rooted-get", "rooted-scan",
                             "rooted-nodes-inspect", "rooted-function-inspect", "rooted-intention-graph",
                             "rooted-compile-c", "rooted-edges", "rooted-indexed-edges", "rooted-discovered-edges",
                             "rooted-graph-query-batch", "rooted-catalog-query-batch", "rooted-graph-apply",
@@ -953,6 +960,7 @@ def main(argv=None):
                                                   stage_discoverable_rooted_bitmap_graph_batch,
                                                   stage_discoverable_rooted_bitmap_indexes,
                                                   validate_rooted_bitmap_catalog,
+                                                  verify_discovered_rooted_bitmap_catalog_snapshot,
                                                   verify_rooted_bitmap_catalog_snapshot)
             from .native_catalog import (NativeCatalogJournal, RecoveredNativeCatalog, _cache_arguments, _catalog_names,
                                          _invoke, _require_posix_publication)
@@ -965,6 +973,10 @@ def main(argv=None):
                 if os.path.realpath(output) in (os.path.realpath(path),
                                                os.path.realpath(os.path.join(directory, args.journal))):
                     raise ValueError("SQLite destination must differ from the catalog and recovery journal")
+            if args.command == "rooted-discovered-compare":
+                if (not 0 <= args.max_children < 2**63 or not 0 <= args.max_scanned_edges < 2**63 or
+                        not 1 <= args.max_write_set_bytes < 2**63):
+                    raise ValueError("Invalid versioned catalog comparison limits")
             if args.command == "rooted-edges":
                 from .edge_page import validate_edge_page
 
@@ -1070,7 +1082,7 @@ def main(argv=None):
                 if not 1 <= args.table <= args.table_count or any(
                         not 1 <= number < 2**63 for number in (args.start_key, args.max_pairs, args.max_merges)):
                     raise ValueError("Invalid rooted compaction table or limits")
-            if args.command in ("rooted-import", "rooted-compare"):
+            if args.command in ("rooted-import", "rooted-compare", "rooted-discovered-compare"):
                 sqlite_path = os.path.abspath(args.sqlite)
                 forbidden_names = (database_name, args.journal)
                 if args.command == "rooted-import":
@@ -1287,12 +1299,18 @@ def main(argv=None):
                                 directory_path=directory, database_name=database_name,
                                 temporary_name=args.temporary, journal_name=args.commit_journal,
                                 max_staged_pages=args.max_staged_pages)
-                    elif args.command == "rooted-compare":
+                    elif args.command in ("rooted-compare", "rooted-discovered-compare"):
                         compare_limits = dict(limits)
                         del compare_limits["table_count"]
                         with CatalogSnapshot(sqlite_path, table_count=args.table_count, multi_bitmap=True) as snapshot:
-                            report = verify_rooted_bitmap_catalog_snapshot(
-                                runtime, snapshot, write_set, **compare_limits, profile=args.profile)
+                            if args.command == "rooted-discovered-compare":
+                                report = verify_discovered_rooted_bitmap_catalog_snapshot(
+                                    runtime, snapshot, write_set, **compare_limits, profile=args.profile,
+                                    max_children=args.max_children, max_scanned_edges=args.max_scanned_edges,
+                                    max_write_set_bytes=args.max_write_set_bytes)
+                            else:
+                                report = verify_rooted_bitmap_catalog_snapshot(
+                                    runtime, snapshot, write_set, **compare_limits, profile=args.profile)
                     elif args.command == "rooted-validate":
                         report = validate_rooted_bitmap_catalog(runtime, write_set, **limits, profile=args.profile)
                     else:
@@ -1363,8 +1381,9 @@ def main(argv=None):
             elif args.command == "rooted-import":
                 result = {"format": "gubid-rooted-import-result", "version": 1, "source": sqlite_path,
                           "destination": path, "journal_name": args.commit_journal, **report}
-            elif args.command == "rooted-compare":
-                result = {"format": "gubid-rooted-comparison", "version": 1, "source": path,
+            elif args.command in ("rooted-compare", "rooted-discovered-compare"):
+                result = {"format": ("gubid-rooted-discovered-comparison" if args.command == "rooted-discovered-compare"
+                                     else "gubid-rooted-comparison"), "version": 1, "source": path,
                           "sqlite": sqlite_path, **report}
             else:
                 result = {"format": ("gubid-rooted-validation" if args.command == "rooted-validate"

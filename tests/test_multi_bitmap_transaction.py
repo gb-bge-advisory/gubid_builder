@@ -1194,6 +1194,20 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                          "--max-ranges", "1", "--max-file-pages", "30", "--max-owned-pages", "27",
                          "--max-value-bytes", "256", "--max-records", "50", "--max-total-bytes", "5000",
                          "--build-root", str(self.root), "--build-name", "unused-discovered-migration"]
+        from gubid.database import initialize
+        reference = self.root / "discoverable-cli-reference.sqlite"
+        initialize(reference)
+        compare_cli = ["rooted-discovered-compare", str(path), str(reference), "--max-children", "0",
+                       "--max-scanned-edges", "0", "--max-write-set-bytes", str(size), "--capacity", "28",
+                       "--identity", "123", "--journal", "discoverable-baseline-journal",
+                       "--max-directory-pages", "1", "--max-ranges", "1", "--max-file-pages", "30",
+                       "--max-owned-pages", "27", "--max-value-bytes", "256", "--max-records", "50",
+                       "--max-total-bytes", "5000", "--build-root", str(self.root), "--build-name", "unused-comparison"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(compare_cli), 0, errors.getvalue())
+        self.assertEqual(json.loads(output.getvalue())["metadata"]["version"], 2)
         output, errors = io.StringIO(), io.StringIO()
         with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
                 redirect_stdout(output), redirect_stderr(errors):
@@ -1218,6 +1232,24 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(migration_report["format"], "gubid-rooted-discovered-migration-result")
         self.assertGreater(migration_report["committed_pages"], 0)
         self.assertNotEqual(path.read_bytes(), before)
+        compare_cli[compare_cli.index("--journal") + 1] = "discoverable-migration-cli-journal"
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(compare_cli), 0, errors.getvalue())
+        comparison = json.loads(output.getvalue())
+        self.assertEqual((comparison["format"], comparison["metadata"]["version"], comparison["edges"]),
+                         ("gubid-rooted-discovered-comparison", 3, 0))
+        invalid_compare = list(compare_cli)
+        invalid_compare[invalid_compare.index("--max-children") + 1] = "-1"
+        with patch("gubid.__main__._build_rooted_runtime") as build, redirect_stderr(io.StringIO()):
+            self.assertEqual(main(invalid_compare), 2)
+            build.assert_not_called()
+        same_path = list(compare_cli)
+        same_path[2] = str(path)
+        with patch("gubid.__main__._build_rooted_runtime") as build, redirect_stderr(io.StringIO()):
+            self.assertEqual(main(same_path), 2)
+            build.assert_not_called()
         from gubid.native_catalog import RecoveredNativeCatalog, _invoke
         with RecoveredNativeCatalog(runtime, str(path), 1, 123, directory_path=str(self.root),
                                     database_name=path.name, journal_name="discoverable-migration-cli-journal") as recovered:
@@ -1307,6 +1339,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             finally:
                 _invoke(runtime, 18, 2, recovered_ws)
         after_graph = path.read_bytes()
+        compare_cli[compare_cli.index("--journal") + 1] = "discoverable-graph-journal"
+        compare_cli[compare_cli.index("--max-children") + 1] = "1"
+        compare_cli[compare_cli.index("--max-scanned-edges") + 1] = "1"
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(compare_cli), 2)
+        self.assertEqual(path.read_bytes(), after_graph)
         cli = ["rooted-discovered-edges", str(path), "0", "--max-children", "1",
                "--max-scanned-edges", "1", "--max-scanned-index-keys", "1", "--max-results", "1",
                "--max-write-set-bytes", str(size), "--capacity", "28", "--identity", "123",

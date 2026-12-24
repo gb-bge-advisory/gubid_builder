@@ -187,6 +187,8 @@ before every project commit.
   invocations do not share a snapshot.
   `rooted-discovered-migrate-preview`/`-apply` stage or journal conversion
   from version 2 to indexed version 3 through the POSIX recovery workflow.
+  `rooted-discovered-compare` compares a recovered versioned catalog with a
+  pinned SQLite snapshot and validates any discovered indexes.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

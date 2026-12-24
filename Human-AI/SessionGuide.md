@@ -47,6 +47,7 @@ expose discovered reads and edits through recovered CLI views on POSIX; each
 invocation is separate and Windows recovery is unsupported.
 `rooted-discovered-migrate-preview`/`-apply` expose version 2 to indexed
 version 3 conversion through the same POSIX recovery and journal workflow.
+`rooted-discovered-compare` compares either version with a SQLite snapshot.
 Continue integrating and
 testing coordinated indexed mutation under one lock, and ensure unindexed
 mutations fail closed or maintain indexes. More atomic migration,
