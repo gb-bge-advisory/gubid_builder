@@ -68,7 +68,7 @@ def bind_function(path, local_node_id, library_id, external_id, standard=False, 
             raise ValueError(f"Unknown standard library function {library_id}:{external_id}")
         bundle_version = data["bundle_version"]
     elif manifest is not None:
-        from .build import ABI, TYPED_ABI, AGGREGATE_ABI, NESTED_AGGREGATE_ABI, _signature_valid
+        from .build import ABI, TYPED_ABI, AGGREGATE_ABI, NESTED_AGGREGATE_ABI, HANDLE_ABI, _signature_valid
         document = json.loads(Path(manifest).read_text(encoding="utf-8"))
         if (not isinstance(document, dict)
                 or document.get("format") not in ("gubid-static-library", "gubid-shared-library")
@@ -78,7 +78,7 @@ def bind_function(path, local_node_id, library_id, external_id, standard=False, 
                 or any(type(item) is not int or not 0 < item < 2**63 for item in document["exports"])
                 or len(set(document["exports"])) != len(document["exports"])
                 or external_id not in document["exports"]
-                or document.get("abi") not in (ABI, TYPED_ABI, AGGREGATE_ABI, NESTED_AGGREGATE_ABI)):
+                or document.get("abi") not in (ABI, TYPED_ABI, AGGREGATE_ABI, NESTED_AGGREGATE_ABI, HANDLE_ABI)):
             raise ValueError("Manifest does not describe the requested user-library function")
         if document["abi"] == ABI:
             standard_function = {"parameters": [], "result": "int64"}
@@ -86,10 +86,11 @@ def bind_function(path, local_node_id, library_id, external_id, standard=False, 
             signatures = document.get("signatures")
             standard_function = signatures.get(str(external_id)) if isinstance(signatures, dict) else None
             if (_signature_valid(standard_function, aggregates=True,
-                                 nested=document["abi"] == NESTED_AGGREGATE_ABI)
-                    and any(isinstance(item, dict) for item in
-                            (*standard_function["parameters"], standard_function["result"]))):
-                raise ValueError("Aggregate signatures require an explicitly authored local prototype")
+                                 nested=document["abi"] in (NESTED_AGGREGATE_ABI, HANDLE_ABI),
+                                 handles=document["abi"] == HANDLE_ABI)
+                    and any(isinstance(item, dict) or item not in ("int64", "text", "bytes")
+                            for item in (*standard_function["parameters"], standard_function["result"]))):
+                raise ValueError("Aggregate or handle signatures require an explicitly authored local prototype")
             if (not isinstance(standard_function, dict)
                     or set(standard_function) != {"parameters", "result"}
                     or not isinstance(standard_function["parameters"], list)

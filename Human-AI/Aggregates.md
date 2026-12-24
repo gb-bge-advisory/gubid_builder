@@ -94,9 +94,10 @@ existing error return and output-pointer convention. Producer and consumer
 must use compatible C compilers, target ABIs and options; matching the recorded
 target triple alone does not establish all of those properties. The manifest
 is not an authenticity check. Text and bytes keep their existing lifetime
-rules across the boundary. Handle-bearing signatures, including handles nested
-at any depth in an aggregate, are rejected on both imports and exports. Local
-functions may pass them by value under the aliasing rules above.
+rules across the boundary. Registry 22 permits handle-bearing signatures,
+including handles nested inside aggregates, under the explicit handle ABI in
+[HandleLibraryABI.md](HandleLibraryABI.md). The runtime-identity and aliasing
+requirements apply across library calls.
 
 ## Delivery and verification
 
@@ -114,8 +115,8 @@ functions may pass them by value under the aliasing rules above.
    mismatches and existing scalar manifests. Automatic aggregate prototype
    creation remains unsupported; native Windows execution remains unverified.
 4. Nested by-value types and cycle/depth checks are implemented. Checked handle
-   fields follow the explicit copy-and-alias rules above; ownership, automatic
-   cleanup and handle-bearing library boundaries remain future work. Validate
+   fields follow the explicit copy-and-alias rules above; ownership and
+   automatic cleanup remain future work. Validate
    Linux and native Windows separately.
 
 The database and broader roadmap remain incomplete until their own gates pass.

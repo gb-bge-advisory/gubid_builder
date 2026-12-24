@@ -83,13 +83,13 @@ returns int64 0 or 1, and `optional_file_get` unwraps a present value or raises
 bounds exception 16 if absent. Presence is not a liveness test: after closing a
 copied handle, the optional remains present and unwrap succeeds, but subsequent
 file operations reject the stale handle. There is no general optional type or
-integer-to-optional conversion. These values have the same aggregate and
-library-boundary restrictions as other handles.
+integer-to-optional conversion. These values follow the same aggregate and
+versioned library-boundary rules as other handles.
 
 The checked subset does not provide implicit file ownership. File
 handles can be copied or used in aggregates, with alias invalidation on close;
-they cannot appear in imported or exported library signatures, including nested
-aggregate fields. Existing integer APIs remain available, so this is not static
+registry 22 permits them in versioned imported or exported signatures, including
+nested aggregates. Existing integer APIs remain available, so this is not static
 ownership, exclusive access or thread safety.
 Typed calls do not change journal locking, path verification or platform
 durability guarantees. Windows publication, checking and removal remain

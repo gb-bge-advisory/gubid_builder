@@ -1250,7 +1250,7 @@ class HelperTests(unittest.TestCase):
                                (BUILTINS["int64_type"], return_definition))
         set_library_id(self.path, 8888)
         export_function(self.path, result["aliases"]["identity"], 1)
-        with self.assertRaisesRegex(ValueError, "Handle library signatures are not supported"):
+        with self.assertRaisesRegex(ValueError, "Handle library signatures require language registry version 22"):
             compile_library(self.path)
 
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
@@ -1497,7 +1497,7 @@ class HelperTests(unittest.TestCase):
         set_library_id(self.path, 8888)
         for alias in ("identity", "record_identity"):
             export_function(self.path, result["aliases"][alias], 1)
-            with self.assertRaisesRegex(ValueError, "Handle library signatures are not supported"):
+            with self.assertRaisesRegex(ValueError, "Handle library signatures require language registry version 22"):
                 compile_library(self.path)
             apply_batch(self.path, self.batch([{"op": "remove_export", "node": result["aliases"][alias]}]))
 
@@ -2009,6 +2009,7 @@ class HelperTests(unittest.TestCase):
     def test_nested_handle_aggregates_copy_and_reject_library_boundaries(self):
         from gubid.compiler import compile_library
         from gubid.library import bind_function, export_function, set_library_id
+        from gubid.spec import REGISTRY
         allocate, get, set_value, free, byte_allocate, byte_free = (
             self.base + 10000 + index * 100 for index in range(6))
         for node, library, external in (
@@ -2094,8 +2095,13 @@ class HelperTests(unittest.TestCase):
             {"op": "edge", "source": "external", "target": "prototype", "kind": 1, "position": 0},
             {"op": "import", "node": "external", "library_id": 8888, "external_id": 1},
         ])
-        with self.assertRaisesRegex(ValueError, "Handle external signatures are not supported"):
-            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        before_21 = export_json(self.path)
+        with patch.dict(REGISTRY, {"language_version": 21}):
+            with self.assertRaisesRegex(ValueError, "Handle library signatures require language registry version 22"):
+                apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before_21)
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 22")
         self.assertEqual(export_json(self.path), before)
         result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
         _, executable = build(self.path, "handle-aggregates", cc=CC, ar=AR, output_root=self.root / "build")
@@ -2108,8 +2114,272 @@ class HelperTests(unittest.TestCase):
             self.assertEqual(windows.read_bytes()[:2], b"MZ")
         set_library_id(self.path, 8888)
         export_function(self.path, result["aliases"]["identity"], 1)
-        with self.assertRaisesRegex(ValueError, "Handle library signatures are not supported"):
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 21")
+        with self.assertRaisesRegex(ValueError, "Handle library signatures require language registry version 22"):
             compile_library(self.path)
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_checked_handle_library_abi_static_shared_and_transitive(self):
+        from gubid.library import bind_function
+        numeric, byte = BUILTINS["numeric_buffer_handle_type"], BUILTINS["byte_buffer_handle_type"]
+        file_type = BUILTINS["positioned_file_handle_type"]
+        optional = BUILTINS["optional_positioned_file_handle_type"]
+        standard = {}
+        for index, (name, library, external) in enumerate((
+                ("n_alloc", 5, 1), ("n_get", 5, 3), ("n_free", 5, 7),
+                ("b_alloc", 6, 10), ("b_get", 6, 12), ("b_free", 6, 17))):
+            standard[name] = self.base + 10000 + index * 100
+            bind_function(self.path, standard[name], library, external, standard=True)
+        producer = [
+            {"op": "ensure_builtins", "ids": [numeric, byte, file_type, optional]},
+            {"op": "aggregate_type", "as": "inner", "fields": [numeric, byte]},
+            {"op": "aggregate_type", "as": "record", "fields": ["inner", BUILTINS["int64_type"]]},
+            {"op": "node", "as": "zero", "kind": int(K.INTEGER_CONSTANT), "value": 0},
+            {"op": "library_id", "value": 8888},
+        ]
+        for external, (name, result_type, parameter_type, target, args) in enumerate((
+                ("new_numeric", numeric, BUILTINS["int64_type"], "n_alloc", ("parameter_ref",)),
+                ("read_numeric", BUILTINS["int64_type"], numeric, "n_get", ("parameter_ref", "zero")),
+                ("free_numeric", BUILTINS["int64_type"], numeric, "n_free", ("parameter_ref",)),
+                ("new_byte", byte, BUILTINS["int64_type"], "b_alloc", ("parameter_ref",)),
+                ("read_byte", BUILTINS["int64_type"], byte, "b_get", ("parameter_ref", "zero")),
+                ("free_byte", BUILTINS["int64_type"], byte, "b_free", ("parameter_ref",)),
+        ), 1):
+            names = {label: name + "_" + label for label in ("body", "ghost", "result", "parameter", "value", "call")}
+            producer.extend([
+                {"op": "function", "as": name, "body_as": names["body"], "return_as": names["ghost"],
+                 "return_argument_as": names["result"], "result_type": result_type,
+                 "arguments": [{"as": names["parameter"], "type": parameter_type}]},
+                {"op": "argument_ref", "as": names["value"], "definition": names["parameter"]},
+                {"op": "checked_call", "as": names["call"], "function": standard[target],
+                 "arguments": [{"value": names["value"] if arg == "parameter_ref" else arg} for arg in args]},
+                {"op": "return", "as": name + "_done", "ghost": names["ghost"], "definition": names["result"],
+                 "value": names["call"], "block": names["body"], "position": 0},
+                {"op": "export", "node": name, "external_id": external},
+            ])
+        for external, (name, type_id) in enumerate((("record_identity", "record"), ("file_identity", file_type),
+                                                    ("optional_identity", optional)), 7):
+            producer.extend([
+                {"op": "function", "as": name, "body_as": name + "_body", "return_as": name + "_ghost",
+                 "return_argument_as": name + "_result", "result_type": type_id,
+                 "arguments": [{"as": name + "_input", "type": type_id}]},
+                {"op": "argument_ref", "as": name + "_value", "definition": name + "_input"},
+                {"op": "return", "as": name + "_done", "ghost": name + "_ghost", "definition": name + "_result",
+                 "value": name + "_value", "block": name + "_body", "position": 0},
+                {"op": "export", "node": name, "external_id": external},
+            ])
+        apply_batch(self.path, self.batch(producer, profile="library", semantic=True))
+
+        def external(name, library, external_id, parameters, result):
+            operations = [
+                {"op": "node", "as": name, "kind": int(K.EXTERNAL_FUNCTION)},
+                {"op": "node", "as": name + "_prototype", "kind": int(K.FUNCTION_PROTOTYPE)},
+                {"op": "node", "as": name + "_returns", "kind": int(K.RETURN_DEFINITIONS_LIST)},
+                {"op": "node", "as": name + "_result", "kind": int(K.RETURN_DEFINITION)},
+                {"op": "node", "as": name + "_parameters", "kind": int(K.ARGUMENT_DEFINITIONS_LIST)},
+            ]
+            edges = [(name, name + "_prototype", 1, 0), (name + "_prototype", name + "_returns", 1, 0),
+                     (name + "_prototype", name + "_parameters", 1, 1),
+                     (name + "_returns", name + "_result", 1, 0), (name + "_result", result, 2, 0)]
+            for index, type_id in enumerate(parameters):
+                parameter = f"{name}_parameter_{index}"
+                operations.append({"op": "node", "as": parameter, "kind": int(K.ARGUMENT_DEFINITION)})
+                edges.extend(((name + "_parameters", parameter, 1, index), (parameter, type_id, 2, 0)))
+            operations.extend({"op": "edge", "source": source, "target": target, "kind": kind, "position": position}
+                              for source, target, kind, position in edges)
+            operations.append({"op": "import", "node": name, "library_id": library, "external_id": external_id})
+            return operations
+
+        wrapper = self.root / "handle-wrapper.sqlite"
+        create_example(wrapper)
+        wrapper_ops = [
+            {"op": "ensure_builtins", "ids": [numeric]},
+            *external("external_new", 8888, 1, (BUILTINS["int64_type"],), numeric),
+            {"op": "function", "as": "forward", "body_as": "body", "return_as": "ghost",
+             "return_argument_as": "result", "result_type": numeric,
+             "arguments": [{"as": "length", "type": BUILTINS["int64_type"]}]},
+            {"op": "argument_ref", "as": "length_value", "definition": "length"},
+            {"op": "call_inferred", "as": "forwarded", "function": "external_new",
+             "arguments": [{"value": "length_value"}]},
+            {"op": "return", "as": "done", "ghost": "ghost", "definition": "result",
+             "value": "forwarded", "block": "body", "position": 0},
+            {"op": "library_id", "value": 8889}, {"op": "export", "node": "forward", "external_id": 1},
+        ]
+        apply_batch(wrapper, self.batch(wrapper_ops, profile="library", semantic=True))
+        consumer = self.root / "handle-consumer.sqlite"
+        create_example(consumer)
+        numeric_set, byte_set = self.base + 30000, self.base + 30100
+        bind_function(consumer, numeric_set, 5, 4, standard=True)
+        bind_function(consumer, byte_set, 6, 13, standard=True)
+        file_ids = {}
+        for index, (name, external_id) in enumerate((
+                ("open", 1), ("close", 2), ("size", 5), ("lock", 8), ("discover", 25))):
+            file_ids[name] = self.base + 30200 + index * 100
+            bind_function(consumer, file_ids[name], 6, external_id, standard=True)
+        (self.root / "abi-file").write_bytes(b"")
+        operations = [
+            {"op": "ensure_builtins", "ids": [numeric, byte, BUILTINS["aggregate_get"],
+                                               BUILTINS["bounds_exception"], file_type, optional,
+                                               BUILTINS["optional_file_present"]]},
+            {"op": "aggregate_type", "as": "inner", "fields": [numeric, byte]},
+            {"op": "aggregate_type", "as": "record", "fields": ["inner", BUILTINS["int64_type"]]},
+            *external("new_numeric", 8889, 1, (BUILTINS["int64_type"],), numeric),
+            *external("read_numeric", 8888, 2, (numeric,), BUILTINS["int64_type"]),
+            *external("free_numeric", 8888, 3, (numeric,), BUILTINS["int64_type"]),
+            *external("new_byte", 8888, 4, (BUILTINS["int64_type"],), byte),
+            *external("read_byte", 8888, 5, (byte,), BUILTINS["int64_type"]),
+            *external("free_byte", 8888, 6, (byte,), BUILTINS["int64_type"]),
+            *external("record_identity", 8888, 7, ("record",), "record"),
+            *external("file_identity", 8888, 8, (file_type,), file_type),
+            *external("optional_identity", 8888, 9, (optional,), optional),
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            *({"op": "node", "as": name, "kind": int(K.INTEGER_CONSTANT), "value": value}
+              for name, value in (("zero", 0), ("one", 1), ("two", 2), ("five", 5), ("answer", 42))),
+            *({"op": "node", "as": name, "kind": int(K.TEXT_CONSTANT), "value": value}
+              for name, value in (("file_path", str(self.root / "abi-file")), ("directory", str(self.root)),
+                                  ("file_name", "abi-file"), ("missing_name", "absent-journal"))),
+            {"op": "call_inferred", "as": "n_new", "function": "new_numeric", "arguments": [{"value": "two"}]},
+            {"op": "local", "as": "n", "value_as": "n_ref", "type": numeric,
+             "initial": "n_new", "block": "body", "position": 0},
+            {"op": "call_inferred", "as": "b_new", "function": "new_byte", "arguments": [{"value": "two"}]},
+            {"op": "local", "as": "b", "value_as": "b_ref", "type": byte,
+             "initial": "b_new", "block": "body", "position": 1},
+            {"op": "aggregate_value", "as": "inner_value", "type": "inner", "values": ["n_ref", "b_ref"]},
+            {"op": "aggregate_value", "as": "record_value", "type": "record", "values": ["inner_value", "two"]},
+            {"op": "call_inferred", "as": "record_returned", "function": "record_identity",
+             "arguments": [{"value": "record_value"}]},
+            {"op": "local", "as": "returned", "value_as": "returned_ref", "type": "record",
+             "initial": "record_returned", "block": "body", "position": 2},
+            {"op": "aggregate_get", "as": "returned_inner", "value": "returned_ref", "index": "zero"},
+            {"op": "aggregate_get", "as": "returned_n", "value": "returned_inner", "index": "zero"},
+            {"op": "aggregate_get", "as": "returned_b", "value": "returned_inner", "index": "one"},
+            {"op": "checked_call", "as": "n_set", "function": numeric_set,
+             "arguments": [{"value": "returned_n"}, {"value": "zero"}, {"value": "answer"}],
+             "block": "body", "position": 3},
+            {"op": "checked_call", "as": "b_set", "function": byte_set,
+             "arguments": [{"value": "returned_b"}, {"value": "zero"}, {"value": "five"}],
+             "block": "body", "position": 4},
+            {"op": "call_inferred", "as": "n_read", "function": "read_numeric",
+             "arguments": [{"value": "n_ref"}]},
+            {"op": "local", "as": "n_value", "value_as": "n_value_ref", "type": BUILTINS["int64_type"],
+             "initial": "n_read", "block": "body", "position": 5},
+            {"op": "call_inferred", "as": "b_read", "function": "read_byte", "arguments": [{"value": "b_ref"}]},
+            {"op": "local", "as": "b_value", "value_as": "b_value_ref", "type": BUILTINS["int64_type"],
+             "initial": "b_read", "block": "body", "position": 6},
+            {"op": "call_inferred", "as": "n_free", "function": "free_numeric",
+             "arguments": [{"value": "returned_n"}], "block": "body", "position": 7},
+            {"op": "call_inferred", "as": "b_free", "function": "free_byte",
+             "arguments": [{"value": "returned_b"}], "block": "body", "position": 8},
+            {"op": "call_inferred", "as": "n_stale", "function": "read_numeric",
+             "arguments": [{"value": "n_ref"}]},
+            {"op": "call_inferred", "as": "b_stale", "function": "read_byte",
+             "arguments": [{"value": "b_ref"}]},
+            *({"op": "try", "as": name + "_checked", "body": name + "_stale",
+               "catches": [{"type": BUILTINS["bounds_exception"], "value": "one"}], "finally": "zero"}
+              for name in ("n", "b")),
+            {"op": "checked_call", "as": "file_open", "function": file_ids["open"],
+             "arguments": [{"value": "file_path"}, {"value": "one"}]},
+            {"op": "local", "as": "file", "value_as": "file_ref", "type": file_type,
+             "initial": "file_open", "block": "body", "position": 9},
+            {"op": "call_inferred", "as": "file_forward", "function": "file_identity",
+             "arguments": [{"value": "file_ref"}]},
+            {"op": "local", "as": "file_copy", "value_as": "file_copy_ref", "type": file_type,
+             "initial": "file_forward", "block": "body", "position": 10},
+            {"op": "checked_call", "as": "file_locked", "function": file_ids["lock"],
+             "arguments": [{"value": "file_copy_ref"}, {"value": "two"}], "block": "body", "position": 11},
+            {"op": "checked_call", "as": "optional_discover", "function": file_ids["discover"],
+             "arguments": [{"value": item} for item in ("file_copy_ref", "directory", "file_name", "missing_name")]},
+            {"op": "call_inferred", "as": "optional_forward", "function": "optional_identity",
+             "arguments": [{"value": "optional_discover"}]},
+            {"op": "local", "as": "optional_copy", "value_as": "optional_ref", "type": optional,
+             "initial": "optional_forward", "block": "body", "position": 12},
+            {"op": "optional_file_present", "as": "optional_count", "value": "optional_ref"},
+            {"op": "checked_call", "as": "file_closed", "function": file_ids["close"],
+             "arguments": [{"value": "file_copy_ref"}], "block": "body", "position": 13},
+            {"op": "checked_call", "as": "file_stale", "function": file_ids["size"],
+             "arguments": [{"value": "file_ref"}]},
+            {"op": "try", "as": "file_checked", "body": "file_stale",
+             "catches": [{"type": BUILTINS["bounds_exception"], "value": "one"}], "finally": "zero"},
+            {"op": "binary", "as": "sum_values", "operator": "add", "left": "n_value_ref", "right": "b_value_ref"},
+            {"op": "binary", "as": "sum_stale", "operator": "add", "left": "n_checked", "right": "b_checked"},
+            {"op": "binary", "as": "sum_buffers", "operator": "add", "left": "sum_values", "right": "sum_stale"},
+            {"op": "binary", "as": "sum_file", "operator": "add", "left": "file_checked", "right": "optional_count"},
+            {"op": "binary", "as": "sum", "operator": "add", "left": "sum_buffers", "right": "sum_file"},
+            {"op": "return", "as": "done", "ghost": "ghost", "definition": "result", "value": "sum",
+             "block": "body", "position": 14}, {"op": "entry", "node": "main"},
+        ]
+        apply_batch(consumer, self.batch(operations, profile="executable", semantic=True))
+        numeric_static_runtime = None
+        for linkage in ("static", "shared"):
+            with self.subTest(linkage=linkage):
+                _, _, _, manifest = build_library(self.path, f"handle-producer-{linkage}", cc=CC, ar=AR,
+                                                   output_root=self.root / "build", linkage=linkage)
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+                self.assertEqual(data["abi"], "gubid-handle-values-v1")
+                self.assertEqual(data["signatures"]["7"]["result"], {
+                    "aggregate": [{"aggregate": ["numeric-buffer-handle", "byte-buffer-handle"]}, "int64"]})
+                self.assertEqual(data["signatures"]["8"]["result"], "positioned-file-handle")
+                self.assertEqual(data["signatures"]["9"]["result"], "optional-positioned-file-handle")
+                if linkage == "static":
+                    numeric_static_runtime = next(
+                        manifest.parent / dependency for dependency in data["dependencies"]
+                        if json.loads((manifest.parent / dependency).read_text(encoding="utf-8"))["library_id"] == 5)
+                    with self.assertRaisesRegex(ValueError, "Shared libraries require shared dependencies"):
+                        build_library(wrapper, "handle-mixed-wrapper", cc=CC, ar=AR, linkage="shared",
+                                      output_root=self.root / "build", libraries=[manifest])
+                with self.assertRaisesRegex(ValueError, "explicitly authored local prototype"):
+                    bind_function(consumer, self.base + 40000, 8888, 1, manifest=manifest)
+                with self.assertRaisesRegex(ValueError, "explicitly authored local prototype"):
+                    bind_function(consumer, self.base + 40001, 8888, 7, manifest=manifest)
+                _, _, _, wrapper_manifest = build_library(
+                    wrapper, f"handle-wrapper-{linkage}", cc=CC, ar=AR, linkage=linkage,
+                    output_root=self.root / "build", libraries=[manifest])
+                _, executable = build(consumer, f"handle-consumer-{linkage}", cc=CC, ar=AR,
+                                      output_root=self.root / "build", libraries=[wrapper_manifest], linkage=linkage)
+                self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                                check=True).stdout, "50\n")
+                if linkage == "shared":
+                    with self.assertRaisesRegex(ValueError, "Duplicate library ID"):
+                        build(consumer, "handle-duplicate-runtime", cc=CC, ar=AR, linkage="shared",
+                              output_root=self.root / "build", libraries=[wrapper_manifest, numeric_static_runtime])
+                wrong = manifest.with_name(f"handle-wrong-{linkage}.json")
+                data["abi"] = "gubid-aggregate-values-v2"
+                wrong.write_text(json.dumps(data), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Invalid or incompatible library manifest"):
+                    build(consumer, f"handle-legacy-abi-{linkage}", cc=CC, ar=AR,
+                          output_root=self.root / "build", libraries=[wrong], linkage=linkage)
+                original = manifest.read_text(encoding="utf-8")
+                mismatch = json.loads(original)
+                mismatch["signatures"]["7"]["result"]["aggregate"][0]["aggregate"][0] = "byte-buffer-handle"
+                try:
+                    manifest.write_text(json.dumps(mismatch), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "Incompatible signature"):
+                        build(consumer, f"handle-mismatched-{linkage}", cc=CC, ar=AR,
+                              output_root=self.root / "build", libraries=[wrapper_manifest], linkage=linkage)
+                finally:
+                    manifest.write_text(original, encoding="utf-8")
+        mingw, mingw_ar = shutil.which("x86_64-w64-mingw32-gcc"), shutil.which("x86_64-w64-mingw32-ar")
+        if mingw and mingw_ar:
+            _, _, _, producer_windows = build_library(
+                self.path, "handle-producer-windows", cc=mingw, ar=mingw_ar, output_root=self.root / "build")
+            _, _, _, wrapper_windows = build_library(
+                wrapper, "handle-wrapper-windows", cc=mingw, ar=mingw_ar, output_root=self.root / "build",
+                libraries=[producer_windows])
+            _, windows = build(consumer, "handle-consumer-windows", cc=mingw, ar=mingw_ar, windows=True,
+                               output_root=self.root / "build", libraries=[wrapper_windows])
+            self.assertEqual(windows.read_bytes()[:2], b"MZ")
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE library_imports SET bundle_version = 5 WHERE library_id = 5")
+        _, _, _, old_producer = build_library(
+            self.path, "handle-producer-old-bundle", cc=CC, ar=AR, output_root=self.root / "build")
+        _, _, _, old_wrapper = build_library(
+            wrapper, "handle-wrapper-old-bundle", cc=CC, ar=AR, output_root=self.root / "build",
+            libraries=[old_producer])
+        with self.assertRaisesRegex(ValueError, "Duplicate library ID|Conflicting library sources"):
+            build(consumer, "handle-conflicting-runtimes", cc=CC, ar=AR,
+                  output_root=self.root / "build", libraries=[old_wrapper])
 
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
     def test_aggregate_library_abi_separate_compilation_and_mismatch(self):

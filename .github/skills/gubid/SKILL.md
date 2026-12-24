@@ -264,8 +264,8 @@ before every project commit.
   Copies alias, and freeing invalidates all copies; there is no static ownership
   or automatic scoped cleanup. Registry 17 permits handle fields in aggregates:
   copying the aggregate copies aliasing handles, and free invalidates every copy.
-  Imported and exported signatures containing handles, including nested
-  aggregate fields, remain unsupported; legacy untyped APIs remain available. See
+  Registry 22 permits imported and exported signatures containing handles,
+  including nested aggregate fields, using the explicit handle ABI; legacy untyped APIs remain available. See
   `Human-AI/MemoryArchitecture.md` for the complete limitations.
   `buffer_scope` builds a checked numeric or byte-buffer allocation and scoped
   release, retaining the original handle if the body rebinds its local. The
@@ -282,8 +282,9 @@ before every project commit.
   unsupported. `file_scope` explicitly constructs checked
   open and scoped close; it shares `buffer_scope`'s error and ownership limitations. See
   `Human-AI/FileIO.md` for the runtime limitations.
-  `Human-AI/HandleLibraryABI.md` records the proposed handle-library ABI and
-  runtime-identity gates; handle-bearing signatures are not yet supported.
+  `Human-AI/HandleLibraryABI.md` documents the handle-library ABI and
+  runtime-identity contract. Handle-bearing imports require explicitly
+  authored prototypes; sharing a compatible live runtime is essential.
 - Constants are to be stored in type-specific tables keyed by raw node ID.
   Schema 7 stores byte literals as blobs; registry 8 compiles them and JSON
   and graph batches use even-length hex. The default nine-table native layout

@@ -62,13 +62,14 @@ with a bounds exception. The two handle types cannot be mixed or implicitly
 converted to or from int64. There is no null handle or checked conversion to
 the legacy integer API. Registry 17 permits handles in aggregate fields, with
 the same aliasing and invalidation as ordinary handle copies. Exported or
-imported signatures containing handles, even nested inside aggregates, are
-rejected. Existing untyped standard APIs remain available
+imported signatures containing handles, even nested inside aggregates, require
+registry 22 and the ABI in [HandleLibraryABI.md](HandleLibraryABI.md).
+Existing untyped standard APIs remain available
 and can affect the same runtime allocations, so this is not exclusive ownership,
 static lifetime checking, automatic scoped cleanup, thread safety or a final
 pointer model. Runtime IDs remain `int64_t`, are not reused during a process,
 and keep the existing liveness, bounds and error behavior. Cross-library
-ownership and resource management remain future work. Registry 19 adds a separate positioned-file
+static ownership and resource management remain future work. Registry 19 adds a separate positioned-file
 handle for checked open, close, read, write, size, truncate, sync, lock,
 unlock, buffered read/write and lock-mode operations. File and byte-buffer
 handles share the runtime's identity space but are distinct types. Closing

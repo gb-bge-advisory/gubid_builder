@@ -754,8 +754,9 @@ class _Compiler:
                         raise CompileError(f"External function {function_id} has duplicate arguments")
                     expected = [self.definition_types[item] for item in definitions]
                     result_type, = self.prototype_returns[prototype]
-                    if any(self.contains_handle(item) for item in (*expected, result_type)):
-                        raise CompileError("Handle external signatures are not supported")
+                    if (self.language_version < 22
+                            and any(self.contains_handle(item) for item in (*expected, result_type))):
+                        raise CompileError("Handle library signatures require language registry version 22")
                     values = self.arguments(argument_list, definitions, depth)
                     prefix = ", ".join(values)
                     call = f"gubid_lib_{library_id}_fn_{external_id}({prefix}{', ' if prefix else ''}&{{}})"
@@ -1427,8 +1428,9 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
                 raise CompileError(f"Public function {node_id} has no external ID")
             self.function(node_id)
             signature = [self.definition_types[item] for item in self.signatures[node_id]]
-            if any(self.contains_handle(item) for item in (*signature, self.return_types[node_id])):
-                raise CompileError("Handle library signatures are not supported")
+            if (self.language_version < 22
+                    and any(self.contains_handle(item) for item in (*signature, self.return_types[node_id]))):
+                raise CompileError("Handle library signatures require language registry version 22")
         wrappers = "".join(
             f"\nint64_t gubid_lib_{self.library_id}_fn_{external_id}("
             + "".join(f"{self.c_type(self.definition_types[definition])} p{index}, "
