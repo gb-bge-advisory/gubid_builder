@@ -36,8 +36,10 @@ def migration_preflight(path, *, table_count=9):
         return _preflight(connection, table_count=table_count)
 
 
-def _preflight(connection, *, table_count=9):
+def _preflight(connection, *, table_count=9, multi_bitmap=False):
     _check_table_count(table_count)
+    if type(multi_bitmap) is not bool:
+        raise ValueError("Multi-bitmap mode must be a boolean")
     _check_version(connection)
     issues = _validate_connection(connection, "draft")
     tables = {
@@ -103,7 +105,7 @@ def _preflight(connection, *, table_count=9):
         pages += leaves + entry["overflow_pages"]
         if leaves > ROUTING_CAPACITY:
             issues.append(f"Table {table} necessarily exceeds the single routing-page capacity")
-    if pages > BITMAP_CAPACITY + 2:
+    if not multi_bitmap and pages > BITMAP_CAPACITY + 2:
         issues.append("The catalog necessarily exceeds the single bitmap's page capacity")
     return {
         "format": "gubid-catalog-migration-preflight",
@@ -263,15 +265,19 @@ def _compare_catalog_records(expected, records):
 
 
 class CatalogSnapshot:
-    """A pinned SQLite read transaction for repeated migration record scans."""
+    """A pinned SQLite read transaction for repeated migration record scans.
 
-    def __init__(self, path, *, table_count=9):
+    Set multi_bitmap=True for rooted multi-bitmap staging; the default retains
+    the existing single-bitmap capacity check.
+    """
+
+    def __init__(self, path, *, table_count=9, multi_bitmap=False):
         _check_table_count(table_count)
         self._table_count = table_count
         self._connection = sqlite3.connect(_uri(path, "ro"), uri=True)
         try:
             self._connection.execute("BEGIN")
-            self.report = _preflight(self._connection, table_count=table_count)
+            self.report = _preflight(self._connection, table_count=table_count, multi_bitmap=multi_bitmap)
             if self.report["issues"]:
                 raise ValueError("; ".join(self.report["issues"]))
         except BaseException:

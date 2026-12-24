@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 from gubid.build import build_library
 from gubid.helper import apply_batch
@@ -840,6 +841,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         saved = self.contents(ws, size)
         self.assertEqual(validate_rooted_bitmap_catalog(runtime, ws, **validation),
                          {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
+        with patch("gubid.migration.BITMAP_CAPACITY", 0):
+            self.assertEqual(validate_rooted_bitmap_catalog(runtime, ws, **validation),
+                             {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
+            multi_export = self.root / "multi-bitmap-limit-export.sqlite"
+            export_rooted_bitmap_catalog_sqlite(runtime, ws, multi_export, **validation)
+            with CatalogSnapshot(multi_export, multi_bitmap=True) as snapshot:
+                self.assertEqual(len(list(snapshot.records())), 1)
+            graph_limits = limits | {"table_count": 9, "max_write_set_bytes": size, "max_staged_pages": 23,
+                                     "max_value_bytes": 100, "max_records": 1, "max_total_bytes": 40,
+                                     "max_operations": 0, "max_touched_rows": 0, "max_edits": 0,
+                                     "max_edit_bytes": 0}
+            stage_rooted_bitmap_graph_batch(
+                runtime, ws, {"format": "gubid-graph-batch", "version": 1, "operations": []}, **graph_limits)
         for overrides in ({"table_count": 10}, {"max_records": 0}, {"max_total_bytes": 39},
                           {"max_value_bytes": 39}, {"profile": "executable"}, {"profile": "invalid"}):
             with self.assertRaises(ValueError):

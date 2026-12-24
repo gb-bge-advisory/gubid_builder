@@ -712,8 +712,8 @@ validated rooted view, returning `None` for absence and bytes for presence.
 `scan_rooted_bitmap_values` materializes all key/value pairs in ascending
 order with explicit count and byte limits; it revalidates for every value.
 `validate_rooted_bitmap_catalog` checks required nine- or ten-table layouts,
-canonical records and SQLite-backed draft or compiler semantics. Its reused
-preflight imposes conservative single-bitmap limits and it does not commit.
+canonical records and SQLite-backed draft or compiler semantics. Its
+multi-bitmap preflight retains per-tree routing limits; it does not commit.
 `commit_rooted_bitmap_catalog` validates the selected profile before the
 rooted journal commit; lower-level commits can bypass this validation.
 `export_rooted_bitmap_catalog_sqlite` validates a locked rooted view and
@@ -721,7 +721,8 @@ publishes a new SQLite database without replacement using a same-filesystem
 hard link in a trusted directory.
 `import_snapshot_to_rooted_bitmap_catalog` privately stages a pinned SQLite
 snapshot into an empty bootstrapped rooted catalog and validates and compares
-the result before replacing its write set; creation and commit are separate.
+the result before replacing its write set; use `CatalogSnapshot` with
+`multi_bitmap=True` for sources exceeding one bitmap. Creation and commit are separate.
 `stage_rooted_bitmap_catalog_edits` atomically stages bounded ordered physical
 record puts/deletes, validating the initial and final catalog profiles.
 `stage_rooted_bitmap_graph_batch` stages the graph-helper batch format through

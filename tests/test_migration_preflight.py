@@ -3364,6 +3364,26 @@ class MigrationPreflightTests(unittest.TestCase):
         self.assertEqual(report["tables"][2]["minimum_leaves"], 255)
         self.assertTrue(any("single routing-page capacity" in issue for issue in report["issues"]))
 
+    def test_multi_bitmap_preflight_removes_only_single_bitmap_limit(self):
+        destination = Path(self.temp.name) / "multi-bitmap-export.sqlite"
+        with patch("gubid.migration.BITMAP_CAPACITY", 0):
+            self.assertTrue(any("single bitmap" in issue for issue in migration_preflight(self.path)["issues"]))
+            with self.assertRaisesRegex(ValueError, "single bitmap"):
+                CatalogSnapshot(self.path)
+            with CatalogSnapshot(self.path, multi_bitmap=True) as snapshot:
+                records = list(snapshot.records())
+                with self.assertRaisesRegex(ValueError, "single bitmap"):
+                    write_catalog_sqlite(iter(records), destination)
+                self.assertFalse(destination.exists())
+                write_catalog_sqlite(iter(records), destination, multi_bitmap=True)
+            with CatalogSnapshot(destination, multi_bitmap=True) as snapshot:
+                self.assertEqual(list(snapshot.records()), records)
+            with self.assertRaises(ValueError):
+                CatalogSnapshot(self.path, multi_bitmap=1)
+            with patch("gubid.migration.ROUTING_CAPACITY", 0):
+                with self.assertRaisesRegex(ValueError, "single routing-page"):
+                    CatalogSnapshot(self.path, multi_bitmap=True)
+
     def test_diagnostics_include_invalid_graph_and_constant_kind(self):
         with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)", (1, 100))

@@ -220,8 +220,8 @@ They take precedence over the historical ordering of proposed next steps below.
   leaf splits. Bounded rooted lookup and ordered full-table scan read inline
   and overflow values after ownership validation. A bounded catalog validator
   checks the exact nine- or ten-table layout, canonical records and existing
-  SQLite-backed graph/compiler checks; its preflight remains conservative for
-  multi-bitmap capacity. A wrapper validates the chosen profile before the
+  SQLite-backed graph/compiler checks; its preflight supports multi-bitmap
+  capacity while retaining per-tree routing limits. A wrapper validates the chosen profile before the
   existing fixed-size journal commit; lower-level commits can bypass it.
   A bounded physical-record batch stages ordered puts and deletes on a private
   copy and validates the initial and final catalog views. A bounded adapter

@@ -518,9 +518,10 @@ def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="
             total += len(data)
     if profile == "draft":
         with closing(sqlite3.connect(":memory:")) as connection:
-            _load_records(connection, iter(records), table_count=table_count)
+            _load_records(connection, iter(records), table_count=table_count, multi_bitmap=True)
     else:
-        _validate_catalog_semantics((record for record in records), profile, table_count=table_count)
+        _validate_catalog_semantics((record for record in records), profile,
+                                    table_count=table_count, multi_bitmap=True)
     return {"table_count": table_count, "record_count": len(records), "record_bytes": total,
             "profile": profile}
 
@@ -549,7 +550,7 @@ def export_rooted_bitmap_catalog_sqlite(runtime, write_set, path, *, table_count
         for key, data in rows:
             records.append((table, key, data))
             total += len(data)
-    write_catalog_sqlite(iter(records), path, table_count=table_count)
+    write_catalog_sqlite(iter(records), path, table_count=table_count, multi_bitmap=True)
     return report
 
 
@@ -1578,7 +1579,7 @@ def stage_rooted_bitmap_graph_batch(runtime, write_set, document, *, table_count
             records.append((table, key, data))
             total += len(data)
     with closing(sqlite3.connect(":memory:")) as connection:
-        _load_records(connection, iter(records), table_count=table_count)
+        _load_records(connection, iter(records), table_count=table_count, multi_bitmap=True)
         _track_native_graph_changes(connection, max_touched_rows=max_touched_rows)
         try:
             graph = _apply_batch_connection(connection, document)
@@ -1586,7 +1587,7 @@ def stage_rooted_bitmap_graph_batch(runtime, write_set, document, *, table_count
             if str(error) == "Native graph touched-row count exceeds limit":
                 raise ValueError(str(error)) from error
             raise
-        report = _preflight(connection, table_count=table_count)
+        report = _preflight(connection, table_count=table_count, multi_bitmap=True)
         if report["issues"]:
             raise ValueError("; ".join(report["issues"]))
         changes = _tracked_native_graph_edits(connection, max_edits, table_count=table_count)

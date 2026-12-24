@@ -2367,8 +2367,8 @@ the current compiler's semantic validation, but not linking. Record count,
 per-record and total-record-byte limits apply across all tables. The caller
 must keep the exclusive lock, cache, staged view and reservations stable.
 This materializes records and SQLite/compiler state, so limits do not bound
-all memory or time. The reused preflight has conservative single-bitmap
-capacity and routing limits even for this multi-bitmap layout. Validation
+all memory or time. Multi-bitmap mode skips the single-bitmap capacity
+check but retains the single-routing-page limit for each tree. Validation
 does not commit or make this catalog the authoritative store, and the path
 is not performance-qualified.
 
@@ -2378,7 +2378,7 @@ the commit; the caller must keep the exclusive lock, cache, staged view and
 reservations stable across both steps. Once the journal operation begins, its
 existing exact-journal recovery and uncertain-outcome rules apply. This
 wrapper can be bypassed by lower-level commits, inherits the preflight's
-conservative limits, and does not establish production durability. Windows
+routing limits, and does not establish production durability. Windows
 journal publication remains fail-closed.
 
 `export_rooted_bitmap_catalog_sqlite` validates a locked staged catalog and
@@ -2386,7 +2386,7 @@ exports it to a new SQLite file without replacement. It re-scans the same
 stable view and uses the existing SQLite interchange publisher; the parent
 must be trusted and support same-filesystem hard links. Failed validation
 does not publish the destination. The same profile, record limits,
-single-bitmap preflight limitations, materialization costs and lack of
+routing preflight limits, materialization costs and lack of
 performance qualification apply. Publication does not claim crash durability
 or switch the authoritative database.
 
@@ -2400,8 +2400,10 @@ before replacement leave the original set unchanged; cache state may change.
 Discard it after an unexpected replacement failure. The caller retains the
 snapshot and the same exclusive lock, stable cache, view and reservations
 throughout; commit remains separate. It does not create, resize, publish or
-automatically migrate a file. It inherits conservative source preflight and
-free-page planning limits, materializes data and is not performance-qualified.
+automatically migrate a file. Use `CatalogSnapshot(..., multi_bitmap=True)`
+to omit the single-bitmap source-capacity check; the default retains it.
+Routing and free-page planning limits remain, and the path materializes data
+and is not performance-qualified.
 
 `stage_rooted_bitmap_catalog_edits` applies an ordered batch of
 `('put', table, key, canonical_record_bytes)` and `('delete', table, key)`

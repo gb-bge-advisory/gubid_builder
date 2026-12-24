@@ -1133,13 +1133,13 @@ def _stage_catalog_put(call, table, key, data, common, work, left, right, scratc
             raise ValueError("Invalid native catalog staging result")
 
 
-def _validate_catalog_semantics(records, profile, *, table_count=9):
+def _validate_catalog_semantics(records, profile, *, table_count=9, multi_bitmap=False):
     import sqlite3
     from .catalog_interchange import _load_records
     from .compiler import _Compiler
 
     with closing(records), closing(sqlite3.connect(":memory:")) as connection:
-        _load_records(connection, records, **_layout_options(table_count))
+        _load_records(connection, records, multi_bitmap=multi_bitmap, **_layout_options(table_count))
         compiler = _Compiler(connection, profile)
         compiler.compile() if profile == "executable" else compiler.compile_library()
 
