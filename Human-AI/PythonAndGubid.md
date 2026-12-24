@@ -51,6 +51,9 @@ experimental components, not yet a complete independent database engine.
   discovery, index rebuild, graph/index staging, indexed reads, migration
   orchestration and snapshot interchange. Calling GUBID libraries from Python
   does not make that coordinating logic GUBID.
+- Physical catalog-edit preflight checks input shapes and budgets in Python
+  and delegates individual canonical-record validation to GUBID library 68.
+  Final catalog and graph validation still uses Python and SQLite.
 - In particular, `stage_rooted_bitmap_graph_batch` loads catalog data into
   an **in-memory SQLite database**, runs the existing Python graph helper,
   and translates changes back into native pages. The discovered-index graph

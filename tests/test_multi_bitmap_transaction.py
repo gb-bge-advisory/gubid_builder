@@ -222,7 +222,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 12)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 13)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -367,6 +367,52 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     self.write(source, mutated)
                     error, result = self.call(68, 10, *args)
                     self.assertEqual(error == 0 and result != -1, expected, (name, offset, replacement))
+                    self.assertEqual(self.call(68, 12, 10, table, key, source)[0] == 0,
+                                     expected, (name, offset, replacement))
+
+    def test_gubid_graph_record_validation_matches_python_mutations(self):
+        from gubid.catalog_interchange import decode_catalog_record
+
+        examples = [
+            ("raw_nodes", {"id": 2, "kind": int(NodeKind.BLOCK), "intention": "\u00e9", "activated": 1}),
+            ("raw_nodes", {"id": 2, "kind": int(NodeKind.BYTES_CONSTANT), "intention": "", "activated": 1}),
+        ]
+        examples.extend(
+            ("edges", {"id": edge, "source_id": 1, "target_id": 2, "kind": 2, "position": -1})
+            for edge in (1, -1, 0, -(2**63)))
+        for name, row in examples:
+            table, key, record = encode_catalog_row(name, row, table_count=10)
+            source = self.buffer(len(record))
+            for count in (9, 10):
+                self.write(source, record)
+                expected = not (count == 9 and row.get("kind") == int(NodeKind.BYTES_CONSTANT)
+                                and name == "raw_nodes")
+                self.assertEqual(self.call(68, 12, count, table, key, source)[0] == 0, expected)
+                self.assertEqual(self.contents(source, len(record)), record)
+                for offset, byte in enumerate(record):
+                    for replacement in {byte ^ 1, 255}:
+                        mutated = record[:offset] + bytes((replacement,)) + record[offset + 1:]
+                        try:
+                            decode_catalog_record(table, key, mutated, table_count=count)
+                            expected = True
+                        except ValueError:
+                            expected = False
+                        self.write(source, mutated)
+                        self.assertEqual(self.call(68, 12, count, table, key, source)[0] == 0,
+                                         expected, (name, count, offset, replacement))
+                        self.assertEqual(self.contents(source, len(mutated)), mutated)
+            self.write(source, record)
+            self.assertNotEqual(self.call(68, 12, 8, table, key, source)[0], 0)
+            self.assertNotEqual(self.call(68, 12, 10, table, 0, source)[0], 0)
+            self.assertNotEqual(self.call(68, 12, 10, 11, key, source)[0], 0)
+            if name == "edges":
+                self.assertNotEqual(self.call(68, 12, 10, table, key + 1, source)[0], 0)
+
+        _, key, record = encode_catalog_row("bytes_constants", {"node_id": 2, "value": b"a"}, table_count=10)
+        source = self.buffer(len(record))
+        self.write(source, record)
+        self.assertNotEqual(self.call(68, 12, 9, 10, key, source)[0], 0)
+        self.assertEqual(self.call(68, 12, 10, 10, key, source), (0, 0))
 
     def test_gubid_stages_overflow_pages_on_private_set(self):
         _, before, file_id, cache, ws, _, _, _, _, _ = self.rooted_overflow_fixture(20)
@@ -3018,10 +3064,16 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             runtime, text_clone, [("put", 2, text_id, text_node), ("put", 5, text_id, text_record)],
             **text_limits), [1, 1])
         self.assertEqual(self.contents(clone, size), staged)
+        _, _, bytes_node = encode_catalog_row(
+            "raw_nodes", {"id": node_id, "kind": int(NodeKind.BYTES_CONSTANT), "intention": "", "activated": 1},
+            table_count=10)
         for invalid, overrides in (([("delete", 2, node_id)], {}),
                                    (edits, {"max_edits": 1}),
                                    (edits, {"max_edit_bytes": 1}),
                                    ([("put", 1, 1, b"bad")], {}),
+                                   ([("put", 1, 1, b"")], {}),
+                                   ([("put", 2, node_id, bytes_node)], {}),
+                                   ([("put", 1, 1, bytearray(metadata))], {}),
                                    ([("delete", 9, 3)], {})):
             with self.assertRaises(ValueError):
                 stage_rooted_bitmap_catalog_edits(runtime, clone, invalid, **(batch_limits | overrides))

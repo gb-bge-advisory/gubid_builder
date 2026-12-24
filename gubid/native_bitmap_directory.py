@@ -3613,9 +3613,10 @@ def stage_rooted_bitmap_catalog_edits(runtime, write_set, edits, *, table_count,
     Edits are ('put', table, key, record bytes) or ('delete', table, key).
     Both the original and final views must pass the selected catalog profile.
     """
-    from .catalog_interchange import decode_catalog_record
     from .migration import MAX_INLINE
 
+    if type(table_count) is not int or table_count not in (9, 10):
+        raise ValueError("Invalid catalog table count")
     for number, name in ((max_edits, "edit limit"), (max_edit_bytes, "edit byte limit")):
         if type(number) is not int or not 0 <= number < 2**63:
             raise ValueError(f"Invalid bitmap directory {name}")
@@ -3627,14 +3628,21 @@ def stage_rooted_bitmap_catalog_edits(runtime, write_set, edits, *, table_count,
             raise ValueError("Invalid bitmap directory catalog edit")
         if edit[0] == "put" and len(edit) == 4:
             _, table, key, data = edit
-            decode_catalog_record(table, key, data, table_count=table_count)
+            if (type(table) is not int or not 1 <= table <= table_count or
+                    type(key) is not int or not 1 <= key < 2**63 or not isinstance(data, bytes)):
+                raise ValueError("Invalid catalog record")
             total += len(data)
             if total > max_edit_bytes:
                 raise ValueError("Bitmap directory edit byte limit exceeded")
+            with ExitStack() as resources:
+                record = _invoke(runtime, 6, 10, len(data))
+                resources.callback(_invoke, runtime, 6, 17, record)
+                if data:
+                    runtime.write_buffer(record, data)
+                _invoke(runtime, 68, 12, table_count, table, key, record)
         elif edit[0] == "delete" and len(edit) == 3:
             _, table, key = edit
-            if (type(table_count) is not int or table_count not in (9, 10)
-                    or type(table) is not int or not 1 <= table <= table_count
+            if (type(table) is not int or not 1 <= table <= table_count
                     or type(key) is not int or not 1 <= key < 2**63
                     or (table == 9 and key not in (1, 2))):
                 raise ValueError("Invalid bitmap directory catalog delete")

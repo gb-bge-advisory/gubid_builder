@@ -18,6 +18,7 @@
     -> inserted or -1 on leaf bounds
 11: stage_constant_overflow(set, sequence, descriptor, ids, verify, record, page_ids,
                             overflow, bitmap, target, indexes, images, table) -> page count
+12: validate_catalog_record(table_count, table, key, record) -> 0
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -42,7 +43,8 @@ caller-owned tree. Operation 5 stages a supplied overflow chain and operation 6
 retires a caller-supplied old chain. Operations 7 and 8 validate and stage
 inline node and edge records. Operation 9 validates a node before staging its
 overflow pages. Operation 10 validates and stages other inline catalog records;
-operation 11 validates overflow text or byte constants. None validates ownership. Use a private
+operation 11 validates overflow text or byte constants. Operation 12 validates
+the catalog record and physical key without staging. None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
 """
@@ -58,7 +60,7 @@ def build():
     for library, operation, count in ((7, 2, 1), (7, 3, 2), (7, 4, 3), (9, 14, 2),
                                       (11, 6, 1), (13, 5, 6), (13, 6, 2), (14, 3, 2),
                                       (18, 4, 3), (18, 5, 3), (18, 6, 2), (18, 9, 1), (23, 1, 4),
-                                      (27, 7, 1), (27, 8, 1), (27, 13, 1),
+                                      (27, 3, 1), (27, 7, 1), (27, 8, 1), (27, 13, 1),
                                       (20, 1, 5), (20, 3, 1), (64, 1, 11), (64, 3, 10),
                                       (32, 2, 1), (32, 4, 1), (32, 8, 1),
                                       (36, 2, 1), (39, 2, 1), (39, 6, 1),
@@ -462,21 +464,24 @@ def build():
                result_intention="Number of encoded and claimed overflow pages.",
                return_argument_intention="Number of staged overflow pages.")
 
+    def check_edge(s, table, key, record, state):
+        s.require(op("less", c(0), key), state)
+        expected = s.declare(key, "Translate the physical key to a signed edge ID.")
+        _, not_positive = s.branch(eq(table, c(3)))
+        negative, special = not_positive.branch(eq(table, c(8)))
+        special.require(eq(table, c(9)), state)
+        special.require(op("less", key, c(3)), state)
+        negative.edge(g.assign(expected, op("subtract", c(0), key)))
+        minimum, zero = special.branch(eq(key, c(1)))
+        minimum.edge(g.assign(expected, c(-(2**63))))
+        zero.edge(g.assign(expected, c(0)))
+        s.edge(call(27, 7, record))
+        s.require(eq(call(27, 8, record), v(expected)), state)
+
     def stage_edge(block, args):
         s = Steps(block)
         state = s.declare(c(0), "Check the signed-edge table, key and encoded ID.")
-        s.require(op("less", c(0), a(args, 2)), state)
-        expected = s.declare(a(args, 2), "Translate the physical key to a signed edge ID.")
-        positive, not_positive = s.branch(eq(a(args, 8), c(3)))
-        negative, special = not_positive.branch(eq(a(args, 8), c(8)))
-        special.require(eq(a(args, 8), c(9)), state)
-        special.require(op("less", a(args, 2), c(3)), state)
-        negative.edge(g.assign(expected, op("subtract", c(0), a(args, 2))))
-        minimum, zero = special.branch(eq(a(args, 2), c(1)))
-        minimum.edge(g.assign(expected, c(-(2**63))))
-        zero.edge(g.assign(expected, c(0)))
-        s.edge(call(27, 7, a(args, 3)))
-        s.require(eq(call(27, 8, a(args, 3)), v(expected)), state)
+        check_edge(s, a(args, 8), a(args, 2), a(args, 3), state)
         return g.call(inline_function, inline_args, tuple(a(args, index) for index in range(8))), s.position
 
     g.function(8, ("int64",) * 9, "int64",
@@ -494,23 +499,26 @@ def build():
                result_intention="One for insertion, zero for replacement, or minus one on leaf bounds failure.",
                return_argument_intention="Insertion result or minus one on leaf bounds failure.")
 
-    def stage_record(block, args):
-        s = Steps(block)
-        state = s.declare(c(0), "Check the catalog table, key and encoded record.")
-        s.require(op("less", c(0), a(args, 2)), state)
+    def check_other_record(s, table_id, key, record, state):
+        s.require(op("less", c(0), key), state)
         matched = s.declare(c(0), "Track the selected catalog record type.")
         for table, library, operation in ((1, 36, 2), (4, 32, 2), (5, 32, 4),
                                           (6, 39, 2), (7, 39, 6), (10, 32, 8)):
-            branch, _ = s.branch(eq(a(args, 8), c(table)))
+            branch, _ = s.branch(eq(table_id, c(table)))
             if table == 1:
-                branch.require(eq(a(args, 2), c(1)), state)
-            branch.edge(call(library, operation, a(args, 3)))
+                branch.require(eq(key, c(1)), state)
+            branch.edge(call(library, operation, record))
             if table == 6:
-                present, _ = branch.branch(eq(g.native_call(6, 12, a(args, 3), c(8)), c(1)))
-                present.require(eq(g.native_call(6, 12, a(args, 3), c(9)), c(0)), state)
-                present.require(op("less", c(0), call(9, 14, a(args, 3), c(16))), state)
+                present, _ = branch.branch(eq(g.native_call(6, 12, record, c(8)), c(1)))
+                present.require(eq(g.native_call(6, 12, record, c(9)), c(0)), state)
+                present.require(op("less", c(0), call(9, 14, record, c(16))), state)
             branch.edge(g.assign(matched, c(1)))
         s.require(eq(v(matched), c(1)), state)
+
+    def stage_record(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the catalog table, key and encoded record.")
+        check_other_record(s, a(args, 8), a(args, 2), a(args, 3), state)
         return g.call(inline_function, inline_args, tuple(a(args, index) for index in range(8))), s.position
 
     g.function(10, ("int64",) * 9, "int64",
@@ -557,6 +565,33 @@ def build():
                                      "Catalog table ID: text 5 or bytes 10."),
                result_intention="Number of encoded and claimed overflow pages.",
                return_argument_intention="Number of staged overflow pages.")
+
+    def validate_catalog_record(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the catalog version, table, key and record.")
+        s.require(op("less", c(0), a(args, 2)), state)
+        s.require(op("less", c(0), op("add", eq(a(args, 0), c(9)), eq(a(args, 0), c(10)))), state)
+        node, other = s.branch(eq(a(args, 1), c(2)))
+        node.edge(call(27, 13, a(args, 3)))
+        legacy, _ = node.branch(eq(a(args, 0), c(9)))
+        legacy.require(eq(eq(call(27, 3, a(args, 3)), c(int(K.BYTES_CONSTANT))), c(0)), state)
+        edge, rest = other.branch(op("add", eq(a(args, 1), c(3)),
+                                     op("add", eq(a(args, 1), c(8)), eq(a(args, 1), c(9)))))
+        check_edge(edge, a(args, 1), a(args, 2), a(args, 3), state)
+        bytes_table, _ = rest.branch(eq(a(args, 1), c(10)))
+        bytes_table.require(eq(a(args, 0), c(10)), state)
+        check_other_record(rest, a(args, 1), a(args, 2), a(args, 3), state)
+        return c(0), s.position
+
+    g.function(12, ("int64",) * 4, "int64",
+               "Validate a canonical catalog record and physical key without staging. This checks "
+               "catalog format and record fields, not ownership, graph references or semantics.",
+               validate_catalog_record,
+               parameter_intentions=("Catalog table count, either nine or ten.",
+                                     "Physical catalog table ID.", "Positive physical record key.",
+                                     "Live encoded catalog record byte buffer, unchanged by validation."),
+               result_intention="Zero after successful record validation; invalid input raises an error.",
+               return_argument_intention="Zero after successful validation.")
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document

@@ -2907,7 +2907,10 @@ or deleted overflow chains. Explicit edit-count, edit-byte, record, value,
 workspace and ownership limits apply. Failure before final replacement leaves
 the original set unchanged; cache state may change. Discard the set after an
 unexpected replacement failure. The caller holds the lock and keeps the view
-and reservations stable; commit is separate. Free-page planning remains
+and reservations stable; commit is separate. Python checks edit shapes and
+limits and invokes library 68 operation 12 for each put's canonical record;
+the final catalog and graph validation still uses the Python/SQLite path.
+Free-page planning remains
 conservative about reclaimed overflow pages, and repeated scans and private
 copies are not performance-qualified. This is a bounded physical-record
 interface, not the existing graph helper API or an authoritative database.
@@ -3403,6 +3406,7 @@ when building.
 | 9 | private write set, sequence, descriptor scratch, bitmap IDs, verify scratch, node record, packed page IDs, overflow, bitmap, target, indexes, images | number of overflow pages staged |
 | 10 | private write set, catalog root page ID, key, record, root scratch, leaf scratch, leaf workspace, envelope scratch, table ID | insertion flag, or -1 on leaf bounds failure |
 | 11 | private write set, sequence, descriptor scratch, bitmap IDs, verify scratch, constant record, packed page IDs, overflow, bitmap, target, indexes, images, table ID | number of overflow pages staged |
+| 12 | table count, table ID, key, record | zero after successful canonical record validation |
 
 Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
 other reserved ordinary pages. Inventory must have exactly the combined tree
@@ -3444,7 +3448,7 @@ The caller must first retire every reference and establish ownership. On
 failure, discard the private set; earlier pages may already be released.
 Operation 7 validates a canonical node record with library 27 before invoking
 operation 3. Inline node puts through the rooted catalog-edit helper use it;
-Python still decodes edits and validates the final catalog. It does not resolve
+it does not resolve
 references or establish graph semantics. Operation 9 validates a node record
 before invoking operation 5 to stage its overflow pages; rooted catalog edits
 use it for larger node records.
@@ -3459,6 +3463,11 @@ semantics remain separately validated.
 Operation 11 validates overflow text or byte constant records before invoking
 operation 5. Rooted catalog edits use it for those records; ownership,
 references and final graph semantics remain separate.
+Operation 12 checks a record and its physical key for a nine- or ten-table
+catalog without modifying the record. It rejects byte constants and byte
+constant nodes in nine-table catalogs, checks signed-edge key mapping, and
+enforces positive present export IDs. Rooted catalog-edit preflight uses it;
+it does not establish ownership, cross-record references or graph semantics.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap
