@@ -2465,7 +2465,8 @@ the export does not promise crash durability. It rejects the catalog and
 recovery journal as destination paths, but recovery may already have modified
 the catalog if a later export step fails.
 `verify_rooted_bitmap_catalog_snapshot` validates a locked rooted view and
-compares its ordered physical records exactly with one pinned SQLite snapshot.
+compares its ordered physical records incrementally and exactly with one
+pinned SQLite snapshot.
 It inherits the validation and scan budgets, materialization costs and stable
 view requirements. Comparison does not publish or switch databases.
 `rooted-compare` exposes this check for an existing recovered catalog and a
@@ -2661,10 +2662,12 @@ before replacement leave the original set unchanged; cache state may change.
 Discard it after an unexpected replacement failure. The caller retains the
 snapshot and the same exclusive lock, stable cache, view and reservations
 throughout; commit remains separate. It does not create, resize, publish or
-automatically migrate a file. Use `CatalogSnapshot(..., multi_bitmap=True)`
-to omit the single-bitmap source-capacity check; the default retains it.
-Routing and free-page planning limits remain, and the path materializes data
-and is not performance-qualified.
+automatically migrate a file. Input records stream into the private write set,
+and final comparison streams against the still-pinned snapshot. Use
+`CatalogSnapshot(..., multi_bitmap=True)` to omit the single-bitmap
+source-capacity check; the default retains it. Routing and free-page planning
+limits remain, validation still loads SQLite, and the path is not
+performance-qualified.
 
 `stage_rooted_bitmap_catalog_edits` applies an ordered batch of
 `('put', table, key, canonical_record_bytes)` and `('delete', table, key)`

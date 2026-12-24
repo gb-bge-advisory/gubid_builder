@@ -982,6 +982,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         import_limits = limits | {"max_write_set_bytes": empty_size, "max_staged_pages": 23,
                                   "max_value_bytes": 100, "max_records": 2, "max_total_bytes": 100}
         with CatalogSnapshot(destination) as snapshot:
+            closed = []
+            original_records = snapshot.records
+
+            def failing_records():
+                with closing(original_records()) as records:
+                    try:
+                        yield next(records)
+                        raise ValueError("Injected snapshot read failure")
+                    finally:
+                        closed.append(True)
+
+            with patch.object(snapshot, "records", side_effect=failing_records):
+                with self.assertRaisesRegex(ValueError, "Injected snapshot read failure"):
+                    import_snapshot_to_rooted_bitmap_catalog(runtime, snapshot, empty_clone, **import_limits)
+            self.assertEqual(closed, [True])
+            self.assertEqual(self.contents(empty_clone, empty_size), empty)
+            with patch.object(snapshot, "verify", side_effect=ValueError("Injected comparison failure")):
+                with self.assertRaisesRegex(ValueError, "Injected comparison failure"):
+                    import_snapshot_to_rooted_bitmap_catalog(runtime, snapshot, empty_clone, **import_limits)
+            self.assertEqual(self.contents(empty_clone, empty_size), empty)
             with self.assertRaises(ValueError):
                 import_snapshot_to_rooted_bitmap_catalog(
                     runtime, snapshot, empty_clone, **(import_limits | {"max_records": 1}))
