@@ -728,6 +728,28 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True).stdout, "100\n")
 
+    def test_function_builder_documents_argument_and_return_definitions(self):
+        operation = {"op": "function", "as": "identity", "body_as": "body", "return_as": "return",
+                     "return_argument_as": "return_value", "return_definition_as": "result",
+                     "result_type": BUILTINS["int64_type"], "intention": "Return the input.",
+                     "result_intention": "The input value, unchanged.",
+                     "return_argument_intention": "Value returned to the caller.",
+                     "arguments": [{"as": "input", "type": BUILTINS["int64_type"],
+                                    "intention": "Value to return."}]}
+        before = export_json(self.path)
+        for invalid in ({"result_intention": 1}, {"return_argument_intention": None},
+                        {"arguments": [{"as": "input", "type": BUILTINS["int64_type"], "intention": False}]}):
+            with self.assertRaisesRegex(ValueError, "intention"):
+                apply_batch(self.path, self.batch([operation | invalid]))
+            self.assertEqual(export_json(self.path), before)
+        self.assertTrue(apply_batch(self.path, self.batch([operation]), preview=True)["preview"])
+        self.assertEqual(export_json(self.path), before)
+        aliases = apply_batch(self.path, self.batch([operation]))["aliases"]
+        nodes = inspect_nodes(self.path, [aliases[name] for name in ("identity", "input", "result", "return_value")])
+        self.assertEqual([item["node"]["intention"] for item in nodes],
+                         ["Return the input.", "Value to return.", "The input value, unchanged.",
+                          "Value returned to the caller."])
+
     @unittest.skipUnless(CC, "C compiler required")
     @unittest.skipUnless(CC, "C compiler required")
     def test_function_builder_creates_callable_typed_functions(self):
@@ -742,7 +764,9 @@ class HelperTests(unittest.TestCase):
              "arguments_as": "identity_arguments", "return_definition_as": "identity_return_definition",
              "ghost_prototype_as": "identity_ghost_prototype", "ghost_returns_as": "identity_ghost_returns",
              "ghost_arguments_as": "identity_ghost_arguments",
-             "arguments": [{"as": "identity_input", "type": BUILTINS["int64_type"]}]},
+             "result_intention": "The input, unchanged.",
+             "arguments": [{"as": "identity_input", "type": BUILTINS["int64_type"],
+                            "intention": "The value to return."}]},
             {"op": "argument_ref", "as": "input_value", "definition": "identity_input"},
             {"op": "return", "as": "identity_done", "ghost": "identity_return",
              "definition": "identity_result", "value": "input_value",

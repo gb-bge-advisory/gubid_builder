@@ -420,6 +420,11 @@ Optional `prototype_as`, `returns_as`, `arguments_as` and
 `return_definition_as` expose the function's prototype, return list, argument
 list and return definition. `ghost_prototype_as`, `ghost_returns_as` and
 `ghost_arguments_as` expose the corresponding return-ghost nodes.
+Optional `intention` documents the function, `result_intention` documents
+its return definition, and `return_argument_intention` documents the
+return ghost's argument. Each entry in `arguments` can include an `intention`
+for its argument definition. These strings default to empty; non-strings
+reject and roll back the batch.
 Alternatively `{"op":"return", "as":"done", "ghost":"identity_return",
 "definition":"identity_result", "value":"input", "block":"identity_body",
 "position":0}` constructs and attaches that single-argument ghost call. The

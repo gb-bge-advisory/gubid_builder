@@ -55,6 +55,9 @@ implemented subset, not every desired language feature. For operation fields,
 ordering, examples and limitations, see
 [Architecture.md: machine-oriented coding helper](Architecture.md#machine-oriented-coding-helper)
 and `tests/test_helper.py`.
+The function builder accepts `intention`, `result_intention`,
+`return_argument_intention` and an `intention` on each argument entry, so
+an agent can describe the interface when creating it.
 
 For reading, `node-inspect`/`nodes-inspect`, `nodes-search`, `edges`,
 `graph-query-batch` and `function-inspect` expose IDs, intentions, references,

@@ -421,14 +421,15 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                 if operation["op"] == "function":
                     _fields(operation, ("op", "as", "body_as", "return_as", "return_argument_as",
                                         "result_type", "arguments"),
-                            ("intention", "prototype_as", "returns_as", "arguments_as",
+                            ("intention", "result_intention", "return_argument_intention",
+                             "prototype_as", "returns_as", "arguments_as",
                              "return_definition_as", "ghost_prototype_as", "ghost_returns_as",
                              "ghost_arguments_as"))
                     arguments = operation["arguments"]
                     if not isinstance(arguments, list):
                         raise ValueError("Function arguments must be a list")
                     for argument in arguments:
-                        _fields(argument, ("as", "type"))
+                        _fields(argument, ("as", "type"), ("intention",))
                     names = [operation["as"], operation["body_as"], operation["return_as"],
                              operation["return_argument_as"], *(item["as"] for item in arguments)]
                     optional_names = ("prototype_as", "returns_as", "arguments_as", "return_definition_as",
@@ -438,7 +439,11 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                             or len(set(all_names)) != len(all_names)):
                         raise ValueError("Node aliases must be unique nonempty strings")
                     intention = operation.get("intention", "")
-                    if not isinstance(intention, str):
+                    result_intention = operation.get("result_intention", "")
+                    return_argument_intention = operation.get("return_argument_intention", "")
+                    if any(not isinstance(text, str) for text in
+                           (intention, result_intention, return_argument_intention,
+                            *(argument.get("intention", "") for argument in arguments))):
                         raise ValueError("Invalid node intention")
                     function, prototype, returns, argument_list, body, ghost, ghost_prototype, \
                         ghost_returns, ghost_arguments, return_definition, ghost_argument = (
@@ -451,9 +456,10 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                         (ghost, K.GHOST_FUNCTION, ""), (ghost_prototype, K.FUNCTION_PROTOTYPE, ""),
                         (ghost_returns, K.RETURN_DEFINITIONS_LIST, ""),
                         (ghost_arguments, K.ARGUMENT_DEFINITIONS_LIST, ""),
-                        (return_definition, K.RETURN_DEFINITION, ""),
-                        (ghost_argument, K.ARGUMENT_DEFINITION, ""),
-                        *((node, K.ARGUMENT_DEFINITION, "") for node in definitions),
+                        (return_definition, K.RETURN_DEFINITION, result_intention),
+                        (ghost_argument, K.ARGUMENT_DEFINITION, return_argument_intention),
+                        *((node, K.ARGUMENT_DEFINITION, argument.get("intention", ""))
+                          for node, argument in zip(definitions, arguments)),
                     ]
                     connection.executemany("INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)", nodes)
                     for alias, node in zip(names, (function, body, ghost, ghost_argument, *definitions)):
