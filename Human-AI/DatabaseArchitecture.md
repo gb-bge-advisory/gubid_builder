@@ -2327,6 +2327,14 @@ commit remains separate. A pre-replacement failure leaves the original set
 unchanged, though cache may change; discard it after an unexpected replacement
 failure. This is not a general native graph-editing interface.
 
+`delete_rooted_bitmap_value` deletes a key from a selected rooted tree on a
+private write-set copy, returning 1 when present and 0 without staging changes
+when absent. It validates rooted ownership and explicit workspace budgets.
+It does not reclaim overflow pages: deletion leaving an unaccounted chain
+fails final ownership validation. It does not merge leaves or validate table
+or graph semantics. The same lock, commit and failure rules apply as for inline
+insertion; caller-supplied reservations must be complete and accurate.
+
 `release_rooted_bitmap_tree` inventories one specified staged tree, removes its
 root-directory entry, and reclaims its root, leaf and overflow pages on a
 private write-set copy. It requires at least one tree to remain, validates the

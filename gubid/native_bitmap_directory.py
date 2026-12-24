@@ -652,21 +652,16 @@ def release_rooted_bitmap_tree(runtime, write_set, table, *, other_pages=(),
         return count
 
 
-def stage_rooted_bitmap_inline(runtime, write_set, table, key, value, *, other_pages=(),
+def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete, other_pages,
                                max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                max_write_set_bytes, max_staged_pages, max_value_bytes):
-    """Insert or replace a fitting inline value on a private write-set copy.
-
-    The caller validates table and graph semantics. This does not split leaves,
-    allocate overflow pages, or reclaim an existing overflow value.
-    """
     for number, name in ((table, "table"), (key, "key"), (max_write_set_bytes, "write-set byte limit")):
         if type(number) is not int or not 1 <= number < 2**63:
             raise ValueError(f"Invalid bitmap directory {name}")
     for number, name in ((max_staged_pages, "staged-page limit"), (max_value_bytes, "value byte limit")):
         if type(number) is not int or not 0 <= number < 2**63:
             raise ValueError(f"Invalid bitmap directory {name}")
-    if not isinstance(value, bytes) or len(value) > max_value_bytes or len(value) > 4096 - 32:
+    if not delete and (not isinstance(value, bytes) or len(value) > max_value_bytes or len(value) > 4096 - 32):
         raise ValueError("Bitmap directory inline value exceeds limit")
     _invoke(runtime, 18, 3, write_set)
     size = _invoke(runtime, 6, 11, write_set)
@@ -680,7 +675,6 @@ def stage_rooted_bitmap_inline(runtime, write_set, table, key, value, *, other_p
 
         private, directory, root_page, leaf, scratch = (buffer(length) for length in
                                                         (size, 4096, 4096, 4096, 4096))
-        source, envelope = buffer(len(value)), buffer(32 + len(value))
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
         validate_rooted_bitmap_directory(
             runtime, private, other_pages=other_pages, max_directory_pages=max_directory_pages,
@@ -692,9 +686,17 @@ def stage_rooted_bitmap_inline(runtime, write_set, table, key, value, *, other_p
         _invoke(runtime, 18, 4, private, root, root_page)
         leaf_id = _invoke(runtime, 14, 3, root_page, key)
         _invoke(runtime, 18, 4, private, leaf_id, leaf)
-        runtime.write_buffer(source, value)
-        _invoke(runtime, 23, 1, source, 0, len(value), envelope)
-        inserted = _invoke(runtime, 13, 5, leaf, key, envelope, 0, 32 + len(value), scratch)
+        if delete:
+            changed = _invoke(runtime, 13, 6, leaf, key)
+            if not changed:
+                if _invoke(runtime, 18, 3, private) > max_staged_pages:
+                    raise ValueError("Bitmap directory staged-page limit exceeded")
+                return 0
+        else:
+            source, envelope = buffer(len(value)), buffer(32 + len(value))
+            runtime.write_buffer(source, value)
+            _invoke(runtime, 23, 1, source, 0, len(value), envelope)
+            changed = _invoke(runtime, 13, 5, leaf, key, envelope, 0, 32 + len(value), scratch)
         _invoke(runtime, 18, 5, private, leaf_id, leaf)
         if _invoke(runtime, 18, 3, private) > max_staged_pages:
             raise ValueError("Bitmap directory staged-page limit exceeded")
@@ -702,4 +704,33 @@ def stage_rooted_bitmap_inline(runtime, write_set, table, key, value, *, other_p
             runtime, private, other_pages=other_pages, max_directory_pages=max_directory_pages,
             max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
-        return inserted
+        return changed
+
+
+def stage_rooted_bitmap_inline(runtime, write_set, table, key, value, *, other_pages=(),
+                               max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                               max_write_set_bytes, max_staged_pages, max_value_bytes):
+    """Insert or replace a fitting inline value on a private write-set copy.
+
+    The caller validates table and graph semantics. This does not split leaves,
+    allocate overflow pages, or reclaim an existing overflow value.
+    """
+    return _stage_rooted_bitmap_value(
+        runtime, write_set, table, key, value, delete=False, other_pages=other_pages,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+        max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes)
+
+
+def delete_rooted_bitmap_value(runtime, write_set, table, key, *, other_pages=(),
+                               max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                               max_write_set_bytes, max_staged_pages):
+    """Delete a value on a private copy, returning zero if the key is absent.
+
+    This does not reclaim overflow pages or validate table and graph semantics.
+    """
+    return _stage_rooted_bitmap_value(
+        runtime, write_set, table, key, None, delete=True, other_pages=other_pages,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+        max_staged_pages=max_staged_pages, max_value_bytes=0)
