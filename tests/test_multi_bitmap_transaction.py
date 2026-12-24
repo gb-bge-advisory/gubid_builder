@@ -941,6 +941,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(stage_rooted_bitmap_catalog_edits(runtime, ws, edits, **batch_limits), [0, 1])
         validation = validation | {"max_records": 2, "max_total_bytes": 100}
         commit_args = commit_args | {"max_records": 2, "max_total_bytes": 100}
+        from gubid.native_bitmap_directory import _iter_validated_rooted_catalog_records
+        closed = []
+
+        def failing_export(*args, **kwargs):
+            with closing(_iter_validated_rooted_catalog_records(*args, **kwargs)) as records:
+                try:
+                    yield next(records)
+                    raise ValueError("Injected export read failure")
+                finally:
+                    closed.append(True)
+
+        with patch("gubid.native_bitmap_directory._iter_validated_rooted_catalog_records",
+                   side_effect=failing_export):
+            with self.assertRaisesRegex(ValueError, "Injected export read failure"):
+                export_rooted_bitmap_catalog_sqlite(runtime, ws, destination, **validation)
+        self.assertEqual(closed, [True])
+        self.assertFalse(destination.exists())
         with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
                    wraps=validate_rooted_bitmap_directory) as validate:
             self.assertEqual(export_rooted_bitmap_catalog_sqlite(runtime, ws, destination, **validation),

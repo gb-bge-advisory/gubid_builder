@@ -2644,8 +2644,8 @@ routing limits, and does not establish production durability. Windows
 journal publication remains fail-closed.
 
 `export_rooted_bitmap_catalog_sqlite` validates a locked staged catalog and
-exports it to a new SQLite file without replacement. It re-scans the same
-stable view and uses the existing SQLite interchange publisher; the parent
+exports it to a new SQLite file without replacement. It streams a re-scan of
+the same stable view into the existing SQLite interchange publisher; the parent
 must be trusted and support same-filesystem hard links. Failed validation
 does not publish the destination. The same profile, record limits,
 routing preflight limits, materialization costs and lack of

@@ -790,15 +790,10 @@ def export_rooted_bitmap_catalog_sqlite(runtime, write_set, path, *, table_count
     report = validate_rooted_bitmap_catalog(
         runtime, write_set, table_count=table_count, profile=profile, **limits,
         max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
-    records, total = [], 0
-    for table in range(1, table_count + 1):
-        rows = _scan_validated_rooted_bitmap_values(
-            runtime, write_set, table, max_value_bytes=max_value_bytes,
-            max_records=max_records - len(records), max_total_bytes=max_total_bytes - total)
-        for key, data in rows:
-            records.append((table, key, data))
-            total += len(data)
-    write_catalog_sqlite(iter(records), path, table_count=table_count, multi_bitmap=True)
+    with closing(_iter_validated_rooted_catalog_records(
+            runtime, write_set, range(1, table_count + 1), max_value_bytes=max_value_bytes,
+            max_records=max_records, max_total_bytes=max_total_bytes)) as records:
+        write_catalog_sqlite(records, path, table_count=table_count, multi_bitmap=True)
     return report
 
 
