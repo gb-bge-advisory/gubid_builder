@@ -10,7 +10,7 @@ def build():
     for library, operations in ((9, ((14, 2), (15, 3))), (18, ((3, 1), (4, 3), (5, 3), (9, 1), (12, 3))),
                                 (68, ((19, 14),)), (70, ((1, 2), (2, 1), (3, 3), (6, 2))),
                                 (71, ((1, 4), (2, 5), (3, 2))), (72, ((2, 1), (3, 2), (4, 2), (5, 2), (6, 3), (8, 3))),
-                                (73, ((2, 1), (3, 2), (4, 3), (5, 2))),
+                                (73, ((2, 1), (3, 2), (4, 3), (5, 2), (7, 2))),
                                 (75, ((2, 1), (3, 1), (4, 1))),
                                 (76, ((2, 1), (4, 2), (5, 2), (6, 2), (8, 1), (10, 1)))):
         for operation, count in operations:
@@ -984,6 +984,77 @@ def build():
                               "Distinct output buffer of exactly eight bytes per table root."),
         result_intention="Number of sorted roots; discard output on failure.",
         return_argument_intention="Number of sorted table roots.")
+
+    def discover_index_reservations(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct discovery workspaces.")
+        s.require(op("equal", op("less", a(args, 2), c(0)), c(0)), state, "bounds_exception")
+        mode = op("add", op("equal", a(args, 3), c(0)), op("equal", a(args, 3), c(1)))
+        s.require(op("equal", mode, c(1)), state, "bounds_exception")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(4, 16)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        manifest = s.declare(g.call(discover_function, discover_args,
+            (a(args, 0), *(a(args, index) for index in range(5, 9)), a(args, 1))),
+            "Discover the version-three directory and optional index manifest.")
+        total = s.declare(c(0), "Count manifest, index roots and their children.")
+        present, _ = s.branch(op("less", c(0), v(manifest)))
+        outgoing = present.declare(call(75, 3, a(args, 6)), "Read the outgoing index root.")
+        incoming = present.declare(call(75, 4, a(args, 6)), "Read the incoming index root.")
+        for root, page, keys in ((outgoing, 7, (10, 11, 12)), (incoming, 8, (13, 14, 15))):
+            present.edge(g.call(tree_function, tree_args,
+                                (a(args, 0), v(root), a(args, page), a(args, 9),
+                                 *(a(args, index) for index in keys), a(args, 1))))
+        out_count = present.declare(call(73, 2, a(args, 7)), "Count outgoing index leaves.")
+        in_count = present.declare(call(73, 2, a(args, 8)), "Count incoming index leaves.")
+        present.edge(g.assign(total, op("add", c(3), op("add", v(out_count), v(in_count)))))
+        present.require(op("equal", op("less", a(args, 2), v(total)), c(0)), state, "bounds_exception")
+        length = s.declare(g.native_call(6, 11, a(args, 4)), "Measure the packed reservation output.")
+        counting, collecting = s.branch(op("equal", a(args, 3), c(0)))
+        counting.require(op("equal", v(length), c(0)), state, "bounds_exception")
+        collecting.require(op("equal", v(length), op("multiply", v(total), c(8))), state, "bounds_exception")
+        write, _ = collecting.branch(op("less", c(0), v(manifest)))
+        write.edge(call(9, 15, a(args, 4), c(0), v(manifest)))
+        write.edge(call(9, 15, a(args, 4), c(8), call(75, 3, a(args, 6))))
+        out_count = write.declare(call(73, 2, a(args, 7)), "Count outgoing leaf IDs.")
+        index = write.declare(c(0), "Copy outgoing leaf IDs.")
+        loop = write.loop(op("less", v(index), v(out_count)))
+        loop.edge(call(9, 15, a(args, 4), op("multiply", op("add", c(2), v(index)), c(8)),
+                       call(73, 7, a(args, 7), v(index))))
+        loop.edge(g.assign(index, op("add", v(index), c(1))))
+        in_start = write.declare(op("add", c(2), v(out_count)), "Locate the incoming root entry.")
+        write.edge(call(9, 15, a(args, 4), op("multiply", v(in_start), c(8)), call(75, 4, a(args, 6))))
+        in_count = write.declare(call(73, 2, a(args, 8)), "Count incoming leaf IDs.")
+        write.edge(g.assign(index, c(0)))
+        loop = write.loop(op("less", v(index), v(in_count)))
+        loop.edge(call(9, 15, a(args, 4), op("multiply", op("add", op("add", v(in_start), c(1)), v(index)), c(8)),
+                       call(73, 7, a(args, 8), v(index))))
+        loop.edge(g.assign(index, op("add", v(index), c(1))))
+        return v(total), s.position
+
+    g.function(
+        16, ("int64",) * 16, "int64",
+        "Discover and collect the manifest and owned adjacency tree page IDs.",
+        discover_index_reservations,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Nonnegative maximum index children.", "Nonnegative maximum reserved pages.",
+                              "Zero to count, one to collect.",
+                              "Distinct empty count-mode buffer or exact eight-byte-per-page output.",
+                              "Distinct 4096-byte version-three directory scratch.",
+                              "Distinct 4096-byte manifest scratch.",
+                              "Distinct 4096-byte outgoing routing scratch.",
+                              "Distinct 4096-byte incoming routing scratch.",
+                              "Distinct 4096-byte leaf scratch.",
+                              "Distinct 24-byte outgoing separator scratch.",
+                              "Distinct 24-byte outgoing minimum scratch.",
+                              "Distinct 24-byte outgoing maximum scratch.",
+                              "Distinct 32-byte incoming separator scratch.",
+                              "Distinct 32-byte incoming minimum scratch.",
+                              "Distinct 32-byte incoming maximum scratch."),
+        result_intention="Number of discovered page IDs, zero when no manifest; discard output on failure.",
+        return_argument_intention="Number of discovered index reservation IDs.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

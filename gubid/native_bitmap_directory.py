@@ -479,9 +479,6 @@ def inspect_rooted_bitmap_index_metadata(runtime, write_set, *, max_children, ot
     The caller must keep the exclusive locked view stable. This does not check
     catalog records or primary/index parity, or authorize a catalog mutation.
     """
-    from .adjacency_leaf import INCOMING, OUTGOING
-    from .adjacency_root import read_root
-
     if type(max_file_pages) is not int or not 1 <= max_file_pages < 2**63:
         raise ValueError("Invalid bitmap directory maximum file pages")
     if type(max_children) is not int or not 0 <= max_children < 2**63:
@@ -511,33 +508,46 @@ def inspect_rooted_bitmap_index_metadata(runtime, write_set, *, max_children, ot
         roots = _invoke(runtime, 6, 10, count * 8)
         resources.callback(_invoke, runtime, 6, 17, roots)
         _invoke(runtime, 77, 15, 2 if library == 70 else 3, page, roots)
-        manifest = _invoke(runtime, 76, 10, page) if library == 76 else 0
+        manifest = 0
         outgoing = incoming = None
         reservations = tuple(other_pages)
-        if manifest:
+        if library == 76:
+            def buffer(length):
+                handle = _invoke(runtime, 6, 10, length)
+                resources.callback(_invoke, runtime, 6, 17, handle)
+                return handle
+
+            empty = buffer(0)
+            scratch = [buffer(4096) for _ in range(4)]
+            keys = [buffer(24) for _ in range(3)] + [buffer(32) for _ in range(3)]
+            manifest = _invoke(runtime, 76, 10, page)
             if manifest >= pages:
                 raise ValueError("Adjacency manifest page lies outside the file")
-            _invoke(runtime, 18, 4, write_set, manifest, page)
-            _invoke(runtime, 75, 2, page)
-            outgoing = _invoke(runtime, 75, 3, page)
-            incoming = _invoke(runtime, 75, 4, page)
-            out_root, out_leaves = _read_rooted_bitmap_adjacency_tree_pages(
-                runtime, write_set, outgoing, max_children=max_children, max_file_pages=max_file_pages)
-            in_root, in_leaves = _read_rooted_bitmap_adjacency_tree_pages(
-                runtime, write_set, incoming, max_children=max_children, max_file_pages=max_file_pages)
-            if read_root(out_root)[0] != OUTGOING or read_root(in_root)[0] != INCOMING:
-                raise ValueError("Adjacency index direction mismatch")
-        if library == 76:
-            scratch = []
-            for _ in range(3):
-                handle = _invoke(runtime, 6, 10, 4096)
-                resources.callback(_invoke, runtime, 6, 17, handle)
-                scratch.append(handle)
-            manifest = _invoke(runtime, 77, 1, write_set, page, *scratch, max_children)
             if manifest:
+                _invoke(runtime, 18, 4, write_set, manifest, scratch[0])
+                _invoke(runtime, 75, 2, scratch[0])
+                for operation, direction, root_page in ((3, 1, scratch[1]), (4, 2, scratch[2])):
+                    root_id = _invoke(runtime, 75, operation, scratch[0])
+                    if root_id >= pages:
+                        raise ValueError("Adjacency root page lies outside the file")
+                    _invoke(runtime, 18, 4, write_set, root_id, root_page)
+                    if _invoke(runtime, 73, 2, root_page) > max_children:
+                        raise ValueError("Adjacency child limit exceeded")
+                    if runtime.read_buffer(root_page, 9)[8] != direction:
+                        raise ValueError("Adjacency index direction mismatch")
+            args = (write_set, max_children, max_owned_pages - len(other_pages))
+            found = _invoke(runtime, 77, 16, *args, 0, empty, page, *scratch, *keys)
+            packed = buffer(found * 8)
+            actual = _invoke(runtime, 77, 16, *args, 1, packed, page, *scratch, *keys)
+            if actual != found:
+                raise ValueError("Adjacency metadata changed during inspection")
+            if found:
+                data = runtime.read_buffer(packed, found * 8)
+                reservations += tuple(int.from_bytes(data[index:index + 8], "little")
+                                      for index in range(0, len(data), 8))
+                manifest = reservations[len(other_pages)]
                 outgoing = _invoke(runtime, 75, 3, scratch[0])
                 incoming = _invoke(runtime, 75, 4, scratch[0])
-                reservations += (manifest, outgoing, *out_leaves, incoming, *in_leaves)
         ownership = validate_bitmap_directory(
             runtime, write_set, roots, head, other_pages=reservations,
             max_directory_pages=max_directory_pages, max_ranges=max_ranges,

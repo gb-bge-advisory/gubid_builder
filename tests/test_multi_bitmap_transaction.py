@@ -1194,6 +1194,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         discovery = (ws, directory_page, manifest_page, outgoing_page, incoming_page)
         saved = self.contents(ws, self.call(6, 11, ws)[1])
         self.assertEqual(self.call(77, 1, *discovery, 0), (0, 0))
+        reserve_pages = [self.buffer() for _ in range(5)]
+        reserve_keys = [self.buffer(24) for _ in range(3)] + [self.buffer(32) for _ in range(3)]
+        reserve_args = [ws, 0, 0, 0, self.buffer(0), *reserve_pages, *reserve_keys]
+        self.assertEqual(self.call(77, 16, *reserve_args), (0, 0))
+        reserve_args[3] = 1
+        self.assertEqual(self.call(77, 16, *reserve_args), (0, 0))
         self.assertEqual(self.contents(ws, len(saved)), saved)
         self.assertNotEqual(self.call(77, 1, ws, directory_page, directory_page,
                                       outgoing_page, incoming_page, 0)[0], 0)
@@ -1231,6 +1237,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         size = self.call(6, 11, ws)[1]
         saved = self.contents(ws, size)
         self.assertEqual(inspect(runtime, ws, max_children=0, **limits), result)
+        reserve_args[2], reserve_args[3] = 3, 0
+        self.assertEqual(self.call(77, 16, *reserve_args), (0, 3))
+        reserve_args[3], reserve_args[4] = 1, self.buffer(24)
+        self.assertEqual(self.call(77, 16, *reserve_args), (0, 3))
+        self.assertEqual(self.contents(reserve_args[4], 24),
+                         b"".join(page.to_bytes(8, "little") for page in (4, 8, 10)))
+        for index, replacement in ((2, 2), (3, 2), (4, self.buffer(16)),
+                                   (5, reserve_args[6]), (10, reserve_args[11])):
+            invalid = reserve_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 16, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.call(77, 1, *discovery, 0), (0, 4))
         self.assertEqual(self.call(75, 3, manifest_page), (0, 8))
         self.assertEqual(self.call(75, 4, manifest_page), (0, 10))
@@ -1243,6 +1261,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             invalid = self.contents(ws, size)
             self.assertNotEqual(self.call(77, 1, *discovery, 0)[0], 0)
             self.assertEqual(self.contents(ws, size), invalid)
+        self.assertEqual(self.call(75, 1, image, 8, 10), (0, 0))
+        self.assertEqual(self.call(18, 5, ws, 4, image)[0], 0)
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.call(75, 1, image, 13, 10), (0, 0))
+        self.assertEqual(self.call(18, 5, ws, 4, image)[0], 0)
+        with self.assertRaisesRegex(ValueError, "outside"):
+            inspect(runtime, ws, max_children=0, **limits)
         self.assertEqual(self.call(75, 1, image, 8, 10), (0, 0))
         self.assertEqual(self.call(18, 5, ws, 4, image)[0], 0)
         self.assertEqual(self.contents(ws, size), saved)
@@ -1271,6 +1296,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.write(image, insert_root(empty_root(OUTGOING), key, 11))
         self.assertEqual(self.call(18, 5, ws, 8, image)[0], 0)
         populated = self.contents(ws, size)
+        reserve_args[1], reserve_args[2], reserve_args[4] = 1, 4, self.buffer(32)
+        self.assertEqual(self.call(77, 16, *reserve_args), (0, 4))
+        self.assertEqual(self.contents(reserve_args[4], 32),
+                         b"".join(page.to_bytes(8, "little") for page in (4, 8, 11, 10)))
         self.assertNotEqual(self.call(77, 1, *discovery, 0)[0], 0)
         self.assertEqual(self.call(77, 1, *discovery, 1), (0, 4))
         self.assertEqual(inspect(runtime, ws, max_children=1, **limits),
