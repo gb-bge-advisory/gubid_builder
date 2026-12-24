@@ -3483,6 +3483,7 @@ when building.
 | 20 | write set, node root, packed physical edges, node root scratch, node leaf scratch, edge record scratch | number of edges with present required endpoints |
 | 21 | write set, node root, reference root, record limit, node root/leaf scratch, reference root/leaf scratch | number of node-keyed references checked |
 | 22 | write set, node root, reference root, record limit, value byte limit, required kind, node root/leaf scratch, reference root/leaf scratch, overflow scratch | number of matching node kinds |
+| 23 | write set, node root, metadata root, node root/leaf scratch, metadata root/leaf scratch, overflow, two envelope workspaces, metadata record scratch | entry presence flag |
 
 Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
 other reserved ordinary pages. Inventory must have exactly the combined tree
@@ -3606,6 +3607,13 @@ checks its kind. Scoped temporary buffers are released on error. Rooted catalog
 validation uses it for integer, text and byte constants; exports and imports
 continue to use operation 21. It does not replace SQLite-backed validation,
 prove ownership or check other graph semantics.
+Operation 23 reads metadata key 1 from a caller-validated tree, validates its
+inline or overflow record, and checks a present entry ID against the
+caller-validated node tree. It returns zero for an absent entry and one for a
+valid present entry. Rooted catalog validation calls it after SQLite-backed
+validation; it does not establish that no other metadata records exist, prove
+ownership, or verify executable semantics. Scratch and cache may change, but
+the stable write set does not.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap

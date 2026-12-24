@@ -1652,8 +1652,8 @@ def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="
         else:
             _validate_catalog_semantics(stream, profile, table_count=table_count, multi_bitmap=True)
     with ExitStack() as resources:
-        def buffer():
-            handle = _invoke(runtime, 6, 10, 4096)
+        def buffer(length=4096):
+            handle = _invoke(runtime, 6, 10, length)
             resources.callback(_invoke, runtime, 6, 17, handle)
             return handle
 
@@ -1669,6 +1669,9 @@ def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="
             else:
                 _invoke(runtime, 68, 21, write_set, node_root, root, max_records,
                         node_page, node_leaf, reference_page, reference_leaf)
+        metadata_root = _invoke(runtime, 70, 4, directory, 1)
+        _invoke(runtime, 68, 23, write_set, node_root, metadata_root, node_page, node_leaf,
+                reference_page, reference_leaf, overflow, buffer(32), buffer(72), buffer(40))
     return {"table_count": table_count, "record_count": count, "record_bytes": total,
             "profile": profile}
 

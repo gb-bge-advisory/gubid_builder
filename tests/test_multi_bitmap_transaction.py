@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 23)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 24)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -3522,12 +3522,20 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             validate_rooted_bitmap_catalog(runtime, ws, **validation)
         empty_size = self.call(6, 11, ws)[1]
         empty = self.contents(ws, empty_size)
+        metadata_args = [ws, 6, 4, *(self.buffer() for _ in range(5)),
+                         self.buffer(32), self.buffer(72), self.buffer(40)]
+        self.assertNotEqual(self.call(68, 23, *metadata_args)[0], 0)
+        self.assertEqual(self.contents(ws, empty_size), empty)
         _, _, metadata = encode_catalog_row(
             "metadata", {"singleton": 1, "entry_function_id": None, "language_version": 22, "library_id": None})
         self.assertEqual(stage_rooted_bitmap_inline(runtime, ws, 1, 1, metadata,
                                                      **edit_limits, max_value_bytes=100), 1)
         size = self.call(6, 11, ws)[1]
         saved = self.contents(ws, size)
+        self.assertEqual(self.call(68, 23, *metadata_args), (0, 0))
+        invalid_args = metadata_args.copy()
+        invalid_args[3] = metadata_args[4]
+        self.assertNotEqual(self.call(68, 23, *invalid_args)[0], 0)
         with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
                    wraps=validate_rooted_bitmap_directory) as validate:
             self.assertEqual(validate_rooted_bitmap_catalog(runtime, ws, **validation),
@@ -3556,6 +3564,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "metadata", {"singleton": 1, "entry_function_id": 123, "language_version": 22, "library_id": None})
         self.assertEqual(stage_rooted_bitmap_inline(runtime, clone, 1, 1, dangling,
                                                      **edit_limits, max_value_bytes=100), 0)
+        metadata_args[0] = clone
+        dangling_before = self.contents(clone, size)
+        self.assertNotEqual(self.call(68, 23, *metadata_args)[0], 0)
+        self.assertEqual(self.contents(clone, size), dangling_before)
         with self.assertRaises(ValueError):
             validate_rooted_bitmap_catalog(runtime, clone, **validation)
         self.assertEqual(stage_rooted_bitmap_inline(runtime, clone, 1, 1, b"x" * 40,
@@ -3574,6 +3586,16 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         edits = [("put", 1, 1, entry), ("put", 2, node_id, node)]
         self.assertEqual(stage_rooted_bitmap_catalog_edits(runtime, clone, edits, **batch_limits), [0, 1])
         staged = self.contents(clone, size)
+        self.assertEqual(self.call(68, 23, *metadata_args), (0, 1))
+        metadata_overflow = self.buffer(size)
+        self.assertEqual(self.call(6, 15, clone, 0, metadata_overflow, 0, size), (0, 0))
+        self.assertEqual(stage_rooted_bitmap_overflow(
+            runtime, metadata_overflow, 1, 1, entry, (22,), **(edit_limits | {"max_owned_pages": 20}),
+            max_value_bytes=100), 0)
+        metadata_args[0] = metadata_overflow
+        overflow_before = self.contents(metadata_overflow, size)
+        self.assertEqual(self.call(68, 23, *metadata_args), (0, 1))
+        self.assertEqual(self.contents(metadata_overflow, size), overflow_before)
         long_clone = self.buffer(size)
         self.assertEqual(self.call(6, 15, clone, 0, long_clone, 0, size), (0, 0))
         _, _, long_node = encode_catalog_row(

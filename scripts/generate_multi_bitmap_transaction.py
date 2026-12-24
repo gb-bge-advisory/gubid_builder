@@ -39,6 +39,8 @@
                                  node_root_page, node_leaf, reference_root_page, reference_leaf) -> count
 22: validate_node_key_kinds(set, node_root, reference_root, limit, value_limit, kind,
                             node_root_page, node_leaf, reference_root_page, reference_leaf, overflow) -> count
+23: validate_metadata_entry(set, node_root, metadata_root, node_root_page, node_leaf,
+                            metadata_root_page, metadata_leaf, overflow, envelope32, envelope72, record) -> presence
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -73,6 +75,7 @@ Operation 19 scans all three supplied edge trees and extracts primary rows.
 Operation 20 checks physical edges' endpoint IDs against a caller-validated node tree.
 Operation 21 checks node-keyed reference trees against a caller-validated node tree.
 Operation 22 additionally validates the referenced node kind.
+Operation 23 validates the singleton metadata record's optional node reference.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -106,7 +109,7 @@ def build():
                                       (27, 13, 1), (27, 14, 6),
                                       (20, 1, 5), (20, 3, 1), (64, 1, 11), (64, 3, 10),
                                       (32, 2, 1), (32, 4, 1), (32, 8, 1),
-                                      (36, 2, 1), (39, 2, 1), (39, 6, 1),
+                                      (36, 2, 1), (36, 3, 1), (36, 6, 1), (39, 2, 1), (39, 6, 1),
                                       (66, 2, 7), (67, 1, 6), (67, 2, 7)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
         prototype, definitions = g.prototype(("int64",) * count, "int64")
@@ -1054,6 +1057,60 @@ def build():
                                      "Distinct 4096-byte overflow scratch."),
                result_intention="Number of nodes with the required kind; scratch may change on failure.",
                return_argument_intention="Number of checked node kinds.")
+
+    def validate_metadata_entry(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct workspaces.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(3, 11)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        for index in (1, 2):
+            s.require(op("less", c(1), a(args, index)), state)
+        for index, size in ((3, 4096), (4, 4096), (5, 4096), (6, 4096), (7, 4096),
+                            (8, 32), (9, 72), (10, 40)):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state)
+        s.edge(call(18, 4, a(args, 0), a(args, 2), a(args, 5)))
+        child = s.declare(call(14, 3, a(args, 5), c(1)), "Route to the singleton metadata record.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 6)))
+        s.require(le(c(0), call(13, 2, a(args, 6), c(1))), state, "binary_format_exception")
+        length = s.declare(call(13, 3, a(args, 6), c(1)), "Measure the metadata envelope.")
+        envelope = s.declare(a(args, 8), "Select the exact inline or overflow envelope.")
+        inline_size, other = s.branch(eq(v(length), c(72)))
+        inline_size.edge(g.assign(envelope, a(args, 9)))
+        other.require(eq(v(length), c(32)), state, "binary_format_exception")
+        s.edge(call(13, 4, a(args, 6), c(1), v(envelope), c(0)))
+        s.require(eq(call(23, 4, v(envelope)), c(40)), state, "binary_format_exception")
+        kind = s.declare(call(23, 3, v(envelope)), "Select inline or overflow reading.")
+        inline, external = s.branch(eq(v(kind), c(0)))
+        inline.edge(call(23, 6, v(envelope), c(0), a(args, 10), c(0), c(40)))
+        first = external.declare(call(23, 5, v(envelope)), "Read the first metadata overflow page.")
+        external.require(eq(call(21, 5, a(args, 0), v(first), a(args, 7), a(args, 10), c(0)), c(40)),
+                         state, "binary_format_exception")
+        s.edge(call(36, 2, a(args, 10)))
+        present = s.declare(call(36, 3, a(args, 10)), "Read the optional entry presence.")
+        has_entry, _ = s.branch(eq(v(present), c(1)))
+        entry = has_entry.declare(call(36, 6, a(args, 10)), "Read the entry node ID.")
+        has_entry.require(op("less", c(0), v(entry)), state, "binary_format_exception")
+        has_entry.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 3)))
+        node_page = has_entry.declare(call(14, 3, a(args, 3), v(entry)), "Route to the entry node.")
+        has_entry.edge(call(18, 4, a(args, 0), v(node_page), a(args, 4)))
+        has_entry.require(le(c(0), call(13, 2, a(args, 4), v(entry))), state, "binary_format_exception")
+        return v(present), s.position
+
+    g.function(23, ("int64",) * 11, "int64",
+               "Validate the staged singleton metadata record and its optional entry node.",
+               validate_metadata_entry,
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated node tree root page ID.",
+                                     "Caller-validated metadata tree root page ID.",
+                                     "Distinct 4096-byte node-root scratch.", "Distinct 4096-byte node-leaf scratch.",
+                                     "Distinct 4096-byte metadata-root scratch.", "Distinct 4096-byte metadata-leaf scratch.",
+                                     "Distinct 4096-byte overflow scratch.", "Distinct 32-byte envelope scratch.",
+                                     "Distinct 72-byte envelope scratch.", "Distinct 40-byte metadata record scratch."),
+               result_intention="One if a valid entry is present, zero if absent; scratch may change on failure.",
+               return_argument_intention="Whether metadata contains an existing entry node.")
 
     def scan_all_edge_trees(block, args):
         s = Steps(block)
