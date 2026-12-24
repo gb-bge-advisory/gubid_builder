@@ -932,17 +932,24 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(stage_rooted_bitmap_catalog_edits(runtime, ws, edits, **batch_limits), [0, 1])
         validation = validation | {"max_records": 2, "max_total_bytes": 100}
         commit_args = commit_args | {"max_records": 2, "max_total_bytes": 100}
-        self.assertEqual(export_rooted_bitmap_catalog_sqlite(runtime, ws, destination, **validation),
-                         {"table_count": 9, "record_count": 2, "record_bytes": 72, "profile": "draft"})
+        with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
+                   wraps=validate_rooted_bitmap_directory) as validate:
+            self.assertEqual(export_rooted_bitmap_catalog_sqlite(runtime, ws, destination, **validation),
+                             {"table_count": 9, "record_count": 2, "record_bytes": 72, "profile": "draft"})
+        self.assertEqual(validate.call_count, 1)
         with closing(sqlite3.connect(destination)) as connection:
             self.assertEqual(connection.execute("SELECT entry_function_id FROM metadata").fetchone(), (node_id,))
             self.assertEqual(connection.execute("SELECT id, kind FROM raw_nodes").fetchall(),
                              [(node_id, int(NodeKind.BLOCK))])
         before_verify = self.contents(ws, size)
         with CatalogSnapshot(destination, multi_bitmap=True) as snapshot:
-            self.assertEqual(verify_rooted_bitmap_catalog_snapshot(
-                runtime, snapshot, ws, **{key: value for key, value in validation.items() if key != "table_count"}),
-                {"table_count": 9, "record_count": 2, "record_bytes": 72, "profile": "draft"})
+            with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
+                       wraps=validate_rooted_bitmap_directory) as validate:
+                self.assertEqual(verify_rooted_bitmap_catalog_snapshot(
+                    runtime, snapshot, ws, **{key: value for key, value in validation.items()
+                                              if key != "table_count"}),
+                    {"table_count": 9, "record_count": 2, "record_bytes": 72, "profile": "draft"})
+            self.assertEqual(validate.call_count, 1)
             with self.assertRaises(ValueError):
                 verify_rooted_bitmap_catalog_snapshot(
                     runtime, snapshot, ws, **({key: value for key, value in validation.items()
@@ -1044,8 +1051,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     get_rooted_bitmap_catalog_rows(runtime, empty_clone, bad_keys, max_requests=limit,
                                                    **snapshot_limits)
-            first, next_key = scan_rooted_bitmap_catalog_rows(
-                runtime, empty_clone, "edges", max_results=2, page=True, **snapshot_limits)
+            with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
+                       wraps=validate_rooted_bitmap_directory) as validate:
+                first, next_key = scan_rooted_bitmap_catalog_rows(
+                    runtime, empty_clone, "edges", max_results=2, page=True, **snapshot_limits)
+            self.assertEqual(validate.call_count, 1)
             self.assertEqual([row["id"] for row in first], [-1, 0])
             self.assertEqual(next_key, 1)
             second, next_key = scan_rooted_bitmap_catalog_rows(

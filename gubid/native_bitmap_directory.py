@@ -687,8 +687,8 @@ def export_rooted_bitmap_catalog_sqlite(runtime, write_set, path, *, table_count
         max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
     records, total = [], 0
     for table in range(1, table_count + 1):
-        rows = scan_rooted_bitmap_values(
-            runtime, write_set, table, **limits, max_value_bytes=max_value_bytes,
+        rows = _scan_validated_rooted_bitmap_values(
+            runtime, write_set, table, max_value_bytes=max_value_bytes,
             max_records=max_records - len(records), max_total_bytes=max_total_bytes - total)
         for key, data in rows:
             records.append((table, key, data))
@@ -714,8 +714,8 @@ def verify_rooted_bitmap_catalog_snapshot(runtime, snapshot, write_set, *, profi
     def records():
         count, total = 0, 0
         for table in range(1, snapshot.table_count + 1):
-            rows = scan_rooted_bitmap_values(
-                runtime, write_set, table, **limits, max_value_bytes=max_value_bytes,
+            rows = _scan_validated_rooted_bitmap_values(
+                runtime, write_set, table, max_value_bytes=max_value_bytes,
                 max_records=max_records - count, max_total_bytes=max_total_bytes - total)
             for key, data in rows:
                 count += 1
@@ -787,8 +787,8 @@ def scan_rooted_bitmap_catalog_rows(runtime, write_set, table, *, table_count, m
     key_field = TABLES[table][0]
     rows, count, total = [], 0, 0
     for partition in (3, 8, 9) if table == "edges" else (physical,):
-        values = scan_rooted_bitmap_values(
-            runtime, write_set, partition, **limits, max_value_bytes=max_value_bytes,
+        values = _scan_validated_rooted_bitmap_values(
+            runtime, write_set, partition, max_value_bytes=max_value_bytes,
             max_records=max_records - count, max_total_bytes=max_total_bytes - total)
         for key, data in values:
             count += 1
