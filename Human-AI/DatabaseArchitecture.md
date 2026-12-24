@@ -3387,7 +3387,7 @@ Source library 68 combines staged restricted-tree inventory, multi-bitmap
 ownership checking, the fixed-size library 18 journal commit and a separate
 private inline-value staging primitive.
 Import with `gubid stdlib-source DB 68` and provide the transitive manifests for
-libraries 7, 9, 11, 13, 14, 18, 20, 23, 64, 66 and 67 when building.
+libraries 7, 9, 11, 13, 14, 18, 20, 23, 27, 28, 64, 66 and 67 when building.
 
 | ID | Parameters | Result |
 | --- | --- | --- |
@@ -3397,6 +3397,7 @@ libraries 7, 9, 11, 13, 14, 18, 20, 23, 64, 66 and 67 when building.
 | 4 | private write set, root page ID, key, root scratch, leaf scratch | deletion flag |
 | 5 | private write set, sequence, descriptor scratch, bitmap IDs, verify scratch, value, packed page IDs, overflow, bitmap, target, indexes, images | number of overflow pages staged |
 | 6 | private write set, sequence, descriptor scratch, bitmap IDs, verify scratch, first page, page limit, overflow, bitmap, target, indexes, images, markers | number of overflow pages retired |
+| 7 | private write set, node root page ID, node ID, node record, root scratch, leaf scratch, leaf workspace, envelope scratch | insertion flag, or -1 on leaf bounds failure |
 
 Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
 other reserved ordinary pages. Inventory must have exactly the combined tree
@@ -3436,6 +3437,11 @@ Operation 6 follows a bounded retired overflow chain, detects cycles with a
 scratch marker byte per file page, removes staged images and releases pages.
 The caller must first retire every reference and establish ownership. On
 failure, discard the private set; earlier pages may already be released.
+Operation 7 validates a canonical node record with library 27 before invoking
+operation 3. Inline node puts through the rooted catalog-edit helper use it;
+Python still decodes edits and validates the final catalog. It does not resolve
+references or establish graph semantics, and larger node records continue
+through the overflow path.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap

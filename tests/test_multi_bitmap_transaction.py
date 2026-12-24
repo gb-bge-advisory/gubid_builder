@@ -96,6 +96,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
     def setUpClass(cls):
         tree.TreeInventoryTests.setUpClass.__func__(cls)
         import_source(68, cls.root / "transaction.sqlite")
+        import_source(28, cls.root / "utf8.sqlite")
+        import_source(27, cls.root / "graph-records.sqlite")
         import_source(69, cls.root / "bitmap-directory-page.sqlite")
         import_source(70, cls.root / "bitmap-root-directory.sqlite")
         import_source(71, cls.root / "adjacency-keys.sqlite")
@@ -107,11 +109,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         cls.transaction_manifests = {}
         for linkage in ("static", "shared"):
             directory = cls.root / "build" / "compiled-data"
+            _, _, _, utf8 = build_library(
+                cls.root / "utf8.sqlite", f"transaction-utf8-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage)
+            _, _, _, graph_records = build_library(
+                cls.root / "graph-records.sqlite", f"transaction-graph-records-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[cls.all_manifests[linkage]["page"], utf8])
             deps = [cls.inventory_manifests[linkage], cls.ownership_manifests[linkage],
                     directory / f"sequence-vector-{linkage}.library.json",
                     directory / f"inventory-multi-{linkage}.library.json",
                     directory / f"verifier-write-set-{linkage}.library.json",
-                    cls.all_manifests[linkage]["cache"]]
+                    cls.all_manifests[linkage]["cache"], graph_records]
             _, _, artifact, manifest = build_library(
                 cls.root / "transaction.sqlite", f"transaction-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build",
@@ -204,7 +213,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], [1, 2, 3, 4, 5, 6])
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], [1, 2, 3, 4, 5, 6, 7])
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -234,6 +243,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         after = self.contents(ws, size)
         self.assertEqual(self.call(68, 4, *delete), (0, 0))
         self.assertEqual(self.contents(ws, size), after)
+        self.assertEqual(self.read_locked(file_id), before)
+
+    def test_gubid_validates_and_stages_inline_node_record(self):
+        _, before, file_id, _, trees = self.fixture()
+        ws = trees[0]
+        _, _, node = encode_catalog_row(
+            "raw_nodes", {"id": 2, "kind": int(NodeKind.BLOCK), "intention": "node", "activated": 1})
+        source, root, leaf, work, envelope = (
+            self.buffer(len(node)), self.buffer(), self.buffer(), self.buffer(), self.buffer(len(node) + 32))
+        args = [ws, 2, 2, source, root, leaf, work, envelope]
+        size = self.call(6, 11, ws)[1]
+        saved = self.contents(ws, size)
+        for invalid in (b"X" + node[1:], node[:-1] + b"\xff"):
+            self.write(source, invalid)
+            self.assertNotEqual(self.call(68, 7, *args)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+        self.write(source, node)
+        self.assertEqual(self.call(68, 7, *args), (0, 1))
+        self.assertEqual(self.call(68, 7, *args), (0, 0))
+        self.assertEqual(self.contents(source, len(node)), node)
         self.assertEqual(self.read_locked(file_id), before)
 
     def test_gubid_stages_overflow_pages_on_private_set(self):
@@ -5343,7 +5372,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 ("staging", ("page", "cache", "write-set", "bitmap")),
                 ("multi", ("page", "cache", "write-set", "vector", "bitmap", "descriptor", "sequence",
                            "verifier", "staging")),
-                ("transaction", ("tree-inventory", "ownership", "vector", "write-set", "cache", "multi")),
+                ("utf8", ()), ("graph-records", ("page", "utf8")),
+                ("transaction", ("tree-inventory", "ownership", "vector", "write-set", "cache", "multi",
+                                 "graph-records")),
             ):
                 _, _, artifact, manifests[name] = build_library(
                     self.root / f"{name}.sqlite", f"transaction-{name}-windows-{linkage}",

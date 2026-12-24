@@ -10,6 +10,7 @@
                         overflow, bitmap, target, indexes, images) -> page count
 6: retire_overflow(set, sequence, descriptor, ids, verify, first, max_pages,
                    overflow, bitmap, target, indexes, images, markers) -> page count
+7: stage_node(set, root_id, key, node, root, leaf, work, envelope) -> inserted or -1 on leaf bounds
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -31,7 +32,8 @@ journal recovery and uncertain-failure requirements; after a commit attempt
 the write set, cache and file may change even on error. Windows publication
 fails closed. Operations 3 and 4 stage an inline value or delete a record in a
 caller-owned tree. Operation 5 stages a supplied overflow chain and operation 6
-retires a caller-supplied old chain. None validates ownership. Use a private
+retires a caller-supplied old chain. Operation 7 validates and stages an inline
+node record. None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
 """
@@ -46,7 +48,7 @@ def build():
     imports = {}
     for library, operation, count in ((7, 2, 1), (7, 3, 2), (7, 4, 3), (9, 14, 2),
                                       (11, 6, 1), (13, 5, 6), (13, 6, 2), (14, 3, 2),
-                                      (18, 4, 3), (18, 5, 3), (18, 6, 2), (18, 9, 1), (23, 1, 4),
+                                      (18, 4, 3), (18, 5, 3), (18, 6, 2), (18, 9, 1), (23, 1, 4), (27, 13, 1),
                                       (20, 1, 5), (20, 3, 1), (64, 1, 11), (64, 3, 10),
                                       (66, 2, 7), (67, 1, 6), (67, 2, 7)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -249,7 +251,7 @@ def build():
         s.edge(g.branch(le(c(0), v(inserted)), success, failed))
         return v(inserted), s.position
 
-    g.function(3, ("int64",) * 8, "int64",
+    inline_function, inline_args = g.function(3, ("int64",) * 8, "int64",
                "Route and stage an inline value in a caller-owned tree on a private write set. "
                "Caller proves ownership, keeps the exclusive view stable and reclaims any old overflow "
                "chain separately. Discard private buffers and set on failure; no split or commit.",
@@ -402,6 +404,25 @@ def build():
                                      "Distinct marker scratch buffer, one byte per file page."),
                result_intention="Number of retired overflow pages.",
                return_argument_intention="Number of pages retired.")
+
+    def stage_node(block, args):
+        s = Steps(block)
+        s.edge(call(27, 13, a(args, 3)))
+        return g.call(inline_function, inline_args, tuple(a(args, index) for index in range(8))), s.position
+
+    g.function(7, ("int64",) * 8, "int64",
+               "Validate and stage an inline graph node record on a private write set. The caller "
+               "supplies the node tree root, proves ownership, coordinates overflow reclamation and "
+               "validates graph references. Discard the private set on failure; no split or commit.",
+               stage_node,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated node tree root page ID.", "Positive node ID.",
+                                     "Distinct encoded node record byte buffer.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                                     "Distinct 4096-byte leaf workspace.",
+                                     "Distinct envelope buffer exactly 32 bytes longer than the record."),
+               result_intention="One for insertion, zero for replacement, or minus one on leaf bounds failure.",
+               return_argument_intention="Insertion result or minus one on leaf bounds failure.")
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document

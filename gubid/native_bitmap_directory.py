@@ -2983,7 +2983,7 @@ def release_rooted_bitmap_tree(runtime, write_set, table, *, other_pages=(),
 def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete, overflow_pages,
                                reclaim_overflow, other_pages,
                                max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
-                               max_write_set_bytes, max_staged_pages, max_value_bytes):
+                               max_write_set_bytes, max_staged_pages, max_value_bytes, _catalog_node=False):
     for number, name in ((table, "table"), (key, "key"), (max_write_set_bytes, "write-set byte limit"),
                          (max_owned_pages, "maximum owned pages")):
         if type(number) is not int or not 1 <= number < 2**63:
@@ -3042,7 +3042,8 @@ def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete,
         elif overflow_pages is None:
             source, envelope = buffer(len(value)), buffer(32 + len(value))
             runtime.write_buffer(source, value)
-            changed = _invoke(runtime, 68, 3, private, root, key, source, root_page, leaf, scratch, envelope)
+            changed = _invoke(runtime, 68, 7 if _catalog_node else 3,
+                              private, root, key, source, root_page, leaf, scratch, envelope)
             if changed == -1:
                 raise NativeCatalogError(13, 5, 16)
         if first or overflow_pages is not None:
@@ -3084,7 +3085,7 @@ def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete,
 def stage_rooted_bitmap_inline(runtime, write_set, table, key, value, *, other_pages=(),
                                max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                max_write_set_bytes, max_staged_pages, max_value_bytes,
-                               reclaim_overflow=False):
+                               reclaim_overflow=False, _catalog_node=False):
     """Insert or replace a fitting inline value on a private write-set copy.
 
     The caller validates table and graph semantics. This does not split leaves,
@@ -3098,13 +3099,13 @@ def stage_rooted_bitmap_inline(runtime, write_set, table, key, value, *, other_p
         other_pages=other_pages,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
-        max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes)
+        max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, _catalog_node=_catalog_node)
 
 
 def stage_rooted_bitmap_inline_compact(runtime, write_set, table, key, value, *, other_pages=(),
                                        max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                        max_write_set_bytes, max_staged_pages, max_value_bytes,
-                                       reclaim_overflow=False):
+                                       reclaim_overflow=False, _catalog_node=False):
     """Stage an inline value, retrying after compacting a fragmented leaf.
 
     The operation never splits or allocates a leaf. It leaves the original
@@ -3113,7 +3114,8 @@ def stage_rooted_bitmap_inline_compact(runtime, write_set, table, key, value, *,
     limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                   max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
-    options = dict(limits, max_value_bytes=max_value_bytes, reclaim_overflow=reclaim_overflow)
+    options = dict(limits, max_value_bytes=max_value_bytes, reclaim_overflow=reclaim_overflow,
+                   _catalog_node=_catalog_node)
     try:
         return stage_rooted_bitmap_inline(runtime, write_set, table, key, value, **options)
     except NativeCatalogError as error:
@@ -3507,7 +3509,7 @@ def _choose_rooted_bitmap_pivot(runtime, write_set, table, key, new_size):
 def stage_rooted_bitmap_inline_auto(runtime, write_set, table, key, value, *, other_pages=(),
                                     max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                     max_write_set_bytes, max_staged_pages, max_value_bytes,
-                                    reclaim_overflow=False):
+                                    reclaim_overflow=False, _catalog_node=False):
     """Stage an inline value, compacting or splitting its leaf when needed.
 
     Returns (inserted, new leaf ID), with zero for the ID when no split was
@@ -3516,7 +3518,8 @@ def stage_rooted_bitmap_inline_auto(runtime, write_set, table, key, value, *, ot
     limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                   max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
-    options = dict(limits, max_value_bytes=max_value_bytes, reclaim_overflow=reclaim_overflow)
+    options = dict(limits, max_value_bytes=max_value_bytes, reclaim_overflow=reclaim_overflow,
+                   _catalog_node=_catalog_node)
     try:
         return stage_rooted_bitmap_inline_compact(runtime, write_set, table, key, value, **options), 0
     except NativeCatalogError as error:
@@ -3658,7 +3661,7 @@ def stage_rooted_bitmap_catalog_edits(runtime, write_set, edits, *, table_count,
             elif len(edit[3]) <= MAX_INLINE:
                 inserted, _ = stage_rooted_bitmap_inline_auto(
                     runtime, private, edit[1], edit[2], edit[3], **options,
-                    max_value_bytes=max_value_bytes, reclaim_overflow=True)
+                    max_value_bytes=max_value_bytes, reclaim_overflow=True, _catalog_node=edit[1] == 2)
                 results.append(inserted)
             else:
                 inserted, _, _ = stage_rooted_bitmap_overflow_auto_split(
