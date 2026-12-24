@@ -7,6 +7,7 @@ import random
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from gubid.adjacency_key import incoming_key, outgoing_key
 from gubid.adjacency_leaf import (HEADER_SIZE, INCOMING, KEY_SIZES, OUTGOING, PAGE_SIZE,
@@ -15,6 +16,8 @@ from gubid.adjacency_root import empty_root, insert_root, read_root
 from gubid.adjacency_tree import delete_tree, insert_tree, stage_indexed_edge, validate_indexes, validate_tree
 from gubid.helper import inspect_function
 from gubid.native_build import _build_catalog_libraries
+from gubid.native_bitmap_directory import _rooted_indexed_graph_edges_page
+from gubid.edge_page import edge_page_key
 from scripts.generate_adjacency_tree import build as generate
 import tests.test_adjacency_leaf as leaf_tests
 
@@ -278,6 +281,49 @@ class AdjacencyTreeTests(unittest.TestCase):
         self.assertEqual(result[5:], ({9999}, set()))
         self.assertEqual(validate_indexes(*result[:4], result[4].values(), max_edges=capacity + 1), capacity + 1)
         self.assertEqual(state, original)
+
+    def test_seeded_indexed_pages_match_sorted_graph_reference(self):
+        rng = random.Random(20261230)
+        edge_ids = [-(2**63), -1, 0, 2**63 - 1, *range(1, 247)]
+        extremes = (-(2**63), -1, 0, 1, 2**63 - 1)
+        rows = [{"id": edge, "source_id": rng.randrange(5), "target_id": rng.randrange(1, 6),
+                 "position": rng.choice(extremes), "kind": rng.choice((1, 2))}
+                for edge in edge_ids]
+        by_id = {row["id"]: row for row in rows}
+        views = {}
+        for kind in (OUTGOING, INCOMING):
+            root, leaves = empty_root(kind), {}
+            for row in rows:
+                key = (outgoing_key(row["source_id"], row["position"], row["id"])
+                       if kind == OUTGOING else
+                       incoming_key(row["target_id"], row["source_id"], row["position"], row["id"]))
+                root, leaves, _, _ = insert_tree(root, leaves, key, max(leaves, default=0) + 1)
+            views[kind] = root, leaves
+
+        def lookup(_runtime, _write_set, normalized, **_kwargs):
+            return [dict(by_id[item[1]]) if item[1] in by_id else None for item in normalized]
+
+        with patch("gubid.native_bitmap_directory._get_validated_rooted_bitmap_value", return_value=b"node"), \
+             patch("gubid.native_bitmap_directory._get_validated_rooted_catalog_rows", side_effect=lookup):
+            for _ in range(250):
+                incoming = bool(rng.randrange(2))
+                node = rng.randrange(1, 6) if incoming else rng.randrange(5)
+                kind = rng.choice((None, 1, 2))
+                limit = rng.randrange(1, 8)
+                matching = sorted((row for row in rows if row["target_id" if incoming else "source_id"] == node
+                                   and (kind is None or row["kind"] == kind)),
+                                  key=lambda row: edge_page_key(row, incoming))
+                cursor = edge_page_key(rng.choice(matching), incoming) if matching and rng.randrange(2) else None
+                eligible = [row for row in matching if cursor is None or edge_page_key(row, incoming) >= cursor]
+                endpoint = "source_id" if incoming else "target_id"
+                expected = [{name: row[name] for name in ("id", endpoint, "kind", "position")}
+                            for row in eligible[:limit]]
+                next_cursor = edge_page_key(eligible[limit], incoming) if len(eligible) > limit else None
+                root, leaves = views[INCOMING if incoming else OUTGOING]
+                actual = _rooted_indexed_graph_edges_page(
+                    None, None, root, leaves, node, incoming=incoming, kind=kind, max_results=limit,
+                    cursor=cursor, table_count=9, max_value_bytes=256, max_scanned_index_keys=250)
+                self.assertEqual(actual, (expected, next_cursor))
 
 
 @unittest.skipUnless(CC and AR, "C compiler and archiver required")
