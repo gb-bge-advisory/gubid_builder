@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from gubid.build import build_library
 from gubid.helper import apply_batch
-from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedGraphReadSnapshot,
+from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedCatalogReadView, RootedGraphReadSnapshot,
                                            apply_rooted_bitmap_graph_batch,
                                            bootstrap_rooted_bitmap_directory,
                                            claim_and_stage_bitmap_directory,
@@ -1188,6 +1188,29 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 scan_rooted_bitmap_catalog_rows(runtime, empty_clone, "edges", max_results=0, page=True,
                                                 **snapshot_limits)
+            with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_catalog",
+                       wraps=validate_rooted_bitmap_catalog) as validate:
+                with RootedCatalogReadView(runtime, empty_clone, **snapshot_limits) as read_view:
+                    self.assertEqual(read_view.get_rows(keys, max_requests=6)[1:4],
+                                     edge_rows[:1] + edge_rows[2:] + [None])
+                    page1, cursor = read_view.scan_rows("edges", max_results=2, page=True)
+                    page2, cursor = read_view.scan_rows("edges", max_results=2, page=True, lower=cursor)
+                    self.assertEqual([row["id"] for row in page1 + page2], [-1, 0, 1])
+                    self.assertIsNone(cursor)
+                    nodes, _ = read_view.scan_rows("raw_nodes", max_results=2)
+                    self.assertEqual([row["id"] for row in nodes], ordered_nodes)
+                    with self.assertRaises(ValueError):
+                        read_view.get_rows(keys, max_requests=5)
+                    with self.assertRaises(ValueError):
+                        read_view.scan_rows("edges", max_results=0, page=True)
+                self.assertEqual(validate.call_count, 1)
+            for operation in (lambda: read_view.get_rows([], max_requests=0),
+                              lambda: read_view.scan_rows("edges", max_results=1),
+                              read_view.__enter__):
+                with self.assertRaisesRegex(ValueError, "closed"):
+                    operation()
+            with self.assertRaises(ValueError):
+                RootedCatalogReadView(runtime, empty_clone, **(snapshot_limits | {"max_records": 1}))
             minimum = {"id": -(2**63), "source_id": node_id, "target_id": new_id, "kind": 2, "position": 1}
             minimum_table, minimum_key, minimum_data = encode_catalog_row("edges", minimum)
             minimum_limits = edge_limits | {"max_records": 7, "max_total_bytes": 500}
@@ -1858,8 +1881,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     self.assertEqual(verify_rooted_bitmap_catalog_snapshot(runtime, snapshot, ws, **common)
                                      ["record_count"], 16)
                 requested = [node_ids[0], node_ids[1], node_ids[0]]
-                inspected = inspect_rooted_bitmap_nodes(runtime, ws, requested, table_count=9, max_nodes=3,
-                                                       max_edges=2, max_scanned_edges=5, **common)
+                with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_catalog",
+                           wraps=validate_rooted_bitmap_catalog) as validate:
+                    inspected = inspect_rooted_bitmap_nodes(runtime, ws, requested, table_count=9, max_nodes=3,
+                                                           max_edges=2, max_scanned_edges=5, **common)
+                self.assertEqual(validate.call_count, 1)
                 self.assertEqual(inspected, inspect_nodes(sqlite, requested, max_nodes=3, max_edges=2))
                 inspected[0]["node"]["intention"] = "changed"
                 self.assertNotEqual(inspected[0], inspected[2])

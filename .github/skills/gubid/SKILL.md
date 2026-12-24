@@ -52,6 +52,10 @@ before every project commit.
   `rooted-scan` pages logical table rows with inclusive continuation keys;
   paged reads seek physical keys after full catalog validation, including
   reversed negative-edge IDs; separate CLI pages may differ.
+  `RootedCatalogReadView` reuses one catalog validation across multiple
+  lookups and table pages while the caller maintains an exclusive lock and
+  an unchanged file, cache, staged write set and reservations. It is not a
+  copied snapshot and must be closed before changing the view.
   `rooted_bitmap_values_page` and `rooted_bitmap_values_reverse_page` seek and
   page physical keys under one stable caller-held lock; ownership validation
   still covers the full view.

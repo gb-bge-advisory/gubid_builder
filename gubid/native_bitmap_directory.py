@@ -815,11 +815,7 @@ def verify_rooted_bitmap_catalog_snapshot(runtime, snapshot, write_set, *, profi
     return report
 
 
-def get_rooted_bitmap_catalog_rows(runtime, write_set, keys, *, table_count, max_requests, other_pages=(),
-                                   max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
-                                   max_value_bytes, max_records, max_total_bytes):
-    """Read ordered logical catalog keys from one stable, validated rooted view."""
-    from .catalog_interchange import decode_catalog_record
+def _normalize_rooted_catalog_keys(keys, table_count, max_requests):
     from .migration import encode_catalog_key
 
     if type(max_requests) is not int or not 0 <= max_requests < 2**63:
@@ -833,11 +829,12 @@ def get_rooted_bitmap_catalog_rows(runtime, write_set, keys, *, table_count, max
         table, key = item
         physical, encoded = encode_catalog_key(table, key, table_count=table_count)
         normalized.append((table, key, physical, encoded))
-    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
-                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
-    validate_rooted_bitmap_catalog(
-        runtime, write_set, table_count=table_count, **limits, max_value_bytes=max_value_bytes,
-        max_records=max_records, max_total_bytes=max_total_bytes)
+    return normalized
+
+
+def _get_validated_rooted_catalog_rows(runtime, write_set, normalized, *, table_count, max_value_bytes):
+    from .catalog_interchange import decode_catalog_record
+
     found, result = {}, []
     for table, key, physical, encoded in normalized:
         lookup = (table, key)
@@ -848,6 +845,20 @@ def get_rooted_bitmap_catalog_rows(runtime, write_set, keys, *, table_count, max
                 physical, encoded, data, table_count=table_count)[1]
         result.append(None if found[lookup] is None else dict(found[lookup]))
     return result
+
+
+def get_rooted_bitmap_catalog_rows(runtime, write_set, keys, *, table_count, max_requests, other_pages=(),
+                                   max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                   max_value_bytes, max_records, max_total_bytes):
+    """Read ordered logical catalog keys from one stable, validated rooted view."""
+    normalized = _normalize_rooted_catalog_keys(keys, table_count, max_requests)
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    validate_rooted_bitmap_catalog(
+        runtime, write_set, table_count=table_count, **limits, max_value_bytes=max_value_bytes,
+        max_records=max_records, max_total_bytes=max_total_bytes)
+    return _get_validated_rooted_catalog_rows(runtime, write_set, normalized, table_count=table_count,
+                                              max_value_bytes=max_value_bytes)
 
 
 def _rooted_edge_catalog_page(runtime, write_set, *, lower, upper, max_results, max_value_bytes,
@@ -904,12 +915,7 @@ def _rooted_edge_catalog_page(runtime, write_set, *, lower, upper, max_results, 
     return rows, None
 
 
-def scan_rooted_bitmap_catalog_rows(runtime, write_set, table, *, table_count, max_results, page=False,
-                                    lower=None, upper=None, other_pages=(), max_directory_pages, max_ranges,
-                                    max_file_pages, max_owned_pages, max_value_bytes, max_records, max_total_bytes):
-    """Scan logical catalog rows in key order, optionally returning an inclusive next key."""
-    from .catalog_interchange import decode_catalog_record
-    from .interchange import TABLES
+def _validate_rooted_catalog_scan(table, table_count, max_results, page, lower, upper):
     from .migration import encode_catalog_key
 
     if type(page) is not bool or type(max_results) is not int or not (1 if page else 0) <= max_results < 2**63:
@@ -918,11 +924,31 @@ def scan_rooted_bitmap_catalog_rows(runtime, write_set, table, *, table_count, m
     for bound in (lower, upper):
         if bound is not None:
             encode_catalog_key(table, bound, table_count=table_count)
+    return physical
+
+
+def scan_rooted_bitmap_catalog_rows(runtime, write_set, table, *, table_count, max_results, page=False,
+                                    lower=None, upper=None, other_pages=(), max_directory_pages, max_ranges,
+                                    max_file_pages, max_owned_pages, max_value_bytes, max_records, max_total_bytes):
+    """Scan logical catalog rows in key order, optionally returning an inclusive next key."""
+    physical = _validate_rooted_catalog_scan(table, table_count, max_results, page, lower, upper)
     limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
     validate_rooted_bitmap_catalog(
         runtime, write_set, table_count=table_count, **limits, max_value_bytes=max_value_bytes,
         max_records=max_records, max_total_bytes=max_total_bytes)
+    return _scan_validated_rooted_catalog_rows(
+        runtime, write_set, table, physical, table_count=table_count, max_results=max_results, page=page,
+        lower=lower, upper=upper, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes)
+
+
+def _scan_validated_rooted_catalog_rows(runtime, write_set, table, physical, *, table_count,
+                                        max_results, page, lower, upper, max_value_bytes, max_records,
+                                        max_total_bytes):
+    from .catalog_interchange import decode_catalog_record
+    from .interchange import TABLES
+
     if lower is not None and upper is not None and lower >= upper:
         return [], None
     key_field = TABLES[table][0]
@@ -959,6 +985,62 @@ def scan_rooted_bitmap_catalog_rows(runtime, write_set, table, *, table_count, m
     return rows, None
 
 
+class RootedCatalogReadView:
+    """Reuse catalog validation while a caller holds an unchanged exclusive view.
+
+    This is not a copied snapshot and does not acquire a lock. The caller must
+    keep the runtime cache, write set, reservations and underlying file stable
+    and exclusively locked until the view is closed.
+    """
+
+    def __init__(self, runtime, write_set, *, table_count, other_pages=(), max_directory_pages, max_ranges,
+                 max_file_pages, max_owned_pages, max_value_bytes, max_records, max_total_bytes):
+        validate_rooted_bitmap_catalog(
+            runtime, write_set, table_count=table_count, other_pages=other_pages,
+            max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+            max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+            max_total_bytes=max_total_bytes)
+        self._runtime = runtime
+        self._write_set = write_set
+        self._table_count = table_count
+        self._max_value_bytes = max_value_bytes
+        self._max_records = max_records
+        self._max_total_bytes = max_total_bytes
+        self._closed = False
+
+    def _ensure_open(self):
+        if self._closed:
+            raise ValueError("Rooted catalog read view is closed")
+
+    def __enter__(self):
+        self._ensure_open()
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+
+    def close(self):
+        self._closed = True
+        self._runtime = None
+        self._write_set = None
+
+    def get_rows(self, keys, *, max_requests):
+        self._ensure_open()
+        normalized = _normalize_rooted_catalog_keys(keys, self._table_count, max_requests)
+        return _get_validated_rooted_catalog_rows(
+            self._runtime, self._write_set, normalized, table_count=self._table_count,
+            max_value_bytes=self._max_value_bytes)
+
+    def scan_rows(self, table, *, max_results, page=False, lower=None, upper=None):
+        self._ensure_open()
+        physical = _validate_rooted_catalog_scan(table, self._table_count, max_results, page, lower, upper)
+        return _scan_validated_rooted_catalog_rows(
+            self._runtime, self._write_set, table, physical, table_count=self._table_count,
+            max_results=max_results, page=page, lower=lower, upper=upper,
+            max_value_bytes=self._max_value_bytes, max_records=self._max_records,
+            max_total_bytes=self._max_total_bytes)
+
+
 def inspect_rooted_bitmap_nodes(runtime, write_set, node_ids, *, table_count, max_nodes, max_edges,
                                 max_scanned_edges, other_pages=(), max_directory_pages, max_ranges,
                                 max_file_pages, max_owned_pages, max_value_bytes, max_records, max_total_bytes):
@@ -985,18 +1067,18 @@ def inspect_rooted_bitmap_nodes(runtime, write_set, node_ids, *, table_count, ma
     limits = dict(table_count=table_count, other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                   max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
-    rows = get_rooted_bitmap_catalog_rows(runtime, write_set, keys, max_requests=len(keys), **limits)
-    metadata = rows[0]
-    if metadata is None:
-        raise ValueError("Missing metadata row")
-    records_by_node = {}
-    for index, node_id in enumerate(unique):
-        records = dict(zip(tables, rows[1 + index * len(tables):1 + (index + 1) * len(tables)]))
-        if records["raw_nodes"] is None:
-            raise ValueError(f"Node {node_id} does not exist")
-        records_by_node[node_id] = records
-    edge_rows, _ = scan_rooted_bitmap_catalog_rows(
-        runtime, write_set, "edges", max_results=max_scanned_edges, **limits)
+    with RootedCatalogReadView(runtime, write_set, **limits) as view:
+        rows = view.get_rows(keys, max_requests=len(keys))
+        metadata = rows[0]
+        if metadata is None:
+            raise ValueError("Missing metadata row")
+        records_by_node = {}
+        for index, node_id in enumerate(unique):
+            records = dict(zip(tables, rows[1 + index * len(tables):1 + (index + 1) * len(tables)]))
+            if records["raw_nodes"] is None:
+                raise ValueError(f"Node {node_id} does not exist")
+            records_by_node[node_id] = records
+        edge_rows, _ = view.scan_rows("edges", max_results=max_scanned_edges)
     edges = _native_nodes_edges((row for row in edge_rows), unique, max_edges)
     results = {}
     for node_id, records in records_by_node.items():

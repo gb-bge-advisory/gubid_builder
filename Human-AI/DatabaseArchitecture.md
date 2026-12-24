@@ -2489,12 +2489,21 @@ partition in ascending order, returning the first unread logical ID.
 Nonpaged reads still materialize the selected physical tables. The result
 limit does not bound catalog validation. Separate CLI pages do not retain a
 snapshot and may observe concurrent changes.
+`RootedCatalogReadView` validates once and reuses that validated view for
+multiple structured lookups and logical table scans, including signed-edge
+pages. It does not acquire a lock or copy the catalog: the caller must retain
+the exclusive lock and keep the underlying file, cache, staged write set and
+reservations unchanged from construction until close. Use it as a context
+manager and do not read from it after closing. A violated stability contract
+can invalidate results; there is no automatic detection. Initial validation
+still materializes the whole catalog, and neither this view nor its individual
+scans are performance-qualified.
 `inspect_rooted_bitmap_nodes` and `rooted-nodes-inspect` return ordered node
 inspections with constants, bindings and immediate incoming/outgoing edges.
 Duplicate requests produce independent results; missing nodes fail the batch.
 Per-node edge and total scanned-edge limits do not bound prior validation or
-lookup work. The path repeatedly validates ownership and scans all edges,
-and is not performance-qualified.
+lookup work. The path validates once and scans all edges, and is not
+performance-qualified.
 `publish_verified_rooted_bitmap_catalog` recovers and locks a private rooted
 file, compares it against a pinned SQLite snapshot and publishes it without
 replacement using a hard link, directory sync, private-name unlink and a
