@@ -2,6 +2,7 @@
 
 import ctypes
 import os
+import stat
 from contextlib import ExitStack, contextmanager
 
 from gubid.native_catalog import NativeCatalogError, _Bytes, _invoke, _texts
@@ -677,6 +678,56 @@ def verify_rooted_bitmap_catalog_snapshot(runtime, snapshot, write_set, *, profi
     if count != report["record_count"]:
         raise ValueError("Rooted catalog record count changed during comparison")
     return report
+
+
+def publish_verified_rooted_bitmap_catalog(runtime, snapshot, *, directory_path, private_name,
+                                          destination_name, journal_name, identity, capacity,
+                                          cache_capacity, profile="draft", other_pages=(), max_directory_pages,
+                                          max_ranges, max_file_pages, max_owned_pages, max_value_bytes,
+                                          max_records, max_total_bytes):
+    """Verify and publish a private rooted catalog without replacing a destination.
+
+    Requires a trusted POSIX directory and a pinned SQLite snapshot. Failure
+    may leave either or both names present, or require journal recovery.
+    """
+    from .migration import CatalogSnapshot
+    from .native_catalog import RecoveredNativeCatalog, _cache_arguments, _catalog_names, _require_posix_publication
+
+    if not isinstance(snapshot, CatalogSnapshot):
+        raise ValueError("A pinned catalog snapshot is required")
+    _catalog_names(directory_path, (private_name, destination_name, journal_name))
+    _cache_arguments(1, cache_capacity, identity)
+    if type(capacity) is not int or not 1 <= capacity < 2**63:
+        raise ValueError("Write-set capacity must be a positive int64")
+    _require_posix_publication()
+    directory = os.open(directory_path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        if not stat.S_ISDIR(os.fstat(directory).st_mode):
+            raise ValueError("Rooted catalog publication requires a directory")
+        os.fsync(directory)
+        path = os.path.join(directory_path, private_name)
+        with RecoveredNativeCatalog(runtime, path, cache_capacity, identity, directory_path=directory_path,
+                                    database_name=private_name, journal_name=journal_name) as recovered:
+            write_set = _invoke(runtime, 18, 1, recovered.cache, capacity)
+            try:
+                report = verify_rooted_bitmap_catalog_snapshot(
+                    runtime, snapshot, write_set, profile=profile, other_pages=other_pages,
+                    max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+                    max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+                    max_total_bytes=max_total_bytes)
+            finally:
+                _invoke(runtime, 18, 2, write_set)
+            source = os.stat(private_name, dir_fd=directory, follow_symlinks=False)
+            if not stat.S_ISREG(source.st_mode):
+                raise ValueError("Rooted catalog source must be a regular file")
+            os.link(private_name, destination_name, src_dir_fd=directory, dst_dir_fd=directory,
+                    follow_symlinks=False)
+            os.fsync(directory)
+            os.unlink(private_name, dir_fd=directory)
+            os.fsync(directory)
+            return report
+    finally:
+        os.close(directory)
 
 
 def rooted_bitmap_graph_edges(runtime, write_set, node_id, *, incoming=False, kind=None, table_count,

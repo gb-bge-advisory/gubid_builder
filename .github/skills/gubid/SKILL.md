@@ -31,6 +31,9 @@ before every project commit.
   hard-link-capable directory, without a crash-durability guarantee.
   `verify_rooted_bitmap_catalog_snapshot` compares all rooted records against
   a pinned SQLite snapshot without publishing either database.
+  `publish_verified_rooted_bitmap_catalog` checks that comparison before
+  no-replace publication in a trusted POSIX directory; failures may leave
+  names or require recovery and do not switch the authoritative store.
 - `rooted-edges` scans incoming or outgoing edges from a recovered rooted
   catalog, with bounded results and optional inclusive-cursor pages. Each CLI
   call has a separate snapshot and still validates and scans the catalog;

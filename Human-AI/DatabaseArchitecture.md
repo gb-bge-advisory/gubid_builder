@@ -2416,6 +2416,14 @@ the catalog if a later export step fails.
 compares its ordered physical records exactly with one pinned SQLite snapshot.
 It inherits the validation and scan budgets, materialization costs and stable
 view requirements. Comparison does not publish or switch databases.
+`publish_verified_rooted_bitmap_catalog` recovers and locks a private rooted
+file, compares it against a pinned SQLite snapshot and publishes it without
+replacement using a hard link, directory sync, private-name unlink and a
+second directory sync. It requires a trusted POSIX directory and filesystem
+support for those operations; it is not a durability proof. Recovery may write,
+and after a failure either or both names may remain, or exact-journal recovery
+may be required. Publishing this experimental file does not switch the
+authoritative SQLite database.
 `rooted-edges` exposes the rooted graph edge scan with incoming/outgoing
 direction, kind filtering and optional inclusive-cursor pages. Every call
 recovers, locks and validates the whole catalog and scans the edge partitions;

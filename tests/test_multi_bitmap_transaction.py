@@ -21,6 +21,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, apply_roo
                                            get_rooted_bitmap_value,
                                            import_snapshot_to_rooted_bitmap_catalog,
                                            merge_rooted_bitmap_leaves, plan_rooted_bitmap_pages,
+                                           publish_verified_rooted_bitmap_catalog,
                                            rooted_bitmap_graph_edges, rooted_bitmap_graph_edges_page,
                                            scan_rooted_bitmap_values,
                                            read_bitmap_directory, release_bitmap_directory, release_rooted_bitmap_tree,
@@ -1302,6 +1303,35 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with CatalogSnapshot(sqlite, multi_bitmap=True) as original, \
              CatalogSnapshot(exported, multi_bitmap=True) as copy:
             self.assertEqual(list(original.records()), list(copy.records()))
+        different = self.root / "rooted-publish-different.sqlite"
+        with closing(sqlite3.connect(sqlite)) as original, closing(sqlite3.connect(different)) as copy:
+            original.backup(copy)
+            copy.execute("UPDATE metadata SET language_version = 21")
+            copy.commit()
+        published = self.root / "rooted-published"
+        publish_args = dict(directory_path=str(self.root), private_name=path.name, destination_name=published.name,
+                            journal_name="rooted-import-journal", identity=123, capacity=16, cache_capacity=1,
+                            max_directory_pages=1, max_ranges=1, max_file_pages=25, max_owned_pages=19,
+                            max_value_bytes=100, max_records=1, max_total_bytes=100)
+        with CatalogSnapshot(different, multi_bitmap=True) as snapshot:
+            with self.assertRaisesRegex(ValueError, "Catalog record differs"):
+                publish_verified_rooted_bitmap_catalog(runtime, snapshot, **publish_args)
+        self.assertFalse(published.exists())
+        self.assertTrue(path.exists())
+        published.write_bytes(b"existing destination")
+        with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+            with self.assertRaises(FileExistsError):
+                publish_verified_rooted_bitmap_catalog(runtime, snapshot, **publish_args)
+        self.assertEqual(published.read_bytes(), b"existing destination")
+        published.unlink()
+        with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+            self.assertEqual(publish_verified_rooted_bitmap_catalog(runtime, snapshot, **publish_args)["record_count"], 1)
+        self.assertFalse(path.exists())
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(["rooted-validate", str(published), *validation[2:]]), 0, errors.getvalue())
+        self.assertEqual(json.loads(output.getvalue())["record_count"], 1)
 
     def test_read_rooted_inline_and_overflow_values(self):
         _, before, file_id, cache, ws, runtime, _, _, limits, _ = self.rooted_overflow_fixture()
