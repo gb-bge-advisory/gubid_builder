@@ -505,6 +505,10 @@ def build():
             if table == 1:
                 branch.require(eq(a(args, 2), c(1)), state)
             branch.edge(call(library, operation, a(args, 3)))
+            if table == 6:
+                present, _ = branch.branch(eq(g.native_call(6, 12, a(args, 3), c(8)), c(1)))
+                present.require(eq(g.native_call(6, 12, a(args, 3), c(9)), c(0)), state)
+                present.require(op("less", c(0), call(9, 14, a(args, 3), c(16))), state)
             branch.edge(g.assign(matched, c(1)))
         s.require(eq(v(matched), c(1)), state)
         return g.call(inline_function, inline_args, tuple(a(args, index) for index in range(8))), s.position

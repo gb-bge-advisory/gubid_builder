@@ -334,6 +334,40 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
 
+    def test_gubid_inline_catalog_validation_matches_python_mutations(self):
+        from gubid.catalog_interchange import decode_catalog_record
+
+        _, _, _, _, trees = self.fixture()
+        ws = trees[0]
+        size = self.call(6, 11, ws)[1]
+        examples = (
+            ("metadata", {"singleton": 1, "entry_function_id": None, "language_version": 7, "library_id": 1}),
+            ("integer_constants", {"node_id": 2, "value": -1}),
+            ("text_constants", {"node_id": 2, "value": "a"}),
+            ("bytes_constants", {"node_id": 2, "value": b"a"}),
+            ("public_functions", {"node_id": 2, "external_id": 1}),
+            ("library_imports", {"local_node_id": 2, "library_id": 2, "external_id": 3,
+                                 "source": 0, "bundle_version": None}),
+        )
+        for name, row in examples:
+            table, key, record = encode_catalog_row(name, row, table_count=10)
+            private, source, root, leaf, work, envelope = (
+                self.buffer(size), self.buffer(len(record)), self.buffer(), self.buffer(), self.buffer(),
+                self.buffer(len(record) + 32))
+            args = [private, 2, key, source, root, leaf, work, envelope, table]
+            for offset, byte in enumerate(record):
+                for replacement in {byte ^ 1, 255}:
+                    mutated = record[:offset] + bytes((replacement,)) + record[offset + 1:]
+                    try:
+                        decode_catalog_record(table, key, mutated, table_count=10)
+                        expected = True
+                    except ValueError:
+                        expected = False
+                    self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+                    self.write(source, mutated)
+                    error, result = self.call(68, 10, *args)
+                    self.assertEqual(error == 0 and result != -1, expected, (name, offset, replacement))
+
     def test_gubid_stages_overflow_pages_on_private_set(self):
         _, before, file_id, cache, ws, _, _, _, _, _ = self.rooted_overflow_fixture(20)
         sequence, descriptor, ids = self.work([(2, 5, 7), (7, 6, 3)])
