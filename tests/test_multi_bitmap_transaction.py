@@ -222,7 +222,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 19)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 20)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -571,6 +571,46 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(68, 18, *args), (0, 1))
         self.assertEqual(self.contents(args[6], 72), bytes(expected[:72]))
         self.assertEqual(self.contents(private, size), overflow_state)
+        self.assertEqual(self.contents(ws, size), original)
+        self.assertEqual(self.read_locked(file_id), before)
+
+    def test_gubid_scans_all_edge_partitions(self):
+        _, before, file_id, _, trees = self.fixture()
+        ws = trees[0]
+        size = self.call(6, 11, ws)[1]
+        original = self.contents(ws, size)
+        private, root, leaf, work, record, envelope, overflow, short = (
+            self.buffer(size), self.buffer(), self.buffer(), self.buffer(), self.buffer(56),
+            self.buffer(88), self.buffer(), self.buffer(32))
+        self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        for page in (5, 7, 3):
+            self.assertEqual(self.call(18, 5, private, page, leaf)[0], 0)
+        self.assertEqual(self.call(14, 1, root, 3), (0, 0))
+        self.assertEqual(self.call(18, 5, private, 6, root)[0], 0)
+        for edge in (1, -1, 0, -(2**63)):
+            self.assertEqual(self.call(68, 13, private, 2, 4, 6, edge, 1, 2, 2, -1,
+                                       record, root, leaf, work, envelope), (0, 1))
+        saved = self.contents(private, size)
+        empty, empty_rows = self.buffer(0), self.buffer(0)
+        args = [private, 2, 4, 6, 4, 0, empty, empty_rows, root, leaf, overflow, short, envelope, record]
+        self.assertEqual(self.call(68, 19, *args), (0, 4))
+        args[5], args[6], args[7] = 1, self.buffer(4 * 72), self.buffer(4 * 40)
+        self.assertEqual(self.call(68, 19, *args), (0, 4))
+        physical = bytearray()
+        for edge in (1, -1, -(2**63), 0):
+            table, key, data = encode_catalog_row(
+                "edges", {"id": edge, "source_id": 1, "target_id": 2, "kind": 2, "position": -1})
+            physical.extend(table.to_bytes(8, "little") + key.to_bytes(8, "little") + data)
+        self.assertEqual(self.contents(args[6], 288), bytes(physical))
+        extracted = self.buffer(4 * 40)
+        self.assertEqual(self.call(68, 17, args[6], extracted, record), (0, 4))
+        self.assertEqual(self.contents(args[7], 160), self.contents(extracted, 160))
+        for index, value in ((4, 3), (7, args[6]), (6, self.buffer(3 * 72)), (7, self.buffer(3 * 40))):
+            invalid = args.copy()
+            invalid[index] = value
+            self.assertNotEqual(self.call(68, 19, *invalid)[0], 0)
+            self.assertEqual(self.contents(private, size), saved)
         self.assertEqual(self.contents(ws, size), original)
         self.assertEqual(self.read_locked(file_id), before)
 
@@ -2969,8 +3009,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as invoke:
             result = validate_rooted_bitmap_catalog_adjacency(
                 runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)
-        self.assertTrue(any(call.args[1:3] == (68, 17) for call in invoke.call_args_list))
-        self.assertEqual(sum(call.args[1:3] == (68, 18) for call in invoke.call_args_list), 6)
+        self.assertEqual(sum(call.args[1:3] == (68, 19) for call in invoke.call_args_list), 2)
         self.assertEqual(result["edges"], 1)
         self.assertEqual(result["catalog"]["record_count"], 4)
         for overrides in ({"max_scanned_edges": 0}, {"max_children": 0}, {"other_pages": (24,)}):

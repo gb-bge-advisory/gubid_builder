@@ -2391,8 +2391,9 @@ outgoing/incoming key pairs in strict signed edge-ID order. It checks matching
 pair fields, directions, counts and membership, using distinct input and scratch
 buffers under the same exclusive stable view. The rooted parity helpers
 validate ownership in Python. For catalog parity, GUBID library 68 operation
-18 scans the three supplied edge trees in count and collection passes and
-operation 17 extracts the primary rows; caller-supplied logical rows are still
+19 scans the three supplied edge trees in count and collection passes using
+operations 18 and 17 to collect records and extract primary rows;
+caller-supplied logical rows are still
 packed in Python. GUBID
 library 77 operation 11 sorts those rows and operation 10 encodes their key
 pairs using library 71.
@@ -3426,6 +3427,7 @@ when building.
 | 16 | private write set, positive/negative/special roots, edge ID, root scratch, leaf scratch | deletion flag |
 | 17 | packed physical edge records, packed primary rows, record scratch | number of edge records extracted |
 | 18 | write set, edge root, table, record limit, mode, output offset, output, root, leaf, overflow, two envelope workspaces, record scratch | number of edge records scanned |
+| 19 | write set, three edge roots, total limit, mode, physical output, primary output, root, leaf, overflow, two envelope workspaces, record scratch | number of edge records scanned |
 
 Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
 other reserved ordinary pages. Inventory must have exactly the combined tree
@@ -3525,6 +3527,10 @@ including the borrowed cache, must be distinct. The caller supplies the
 correct owned root, keeps the exclusive view stable across count and
 collection, and separately validates ownership, references and indexes.
 Output and scratch must be discarded on failure.
+Operation 19 composes operations 18 and 17 across the positive, negative and
+special edge trees. Count mode requires distinct empty output buffers;
+collection requires exact 72- and 40-byte-per-edge outputs. The same
+ownership, stable-view and failure rules apply, including across both passes.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap

@@ -726,26 +726,18 @@ def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_p
             return handle
 
         directory, root, leaf, overflow = (buffer(4096) for _ in range(4))
-        empty, short, envelope, record = buffer(0), buffer(32), buffer(88), buffer(56)
+        empty, empty_rows, short, envelope, record = buffer(0), buffer(0), buffer(32), buffer(88), buffer(56)
         _invoke(runtime, 18, 4, write_set, 1, directory)
         roots = [_invoke(runtime, 70, 4, directory, table) for table in (3, 8, 9)]
-        counts = []
-        for table, root_id in zip((3, 8, 9), roots):
-            counts.append(_invoke(runtime, 68, 18, write_set, root_id, table,
-                                  max_scanned_edges - sum(counts), 0, 0,
-                                  empty, root, leaf, overflow, short, envelope, record))
-        count = sum(counts)
+        count = _invoke(runtime, 68, 19, write_set, *roots, max_scanned_edges, 0,
+                        empty, empty_rows, root, leaf, overflow, short, envelope, record)
         if count > (2**63 - 1) // 72:
             raise ValueError("Rooted edge scan output exceeds limit")
         physical, packed = buffer(count * 72), buffer(count * 40)
-        offset = 0
-        for table, root_id, expected in zip((3, 8, 9), roots, counts):
-            actual = _invoke(runtime, 68, 18, write_set, root_id, table, expected, 1, offset,
-                             physical, root, leaf, overflow, short, envelope, record)
-            if actual != expected:
-                raise ValueError("Rooted edge view changed during scan")
-            offset += actual
-        _invoke(runtime, 68, 17, physical, packed, buffer(56))
+        actual = _invoke(runtime, 68, 19, write_set, *roots, count, 1,
+                         physical, packed, root, leaf, overflow, short, envelope, record)
+        if actual != count:
+            raise ValueError("Rooted edge view changed during scan")
         count = _validate_staged_packed_adjacency_pairs(
             runtime, write_set, outgoing_root_page, incoming_root_page, packed, count,
             max_children=max_children, max_edges=max_scanned_edges)
