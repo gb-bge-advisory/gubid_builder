@@ -31,12 +31,12 @@ Free-page planning and directory-page batch claims and retirement use GUBID
 library 64 on a private write set; Python still validates ownership and
 coordinates allocation.
 The pinned Windows launcher
-`Windows-Validation/20261224-gubid-index-parity-batch/validate.ps1` includes
-staged leaf splits, endpoint edits and index parity, together with earlier
-validation and the snapshot-builder fix. Native Windows snapshot `3957eb5` failed one
+`Windows-Validation/20261224-gubid-batch-allocation/validate.ps1` includes
+private batch planning, claims and retirement as well as staged leaf splits,
+endpoint edits and index parity. Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced
 documents. Native Windows snapshot `a079882` passed 950 tests with 131 skipped,
-including the snapshot fix. Native validation of the newer parity batch is
+including the snapshot fix. Native validation of the newer allocation batch is
 pending. POSIX-only publication and recovery remain
 skipped or unsupported on Windows.
 Native Windows snapshot `0176b5c` passed 943 tests with 130 skipped, including
