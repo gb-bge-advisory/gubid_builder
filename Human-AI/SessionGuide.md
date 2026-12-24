@@ -34,6 +34,8 @@ the roadmap gates.
 Experimental ordered adjacency-key codecs exist in Python and GUBID source
 library 71. They are not integrated into a tree or database format; the
 current rooted tree has integer keys and does not provide persistent indexes.
+`gubid.adjacency_leaf` models canonical fixed-size leaves in Python only; it
+does not provide a GUBID tree, allocation, splitting or transaction handling.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.
