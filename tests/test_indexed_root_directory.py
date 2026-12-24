@@ -52,7 +52,7 @@ class IndexedRootDirectoryTests(unittest.TestCase):
         self.assertEqual(json.loads(source.read_text(encoding="utf-8")), document)
         database = self.root / "build" / "compiled-data" / "indexed-directory-76.sqlite"
         for exported in document["public_functions"]:
-            if exported["external_id"] in (10, 11):
+            if exported["external_id"] in (10, 11, 12):
                 functions = inspect_function(database, exported["node_id"])["functions"]
                 signature = next(item["signature"] for item in functions if item["node_id"] == exported["node_id"])
                 self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
@@ -90,6 +90,41 @@ class IndexedRootDirectoryTests(unittest.TestCase):
             self.assertNotEqual(self.call(self.libraries[76], 76, 2, page)[0], 0)
         finally:
             self.call(runtime, 6, 17, page)
+
+    def test_upgrade_preserves_legacy_source_and_validates_before_copy(self):
+        runtime = self.libraries[6]
+        self.runtimes = {6: runtime}
+        _, source = self.call(runtime, 6, 10, 4096)
+        _, destination = self.call(runtime, 6, 10, 4096)
+        _, short = self.call(runtime, 6, 10, 4095)
+        try:
+            self.assertEqual(self.call(self.libraries[70], 70, 1, source, 6), (0, 0))
+            self.assertEqual(self.call(self.libraries[70], 70, 3, source, 1, 2), (0, 0))
+            original = self.contents(source, 4096)
+            self.write(destination, b"\xaa" * 4096)
+            self.assertNotEqual(self.call(self.libraries[76], 76, 12, source, source)[0], 0)
+            self.assertEqual(self.contents(source, 4096), original)
+            self.assertNotEqual(self.call(self.libraries[76], 76, 12, source, short)[0], 0)
+            self.assertEqual(self.contents(short, 4095), bytes(4095))
+            corrupt = bytearray(original)
+            corrupt[-1] ^= 1
+            self.write(source, bytes(corrupt))
+            self.assertNotEqual(self.call(self.libraries[76], 76, 12, source, destination)[0], 0)
+            self.assertEqual(self.contents(destination, 4096), b"\xaa" * 4096)
+            self.write(source, original)
+            self.assertEqual(self.call(self.libraries[76], 76, 12, source, destination), (0, 0))
+            self.assertEqual(self.contents(source, 4096), original)
+            converted = self.contents(destination, 4096)
+            self.assertEqual(converted[:8], b"GUBIDD03")
+            self.assertEqual(converted[8:-4], original[8:-4])
+            self.assertEqual(self.call(self.libraries[76], 76, 2, destination), (0, 1))
+            self.assertEqual(self.call(self.libraries[76], 76, 10, destination), (0, 0))
+            self.assertEqual(self.call(self.libraries[76], 76, 6, destination, 0), (0, 2))
+            self.assertNotEqual(self.call(self.libraries[70], 70, 2, destination)[0], 0)
+        finally:
+            self.call(runtime, 6, 17, short)
+            self.call(runtime, 6, 17, destination)
+            self.call(runtime, 6, 17, source)
 
     @unittest.skipUnless(MINGW and MINGW_AR, "Windows cross-compiler and archiver required")
     def test_windows_cross_build(self):

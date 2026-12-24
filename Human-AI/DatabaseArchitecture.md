@@ -2285,6 +2285,11 @@ the bitmap-directory head or table roots, and libraries 70 and 76 reject
 each other's magic. These are page-buffer operations only: a successful
 pointer update neither allocates nor validates the pointed-to page and must
 not be used as an independently committed catalog update.
+Operation 12 validates a `GUBIDD02` page and copies it into a distinct
+`GUBIDD03` destination with no manifest, then reseals the checksum. It checks
+both buffers and aliasing before copying; unexpected failures after copying
+begins can partially change the destination. This converts only an in-memory
+page, not an on-disk catalog or its transaction protocol.
 
 The standalone Python `gubid.adjacency_manifest` codec defines a candidate
 4096-byte `GUBIDM01` manifest: outgoing and incoming root IDs at offsets 8

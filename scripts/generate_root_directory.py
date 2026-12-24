@@ -26,6 +26,18 @@ def build(magic=MAGIC, library_id=44, head_name="bitmap", head_updates=False, ma
         g.imports.append({"local_node_id": function, "library_id": 9,
                           "external_id": operation, "source": 0, "bundle_version": None})
         imports[operation] = function, definitions
+    if manifest_support:
+        legacy = g.node(K.EXTERNAL_FUNCTION, "Validate a legacy bitmap root directory before conversion.")
+        legacy_proto, legacy_args = g.prototype(("int64",), "int64")
+        g.edge(legacy, legacy_proto, 1, 0)
+        g.imports.append({"local_node_id": legacy, "library_id": 70, "external_id": 2,
+                          "source": 0, "bundle_version": None})
+        copy = g.node(K.EXTERNAL_FUNCTION, "Copy a validated legacy directory to a distinct destination.")
+        copy_proto, copy_args = g.prototype(("int64",) * 5, "int64")
+        g.edge(copy, copy_proto, 1, 0)
+        g.imports.append({"local_node_id": copy, "library_id": 6, "external_id": 15,
+                          "source": 1, "bundle_version": 7})
+        g.native[(6, 15)] = copy, copy_args
 
     def c(number):
         return g.constant(number)
@@ -282,6 +294,24 @@ def build(magic=MAGIC, library_id=44, head_name="bitmap", head_updates=False, ma
                                          "Manifest page ID, or zero to clear it."),
                    result_intention="Zero after the checked page is updated.",
                    return_argument_intention="Zero after updating the manifest page ID.")
+
+        def upgrade(block, args):
+            s = Steps(block)
+            state = s.declare(g.call(legacy, legacy_args, (a(args, 0),)),
+                              "Validate the legacy source before touching the destination.")
+            s.require(eq(g.native_call(6, 11, a(args, 1)), c(PAGE_SIZE)), state, "bounds_exception")
+            s.require(eq(eq(a(args, 0), a(args, 1)), c(0)), state, "bounds_exception")
+            s.edge(g.native_call(6, 15, a(args, 0), c(0), a(args, 1), c(0), c(PAGE_SIZE)))
+            for index, byte in enumerate(magic):
+                s.edge(g.native_call(6, 13, a(args, 1), c(index), c(byte)))
+            s.edge(call(8, a(args, 1)))
+            return c(0), s.position
+
+        g.function(12, ("int64",) * 2, "int64", "Convert a legacy bitmap directory to an unindexed version-three page.",
+                   upgrade, parameter_intentions=("Live valid 4096-byte GUBIDD02 source buffer.",
+                                                  "Distinct live 4096-byte destination buffer."),
+                   result_intention="Zero after conversion; invalid inputs raise an error.",
+                   return_argument_intention="Zero after copying and resealing the converted page.")
     document = g.document()
     document["metadata"][0]["library_id"] = library_id
     return document
