@@ -240,6 +240,19 @@ def main(argv=None):
     rooted_create.add_argument("--build-name", required=True)
     rooted_create.add_argument("--cc", default="cc")
     rooted_create.add_argument("--ar", default="ar")
+    rooted_capacity = commands.add_parser("rooted-capacity", help="Inspect rooted bitmap free-page capacity")
+    rooted_capacity.add_argument("path", help="Path to the rooted native catalog")
+    rooted_capacity.add_argument("--identity", type=int, required=True)
+    rooted_capacity.add_argument("--journal", required=True, help="Exact prior recovery journal filename")
+    rooted_capacity.add_argument("--capacity", type=int, default=16)
+    rooted_capacity.add_argument("--cache-capacity", type=int, default=2)
+    rooted_capacity.add_argument("--other-page", type=int, action="append", default=[])
+    for option in ("directory-pages", "ranges", "file-pages", "owned-pages"):
+        rooted_capacity.add_argument(f"--max-{option}", type=int, required=True)
+    rooted_capacity.add_argument("--build-root", required=True)
+    rooted_capacity.add_argument("--build-name", required=True)
+    rooted_capacity.add_argument("--cc", default="cc")
+    rooted_capacity.add_argument("--ar", default="ar")
     rooted_migrate = commands.add_parser("rooted-migrate", help="Migrate a SQLite snapshot to a new rooted catalog")
     rooted_migrate.add_argument("path", help="Source SQLite database")
     rooted_migrate.add_argument("--directory", required=True, help="Trusted destination directory")
@@ -594,6 +607,37 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "rooted-capacity":
+            from .native_bitmap_directory import inspect_rooted_bitmap_capacity
+            from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
+                                         _invoke, _require_posix_publication)
+
+            path = os.path.abspath(args.path)
+            directory, database_name = os.path.split(path)
+            _catalog_names(directory, (database_name, args.journal))
+            _cache_arguments(1, args.cache_capacity, args.identity)
+            for value in (args.capacity, args.max_directory_pages, args.max_ranges,
+                          args.max_file_pages, args.max_owned_pages):
+                if not 1 <= value < 2**63:
+                    raise ValueError("Invalid rooted capacity limit")
+            if any(not 2 <= page < 2**63 for page in args.other_page):
+                raise ValueError("Invalid reserved page ID")
+            _require_posix_publication()
+            runtime = _build_rooted_runtime(args)
+            with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
+                                        directory_path=directory, database_name=database_name,
+                                        journal_name=args.journal) as recovered:
+                write_set = _invoke(runtime, 18, 1, recovered.cache, args.capacity)
+                try:
+                    report = inspect_rooted_bitmap_capacity(
+                        runtime, write_set, other_pages=args.other_page,
+                        max_directory_pages=args.max_directory_pages, max_ranges=args.max_ranges,
+                        max_file_pages=args.max_file_pages, max_owned_pages=args.max_owned_pages)
+                finally:
+                    _invoke(runtime, 18, 2, write_set)
+            print(json.dumps({"format": "gubid-rooted-capacity", "version": 1,
+                              "source": path, **report}, indent=2, ensure_ascii=True))
+            return 0
         if args.command == "rooted-migrate":
             from .native_bitmap_directory import migrate_snapshot_to_rooted_bitmap_catalog
             from .native_catalog import _cache_arguments, _catalog_names, _require_posix_publication

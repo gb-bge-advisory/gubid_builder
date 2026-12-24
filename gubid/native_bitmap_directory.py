@@ -471,6 +471,35 @@ def validate_rooted_bitmap_directory(runtime, write_set, *, other_pages=(),
         return {**result, "table_count": count, "directory_head": head}
 
 
+def inspect_rooted_bitmap_capacity(runtime, write_set, *, other_pages=(), max_directory_pages,
+                                   max_ranges, max_file_pages, max_owned_pages):
+    """Report free pages per validated bitmap range in a stable rooted view."""
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    view = validate_rooted_bitmap_directory(runtime, write_set, **limits)
+    descriptors, directory_pages = read_bitmap_directory(
+        runtime, write_set, view["directory_head"], max_pages=max_directory_pages, max_ranges=max_ranges)
+    with ExitStack() as resources:
+        descriptor = _invoke(runtime, 6, 10, 32)
+        resources.callback(_invoke, runtime, 6, 17, descriptor)
+        bitmap = _invoke(runtime, 6, 10, 4096)
+        resources.callback(_invoke, runtime, 6, 17, bitmap)
+        ranges = []
+        for offset in range(0, len(descriptors), 32):
+            runtime.write_buffer(descriptor, descriptors[offset:offset + 32])
+            first = _invoke(runtime, 60, 3, descriptor)
+            count = _invoke(runtime, 60, 4, descriptor)
+            bitmap_page = _invoke(runtime, 60, 5, descriptor)
+            _invoke(runtime, 18, 4, write_set, bitmap_page, bitmap)
+            free = _invoke(runtime, 25, 2, bitmap)
+            ranges.append({"first_page": first, "page_count": count,
+                           "bitmap_page": bitmap_page, "free_pages": free})
+        cache = _invoke(runtime, 18, 9, write_set)
+        return {"file_pages": _invoke(runtime, 11, 6, cache), "table_count": view["table_count"],
+                "ordinary_pages": view["ordinary_pages"], "directory_pages": list(directory_pages),
+                "free_pages": sum(item["free_pages"] for item in ranges), "ranges": ranges}
+
+
 def get_rooted_bitmap_value(runtime, write_set, table, key, *, other_pages=(),
                             max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                             max_value_bytes):

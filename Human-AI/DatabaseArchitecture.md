@@ -2330,6 +2330,11 @@ Journal publication remains fail-closed on Windows.
 fresh matching runtime first. Follow it with `rooted-import` before treating
 the file as a valid catalog. Failed builds or creation can leave artifacts;
 the command does not publish an authoritative database.
+`inspect_rooted_bitmap_capacity` and `rooted-capacity` validate rooted page
+ownership and report the free count of every bitmap range. This also works on
+an empty bootstrapped catalog; it does not validate graph semantics or prove
+that a particular edit, split or transaction will fit. The CLI recovers first,
+which may write the file, and retains the existing Windows restrictions.
 
 `stage_rooted_bitmap_tree` adds a new empty restricted tree to an existing
 rooted view. It claims caller-selected free root and leaf pages, updates the

@@ -59,6 +59,8 @@ before every project commit.
   multi-bitmap catalog with empty trees. It is not a valid graph until records
   are imported; failures can leave partial files or journals. `rooted-create`
   exposes it through the CLI with a fresh matching runtime build.
+  `rooted-capacity` reports validated free-page counts across bitmap ranges,
+  not whether a particular graph edit or transaction will fit.
 - Compiler-subset type and scope errors identify relevant node and type IDs.
   They report the first encountered failure, not complete semantic validation.
 - Optimize for generated-program performance and for agents understanding and

@@ -21,7 +21,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedGra
                                            create_empty_rooted_bitmap_catalog,
                                            delete_rooted_bitmap_value, export_rooted_bitmap_catalog_sqlite,
                                            get_rooted_bitmap_value,
-                                           import_snapshot_to_rooted_bitmap_catalog,
+                                           import_snapshot_to_rooted_bitmap_catalog, inspect_rooted_bitmap_capacity,
                                            merge_rooted_bitmap_leaves, migrate_snapshot_to_rooted_bitmap_catalog,
                                            plan_rooted_bitmap_pages,
                                            publish_verified_rooted_bitmap_catalog,
@@ -1235,12 +1235,31 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, ws, **{key: limits[key] for key in
                                     ("max_directory_pages", "max_ranges", "max_file_pages", "max_owned_pages")})
                 self.assertEqual(view["table_count"], 9)
+                capacity = inspect_rooted_bitmap_capacity(
+                    runtime, ws, **{key: limits[key] for key in
+                                    ("max_directory_pages", "max_ranges", "max_file_pages", "max_owned_pages")})
+                self.assertEqual(capacity["file_pages"], BITMAP_CAPACITY + 3)
+                self.assertEqual(capacity["free_pages"], BITMAP_CAPACITY - 20)
+                self.assertEqual(capacity["ranges"], [
+                    {"first_page": 2, "page_count": BITMAP_CAPACITY, "bitmap_page": 2,
+                     "free_pages": BITMAP_CAPACITY - 20},
+                    {"first_page": BITMAP_CAPACITY + 2, "page_count": 1,
+                     "bitmap_page": BITMAP_CAPACITY + 2, "free_pages": 0}])
                 with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
                     imported = import_snapshot_to_rooted_bitmap_catalog(
                         runtime, snapshot, ws, **limits, max_value_bytes=100, max_records=1, max_total_bytes=100)
                 self.assertEqual(imported["record_count"], 1)
             finally:
                 _invoke(runtime, 18, 2, ws)
+        capacity_options = ["rooted-capacity", str(path), "--identity", "123", "--journal",
+                            "created-rooted-journal", "--max-directory-pages", "1", "--max-ranges", "2",
+                            "--max-file-pages", str(BITMAP_CAPACITY + 3), "--max-owned-pages", "21",
+                            "--build-root", str(self.root), "--build-name", "unused"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(capacity_options), 0, errors.getvalue())
+        self.assertEqual(json.loads(output.getvalue())["free_pages"], BITMAP_CAPACITY - 20)
         ten_args = args | {"database_name": "created-rooted-ten", "temporary_name": "created-rooted-ten-temp",
                            "journal_name": "created-rooted-ten-journal", "page_count": 25, "table_count": 10}
         cli = ["rooted-create", str(self.root / ten_args["database_name"]), "--identity", "123",
