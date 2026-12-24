@@ -105,6 +105,8 @@ before every project commit.
   caller, but does not merge underfull leaves. `validate_indexes` compares
   explicit outgoing/incoming trees with bounded primary-edge rows; it does not
   establish a shared snapshot or check allocator ownership.
+  `stage_indexed_edge` models private-copy primary and two-index edits, not
+  allocator reservations, persisted write sets or transactions.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

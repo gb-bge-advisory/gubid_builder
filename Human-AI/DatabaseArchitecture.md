@@ -2867,6 +2867,14 @@ missing or extra index keys. It materializes key sets and validates only the
 provided views: the caller must establish a stable shared snapshot, and node
 existence, ownership, file identity, transactions and recovery remain outside
 its scope. This Python reference is not connected to the catalog.
+`stage_indexed_edge` models one primary-row put or delete and both corresponding
+index edits in private copies, checking initial parity and requiring disjoint
+child ownership across the two supplied trees. It returns newly used and
+released child IDs; a leaf emptied during replacement can be reused within its
+index. Row dictionaries are shallow-copied. Caller-supplied unused child IDs
+are not reserved, and the function does not validate node existence or edge
+semantics, stage a write set, publish changes, or establish snapshot isolation.
+It is a reference for transactional integration, not a transaction itself.
 
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put

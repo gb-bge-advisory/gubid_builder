@@ -52,7 +52,9 @@ allocate pages or persist or atomically publish changes. `delete_tree` returns
 emptied child IDs for caller-managed reclamation without merging underfull
 leaves. `validate_indexes` compares both explicit trees with bounded supplied
 primary-edge rows, but does not establish a shared storage snapshot or validate
-allocator ownership or node existence.
+allocator ownership or node existence. `stage_indexed_edge` models one
+coordinated primary/index edit in private Python copies; it does not reserve
+pages, stage a write set or publish a transaction.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.

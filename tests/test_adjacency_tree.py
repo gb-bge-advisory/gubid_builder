@@ -12,7 +12,7 @@ from gubid.adjacency_key import incoming_key, outgoing_key
 from gubid.adjacency_leaf import (HEADER_SIZE, INCOMING, KEY_SIZES, OUTGOING, PAGE_SIZE,
                                   empty_leaf, insert_leaf, read_leaf, split_leaf)
 from gubid.adjacency_root import empty_root, insert_root, read_root
-from gubid.adjacency_tree import delete_tree, insert_tree, validate_indexes, validate_tree
+from gubid.adjacency_tree import delete_tree, insert_tree, stage_indexed_edge, validate_indexes, validate_tree
 from gubid.helper import inspect_function
 from gubid.native_build import _build_catalog_libraries
 from scripts.generate_adjacency_tree import build as generate
@@ -220,6 +220,64 @@ class AdjacencyTreeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "do not match"):
             validate_indexes(root, leaves, roots[INCOMING], mappings[INCOMING], rows, max_edges=len(rows))
         self.assertEqual(validate_indexes(empty_root(OUTGOING), {}, empty_root(INCOMING), {}, [], max_edges=0), 0)
+
+    def test_private_primary_and_index_edge_edits(self):
+        state = (empty_root(OUTGOING), {}, empty_root(INCOMING), {}, {})
+        edge = {"id": -1, "source_id": 0, "target_id": 2, "position": 0, "kind": 7}
+        before = state
+        result = stage_indexed_edge(*state, -1, edge, out_child=9, in_child=10, max_edges=2)
+        state, allocated, released = result[:5], result[5], result[6]
+        self.assertEqual((allocated, released), ({9, 10}, set()))
+        self.assertEqual(before, (empty_root(OUTGOING), {}, empty_root(INCOMING), {}, {}))
+        self.assertEqual(validate_indexes(*state[:4], state[4].values(), max_edges=2), 1)
+        self.assertIsNot(state[4][-1], edge)
+        changed = edge | {"source_id": 1, "target_id": 3, "position": -10}
+        result = stage_indexed_edge(*state, -1, changed, max_edges=2)
+        state = result[:5]
+        self.assertEqual(result[5:], (set(), set()))
+        self.assertEqual(set(state[1]), {9})
+        self.assertEqual(set(state[3]), {10})
+        self.assertEqual(validate_indexes(*state[:4], state[4].values(), max_edges=2), 1)
+        second = {"id": 0, "source_id": 0, "target_id": 3, "position": 1, "kind": 8}
+        result = stage_indexed_edge(*state, 0, second, max_edges=2)
+        state = result[:5]
+        self.assertEqual(result[5:], (set(), set()))
+        self.assertEqual(validate_indexes(*state[:4], state[4].values(), max_edges=2), 2)
+        unchanged = state
+        with self.assertRaisesRegex(ValueError, "limit"):
+            stage_indexed_edge(*state, 1, second | {"id": 1}, max_edges=2)
+        with self.assertRaises(ValueError):
+            stage_indexed_edge(*state, 0, second | {"id": True}, max_edges=2)
+        with self.assertRaises(ValueError):
+            stage_indexed_edge(*state, 0, second, out_child=10, max_edges=2)
+        self.assertEqual(state, unchanged)
+        state = stage_indexed_edge(*state, -1, None, max_edges=2)[:5]
+        result = stage_indexed_edge(*state, 0, None, max_edges=2)
+        self.assertEqual(result[5:], (set(), {9, 10}))
+        self.assertEqual(result[:5], (empty_root(OUTGOING), {}, empty_root(INCOMING), {}, {}))
+        self.assertEqual(stage_indexed_edge(*result[:5], 0, None, max_edges=0)[5:], (set(), set()))
+        empty = (empty_root(OUTGOING), {}, empty_root(INCOMING), {}, {})
+        with self.assertRaisesRegex(ValueError, "required"):
+            stage_indexed_edge(*empty, -1, edge, out_child=9, max_edges=1)
+        self.assertEqual(empty, (empty_root(OUTGOING), {}, empty_root(INCOMING), {}, {}))
+
+    def test_indexed_edit_preserves_inputs_when_second_index_split_fails(self):
+        state = (empty_root(OUTGOING), {}, empty_root(INCOMING), {}, {})
+        capacity = (PAGE_SIZE - HEADER_SIZE) // KEY_SIZES[INCOMING]
+        for value in range(capacity):
+            edge = {"id": value, "source_id": 0, "target_id": 1, "position": value}
+            state = stage_indexed_edge(*state, value, edge, out_child=1000 + value,
+                                       in_child=2000 + value, max_edges=capacity + 1)[:5]
+        original = (state[0], dict(state[1]), state[2], dict(state[3]),
+                    {key: dict(row) for key, row in state[4].items()})
+        edge = {"id": capacity, "source_id": 0, "target_id": 1, "position": capacity}
+        with self.assertRaisesRegex(ValueError, "required"):
+            stage_indexed_edge(*state, capacity, edge, max_edges=capacity + 1)
+        self.assertEqual(state, original)
+        result = stage_indexed_edge(*state, capacity, edge, in_child=9999, max_edges=capacity + 1)
+        self.assertEqual(result[5:], ({9999}, set()))
+        self.assertEqual(validate_indexes(*result[:4], result[4].values(), max_edges=capacity + 1), capacity + 1)
+        self.assertEqual(state, original)
 
 
 @unittest.skipUnless(CC and AR, "C compiler and archiver required")

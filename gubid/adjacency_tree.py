@@ -143,3 +143,78 @@ def validate_indexes(out_root, out_leaves, in_root, in_leaves, edges, *, max_edg
     if actual_out != expected_out or actual_in != expected_in:
         raise ValueError("Adjacency indexes do not match primary edges")
     return len(ids)
+
+
+def stage_indexed_edge(out_root, out_leaves, in_root, in_leaves, rows, edge_id, replacement,
+                       *, out_child=None, in_child=None, max_edges):
+    """Stage one primary-edge put or delete and both indexes in private copies.
+
+    The row mapping is keyed by edge ID; replacement is a row or None for
+    deletion. Optional child IDs must be unused in both input trees. An emptied
+    leaf may be reused within its own index. Return updated roots, mappings and
+    rows followed by the sets of newly used and released child IDs. This is
+    neither an allocator nor a persistent transaction.
+    """
+    if type(rows) is not dict or any(type(edge) is not int or type(row) is not dict or
+                                     type(row.get("id")) is not int or row["id"] != edge
+                                     for edge, row in rows.items()):
+        raise ValueError("Invalid primary edge mapping")
+    if type(edge_id) is not int or not -(2**63) <= edge_id < 2**63:
+        raise ValueError("Invalid primary edge ID")
+    if replacement is not None and (type(replacement) is not dict or
+                                    type(replacement.get("id")) is not int or replacement["id"] != edge_id):
+        raise ValueError("Invalid replacement edge row")
+    validate_indexes(out_root, out_leaves, in_root, in_leaves, rows.values(), max_edges=max_edges)
+    occupied = set(out_leaves) | set(in_leaves)
+    if set(out_leaves) & set(in_leaves):
+        raise ValueError("Adjacency indexes share a child page")
+    candidates = [child for child in (out_child, in_child) if child is not None]
+    if (any(type(child) is not int or not 1 <= child < 2**63 or child in occupied for child in candidates)
+            or len(set(candidates)) != len(candidates)):
+        raise ValueError("Invalid or shared adjacency child page candidate")
+    old = rows.get(edge_id)
+    if replacement is not None:
+        if old is None and len(rows) >= max_edges:
+            raise ValueError("Adjacency edge limit exceeded")
+        try:
+            new_out = outgoing_key(replacement["source_id"], replacement["position"], edge_id)
+            new_in = incoming_key(replacement["target_id"], replacement["source_id"],
+                                  replacement["position"], edge_id)
+        except KeyError as error:
+            raise ValueError("Invalid replacement edge row") from error
+    else:
+        new_out = new_in = None
+    old_out = (outgoing_key(old["source_id"], old["position"], edge_id) if old is not None else None)
+    old_in = (incoming_key(old["target_id"], old["source_id"], old["position"], edge_id)
+              if old is not None else None)
+    allocated, released = set(), set()
+
+    def stage(root, leaves, previous, current, candidate):
+        if previous == current:
+            return root, leaves
+        freed = None
+        if previous is not None:
+            root, leaves, deleted, freed = delete_tree(root, leaves, previous)
+            if not deleted:
+                raise ValueError("Adjacency index is missing the previous key")
+        if current is not None:
+            available = freed if freed is not None else candidate
+            root, leaves, inserted, used = insert_tree(root, leaves, current, available)
+            if not inserted:
+                raise ValueError("Adjacency index already contains the replacement key")
+            if used == freed:
+                freed = None
+            elif used is not None:
+                allocated.add(used)
+        if freed is not None:
+            released.add(freed)
+        return root, leaves
+
+    out_root, out_leaves = stage(out_root, out_leaves, old_out, new_out, out_child)
+    in_root, in_leaves = stage(in_root, in_leaves, old_in, new_in, in_child)
+    updated = {edge: dict(row) for edge, row in rows.items()}
+    if replacement is None:
+        updated.pop(edge_id, None)
+    else:
+        updated[edge_id] = dict(replacement)
+    return out_root, out_leaves, in_root, in_leaves, updated, allocated, released
