@@ -636,13 +636,18 @@ def _validate_staged_adjacency_pairs(runtime, write_set, outgoing_root_page, inc
             resources.callback(_invoke, runtime, 6, 17, handle)
             return handle
 
-        source = buffer(len(pairs) * 56)
-        out_key, in_key = buffer(24), buffer(32)
-        for index, (edge, edge_source, target, position) in enumerate(pairs):
-            _invoke(runtime, 71, 1, edge_source, position, edge, out_key)
-            _invoke(runtime, 71, 2, target, edge_source, position, edge, in_key)
-            _invoke(runtime, 6, 15, out_key, 0, source, index * 56, 24)
-            _invoke(runtime, 6, 15, in_key, 0, source, index * 56 + 24, 32)
+        encoded_rows = bytearray()
+        for edge, edge_source, target, position in pairs:
+            encoded_rows.extend(edge_source.to_bytes(8, "little"))
+            encoded_rows.extend(target.to_bytes(8, "little"))
+            encoded_rows.extend((int(position < 0), int(edge < 0)))
+            encoded_rows.extend(b"\0" * 6)
+            for value in (position, edge):
+                encoded_rows.extend(((-value - 1) if value < 0 else value).to_bytes(8, "little"))
+        packed, source = buffer(len(encoded_rows)), buffer(len(pairs) * 56)
+        if encoded_rows:
+            runtime.write_buffer(packed, bytes(encoded_rows))
+        _invoke(runtime, 77, 10, packed, source, buffer(24), buffer(32))
         root, leaf = buffer(4096), buffer(4096)
         outgoing = [buffer(24) for _ in range(5)]
         incoming = [buffer(32) for _ in range(5)]

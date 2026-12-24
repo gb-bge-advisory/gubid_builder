@@ -2391,7 +2391,13 @@ outgoing/incoming key pairs in strict signed edge-ID order. It checks matching
 pair fields, directions, counts and membership, using distinct input and scratch
 buffers under the same exclusive stable view. The rooted parity helpers
 validate ownership and sort bounded primary rows in Python, and use GUBID
-library 71 to encode their packed key pairs. Operation 9 does not establish graph semantics,
+library 77 operation 10 to encode their packed key pairs using library 71.
+Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit
+little-endian node IDs, position and edge sign bytes, six reserved zero bytes,
+and two 63-bit little-endian magnitudes (negative values encode `-value-1`).
+Input, 56-byte-per-row output and 24- and 32-byte workspaces must be distinct.
+The output and scratch must be discarded on failure; the caller bounds and
+orders the rows. Operation 9 does not establish graph semantics,
 ownership or durability; scratch may change on failure. Lookup reuses the
 validated tree under the stable-view assumption, but repeated routing and
 leaf validation are not performance-qualified.

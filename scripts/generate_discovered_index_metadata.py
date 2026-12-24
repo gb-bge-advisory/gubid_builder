@@ -7,8 +7,8 @@ from scripts.generate_page_io import Graph, print_document
 def build():
     g = Graph()
     imports = {}
-    for library, operations in ((9, ((15, 3),)), (18, ((3, 1), (4, 3), (9, 1), (12, 3))),
-                                (71, ((3, 2),)), (72, ((2, 1), (3, 2), (4, 2), (5, 2), (6, 3), (8, 3))),
+    for library, operations in ((9, ((14, 2), (15, 3))), (18, ((3, 1), (4, 3), (9, 1), (12, 3))),
+                                (71, ((1, 4), (2, 5), (3, 2))), (72, ((2, 1), (3, 2), (4, 2), (5, 2), (6, 3), (8, 3))),
                                 (73, ((2, 1), (3, 2), (4, 3), (5, 2))),
                                 (75, ((2, 1), (3, 1), (4, 1))),
                                 (76, ((2, 1), (6, 2), (8, 1), (10, 1)))):
@@ -680,6 +680,58 @@ def build():
                               "Distinct 32-byte incoming result scratch buffer."),
         result_intention="Number of matching primary edge pairs; inconsistency raises an error.",
         return_argument_intention="The number of validated primary edge pairs.")
+
+    def encode_index_pairs(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the packed rows, destination and distinct key workspaces.")
+        for left in range(4):
+            for right in range(left + 1, 4):
+                s.require(op("equal", op("equal", a(args, left), a(args, right)), c(0)),
+                          state, "bounds_exception")
+        length = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the packed primary rows.")
+        s.require(op("equal", op("remainder", v(length), c(40)), c(0)), state, "bounds_exception")
+        count = s.declare(op("divide", v(length), c(40)), "Count the primary rows.")
+        output = s.declare(g.native_call(6, 11, a(args, 1)), "Measure the packed pair output.")
+        s.require(op("equal", op("remainder", v(output), c(56)), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("divide", v(output), c(56)), v(count)), state, "bounds_exception")
+        for index, size in ((2, 24), (3, 32)):
+            s.require(op("equal", g.native_call(6, 11, a(args, index)), c(size)), state, "bounds_exception")
+        index = s.declare(c(0), "Visit each primary edge row in supplied order.")
+        rows = s.loop(op("less", v(index), v(count)))
+        offset = rows.declare(op("multiply", v(index), c(40)), "Locate the packed primary row.")
+        source = rows.declare(call(9, 14, a(args, 0), v(offset)), "Read the source node ID.")
+        target = rows.declare(call(9, 14, a(args, 0), op("add", v(offset), c(8))), "Read the target node ID.")
+        for byte in range(18, 24):
+            rows.require(op("equal", g.native_call(6, 12, a(args, 0), op("add", v(offset), c(byte))), c(0)), state)
+        values = []
+        for sign_offset, number_offset, intention in ((16, 24, "position"), (17, 32, "edge ID")):
+            sign = rows.declare(g.native_call(6, 12, a(args, 0), op("add", v(offset), c(sign_offset))),
+                                f"Read the {intention} sign.")
+            rows.require(op("less", v(sign), c(2)), state)
+            value = rows.declare(call(9, 14, a(args, 0), op("add", v(offset), c(number_offset))),
+                                 f"Read the {intention} magnitude.")
+            negative, _ = rows.branch(op("equal", v(sign), c(1)))
+            negative.edge(g.assign(value, op("subtract", op("subtract", c(0), v(value)), c(1))))
+            values.append(value)
+        rows.edge(call(71, 1, v(source), v(values[0]), v(values[1]), a(args, 2)))
+        rows.edge(call(71, 2, v(target), v(source), v(values[0]), v(values[1]), a(args, 3)))
+        out_offset = rows.declare(op("multiply", v(index), c(56)), "Locate the packed pair.")
+        rows.edge(g.native_call(6, 15, a(args, 2), c(0), a(args, 1), v(out_offset), c(24)))
+        rows.edge(g.native_call(6, 15, a(args, 3), c(0), a(args, 1), op("add", v(out_offset), c(24)), c(32)))
+        rows.edge(g.assign(index, op("add", v(index), c(1))))
+        return v(count), s.position
+
+    g.function(
+        10, ("int64",) * 4, "int64",
+        "Encode packed primary edge fields into outgoing/incoming index key pairs.", encode_index_pairs,
+        parameter_intentions=("Distinct 40-byte rows: little-endian 63-bit source and target IDs, "
+                              "position and edge sign bytes, six zero bytes, then position and edge "
+                              "magnitudes; negative magnitudes encode -value-1.",
+                              "Distinct output buffer of exactly 56 bytes per input row.",
+                              "Distinct 24-byte outgoing-key workspace.",
+                              "Distinct 32-byte incoming-key workspace."),
+        result_intention="Number of encoded pairs; discard output and workspaces on failure.",
+        return_argument_intention="Number of primary edge rows encoded.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

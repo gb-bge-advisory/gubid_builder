@@ -37,7 +37,7 @@ directory codecs (75-76), and staged index discovery, tree checks, key paging,
 limited existing-leaf edits, private leaf splits, endpoint transitions and
 primary/index parity checks (77). Python still gathers and sorts the supplied
 primary rows for parity, and coordinates ownership and the stable view;
-GUBID library 71 encodes their adjacency keys.
+GUBID libraries 77 and 71 encode their adjacency keys in a batch.
 Library 68 also provides direct node and signed-edge field encoding, inline
 staging, signed-edge deletion and node overflow-page staging; these are not yet complete graph
 mutations or index updates.
