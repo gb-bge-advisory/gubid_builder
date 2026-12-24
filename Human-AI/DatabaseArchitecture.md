@@ -2147,6 +2147,15 @@ growth/shrink and appended images are outside its view and scope.
 
 ## Experimental multi-bitmap staging
 
+`build_rooted_catalog_libraries(output_root, name, cc=..., ar=...)` in
+`gubid.native_build` builds and deploys a matched shared-library dependency
+closure for the rooted multi-bitmap helpers, including recovery and standard
+runtimes. It returns library IDs mapped to deployed paths for
+`NativeCatalogRuntime`. A fresh build name is required and existing builds
+are not overwritten; failed builds may leave partial artifacts. Inputs and
+build directories must be trusted. Linux fresh-process loading and Windows
+cross-compilation have been tested; native Windows execution remains pending.
+
 Source library 64 stages fixed-size allocation edits using an active library 18
 write set and the complete library 61 range sequence. Import with `gubid
 stdlib-source DB 64` and build explicitly with the transitive manifests for

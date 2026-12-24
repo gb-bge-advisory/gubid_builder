@@ -232,7 +232,8 @@ They take precedence over the historical ordering of proposed next steps below.
   view can be exported to a new SQLite file without replacement; a pinned
   SQLite snapshot can be staged into empty preformatted rooted trees and
   compared before a separate commit. General file creation, resize and
-  migration publication are not yet integrated.
+  migration publication are not yet integrated. A separate builder produces
+  the matched rooted runtime's shared-library dependency closure.
   General balancing and resizing remain open.
   Existing
   single-bitmap catalogs remain unchanged; initialization of graph records,

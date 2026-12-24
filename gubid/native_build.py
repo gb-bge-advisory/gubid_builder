@@ -9,9 +9,10 @@ from .stdlib import ROOT, SOURCE_LIBRARIES, import_source
 
 
 NATIVE_CATALOG_LIBRARIES = (9, 10, 11, 18, 25, 44, 45, 48, 49, 51, 52, 53, 57, 58)
+ROOTED_CATALOG_LIBRARIES = (7, 9, 10, 11, 13, 14, 18, 20, 21, 23, 25, 60, 61, 62, 64, 66, 67, 68, 69, 70)
 
 
-def _source_order():
+def _source_order(libraries=NATIVE_CATALOG_LIBRARIES):
     order, visited, visiting = [], set(), set()
 
     def visit(library):
@@ -31,7 +32,7 @@ def _source_order():
         visited.add(library)
         order.append(library)
 
-    for library in NATIVE_CATALOG_LIBRARIES:
+    for library in libraries:
         visit(library)
     return order
 
@@ -43,13 +44,22 @@ def build_native_catalog_libraries(output_root, name, *, cc="cc", ar="ar"):
     bundled runtimes. Inputs and output directories must be trusted. Failed
     builds can leave partial files; no existing build is overwritten.
     """
+    return _build_catalog_libraries(output_root, name, NATIVE_CATALOG_LIBRARIES, cc=cc, ar=ar)
+
+
+def build_rooted_catalog_libraries(output_root, name, *, cc="cc", ar="ar"):
+    """Build matching shared libraries for the experimental multi-bitmap catalog."""
+    return _build_catalog_libraries(output_root, name, ROOTED_CATALOG_LIBRARIES, cc=cc, ar=ar)
+
+
+def _build_catalog_libraries(output_root, name, libraries, *, cc, ar):
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
         raise ValueError("Build name must use only letters, digits, underscores or hyphens")
     root = Path(output_root)
     compiled = root / "compiled-data"
     deployed = root / "test-versions"
     target = _target(cc)
-    order = _source_order()
+    order = _source_order(libraries)
     for library in order:
         prefix = f"{name}-{library}"
         candidates = [compiled / f"{prefix}{suffix}" for suffix in

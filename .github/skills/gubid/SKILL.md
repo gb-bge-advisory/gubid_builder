@@ -727,6 +727,8 @@ the result before replacing its write set; use `CatalogSnapshot` with
 record puts/deletes, validating the initial and final catalog profiles.
 `stage_rooted_bitmap_graph_batch` stages the graph-helper batch format through
 an in-memory SQLite view and private rooted write set; commit remains separate.
+`gubid.native_build.build_rooted_catalog_libraries` builds a matching shared
+runtime bundle for rooted helpers under a fresh build name.
 `apply_rooted_bitmap_graph_batch` stages and commits the validated batch in one
 call; journal errors can require exact-journal recovery.
 `rooted_bitmap_graph_edges` reads bounded incoming or outgoing edges in graph

@@ -1,5 +1,6 @@
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
 import io
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -14,7 +15,8 @@ from types import SimpleNamespace
 
 from gubid.__main__ import _bounded_native_scan, _native_edits, _native_lookup_keys, _native_scan_page, main
 from gubid.compiler import compile_c
-from gubid.native_build import NATIVE_CATALOG_LIBRARIES, _source_order, build_native_catalog_libraries
+from gubid.native_build import (NATIVE_CATALOG_LIBRARIES, ROOTED_CATALOG_LIBRARIES, _source_order,
+                                build_native_catalog_libraries, build_rooted_catalog_libraries)
 from gubid.database import initialize
 from gubid.example import create_example
 from gubid.interchange import export_json
@@ -25,9 +27,51 @@ from tests.test_journal import PAGE_SIZE, journal_image
 
 
 CC, AR = shutil.which("cc"), shutil.which("ar")
+MINGW, MINGW_AR = shutil.which("x86_64-w64-mingw32-gcc"), shutil.which("x86_64-w64-mingw32-ar")
 
 
 class NativeBuildTests(unittest.TestCase):
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_build_rooted_runtime_bundle(self):
+        from gubid.native_catalog import NativeCatalogRuntime, _invoke
+
+        with tempfile.TemporaryDirectory() as directory:
+            artifacts = build_rooted_catalog_libraries(directory, "rooted", cc=CC, ar=AR)
+            self.assertTrue(set(ROOTED_CATALOG_LIBRARIES) <= set(artifacts))
+            self.assertTrue({5, 6} <= set(artifacts))
+            runtime = NativeCatalogRuntime({library: ctypes.CDLL(str(path)) for library, path in artifacts.items()})
+            page = _invoke(runtime, 6, 10, PAGE_SIZE)
+            try:
+                self.assertEqual(_invoke(runtime, 70, 1, page, 3), 0)
+                self.assertEqual(_invoke(runtime, 70, 8, page), 3)
+            finally:
+                _invoke(runtime, 6, 17, page)
+            script = """
+import ctypes, json, sys
+from gubid.native_catalog import NativeCatalogRuntime, _invoke
+paths = json.loads(sys.argv[1])
+runtime = NativeCatalogRuntime({int(key): ctypes.CDLL(path) for key, path in paths.items()})
+page = _invoke(runtime, 6, 10, 4096)
+try:
+    _invoke(runtime, 70, 1, page, 3)
+    assert _invoke(runtime, 70, 8, page) == 3
+finally:
+    _invoke(runtime, 6, 17, page)
+"""
+            subprocess.run([sys.executable, "-c", script,
+                            json.dumps({library: str(path) for library, path in artifacts.items()})],
+                           cwd=Path(__file__).resolve().parents[1], check=True, capture_output=True, text=True)
+            with self.assertRaises(FileExistsError):
+                build_rooted_catalog_libraries(directory, "rooted", cc=CC, ar=AR)
+
+    @unittest.skipUnless(MINGW and MINGW_AR, "Windows cross-toolchain required")
+    def test_build_rooted_runtime_bundle_for_windows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            artifacts = build_rooted_catalog_libraries(directory, "rooted-windows", cc=MINGW, ar=MINGW_AR)
+            self.assertTrue(set(ROOTED_CATALOG_LIBRARIES) <= set(artifacts))
+            for path in artifacts.values():
+                self.assertEqual(path.read_bytes()[:2], b"MZ")
+
     def test_native_compare_cli_forwards_options_and_rejects_bad_input(self):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "catalog")
