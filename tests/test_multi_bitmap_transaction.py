@@ -1085,6 +1085,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                               "record_bytes": 104, "profile": "draft"})
             with CatalogSnapshot(destination, multi_bitmap=True) as snapshot:
                 self.assertEqual(len(list(snapshot.records())), 3)
+            edge_options = ["rooted-edges", str(path), str(node_id), *options[2:],
+                            "--max-scanned-edges", "1", "--max-edges", "1", "--page"]
+            output, errors = io.StringIO(), io.StringIO()
+            with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                 redirect_stdout(output), redirect_stderr(errors):
+                self.assertEqual(main(edge_options), 0, errors.getvalue())
+            self.assertEqual(json.loads(output.getvalue())["edges"], [])
+            self.assertIsNone(json.loads(output.getvalue())["cursor"])
             saved_export = destination.read_bytes()
             with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
                  redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):

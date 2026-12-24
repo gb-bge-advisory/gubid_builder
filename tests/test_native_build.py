@@ -31,6 +31,35 @@ MINGW, MINGW_AR = shutil.which("x86_64-w64-mingw32-gcc"), shutil.which("x86_64-w
 
 
 class NativeBuildTests(unittest.TestCase):
+    def test_rooted_edges_cli_forwards_direction_and_page_cursor(self):
+        options = ["rooted-edges", "/tmp/catalog", "42", "--identity", "1", "--journal", "journal",
+                   "--max-directory-pages", "1", "--max-ranges", "1", "--max-file-pages", "30",
+                   "--max-owned-pages", "20", "--max-value-bytes", "100", "--max-records", "4",
+                   "--max-total-bytes", "200", "--max-scanned-edges", "3", "--max-edges", "1",
+                   "--direction", "incoming", "--kind", "2", "--page", "--cursor", "7", "8", "9",
+                   "--build-root", "/tmp", "--build-name", "unused"]
+        rows = [{"id": 9, "source_id": 7, "kind": 2, "position": 8}]
+        output = io.StringIO()
+        with redirect_stdout(output), patch("gubid.__main__._build_rooted_runtime", return_value=1), \
+             patch("gubid.native_catalog._require_posix_publication"), \
+             patch("gubid.native_catalog.RecoveredNativeCatalog",
+                   return_value=nullcontext(SimpleNamespace(cache=2))), \
+             patch("gubid.native_catalog._invoke", side_effect=[3, 0]), \
+             patch("gubid.native_bitmap_directory.rooted_bitmap_graph_edges_page",
+                   return_value=(rows, (7, 9, 10))) as query:
+            self.assertEqual(main(options), 0)
+        self.assertEqual(json.loads(output.getvalue())["edges"], rows)
+        self.assertEqual(json.loads(output.getvalue())["cursor"], [7, 9, 10])
+        self.assertEqual(query.call_args.kwargs["cursor"], [7, 8, 9])
+        self.assertTrue(query.call_args.kwargs["incoming"])
+        self.assertEqual(query.call_args.kwargs["max_scanned_edges"], 3)
+        for invalid in (["--max-scanned-edges", "-1"], ["--max-edges", "0"],
+                        ["--direction", "outgoing"], ["--cursor", "1"]):
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                 patch("gubid.__main__._build_rooted_runtime") as build:
+                self.assertEqual(main([*options, *invalid]), 2)
+            build.assert_not_called()
+
     def test_rooted_validate_cli_forwards_limits_and_closes_write_set(self):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "catalog")

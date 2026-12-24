@@ -29,6 +29,10 @@ before every project commit.
   bound all work or memory, and Windows remains fail-closed. `rooted-export`
   uses the same view to publish a no-replace SQLite copy in a trusted
   hard-link-capable directory, without a crash-durability guarantee.
+- `rooted-edges` scans incoming or outgoing edges from a recovered rooted
+  catalog, with bounded results and optional inclusive-cursor pages. Each CLI
+  call has a separate snapshot and still validates and scans the catalog;
+  persistent adjacency indexes remain unimplemented.
 - Compiler-subset type and scope errors identify relevant node and type IDs.
   They report the first encountered failure, not complete semantic validation.
 - Optimize for generated-program performance and for agents understanding and

@@ -2396,6 +2396,12 @@ destination's parent must be trusted and support same-filesystem hard links;
 the export does not promise crash durability. It rejects the catalog and
 recovery journal as destination paths, but recovery may already have modified
 the catalog if a later export step fails.
+`rooted-edges` exposes the rooted graph edge scan with incoming/outgoing
+direction, kind filtering and optional inclusive-cursor pages. Every call
+recovers, locks and validates the whole catalog and scans the edge partitions;
+the scanned-edge limit does not bound recovery or validation. Separate CLI
+pages do not retain a snapshot, so concurrent changes can alter results.
+This is not a persistent adjacency index and is not performance-qualified.
 
 `commit_rooted_bitmap_catalog` runs that validation immediately before the
 existing rooted fixed-size journal commit. Validation failure does not start

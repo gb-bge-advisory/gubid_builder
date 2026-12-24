@@ -224,17 +224,26 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Experimental GUBID database helper")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("stdlib-list", help="List bundled standard libraries")
-    for name in ("rooted-validate", "rooted-export"):
-        rooted = commands.add_parser(name, help=("Recover and validate an experimental rooted catalog"
-                                                  if name == "rooted-validate" else
-                                                  "Recover and export an experimental rooted catalog to SQLite"))
+    for name in ("rooted-validate", "rooted-export", "rooted-edges"):
+        rooted = commands.add_parser(name, help={"rooted-validate": "Recover and validate an experimental rooted catalog",
+                                                 "rooted-export": "Recover and export a rooted catalog to SQLite",
+                                                 "rooted-edges": "Recover and scan rooted graph edges"}[name])
         rooted.add_argument("path", help="Path to the rooted native catalog")
         if name == "rooted-export":
             rooted.add_argument("--output", required=True, help="New SQLite destination in a trusted directory")
+        if name == "rooted-edges":
+            rooted.add_argument("node_id", type=int, help="Node ID (0 for outgoing roots)")
+            rooted.add_argument("--direction", choices=("outgoing", "incoming"), default="outgoing")
+            rooted.add_argument("--kind", type=int, choices=(1, 2))
+            rooted.add_argument("--max-scanned-edges", type=int, required=True)
+            rooted.add_argument("--max-edges", type=int, required=True)
+            rooted.add_argument("--page", action="store_true")
+            rooted.add_argument("--cursor", nargs="+", type=int, help="Inclusive continuation cursor")
         rooted.add_argument("--identity", type=int, required=True)
         rooted.add_argument("--journal", required=True, help="Exact prior recovery journal filename")
         rooted.add_argument("--table-count", type=int, choices=(9, 10), default=9)
-        rooted.add_argument("--profile", choices=("draft", "executable", "library"), default="draft")
+        if name != "rooted-edges":
+            rooted.add_argument("--profile", choices=("draft", "executable", "library"), default="draft")
         rooted.add_argument("--capacity", type=int, default=16, help="Read write-set capacity")
         rooted.add_argument("--cache-capacity", type=int, default=2)
         rooted.add_argument("--other-page", type=int, action="append", default=[],
@@ -524,8 +533,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
-        if args.command in ("rooted-validate", "rooted-export"):
-            from .native_bitmap_directory import export_rooted_bitmap_catalog_sqlite, validate_rooted_bitmap_catalog
+        if args.command in ("rooted-validate", "rooted-export", "rooted-edges"):
+            from .native_bitmap_directory import (export_rooted_bitmap_catalog_sqlite, rooted_bitmap_graph_edges,
+                                                  rooted_bitmap_graph_edges_page, validate_rooted_bitmap_catalog)
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
                                          _invoke, _require_posix_publication)
 
@@ -537,6 +547,18 @@ def main(argv=None):
                 if os.path.realpath(output) in (os.path.realpath(path),
                                                os.path.realpath(os.path.join(directory, args.journal))):
                     raise ValueError("SQLite destination must differ from the catalog and recovery journal")
+            if args.command == "rooted-edges":
+                from .edge_page import validate_edge_page
+
+                incoming = args.direction == "incoming"
+                if args.page:
+                    validate_edge_page(args.node_id, incoming, args.kind, args.max_edges, args.cursor)
+                elif args.cursor is not None:
+                    raise ValueError("A cursor requires --page")
+                elif not (1 if incoming else 0) <= args.node_id < 2**63:
+                    raise ValueError("Invalid graph node ID")
+                if not 0 <= args.max_scanned_edges < 2**63 or not 0 <= args.max_edges < 2**63:
+                    raise ValueError("Invalid graph edge limit")
             _cache_arguments(1, args.cache_capacity, args.identity)
             if type(args.capacity) is not int or not 1 <= args.capacity < 2**63:
                 raise ValueError("Write-set capacity must be a positive int64")
@@ -557,21 +579,37 @@ def main(argv=None):
                                         journal_name=args.journal) as recovered:
                 write_set = _invoke(runtime, 18, 1, recovered.cache, args.capacity)
                 try:
-                    operation = (validate_rooted_bitmap_catalog if args.command == "rooted-validate"
-                                 else export_rooted_bitmap_catalog_sqlite)
-                    operation_args = (runtime, write_set) if args.command == "rooted-validate" else (runtime, write_set, output)
-                    report = operation(
-                        *operation_args, table_count=args.table_count, profile=args.profile,
-                        other_pages=args.other_page, max_directory_pages=args.max_directory_pages,
-                        max_ranges=args.max_ranges, max_file_pages=args.max_file_pages,
-                        max_owned_pages=args.max_owned_pages, max_value_bytes=args.max_value_bytes,
-                        max_records=args.max_records, max_total_bytes=args.max_total_bytes)
+                    limits = dict(table_count=args.table_count, other_pages=args.other_page,
+                                  max_directory_pages=args.max_directory_pages, max_ranges=args.max_ranges,
+                                  max_file_pages=args.max_file_pages, max_owned_pages=args.max_owned_pages,
+                                  max_value_bytes=args.max_value_bytes, max_records=args.max_records,
+                                  max_total_bytes=args.max_total_bytes)
+                    if args.command == "rooted-edges":
+                        edge_args = dict(incoming=incoming, kind=args.kind, max_scanned_edges=args.max_scanned_edges)
+                        if args.page:
+                            rows, cursor = rooted_bitmap_graph_edges_page(
+                                runtime, write_set, args.node_id, **limits, **edge_args,
+                                max_results=args.max_edges, cursor=args.cursor)
+                        else:
+                            rows = rooted_bitmap_graph_edges(runtime, write_set, args.node_id, **limits,
+                                                             **edge_args, max_edges=args.max_edges)
+                    elif args.command == "rooted-validate":
+                        report = validate_rooted_bitmap_catalog(runtime, write_set, **limits, profile=args.profile)
+                    else:
+                        report = export_rooted_bitmap_catalog_sqlite(
+                            runtime, write_set, output, **limits, profile=args.profile)
                 finally:
                     _invoke(runtime, 18, 2, write_set)
-            result = {"format": ("gubid-rooted-validation" if args.command == "rooted-validate"
-                                 else "gubid-rooted-export"), "version": 1, "source": path, **report}
-            if args.command == "rooted-export":
-                result["destination"] = output
+            if args.command == "rooted-edges":
+                result = {"format": "gubid-rooted-edges", "version": 1, "source": path,
+                          "node_id": args.node_id, "direction": args.direction, "edges": rows}
+                if args.page:
+                    result["cursor"] = cursor
+            else:
+                result = {"format": ("gubid-rooted-validation" if args.command == "rooted-validate"
+                                     else "gubid-rooted-export"), "version": 1, "source": path, **report}
+                if args.command == "rooted-export":
+                    result["destination"] = output
             print(json.dumps(result, indent=2, ensure_ascii=True))
             return 0
         if args.command == "stdlib-list":
