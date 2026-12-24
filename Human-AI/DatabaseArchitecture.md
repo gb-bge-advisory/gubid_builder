@@ -2267,6 +2267,36 @@ transaction commit or an integrated native catalog. Its marker space is one
 byte per physical page and each count or fill repeats the traversal; it is not
 performance-qualified.
 
+## Proposed discoverable adjacency metadata
+
+The current `GUBIDD02` directory reserves byte 24 as zero; do not reinterpret
+it. A future incompatible `GUBIDD03` directory can use that field as the page
+ID of an optional adjacency manifest, with zero meaning no indexes. Old
+`GUBIDD02` readers reject the new magic rather than silently ignoring indexes.
+An upgrade must preserve the table roots and bitmap head and atomically stage
+the new directory, manifest, both indexes and allocation changes in one
+journal transaction. No existing creation, migration, editing or read path
+supports this proposed version yet.
+
+The standalone Python `gubid.adjacency_manifest` codec defines a candidate
+4096-byte `GUBIDM01` manifest: outgoing and incoming root IDs at offsets 8
+and 16, little-endian; zero bytes from offset 24 through 4091; and the same
+little-endian Adler-32 page checksum used by library 9. Both IDs are distinct
+and within the page-I/O range. This is a corruption check, not authentication.
+The codec does not check page ownership, page existence or index contents and
+is not connected to a catalog. There is deliberately no half-index state.
+
+Integration must validate the manifest ID, its allocation, the two distinct
+roots, all children, ownership disjointness and primary/index parity under
+one stable lock. All supported graph edits must update both indexes; ordinary
+catalog edit/import/compaction paths must maintain or reject indexed catalogs
+before changing pages. Rebuild, retirement, migration and rollback must
+atomically update the manifest and directory with allocation and index pages;
+corrupt-index repair needs a separate safe ownership strategy. A generated
+GUBID codec, old/new format compatibility, injected failure and recovered
+journal tests, and native platform qualification remain necessary before
+this design can be used or SQLite replaced.
+
 ## Experimental bitmap-directory page codec
 
 Source library 70 defines a separate provisional root-directory format with
