@@ -32,17 +32,18 @@ qualify skipped features. The user must approve a switch from SQLite after
 the roadmap gates.
 
 Experimental ordered adjacency-key codecs exist in Python and GUBID source
-library 71. They are not integrated into a tree or database format; the
-current rooted tree has integer keys and does not provide persistent indexes.
+library 71. They support the explicitly located adjacency indexes described
+below; the ordinary rooted catalog tree still has integer keys and does not
+automatically discover or maintain those indexes.
 `gubid.adjacency_leaf` models canonical fixed-size leaves; GUBID library 72
 initializes, validates, searches, reads, mutates, splits and merges page buffers.
-Neither provides a tree, allocation, automatic split planning or transactions.
+These standalone page codecs do not themselves provide allocation or transactions.
 `gubid.adjacency_root` models composite-key routing pages; GUBID library 73
-initializes, validates, searches, reads and mutates them. Neither validates real child pages or integrates
-with the database.
+initializes, validates, searches, reads and mutates them. These standalone
+page codecs do not validate real child pages.
 `gubid.adjacency_tree.validate_tree` and experimental GUBID library 74 check
-consistency of an explicitly supplied two-level page mapping, but not
-allocation, primary-edge parity or persistence. Library 74 uses caller-owned
+consistency of an explicitly supplied two-level page mapping; rooted integration
+provides additional ownership and parity checks. Library 74 uses caller-owned
 scratch buffers, supports exact membership, lower-bound lookup and bounded
 continuation pages on a complete view, and can take quadratic work in the
 number of root children.
@@ -56,8 +57,8 @@ allocator ownership or node existence. `stage_indexed_edge` models one
 coordinated primary/index edit in private Python copies; it does not reserve
 pages, stage a write set or publish a transaction.
 `read_rooted_bitmap_adjacency_tree` can read an explicitly located adjacency
-tree from a stable rooted write set and check its bitmap ownership, but no
-catalog pointer, primary/index integration or persistence protocol exists yet.
+tree from a stable rooted write set and check its bitmap ownership, but it does
+not itself discover catalog pointers, coordinate primary edits or commit.
 `replace_rooted_bitmap_adjacency_tree` stages images privately for an already
 owned tree without changing direction or its child IDs; it does not allocate
 pages, coordinate primary edits or commit.
@@ -93,6 +94,8 @@ and resolves primary rows, but validates the full catalog and index parity
 on every page.
 `RootedIndexedGraphReadView` reuses that validation and bounded index-page
 copies for repeated reads while the caller keeps the live view unchanged.
+`rooted-indexed-edges` exposes indexed pages through a recovered CLI view
+with explicit root IDs. Separate invocations do not share a snapshot.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.

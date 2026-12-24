@@ -1316,6 +1316,20 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unsupported"):
                 apply_rooted_bitmap_indexed_graph_batch(runtime, ws, 22, 23, final_update, 0, 7605, **apply_limits)
         self.assertEqual(self.contents(ws, size), before_apply)
+        from gubid.__main__ import main
+        cli = ["rooted-indexed-edges", str(path), "0", "--outgoing-root", "22", "--incoming-root", "23",
+               "--max-children", "1", "--max-scanned-edges", "1", "--max-scanned-index-keys", "1",
+               "--max-results", "1", "--identity", "123", "--journal", "indexed-graph-journal",
+               "--max-directory-pages", "1", "--max-ranges", "1", "--max-file-pages", "30",
+               "--max-owned-pages", "27", "--max-value-bytes", "256", "--max-records", "50",
+               "--max-total-bytes", "5000", "--build-root", str(self.root / "build"), "--build-name", "cli"]
+        with patch("gubid.__main__._build_rooted_runtime") as builder, \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main([*cli, "--cursor", "0"]), 2)
+            invalid_root = list(cli)
+            invalid_root[invalid_root.index("--incoming-root") + 1] = "22"
+            self.assertEqual(main(invalid_root), 2)
+            builder.assert_not_called()
         if os.name != "nt":
             journal = self.open_journal("indexed-graph-temp")
             commit_limits = validation | {"max_children": 1, "max_scanned_edges": 1, "max_staged_pages": 28,
@@ -1353,6 +1367,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(18, 2, ws), (0, 0))
             self.assertEqual(self.call(11, 2, cache), (0, 0))
             self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+            output, errors = io.StringIO(), io.StringIO()
+            with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                 redirect_stdout(output), redirect_stderr(errors):
+                self.assertEqual(main(cli), 0, errors.getvalue())
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["format"], "gubid-rooted-indexed-edges")
+            self.assertEqual(result["edges"][0]["position"], 6)
+            self.assertIsNone(result["cursor"])
+            incoming_cli = list(cli)
+            incoming_cli[2] = str(edge["target_id"])
+            output, errors = io.StringIO(), io.StringIO()
+            with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                 redirect_stdout(output), redirect_stderr(errors):
+                self.assertEqual(main([*incoming_cli, "--direction", "incoming", "--kind", "1"]), 0,
+                                 errors.getvalue())
+            self.assertEqual(json.loads(output.getvalue())["edges"],
+                             [{"id": result["edges"][0]["id"], "source_id": 0, "kind": 1, "position": 6}])
 
     def test_validate_rooted_catalog_records_and_semantics(self):
         ranges = [(2, 23, 2)]

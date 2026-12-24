@@ -2932,6 +2932,11 @@ outgoing page ordering and optional kind filtering, with separate bounds for
 the full parity scan and candidate index keys. The caller must keep the same
 exclusive view stable across pages. Each page still validates the entire
 catalog and both indexes, so it is not a performance qualification.
+`rooted-indexed-edges` exposes these pages with explicit outgoing and incoming
+root IDs and separate bounds for parity scanning and candidate keys. Each CLI
+invocation recovers and locks independently, so a cursor is only reliable
+across invocations if the catalog and its indexes have not changed. Recovery
+may write before a later read failure, and Windows recovery remains unsupported.
 `RootedIndexedGraphReadView` validates catalog/index parity once, retains
 copies of the bounded index pages and serves repeated indexed pages against
 the live primary write-set view. The caller must keep the exclusive lock,
