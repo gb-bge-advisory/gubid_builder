@@ -282,6 +282,8 @@ before every project commit.
   unsupported. `file_scope` explicitly constructs checked
   open and scoped close; it shares `buffer_scope`'s error and ownership limitations. See
   `Human-AI/FileIO.md` for the runtime limitations.
+  `Human-AI/HandleLibraryABI.md` records the proposed handle-library ABI and
+  runtime-identity gates; handle-bearing signatures are not yet supported.
 - Constants are to be stored in type-specific tables keyed by raw node ID.
   Schema 7 stores byte literals as blobs; registry 8 compiles them and JSON
   and graph batches use even-length hex. The default nine-table native layout
