@@ -475,6 +475,113 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(6, 2, journal)[0], 0)
 
+    def test_reclaim_deleted_overflow_across_bitmap_ranges(self):
+        records = [(2, 5, 7), (7, 6, 3)]
+        path, before, file_id, cache = self.database(
+            13, records, releases={7: (4,), 3: (8, 10, 11)})
+        _, ws = self.call(18, 1, cache, 10)
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        page, leaf, scratch, overflow = (self.buffer() for _ in range(4))
+        envelope = self.buffer(32)
+        self.assertEqual(self.call(14, 1, page, 5), (0, 0))
+        self.assertEqual(self.call(18, 5, ws, 2, page), (0, 1))
+        self.assertEqual(self.call(13, 10, leaf), (0, 0))
+        self.assertEqual(self.call(23, 2, 6, 6, envelope), (0, 0))
+        self.assertEqual(self.call(13, 5, leaf, 42, envelope, 0, 32, scratch), (0, 1))
+        self.assertEqual(self.call(18, 5, ws, 5, leaf), (0, 1))
+        for page_id, following, data in ((6, 9, b"abc"), (9, 0, b"def")):
+            self.write(overflow, self.fragment(following, data))
+            self.assertEqual(self.call(18, 5, ws, page_id, overflow), (0, 1))
+        self.assertEqual(self.call(70, 1, page, 12), (0, 0))
+        self.assertEqual(self.call(70, 3, page, 1, 2), (0, 0))
+        self.assertEqual(self.call(18, 5, ws, 1, page), (0, 1))
+        source, _, _ = self.work(records)
+        descriptors = self.contents(source, 64)
+        self.assertEqual(stage_bitmap_directory(runtime, ws, descriptors, (12,),
+                                                max_pages=1, max_ranges=2), 1)
+        limits = dict(max_directory_pages=1, max_ranges=2, max_file_pages=13, max_owned_pages=5)
+        expected = {"ordinary_pages": 5, "bitmap_ranges": 2, "directory_pages": (12,),
+                    "table_count": 1, "directory_head": 12}
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits), expected)
+        size = self.call(6, 11, ws)[1]
+        saved = self.contents(ws, size)
+        clone = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
+        edit_limits = limits | {"max_write_set_bytes": size, "max_staged_pages": 10}
+        self.assertEqual(delete_rooted_bitmap_value(runtime, clone, 1, 99,
+                                                    **edit_limits, reclaim_overflow=True), 0)
+        self.assertEqual(self.contents(clone, size), saved)
+        with self.assertRaises(ValueError):
+            delete_rooted_bitmap_value(runtime, clone, 1, 42, **edit_limits, reclaim_overflow=1)
+        self.assertEqual(self.contents(clone, size), saved)
+        with self.assertRaises(ValueError):
+            delete_rooted_bitmap_value(runtime, clone, 1, 42,
+                                       **(edit_limits | {"max_staged_pages": 5, "reclaim_overflow": True}))
+        self.assertEqual(self.contents(clone, size), saved)
+        self.assertEqual(delete_rooted_bitmap_value(runtime, clone, 1, 42,
+                                                    **edit_limits, reclaim_overflow=True), 1)
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, clone, **limits),
+                         expected | {"ordinary_pages": 3})
+        for bitmap_id, freed in ((7, 6), (3, 9)):
+            self.assertEqual(self.call(18, 4, clone, bitmap_id, page), (0, 1))
+            self.assertEqual(self.call(25, 5, page, freed), (0, 1))
+            self.assertEqual(self.call(18, 4, clone, freed, page), (0, 0))
+        self.assertEqual(stage_rooted_bitmap_tree(runtime, clone, 2, 6, 9, **edit_limits), 6)
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, clone, **limits),
+                         expected | {"table_count": 2})
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.call(6, 17, clone), (0, 0))
+        self.assertEqual(self.read_locked(file_id), before)
+        journal = self.open_journal("reclaim-initial-temp")
+        commit_args = limits | {"directory_path": str(self.root), "database_name": path.name,
+                                "temporary_name": "reclaim-initial-temp",
+                                "journal_name": "reclaim-initial-journal", "max_staged_pages": 10}
+        if os.name == "nt":
+            with self.assertRaises(BitmapDirectoryCommitError):
+                commit_rooted_bitmap_directory(runtime, ws, journal, 7101, **commit_args)
+            self.assertEqual(self.call(18, 2, ws), (0, 0))
+            self.assertEqual(self.call(6, 2, journal)[0], 0)
+            self.assertEqual(self.call(11, 2, cache), (0, 0))
+            self.assertEqual(self.call(6, 2, file_id)[0], 0)
+            return
+        self.assertEqual(commit_rooted_bitmap_directory(runtime, ws, journal, 7101, **commit_args), 6)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
+        reopened = ctypes.c_int64()
+        self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+            value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+        self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
+        _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
+        _, ws = self.call(18, 1, cache, 4)
+        edit_limits["max_write_set_bytes"] = self.call(6, 11, ws)[1]
+        self.assertEqual(delete_rooted_bitmap_value(runtime, ws, 1, 42,
+                                                    **edit_limits, reclaim_overflow=True), 1)
+        journal = self.open_journal("reclaim-delete-temp")
+        commit_args |= {"temporary_name": "reclaim-delete-temp", "journal_name": "reclaim-delete-journal"}
+        self.assertEqual(commit_rooted_bitmap_directory(runtime, ws, journal, 7102, **commit_args), 3)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+        reopened = ctypes.c_int64()
+        self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+            value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+        self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
+        _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
+        _, ws = self.call(18, 1, cache, 1)
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits),
+                         expected | {"ordinary_pages": 3})
+        self.assertEqual(self.call(18, 4, ws, 5, leaf), (0, 0))
+        self.assertEqual(self.call(13, 2, leaf, 42), (0, -1))
+        for bitmap_id, freed in ((7, 6), (3, 9)):
+            self.assertEqual(self.call(18, 4, ws, bitmap_id, page), (0, 0))
+            self.assertEqual(self.call(25, 5, page, freed), (0, 1))
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+
     def test_bootstrap_unpublished_rooted_directory(self):
         records = [(2, 5, 7), (7, 6, 3)]
         path, _, file_id, cache = self.database(

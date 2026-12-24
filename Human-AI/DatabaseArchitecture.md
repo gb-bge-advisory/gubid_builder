@@ -2330,10 +2330,12 @@ failure. This is not a general native graph-editing interface.
 `delete_rooted_bitmap_value` deletes a key from a selected rooted tree on a
 private write-set copy, returning 1 when present and 0 without staging changes
 when absent. It validates rooted ownership and explicit workspace budgets.
-It does not reclaim overflow pages: deletion leaving an unaccounted chain
-fails final ownership validation. It does not merge leaves or validate table
-or graph semantics. The same lock, commit and failure rules apply as for inline
-insertion; caller-supplied reservations must be complete and accurate.
+By default it does not reclaim overflow pages, so deletion leaving an
+unaccounted chain fails final validation. With `reclaim_overflow=True`, it
+removes staged chain images and releases their allocation bits on the private
+copy, including chains spanning bitmap ranges. It does not merge leaves or
+validate table or graph semantics. The same lock, commit and failure rules
+apply as for inline insertion; reservations must be complete and accurate.
 
 `release_rooted_bitmap_tree` inventories one specified staged tree, removes its
 root-directory entry, and reclaims its root, leaf and overflow pages on a

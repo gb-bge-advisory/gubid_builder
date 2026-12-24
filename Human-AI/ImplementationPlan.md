@@ -204,7 +204,7 @@
   adds an empty tree to an existing rooted view, and a bounded helper
   reclaims a retired tree and its overflow pages. Restricted inline value
   inserts and replacements can be staged without leaf splitting, and deletions
-  without leaf merging or overflow reclamation. Existing
+  without leaf merging and with optional cross-range overflow reclamation. Existing
   single-bitmap catalogs remain unchanged; initialization of graph records,
   table/graph validation, integration and migration remain open.
 - Experimental source library 26 atomically stages a bitmap claim with its
