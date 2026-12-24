@@ -75,6 +75,14 @@ def find_leaf(page, key):
     return slot, slot < len(keys) and keys[slot] == key
 
 
+def key_at_leaf(page, slot):
+    """Return the canonical key stored at a zero-based leaf slot."""
+    _, keys = read_leaf(page)
+    if type(slot) is not int or not 0 <= slot < len(keys):
+        raise ValueError("Invalid adjacency leaf slot")
+    return keys[slot]
+
+
 def insert_leaf(page, key):
     """Return a new canonical page and whether the key was inserted."""
     kind, keys = read_leaf(page)

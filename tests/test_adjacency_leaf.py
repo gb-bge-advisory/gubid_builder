@@ -10,7 +10,8 @@ import unittest
 
 from gubid.adjacency_key import incoming_key, outgoing_key
 from gubid.adjacency_leaf import (HEADER_SIZE, INCOMING, KEY_SIZES, OUTGOING, PAGE_SIZE,
-                                  delete_leaf, empty_leaf, find_leaf, insert_leaf, merge_leaves, read_leaf, split_leaf)
+                                  delete_leaf, empty_leaf, find_leaf, insert_leaf, key_at_leaf, merge_leaves,
+                                  read_leaf, split_leaf)
 from gubid.build import build_library
 from gubid.helper import inspect_function
 from gubid.stdlib import import_source
@@ -110,6 +111,11 @@ class AdjacencyLeafTests(unittest.TestCase):
             for value in range(10):
                 page, _ = insert_leaf(page, self.key(kind, value))
             original = read_leaf(page)[1]
+            for slot, key in enumerate(original):
+                self.assertEqual(key_at_leaf(page, slot), key)
+            for slot in (-1, len(original), True, None):
+                with self.assertRaises(ValueError):
+                    key_at_leaf(page, slot)
             for pivot in range(1, len(original)):
                 left, right = split_leaf(page, pivot)
                 self.assertEqual(read_leaf(left), (kind, original[:pivot]))
@@ -231,6 +237,16 @@ class GubidAdjacencyLeafTests(unittest.TestCase):
                 self.write(key_buffer, probe)
                 self.assertEqual(self.call(self.library, 72, 3, page, key_buffer),
                                  (0, find_leaf(reference, probe)[0]))
+            for slot in (0, 1, capacity // 2, capacity - 1):
+                self.assertEqual(self.call(self.library, 72, 8, page, slot, key_buffer), (0, 0))
+                self.assertEqual(self.contents(key_buffer, KEY_SIZES[kind]), key_at_leaf(reference, slot))
+            before_key = self.contents(key_buffer, KEY_SIZES[kind])
+            for slot in (-1, capacity):
+                self.assertNotEqual(self.call(self.library, 72, 8, page, slot, key_buffer)[0], 0)
+                self.assertEqual(self.contents(key_buffer, KEY_SIZES[kind]), before_key)
+            wrong_key = in_key if kind == OUTGOING else out_key
+            self.assertNotEqual(self.call(self.library, 72, 8, page, 0, wrong_key)[0], 0)
+            self.assertEqual(self.contents(page), reference)
             self.assertNotEqual(self.call(self.library, 72, 3, page, in_key if kind == OUTGOING else out_key)[0], 0)
             self.write(key_buffer, bytes(KEY_SIZES[kind]))
             if kind == INCOMING:
@@ -417,4 +433,4 @@ class GubidAdjacencyLeafTests(unittest.TestCase):
                                                    cc=MINGW, ar=MINGW_AR,
                                                    output_root=self.root / "build", linkage="shared")
         self.assertTrue(artifact.exists())
-        self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["exports"], [1, 2, 3, 4, 5, 6, 7])
+        self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["exports"], [1, 2, 3, 4, 5, 6, 7, 8])

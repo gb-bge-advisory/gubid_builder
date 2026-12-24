@@ -35,7 +35,7 @@ Experimental ordered adjacency-key codecs exist in Python and GUBID source
 library 71. They are not integrated into a tree or database format; the
 current rooted tree has integer keys and does not provide persistent indexes.
 `gubid.adjacency_leaf` models canonical fixed-size leaves; GUBID library 72
-initializes, validates, searches, mutates, splits and merges page buffers.
+initializes, validates, searches, reads, mutates, splits and merges page buffers.
 Neither provides a tree, allocation, automatic split planning or transactions.
 
 Language work includes broader types, semantics and libraries. Intentions

@@ -328,6 +328,29 @@ def build():
                                      "Distinct live canonical right leaf of the same direction."),
                result_intention="Number of keys moved; overlapping ranges or insufficient capacity raise an error.",
                return_argument_intention="The number of keys moved from the right leaf.")
+
+    def key_at(block, args):
+        s = Steps(block)
+        count = s.declare(g.call(validate_function, validate_args, (a(args, 0),)), "Validate the source leaf.")
+        state = s.declare(c(0), "Check the slot and destination before copying.")
+        s.require(op("equal", op("less", a(args, 1), c(0)), c(0)), state, "bounds_exception")
+        s.require(op("less", a(args, 1), v(count)), state, "bounds_exception")
+        kind = s.declare(read(a(args, 0), c(8)), "Direction of the stored keys.")
+        size = s.declare(c(24), "Key size for the selected direction.")
+        incoming, _ = s.branch(op("equal", v(kind), c(2)))
+        incoming.edge(g.assign(size, c(32)))
+        s.require(op("equal", g.native_call(6, 11, a(args, 2)), v(size)), state, "bounds_exception")
+        offset = op("add", c(HEADER_SIZE), op("multiply", a(args, 1), v(size)))
+        s.edge(g.native_call(6, 15, a(args, 0), offset, a(args, 2), c(0), v(size)))
+        return c(0), s.position
+
+    g.function(8, ("int64", "int64", "int64"), "int64",
+               "Copy a key from a validated adjacency leaf into a key buffer.", key_at,
+               parameter_intentions=("Live canonical 4096-byte adjacency leaf buffer.",
+                                     "Zero-based slot containing an existing key.",
+                                     "Live key-sized destination buffer."),
+               result_intention="Zero after copying the key; invalid slots or buffers raise an error.",
+               return_argument_intention="Zero after the key is copied.")
     document = g.document()
     document["metadata"][0]["library_id"] = 72
     return document

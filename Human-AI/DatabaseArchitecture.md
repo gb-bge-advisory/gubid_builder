@@ -2776,7 +2776,8 @@ page format, returning the key count on successful validation. It checks
 canonical tails, key node prefixes and strict ordering. Its lower-bound search
 validates the page and query key before binary-searching the sorted entries;
 full-page validation still dominates its work. It does not mutate individual
-keys during search. It also inserts or deletes individual keys in the supplied
+keys during search. A checked slot-read copies an existing key into a
+key-sized caller buffer. It also inserts or deletes individual keys in the supplied
 page buffer, returning whether the page changed; duplicates and missing keys
 are no-ops, and a full insertion fails before mutation. A split operation
 partitions a populated leaf at an explicit pivot into two nonempty leaves;

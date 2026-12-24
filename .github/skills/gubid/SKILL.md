@@ -87,7 +87,7 @@ before every project commit.
   These are not integrated into a persistent
   tree or database format.
   `gubid.adjacency_leaf` models proposed canonical sorted leaf pages; GUBID
-  source library 72 initializes, validates, searches, mutates and explicitly
+  source library 72 initializes, validates, searches, reads, mutates and explicitly
   splits and merges page buffers. Buffer mutation is not transactional. Neither implements a
   persistent index, splitting, allocation or journal integration.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
