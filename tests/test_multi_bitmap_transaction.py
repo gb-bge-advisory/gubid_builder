@@ -13,6 +13,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap
                                            read_bitmap_directory, release_bitmap_directory, release_rooted_bitmap_tree,
                                            replace_rooted_bitmap_directory, split_rooted_bitmap_leaf, stage_bitmap_directory,
                                            stage_bitmap_directory_head, stage_rooted_bitmap_inline,
+                                           stage_rooted_bitmap_inline_compact,
                                            stage_rooted_bitmap_overflow, stage_rooted_bitmap_overflow_auto,
                                            stage_rooted_bitmap_tree, validate_bitmap_directory,
                                            validate_rooted_bitmap_directory)
@@ -795,6 +796,65 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+
+    def test_compact_fragmented_leaf_before_inline_retry(self):
+        path, before, file_id, cache, ws, runtime, page, leaf, limits, expected = self.rooted_overflow_fixture()
+        size = self.call(6, 11, ws)[1]
+        edit_limits = limits | {"max_write_set_bytes": size, "max_staged_pages": 10,
+                                "max_value_bytes": 2000}
+        for key in (10, 20, 30):
+            self.assertEqual(stage_rooted_bitmap_inline(runtime, ws, 1, key, b"a" * 1000, **edit_limits), 1)
+        self.assertEqual(delete_rooted_bitmap_value(runtime, ws, 1, 20,
+                                                    **{k: v for k, v in edit_limits.items()
+                                                       if k != "max_value_bytes"}), 1)
+        saved = self.contents(ws, size)
+        with self.assertRaises(NativeCatalogError):
+            stage_rooted_bitmap_inline(runtime, ws, 1, 35, b"b" * 1200, **edit_limits)
+        self.assertEqual(self.contents(ws, size), saved)
+        with self.assertRaises(NativeCatalogError):
+            stage_rooted_bitmap_inline_compact(runtime, ws, 1, 35, b"b" * 2000, **edit_limits)
+        self.assertEqual(self.contents(ws, size), saved)
+        with self.assertRaises(ValueError):
+            stage_rooted_bitmap_inline_compact(runtime, ws, 2, 35, b"b" * 1200, **edit_limits)
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(stage_rooted_bitmap_inline_compact(runtime, ws, 1, 35, b"b" * 1200, **edit_limits), 1)
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits), expected)
+        self.assertEqual(self.read_locked(file_id), before)
+        self.assertEqual(self.call(18, 4, ws, 5, leaf), (0, 1))
+        envelope, output = self.buffer(1232), self.buffer(1200)
+        self.assertEqual(self.call(13, 4, leaf, 35, envelope, 0), (0, 1232))
+        self.assertEqual(self.call(23, 6, envelope, 0, output, 0, 1200), (0, 1200))
+        self.assertEqual(self.contents(output, 1200), b"b" * 1200)
+        self.assertEqual(stage_rooted_bitmap_inline_compact(runtime, ws, 1, 35, b"short", **edit_limits), 0)
+        journal = self.open_journal("compact-leaf-temp")
+        commit_args = limits | {"directory_path": str(self.root), "database_name": path.name,
+                                "temporary_name": "compact-leaf-temp", "journal_name": "compact-leaf-journal",
+                                "max_staged_pages": 10}
+        if os.name == "nt":
+            with self.assertRaises(BitmapDirectoryCommitError):
+                commit_rooted_bitmap_directory(runtime, ws, journal, 7400, **commit_args)
+        else:
+            self.assertGreater(commit_rooted_bitmap_directory(runtime, ws, journal, 7400, **commit_args), 0)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
+        if os.name != "nt":
+            reopened = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+            self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
+            _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
+            _, ws = self.call(18, 1, cache, 4)
+            self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits), expected)
+            self.assertEqual(self.call(18, 4, ws, 5, leaf), (0, 0))
+            short = self.buffer(37)
+            self.assertEqual(self.call(13, 4, leaf, 35, short, 0), (0, 37))
+            self.assertEqual(self.call(23, 6, short, 0, output, 0, 5), (0, 5))
+            self.assertEqual(self.contents(output, 5), b"short")
+            self.assertEqual(self.call(18, 2, ws), (0, 0))
+            self.assertEqual(self.call(11, 2, cache), (0, 0))
+            self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
 
     def test_split_full_rooted_leaf_and_retry_insert(self):
         path, before, file_id, cache, ws, runtime, page, leaf, limits, expected = self.rooted_overflow_fixture()

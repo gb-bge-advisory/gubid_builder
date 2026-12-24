@@ -210,7 +210,9 @@ They take precedence over the historical ordering of proposed next steps below.
   inserts and replacements can be staged without leaf splitting, and deletions
   without leaf merging; replacements and deletions support optional cross-range
   overflow reclamation. Overflow inserts and replacements can use
-  caller-selected free or reclaimed pages across ranges. A separate bounded
+  caller-selected free or reclaimed pages across ranges. Inline staging can
+  retry a bounds failure after private-copy leaf compaction, but still does
+  not split a full leaf. A separate bounded
   leaf split accepts a caller-selected pivot and free page before retrying
   insertion, and a fitting adjacent merge reclaims the right leaf. A bounded
   planner can select currently free pages without reserving them, and an

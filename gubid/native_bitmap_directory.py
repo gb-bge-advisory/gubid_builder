@@ -783,6 +783,47 @@ def stage_rooted_bitmap_inline(runtime, write_set, table, key, value, *, other_p
         max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes)
 
 
+def stage_rooted_bitmap_inline_compact(runtime, write_set, table, key, value, *, other_pages=(),
+                                       max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                       max_write_set_bytes, max_staged_pages, max_value_bytes,
+                                       reclaim_overflow=False):
+    """Stage an inline value, retrying after compacting a fragmented leaf.
+
+    The operation never splits or allocates a leaf. It leaves the original
+    write set unchanged on failure before the final replacement.
+    """
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                  max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
+    options = dict(limits, max_value_bytes=max_value_bytes, reclaim_overflow=reclaim_overflow)
+    try:
+        return stage_rooted_bitmap_inline(runtime, write_set, table, key, value, **options)
+    except NativeCatalogError as error:
+        if (error.library, error.operation, error.code) != (13, 5, 16):
+            raise
+
+    size = _invoke(runtime, 6, 11, write_set)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory, root_page, leaf, scratch = (
+            buffer(length) for length in (size, 4096, 4096, 4096, 4096))
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        root = _invoke(runtime, 70, 4, directory, table)
+        _invoke(runtime, 18, 4, private, root, root_page)
+        leaf_id = _invoke(runtime, 14, 3, root_page, key)
+        _invoke(runtime, 18, 4, private, leaf_id, leaf)
+        _invoke(runtime, 13, 8, leaf, scratch)
+        _invoke(runtime, 18, 5, private, leaf_id, leaf)
+        result = stage_rooted_bitmap_inline(runtime, private, table, key, value, **options)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return result
+
+
 def delete_rooted_bitmap_value(runtime, write_set, table, key, *, other_pages=(),
                                max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                max_write_set_bytes, max_staged_pages, reclaim_overflow=False):

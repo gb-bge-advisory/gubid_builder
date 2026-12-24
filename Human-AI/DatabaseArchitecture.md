@@ -2328,6 +2328,19 @@ commit remains separate. A pre-replacement failure leaves the original set
 unchanged, though cache may change; discard it after an unexpected replacement
 failure. This is not a general native graph-editing interface.
 
+`stage_rooted_bitmap_inline_compact` first attempts the same inline edit and
+retries after compacting the routed leaf when its map put reports a bounds
+error. It uses a private write-set copy for compaction and retry, returning the
+same insertion/replacement result. Failure before the final replacement leaves
+the original write set unchanged; cache state may change. Discard the set
+after an unexpected final replacement failure. It can still fail if the
+compacted leaf has insufficient space, including for a growing replacement;
+it does not split, allocate, commit or validate graph semantics. The caller
+must maintain the same lock, cache, view, reservations and limits as for
+`stage_rooted_bitmap_inline`. Multiple copies can be live at once, so the
+write-set byte limit is not a bound on total memory. This is not
+performance-qualified.
+
 `delete_rooted_bitmap_value` deletes a key from a selected rooted tree on a
 private write-set copy, returning 1 when present and 0 without staging changes
 when absent. It validates rooted ownership and explicit workspace budgets.

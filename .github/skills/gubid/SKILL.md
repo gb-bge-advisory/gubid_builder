@@ -702,6 +702,8 @@ references and validate graph semantics before commit.
 `stage_rooted_bitmap_inline` stages a fitting inline tree value with rooted
 ownership checks. `reclaim_overflow=True` releases a replaced overflow chain.
 It does not split leaves, allocate overflow pages or validate graph semantics.
+`stage_rooted_bitmap_inline_compact` retries a bounds-failed inline put after
+compacting its leaf on a private copy; it does not split or commit.
 `delete_rooted_bitmap_value` stages a key deletion with rooted ownership checks,
 or leaves the write set unchanged if absent. `reclaim_overflow=True` releases
 the deleted chain across bitmap ranges. It does not merge leaves or validate

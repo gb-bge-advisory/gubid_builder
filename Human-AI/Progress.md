@@ -10,7 +10,7 @@ switch away from SQLite without the roadmap's gates and explicit approval.
 | --- | --- | --- |
 | 0. Finish current work and fix Windows validation | Done | Native Windows validation passed on 2026-12-24: 836 tests, 113 skipped. |
 | 1. Language foundations for database work | In progress | Diagnostics, aggregate values, checked file/buffer handles, scope helpers and an explicit handle ABI are implemented and used for typed page transfers. Static ownership, broader database adoption and validation remain. |
-| 2. Complete and qualify the database | Planned | Catalog integration, graph transactions/indexes, allocation/resizing, platform recovery, migration and qualification remain. SQLite is authoritative. |
+| 2. Complete and qualify the database | In progress | A bounded rooted-tree compaction retry is implemented; catalog integration, graph transactions/indexes, allocation/resizing, platform recovery, migration and qualification remain. SQLite is authoritative. |
 | 2. Approve and perform database switch | Blocked | Requires phase 2 gates and explicit user approval. |
 | 3. Continue broader language implementation | Planned | Resume after the database switch is qualified and approved. |
 
@@ -38,3 +38,4 @@ switch away from SQLite without the roadmap's gates and explicit approval.
 | 1. Handle library ABI design | Designed | Documented explicit handle kinds, aliasing and runtime-identity requirements, versioned manifests and verification gates. |
 | 1. Handle library ABI | Verified locally | Registry 22 supports explicit handle-bearing signatures, including nested aggregates, with transitive dependency and signature checks. Static/shared Linux interoperability, stale aliases, conflicting bundles and mixed-runtime rejection passed; 274 compiler/helper/control-flow/database/library/build/staging tests and 35 runtime tests passed (one skipped). Windows cross-compilation passed; native Windows execution remains pending. |
 | 1. Typed page I/O adoption | Verified locally | Source library 9 adds typed page transfers while preserving legacy exports; scoped static/shared consumers, invalid handle mixing and Windows cross-compilation passed. 58 page, journal, cache and metadata tests, 100 write-set/migration tests (one skipped), and 94 helper/library/build tests passed on Linux. Native Windows execution remains pending. |
+| 2. Rooted inline compaction retry | Verified locally | Added private-copy leaf compaction and retry for bounds-failed inline edits, preserving the original write set on pre-publication failure. All 15 multi-bitmap transaction tests passed on Linux, including journal commit and reopen; native Windows execution remains pending. General split, integration and qualification remain open. |
