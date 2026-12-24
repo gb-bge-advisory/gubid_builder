@@ -655,6 +655,8 @@ table and graph semantics.
 `stage_rooted_bitmap_overflow` stages a value on caller-selected free or
 explicitly reclaimed pages with rooted ownership checks. It does not select
 pages, split leaves, resize, commit or validate table and graph semantics.
+`split_rooted_bitmap_leaf` stages a caller-planned pivot and free-page split;
+insert retries, pivot selection, balancing and graph validation are separate.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full

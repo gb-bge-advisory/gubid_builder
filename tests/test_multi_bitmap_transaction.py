@@ -11,7 +11,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap
                                            commit_bitmap_directory, commit_rooted_bitmap_directory,
                                            delete_rooted_bitmap_value,
                                            read_bitmap_directory, release_bitmap_directory, release_rooted_bitmap_tree,
-                                           replace_rooted_bitmap_directory, stage_bitmap_directory,
+                                           replace_rooted_bitmap_directory, split_rooted_bitmap_leaf, stage_bitmap_directory,
                                            stage_bitmap_directory_head, stage_rooted_bitmap_inline,
                                            stage_rooted_bitmap_overflow,
                                            stage_rooted_bitmap_tree, validate_bitmap_directory,
@@ -724,6 +724,87 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(23, 5, envelope), (0, first))
             self.assertEqual(self.call(21, 5, ws, first, page, output, 0), (0, len(data)))
             self.assertEqual(self.contents(output, len(data)), data)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+
+    def test_split_full_rooted_leaf_and_retry_insert(self):
+        path, before, file_id, cache, ws, runtime, page, leaf, limits, expected = self.rooted_overflow_fixture()
+        limits["max_owned_pages"] = 6
+        size = self.call(6, 11, ws)[1]
+        split_limits = limits | {"max_write_set_bytes": size, "max_staged_pages": 10}
+        inline_limits = split_limits | {"max_value_bytes": 1000}
+        for key in (10, 20, 30):
+            self.assertEqual(stage_rooted_bitmap_inline(runtime, ws, 1, key, b"a" * 1000, **inline_limits), 1)
+        saved = self.contents(ws, size)
+        with self.assertRaises(NativeCatalogError):
+            stage_rooted_bitmap_inline(runtime, ws, 1, 35, b"b" * 1000, **inline_limits)
+        self.assertEqual(self.contents(ws, size), saved)
+        for table, pivot, new_leaf, overrides in (
+            (2, 20, 4, {}), (1, 0, 4, {}), (1, 2**63 - 1, 4, {}),
+            (1, 20, 2, {}), (1, 20, 13, {}), (1, 20, 4, {"max_staged_pages": 7}),
+            (1, 20, 4, {"max_owned_pages": 5}),
+        ):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                split_rooted_bitmap_leaf(runtime, ws, table, pivot, new_leaf, **(split_limits | overrides))
+            self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(split_rooted_bitmap_leaf(runtime, ws, 1, 20, 4, **split_limits), 4)
+        self.assertEqual(stage_rooted_bitmap_inline(runtime, ws, 1, 35, b"b" * 1000, **inline_limits), 1)
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits),
+                         expected | {"ordinary_pages": 6})
+        self.assertEqual(self.call(18, 4, ws, 2, page), (0, 1))
+        self.assertEqual(self.call(14, 3, page, 20), (0, 5))
+        self.assertEqual(self.call(14, 3, page, 35), (0, 4))
+        encoded, output = self.buffer(1032), self.buffer(1000)
+        for leaf_id, key, data in ((5, 20, b"a" * 1000), (4, 35, b"b" * 1000)):
+            self.assertEqual(self.call(18, 4, ws, leaf_id, leaf), (0, 1))
+            self.assertEqual(self.call(13, 4, leaf, key, encoded, 0), (0, 1032))
+            self.assertEqual(self.call(23, 6, encoded, 0, output, 0, 1000), (0, 1000))
+            self.assertEqual(self.contents(output, 1000), data)
+        saved = self.contents(ws, size)
+        clone = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
+        with self.assertRaises(NativeCatalogError):
+            split_rooted_bitmap_leaf(runtime, clone, 1, 20, 10, **(split_limits | {"max_owned_pages": 7}))
+        self.assertEqual(self.contents(clone, size), saved)
+        self.assertEqual(split_rooted_bitmap_leaf(runtime, clone, 1, 34, 10,
+                                                  **(split_limits | {"max_owned_pages": 7})), 10)
+        self.assertEqual(self.call(18, 4, clone, 2, page), (0, 1))
+        for key, leaf_id in ((20, 5), (30, 4), (35, 10)):
+            self.assertEqual(self.call(14, 3, page, key), (0, leaf_id))
+        self.assertEqual(self.call(6, 17, clone), (0, 0))
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.read_locked(file_id), before)
+        journal = self.open_journal("split-leaf-temp")
+        commit_args = limits | {"directory_path": str(self.root), "database_name": path.name,
+                                "temporary_name": "split-leaf-temp", "journal_name": "split-leaf-journal",
+                                "max_staged_pages": 10}
+        if os.name == "nt":
+            with self.assertRaises(BitmapDirectoryCommitError):
+                commit_rooted_bitmap_directory(runtime, ws, journal, 7401, **commit_args)
+            self.assertEqual(self.call(18, 2, ws), (0, 0))
+            self.assertEqual(self.call(6, 2, journal)[0], 0)
+            self.assertEqual(self.call(11, 2, cache), (0, 0))
+            self.assertEqual(self.call(6, 2, file_id)[0], 0)
+            return
+        self.assertEqual(commit_rooted_bitmap_directory(runtime, ws, journal, 7401, **commit_args), 8)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
+        reopened = ctypes.c_int64()
+        self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+            value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+        self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
+        _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
+        _, ws = self.call(18, 1, cache, 1)
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits),
+                         expected | {"ordinary_pages": 6})
+        self.assertEqual(self.call(18, 4, ws, 2, page), (0, 0))
+        for key, leaf_id in ((20, 5), (35, 4)):
+            self.assertEqual(self.call(14, 3, page, key), (0, leaf_id))
+            self.assertEqual(self.call(18, 4, ws, leaf_id, leaf), (0, 0))
+            self.assertNotEqual(self.call(13, 2, leaf, key), (0, -1))
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, reopened.value)[0], 0)

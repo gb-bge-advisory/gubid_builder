@@ -2346,6 +2346,14 @@ edit, but does not choose pages, split leaves, resize, commit, or validate
 table and graph semantics. The same lock, reservation, failure and recovery
 rules apply as for the inline helper.
 
+`split_rooted_bitmap_leaf` splits the routed leaf at a caller-selected pivot
+using a caller-selected free page, preserving its tagged values and overflow
+references. It stages the root, old leaf, new leaf and allocation bitmap on a
+private copy and validates final ownership. Either resulting leaf may be empty;
+the root has a fixed number of routing entries. This primitive does not select
+the pivot, insert a value, rebalance, resize, commit, or validate graph
+semantics; the caller can retry an insertion separately in the same write set.
+
 `release_rooted_bitmap_tree` inventories one specified staged tree, removes its
 root-directory entry, and reclaims its root, leaf and overflow pages on a
 private write-set copy. It requires at least one tree to remain, validates the

@@ -206,7 +206,9 @@
   inserts and replacements can be staged without leaf splitting, and deletions
   without leaf merging; replacements and deletions support optional cross-range
   overflow reclamation. Overflow inserts and replacements can use
-  caller-selected free or reclaimed pages across ranges without splitting.
+  caller-selected free or reclaimed pages across ranges. A separate bounded
+  leaf split accepts a caller-selected pivot and free page before retrying
+  insertion; automatic pivot/page selection and general balancing remain open.
   Existing
   single-bitmap catalogs remain unchanged; initialization of graph records,
   table/graph validation, integration and migration remain open.

@@ -821,3 +821,65 @@ def stage_rooted_bitmap_overflow(runtime, write_set, table, key, value, page_ids
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
         max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes)
+
+
+def split_rooted_bitmap_leaf(runtime, write_set, table, pivot, new_leaf, *, other_pages=(),
+                             max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                             max_write_set_bytes, max_staged_pages):
+    """Split the leaf containing pivot using a caller-selected free page.
+
+    The caller selects the pivot and page and validates table and graph
+    semantics. The operation does not insert a value, rebalance or commit.
+    """
+    for number, name in ((table, "table"), (pivot, "pivot"), (new_leaf, "new leaf"),
+                         (max_write_set_bytes, "write-set byte limit")):
+        if type(number) is not int or not 1 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    if new_leaf < 2 or type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+        raise ValueError("Invalid bitmap directory split limits")
+    _invoke(runtime, 18, 3, write_set)
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory, root_page, leaf, left, right = (
+            buffer(length) for length in (size, 4096, 4096, 4096, 4096, 4096))
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        validate_rooted_bitmap_directory(
+            runtime, private, other_pages=other_pages, max_directory_pages=max_directory_pages,
+            max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        root = _invoke(runtime, 70, 4, directory, table)
+        if not root:
+            raise ValueError("Bitmap directory table does not exist")
+        _invoke(runtime, 18, 4, private, root, root_page)
+        leaf_id = _invoke(runtime, 14, 3, root_page, pivot)
+        count = _invoke(runtime, 14, 2, root_page)
+        index = next(i for i in range(count) if _invoke(runtime, 14, 5, root_page, i) == leaf_id)
+        _invoke(runtime, 18, 4, private, leaf_id, leaf)
+        _invoke(runtime, 13, 11, leaf, left, right, pivot)
+        _invoke(runtime, 14, 6, root_page, index, pivot, new_leaf)
+        descriptors, _ = read_bitmap_directory(
+            runtime, private, _invoke(runtime, 70, 8, directory),
+            max_pages=max_directory_pages, max_ranges=max_ranges)
+        sequence, descriptor, verify = buffer(len(descriptors)), buffer(32), buffer(4096)
+        bitmap, target, indexes, images = buffer(4096), buffer(4096), buffer(16), buffer(8192)
+        ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
+        resources.callback(_invoke, runtime, 7, 10, ids)
+        runtime.write_buffer(sequence, descriptors)
+        _invoke(runtime, 64, 1, private, sequence, descriptor, ids, verify, new_leaf,
+                right, bitmap, target, indexes, images)
+        _invoke(runtime, 18, 5, private, leaf_id, left)
+        _invoke(runtime, 18, 5, private, root, root_page)
+        if _invoke(runtime, 18, 3, private) > max_staged_pages:
+            raise ValueError("Bitmap directory staged-page limit exceeded")
+        validate_rooted_bitmap_directory(
+            runtime, private, other_pages=other_pages, max_directory_pages=max_directory_pages,
+            max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return new_leaf
