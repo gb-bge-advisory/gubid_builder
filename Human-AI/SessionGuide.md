@@ -38,12 +38,12 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The pinned Windows launcher
-`Windows-Validation/20261224-gubid-edge-scans/validate.ps1` includes
-GUBID staged edge scans, batch index-key processing and earlier work.
+`Windows-Validation/20261224-gubid-parity-pipeline/validate.ps1` includes
+GUBID's composed catalog/index parity pipeline and earlier work.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced
 documents. Native Windows snapshot `a079882` passed 950 tests with 131 skipped,
-including the snapshot fix. Native validation of the newer edge-scans snapshot is
+including the snapshot fix. Native validation of the newer parity-pipeline snapshot is
 pending. POSIX-only publication and recovery remain
 skipped or unsupported on Windows.
 Native Windows snapshot `0176b5c` passed 943 tests with 130 skipped, including
