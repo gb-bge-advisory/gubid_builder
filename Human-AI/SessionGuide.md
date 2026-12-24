@@ -77,6 +77,8 @@ and compares its actual bounded edge scan against both supplied index roots.
 It still uses SQLite-backed catalog validation and requires a stable view.
 `build_rooted_bitmap_adjacency_indexes` stages a new index pair from existing
 catalog edges and returns their root IDs; callers must retain them and commit.
+`drop_rooted_bitmap_adjacency_indexes` privately releases a valid index pair;
+it cannot retire a corrupt pair or update catalog pointers.
 `stage_rooted_bitmap_indexed_graph_batch` stages graph edits and both supplied
 indexes together on a private write set with final parity validation; it does
 not commit or add catalog root discovery, and the ordinary graph batch remains

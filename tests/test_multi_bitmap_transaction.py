@@ -32,6 +32,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedCat
                                            compact_rooted_bitmap_tree, compact_rooted_bitmap_tree_page,
                                            create_empty_rooted_bitmap_catalog,
                                            delete_rooted_bitmap_adjacency_key, delete_rooted_bitmap_value,
+                                           drop_rooted_bitmap_adjacency_indexes,
                                            export_rooted_bitmap_catalog_sqlite,
                                            get_rooted_bitmap_catalog_rows, get_rooted_bitmap_value,
                                            import_snapshot_to_rooted_bitmap_catalog, insert_rooted_bitmap_adjacency_key,
@@ -1118,6 +1119,25 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(validate_rooted_bitmap_catalog_adjacency(
             runtime, clone, built["outgoing_root"], built["incoming_root"], **validation,
             max_children=1, max_scanned_edges=1)["edges"], 1)
+        built_state = self.contents(clone, size)
+        invoke = bitmap_directory._invoke
+        releases = []
+
+        def fail_second_release(call, library, operation, *args):
+            if (library, operation) == (64, 3):
+                releases.append(1)
+                if len(releases) == 2:
+                    raise RuntimeError("injected retirement failure")
+            return invoke(call, library, operation, *args)
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_second_release):
+            with self.assertRaisesRegex(RuntimeError, "injected retirement"):
+                drop_rooted_bitmap_adjacency_indexes(runtime, clone, 22, 23, **build_limits)
+        self.assertEqual(self.contents(clone, size), built_state)
+        self.assertEqual(drop_rooted_bitmap_adjacency_indexes(runtime, clone, 22, 23, **build_limits),
+                         (22, 23, 24, 25))
+        self.assertEqual(validate_rooted_bitmap_catalog(runtime, clone, **validation)["record_count"], 4)
+        self.assertEqual(build_rooted_bitmap_adjacency_indexes(runtime, clone, **build_limits), built)
         out_key = outgoing_key(edge["source_id"], edge["position"], edge["id"])
         in_key = incoming_key(edge["target_id"], edge["source_id"], edge["position"], edge["id"])
         out_leaf, _ = insert_leaf(empty_leaf(OUTGOING), out_key)

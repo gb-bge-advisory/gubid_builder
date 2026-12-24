@@ -124,6 +124,8 @@ before every project commit.
   compares its bounded actual edge scan with both explicitly located trees.
   `build_rooted_bitmap_adjacency_indexes` privately builds a new index pair
   from catalog edges and returns caller-managed root IDs; it does not commit.
+  `drop_rooted_bitmap_adjacency_indexes` privately retires a valid pair, but
+  does not repair corrupt indexes, update root pointers or commit.
   `stage_rooted_bitmap_indexed_graph_batch` stages graph edits and updates both
   supplied indexes on one private write set; it validates parity but does not
   commit or make the ordinary graph-batch path index-aware.

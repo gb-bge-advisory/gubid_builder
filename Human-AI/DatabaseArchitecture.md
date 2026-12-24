@@ -2965,6 +2965,11 @@ update primary edges, and do not commit. The user must hold the exclusive view
 stable across planning and staging; failures before final write-set copying
 leave the original unchanged. Unexpected final-copy failure requires discarding
 the original write set.
+`drop_rooted_bitmap_adjacency_indexes` validates a caller-located pair against
+the graph, privately releases all its root and leaf pages, and revalidates the
+remaining catalog and caller-supplied reservations before copying back. It
+does not update a catalog pointer or commit. Corrupt index pairs cannot be
+retired through this fail-closed operation; a repair policy remains open.
 
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put
