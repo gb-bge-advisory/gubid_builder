@@ -272,6 +272,11 @@ before every project commit.
   scope releases on normal, error and control-transfer paths; allocation failure
   skips body and release. It does not prevent manual free or escaping stale
   copies. See `Human-AI/Architecture.md` for its fields and cleanup precedence.
+  Registry 19 adds a distinct checked positioned-file handle and checked
+  standard library 6 operations 1-9, 18-19 and 21. File/buffer operations
+  require their corresponding distinct types; close invalidates all copies.
+  Journal operations and scoped file ownership remain unsupported by this
+  typed subset. See `Human-AI/FileIO.md` for the runtime limitations.
 - Constants are to be stored in type-specific tables keyed by raw node ID.
   Schema 7 stores byte literals as blobs; registry 8 compiles them and JSON
   and graph batches use even-length hex. The default nine-table native layout

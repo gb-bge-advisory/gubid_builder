@@ -24,7 +24,7 @@ def _builtin_kind(node_id):
     if name is None:
         raise ValueError(f"Unknown reserved node ID {node_id}")
     if name in ("int64_type", "text_type", "bytes_type", "numeric_buffer_handle_type",
-                "byte_buffer_handle_type"):
+                "byte_buffer_handle_type", "positioned_file_handle_type"):
         return K.BUILTIN_TYPE
     if name in REGISTRY["exception_parents"]:
         return K.EXCEPTION_TYPE

@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "language_version": 18,
+  "language_version": 19,
   "status": "provisional",
   "reserved_node_id_max": 999999,
   "builtins": {
@@ -124,7 +124,8 @@
     "aggregate_set_index_argument": 118,
     "aggregate_set_field_argument": 119,
     "numeric_buffer_handle_type": 120,
-    "byte_buffer_handle_type": 121
+    "byte_buffer_handle_type": 121,
+    "positioned_file_handle_type": 122
   },
   "exception_parents": {
     "exception": null,

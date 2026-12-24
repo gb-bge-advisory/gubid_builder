@@ -104,11 +104,11 @@ An external C compiler builds the executable;
 it prints the result or reports an unhandled error. See
 [IntegerSubset.md](IntegerSubset.md) for precise semantics and limitations.
 Node-kind and built-in IDs in `gubid/data/node-kinds.json` are provisional;
-new databases record registry version 18. Schema 1/2 migrations and version-2 JSON
+new databases record registry version 19. Schema 1/2 migrations and version-2 JSON
 imports have an unknown (`NULL`) registry version and cannot compile until
 their node IDs and meanings are reviewed and the version is explicitly set.
 Version-3 migration retains its recorded language version. Language versions
-1 to 18 are supported; imported library functions require version 2,
+1 to 19 are supported; imported library functions require version 2,
 user-function arguments require version 3, and byte values and their errors
 require version 4. Scoped initialized locals, comparisons and statement-form
 if/while require version 5; scoped cleanup requires version 6; checked
@@ -118,7 +118,7 @@ require version 10; bitwise int64 operations require version 11; checked-count
 shifts and rotations require version 12; statement try/catch requires version 13;
 fixed aggregate values require version 14, nested aggregates version 15,
 typed checked buffer calls version 16, aggregate handle fields version 17,
-and checked immutable-byte copies version 18; see
+checked immutable-byte copies version 18, and checked positioned files version 19; see
 [IntegerSubset.md](IntegerSubset.md).
 Full semantic rules, program graph indexes and editing APIs remain future work.
 
@@ -506,6 +506,8 @@ byte-buffer handle types at the documented positions. Create the required
 handle built-ins with `ensure_builtins`. See [MemoryArchitecture.md](MemoryArchitecture.md)
 for lifetime, ABI and ownership limitations. Registry 18 also permits checked
 library 6 operation 20, which copies an immutable bytes value into a byte buffer.
+Registry 19 adds a distinct positioned-file handle and checked library 6
+operations 1-9, 18-19 and 21, including typed file/buffer I/O.
 
 `buffer_scope` constructs an allocated, checked numeric or byte-buffer local
 and a scoped release around an existing body block:

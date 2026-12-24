@@ -67,10 +67,14 @@ rejected. Existing untyped standard APIs remain available
 and can affect the same runtime allocations, so this is not exclusive ownership,
 static lifetime checking, automatic scoped cleanup, thread safety or a final
 pointer model. Runtime IDs remain `int64_t`, are not reused during a process,
-and keep the existing liveness, bounds and error behavior. The positioned-file
-library shares its runtime identity space with byte buffers, but checked calls
-do not expose typed file handles. Cross-library ownership and resource
-management remain future work.
+and keep the existing liveness, bounds and error behavior. Cross-library
+ownership and resource management remain future work. Registry 19 adds a separate positioned-file
+handle for checked open, close, read, write, size, truncate, sync, lock,
+unlock, buffered read/write and lock-mode operations. File and byte-buffer
+handles share the runtime's identity space but are distinct types. Closing
+invalidates every copy, including copies in aggregates. Checked journal
+operations and scoped file ownership remain future work; see
+[FileIO.md](FileIO.md#checked-positioned-file-handles).
 
 The graph helper's `buffer_scope` composes allocation and release for a
 lexically scoped checked buffer. It retains a separate copy of the originally

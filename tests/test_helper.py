@@ -1365,6 +1365,143 @@ class HelperTests(unittest.TestCase):
             compile_c(self.path)
 
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_checked_positioned_files_and_buffer_io(self):
+        from gubid.compiler import compile_c, compile_library
+        from gubid.library import bind_function, export_function, set_library_id
+        specifications = (
+            ("open", 6, 1), ("close", 6, 2), ("read", 6, 3), ("write", 6, 4),
+            ("size", 6, 5), ("truncate", 6, 6), ("sync", 6, 7), ("lock", 6, 8),
+            ("unlock", 6, 9), ("allocate", 6, 10), ("get", 6, 12), ("set", 6, 13),
+            ("free", 6, 17), ("read_buffer", 6, 18), ("write_buffer", 6, 19),
+            ("lock_mode", 6, 21), ("bytes_length", 3, 3),
+        )
+        ids = {}
+        for index, (name, library, external) in enumerate(specifications):
+            ids[name] = self.base + 10000 + index * 100
+            bind_function(self.path, ids[name], library, external, standard=True)
+        file_type = BUILTINS["positioned_file_handle_type"]
+        buffer_type = BUILTINS["byte_buffer_handle_type"]
+        operations = [
+            {"op": "ensure_builtins", "ids": [file_type, buffer_type, BUILTINS["text_type"],
+                                               BUILTINS["bounds_exception"]]},
+            {"op": "function", "as": "identity", "body_as": "identity_body", "return_as": "identity_ghost",
+             "return_argument_as": "identity_result", "result_type": file_type,
+             "arguments": [{"as": "input", "type": file_type}]},
+            {"op": "argument_ref", "as": "input_value", "definition": "input"},
+            {"op": "return", "as": "identity_done", "ghost": "identity_ghost", "definition": "identity_result",
+             "value": "input_value", "block": "identity_body", "position": 0},
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            {"op": "node", "as": "path", "kind": int(K.TEXT_CONSTANT), "value": str(self.root / "page.bin")},
+            {"op": "aggregate_type", "as": "inner_file", "fields": [file_type]},
+            {"op": "aggregate_type", "as": "outer_file", "fields": ["inner_file"]},
+            {"op": "function", "as": "record_identity", "body_as": "record_body",
+             "return_as": "record_ghost", "return_argument_as": "record_result", "result_type": "outer_file",
+             "arguments": [{"as": "record_input", "type": "outer_file"}]},
+            {"op": "argument_ref", "as": "record_value", "definition": "record_input"},
+            {"op": "return", "as": "record_done", "ghost": "record_ghost", "definition": "record_result",
+             "value": "record_value", "block": "record_body", "position": 0},
+            {"op": "node", "as": "data", "kind": int(K.BYTES_CONSTANT), "value": "0708"},
+            *({"op": "node", "as": name, "kind": int(K.INTEGER_CONSTANT), "value": value}
+              for name, value in (("zero", 0), ("one", 1), ("two", 2), ("answer", 42))),
+        ]
+        position = 0
+
+        def call(name, alias, arguments, statement=False):
+            nonlocal position
+            operation = {"op": "checked_call", "as": alias, "function": ids[name],
+                         "arguments": [{"value": value} for value in arguments]}
+            if statement:
+                operation.update(block="body", position=position)
+                position += 1
+            operations.append(operation)
+
+        def local(name, type_id, initial):
+            nonlocal position
+            operations.append({"op": "local", "as": name, "value_as": name + "_ref", "type": type_id,
+                               "initial": initial, "block": "body", "position": position})
+            position += 1
+
+        call("open", "opened", ("path", "two"))
+        local("file", file_type, "opened")
+        for name in ("source", "target"):
+            call("allocate", name + "_allocated", ("two",))
+            local(name, buffer_type, name + "_allocated")
+        call("set", "set_byte", ("source_ref", "zero", "answer"), True)
+        call("write_buffer", "written_buffer", ("file_ref", "zero", "source_ref", "zero", "one"), True)
+        call("write", "written_bytes", ("file_ref", "one", "data"), True)
+        call("read", "read_bytes", ("file_ref", "one", "two"))
+        operations.append({"op": "call_inferred", "as": "bytes_read", "function": ids["bytes_length"],
+                           "arguments": [{"value": "read_bytes"}]})
+        local("bytes_count", BUILTINS["int64_type"], "bytes_read")
+        call("size", "size_before", ("file_ref",))
+        local("initial_size", BUILTINS["int64_type"], "size_before")
+        call("read_buffer", "read_into", ("file_ref", "zero", "target_ref", "zero", "one"), True)
+        call("get", "get_read", ("target_ref", "zero"))
+        local("read_value", BUILTINS["int64_type"], "get_read")
+        call("lock", "locked", ("file_ref", "two"), True)
+        call("lock_mode", "get_lock", ("file_ref",))
+        local("mode", BUILTINS["int64_type"], "get_lock")
+        call("unlock", "unlocked", ("file_ref",), True)
+        call("truncate", "truncated", ("file_ref", "one"), True)
+        call("sync", "synced", ("file_ref",), True)
+        call("size", "size_after", ("file_ref",))
+        local("final_size", BUILTINS["int64_type"], "size_after")
+        call("close", "closed", ("file_ref",), True)
+        call("size", "closed_size", ("file_ref",))
+        operations.append({"op": "try", "as": "caught", "body": "closed_size",
+                           "catches": [{"type": BUILTINS["bounds_exception"], "value": "one"}], "finally": "zero"})
+        local("closed_result", BUILTINS["int64_type"], "caught")
+        call("free", "source_free", ("source_ref",), True)
+        call("free", "target_free", ("target_ref",), True)
+        terms = [name + "_ref" for name in
+                 ("bytes_count", "initial_size", "read_value", "mode", "final_size", "closed_result")]
+        total = terms[0]
+        for index, term in enumerate(terms[1:]):
+            name = f"sum_{index}"
+            operations.append({"op": "binary", "as": name, "operator": "add", "left": total, "right": term})
+            total = name
+        operations.extend([
+            {"op": "return", "as": "done", "ghost": "ghost", "definition": "result",
+             "value": total, "block": "body", "position": position},
+            {"op": "entry", "node": "main"},
+        ])
+        before = export_json(self.path)
+        for alias, arguments in (
+                ("size_before", ("source_ref",)),
+                ("read_into", ("file_ref", "zero", "file_ref", "zero", "one")),
+                ("written_buffer", ("target_ref", "zero", "source_ref", "zero", "one")),
+                ("opened", ("zero", "two"))):
+            invalid = [dict(operation) for operation in operations]
+            index = next(i for i, operation in enumerate(invalid) if operation.get("as") == alias)
+            invalid[index] = {**invalid[index], "arguments": [{"value": value} for value in arguments]}
+            with self.subTest(alias=alias), self.assertRaisesRegex(ValueError, "incompatible type"):
+                apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+            self.assertEqual(export_json(self.path), before)
+        result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        _, executable = build(self.path, "checked-file-io", cc=CC, ar=AR, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "51\n")
+        self.assertEqual((self.root / "page.bin").read_bytes(), b"*")
+        mingw, mingw_ar = shutil.which("x86_64-w64-mingw32-gcc"), shutil.which("x86_64-w64-mingw32-ar")
+        if mingw and mingw_ar:
+            _, windows = build(self.path, "checked-file-io-windows", cc=mingw, ar=mingw_ar,
+                               windows=True, output_root=self.root / "build")
+            self.assertEqual(windows.read_bytes()[:2], b"MZ")
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 18")
+        with self.assertRaisesRegex(ValueError, "registry version 19"):
+            compile_c(self.path)
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 19")
+        set_library_id(self.path, 8888)
+        for alias in ("identity", "record_identity"):
+            export_function(self.path, result["aliases"][alias], 1)
+            with self.assertRaisesRegex(ValueError, "Handle library signatures are not supported"):
+                compile_library(self.path)
+            apply_batch(self.path, self.batch([{"op": "remove_export", "node": result["aliases"][alias]}]))
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
     def test_buffer_scope_releases_on_normal_error_and_return(self):
         from gubid.library import bind_function
         numeric_allocate, numeric_length, numeric_free, byte_allocate, byte_get, byte_length, byte_free = (
@@ -1611,7 +1748,7 @@ class HelperTests(unittest.TestCase):
             apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
         self.assertEqual(export_json(self.path), before_old)
         with closing(sqlite3.connect(self.path)) as connection, connection:
-            connection.execute("UPDATE metadata SET language_version = 18")
+            connection.execute("UPDATE metadata SET language_version = 19")
         invalid = [dict(operation) for operation in operations]
         invalid[15] = {**invalid[15], "function": "external"}
         invalid.extend([

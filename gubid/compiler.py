@@ -36,7 +36,8 @@ ARITHMETIC = {
     "negate": ("negate_value_argument",),
     "absolute": ("absolute_value_argument",),
 }
-HANDLE_TYPES = {BUILTINS["numeric_buffer_handle_type"], BUILTINS["byte_buffer_handle_type"]}
+HANDLE_TYPES = {BUILTINS["numeric_buffer_handle_type"], BUILTINS["byte_buffer_handle_type"],
+                BUILTINS["positioned_file_handle_type"]}
 CHECKED_BUFFER_OPERATIONS = {
     (5, 1): ("numeric_buffer_handle_type", (), True, 1),
     (5, 2): ("numeric_buffer_handle_type", (0,), False, 1),
@@ -55,6 +56,20 @@ CHECKED_BUFFER_OPERATIONS = {
     (6, 16): ("byte_buffer_handle_type", (0,), False, 2),
     (6, 17): ("byte_buffer_handle_type", (0,), False, 1),
     (6, 20): ("byte_buffer_handle_type", (0,), False, 3),
+}
+CHECKED_FILE_OPERATIONS = {
+    1: (("text", "int64"), "positioned_file_handle"),
+    2: (("positioned_file_handle",), "int64"),
+    3: (("positioned_file_handle", "int64", "int64"), "bytes"),
+    4: (("positioned_file_handle", "int64", "bytes"), "int64"),
+    5: (("positioned_file_handle",), "int64"),
+    6: (("positioned_file_handle", "int64"), "int64"),
+    7: (("positioned_file_handle",), "int64"),
+    8: (("positioned_file_handle", "int64"), "int64"),
+    9: (("positioned_file_handle",), "int64"),
+    18: (("positioned_file_handle", "int64", "byte_buffer_handle", "int64", "int64"), "int64"),
+    19: (("positioned_file_handle", "int64", "byte_buffer_handle", "int64", "int64"), "int64"),
+    21: (("positioned_file_handle",), "int64"),
 }
 ARITHMETIC_HELPERS = {
     "subtract": """
@@ -203,6 +218,7 @@ class _Compiler:
             BUILTINS["bytes_type"]: K.BUILTIN_TYPE,
             BUILTINS["numeric_buffer_handle_type"]: K.BUILTIN_TYPE,
             BUILTINS["byte_buffer_handle_type"]: K.BUILTIN_TYPE,
+            BUILTINS["positioned_file_handle_type"]: K.BUILTIN_TYPE,
         }
         for name in ("if_then_else", "while_loop", "for_loop", "scoped_cleanup", "try_statement",
                      "aggregate_get", "aggregate_set",
@@ -282,6 +298,8 @@ class _Compiler:
                 "aggregate_set_field_argument")
         }:
             raise CompileError("Aggregates require language registry version 14")
+        if self.language_version < 19 and node_id == BUILTINS["positioned_file_handle_type"]:
+            raise CompileError("Checked positioned files require language registry version 19")
         if self.language_version < 16 and node_id in HANDLE_TYPES:
             raise CompileError("Checked buffer handles require language registry version 16")
         builtin_kinds.update({node_id: K.EXCEPTION_TYPE for node_id in self.exception_parents
@@ -774,14 +792,31 @@ class _Compiler:
             raise CompileError(f"Checked call {node_id} requires a standard buffer function")
         library_id, external_id, source, bundle_version = binding
         rule = CHECKED_BUFFER_OPERATIONS.get((library_id, external_id))
-        if rule is None:
+        file_rule = CHECKED_FILE_OPERATIONS.get(external_id) if library_id == 6 else None
+        if rule is None and file_rule is None:
             raise CompileError(f"Checked call {node_id} targets an unsupported buffer function")
-        if (library_id, external_id) == (6, 20) and self.language_version < 18:
-            raise CompileError("Checked byte-buffer copies require language registry version 18")
-        handle_name, positions, returns_handle, count = rule
-        parameter_names = ["int64"] * count
-        if (library_id, external_id) == (6, 20):
-            parameter_names[2] = "bytes"
+        if file_rule is not None:
+            if self.language_version < 19:
+                raise CompileError("Checked positioned files require language registry version 19")
+            typed_names, result_name = file_rule
+            expected = [BUILTINS[f"{name}_type"] for name in typed_names]
+            result_type = BUILTINS[f"{result_name}_type"]
+            parameter_names = ["int64" if item in HANDLE_TYPES else name
+                               for item, name in zip(expected, typed_names)]
+            result_abi = "int64" if result_type in HANDLE_TYPES else result_name
+        else:
+            if (library_id, external_id) == (6, 20) and self.language_version < 18:
+                raise CompileError("Checked byte-buffer copies require language registry version 18")
+            handle_name, positions, returns_handle, count = rule
+            parameter_names = ["int64"] * count
+            if (library_id, external_id) == (6, 20):
+                parameter_names[2] = "bytes"
+            handle_type = BUILTINS[handle_name]
+            expected = [handle_type if index in positions else BUILTINS[f"{name}_type"]
+                        for index, name in enumerate(parameter_names)]
+            result_type = handle_type if returns_handle else BUILTINS["int64_type"]
+            result_abi = "int64"
+        count = len(parameter_names)
         parameter_types = [BUILTINS[f"{name}_type"] for name in parameter_names]
         from .stdlib import catalog
         entry = next((item for item in catalog(bundle_version)["libraries"]
@@ -789,33 +824,32 @@ class _Compiler:
         function = (next((item for item in entry["functions"] if item["external_id"] == external_id), None)
                     if entry is not None else None)
         if (function is None or function["parameters"] != parameter_names
-                or function["result"] != "int64"):
+                or function["result"] != result_abi):
             raise CompileError(f"Checked call {node_id} has an incompatible standard signature")
         prototype, = self.children(function_id, (CONTAINMENT,))
         definitions = self.prototype(prototype, 1, count)
         if (len(set(definitions)) != len(definitions)
                 or [self.definition_types[item] for item in definitions] != parameter_types
-                or self.prototype_returns[prototype] != [BUILTINS["int64_type"]]):
+                or self.prototype_returns[prototype] != [BUILTINS[f"{result_abi}_type"]]):
             raise CompileError(f"Checked call {node_id} has an incompatible prototype")
-        handle_type = BUILTINS[handle_name]
-        self.value_type(handle_type)
-        expected = [handle_type if index in positions else type_id
-                    for index, type_id in enumerate(parameter_types)]
+        for type_id in (*expected, result_type):
+            if type_id in HANDLE_TYPES:
+                self.value_type(type_id)
         values = self.arguments(argument_list, definitions, depth, expected)
         self.imports_used.add((library_id, external_id, source, bundle_version))
         self.external_signatures[(library_id, external_id)] = (
-            parameter_types, BUILTINS["int64_type"])
+            parameter_types, BUILTINS[f"{result_abi}_type"])
         self.uses_numeric_buffer |= library_id == 5
         self.uses_positioned_file |= library_id == 6
         temporary = f"v{self.next_temp}"
         self.next_temp += 1
         arguments = ", ".join(values)
         self.lines.extend([
-            f"    int64_t {temporary};",
+            f"    {self.c_type(result_type)} {temporary};",
             f"    if ((gubid_error = gubid_lib_{library_id}_fn_{external_id}"
             f"({arguments}{', ' if arguments else ''}&{temporary}))) goto {self.error_label};",
         ])
-        return temporary, handle_type if returns_handle else BUILTINS["int64_type"]
+        return temporary, result_type
 
     def exception_type(self, node_id, seen=None):
         if self.profile == "library" and node_id > RESERVED_NODE_ID_MAX:

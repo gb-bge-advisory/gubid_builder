@@ -12,7 +12,8 @@ replacement for either of the future pointer and allocation families.
 - An aggregate type has an ordered, fixed sequence of field types. A field
   index is zero-based in that sequence, not a graph node ID or edge position.
   Graph edge positions order fields and may have gaps; tied positions are
-  invalid. Fields can be int64, text, bytes, checked buffer handles or another aggregate. Recursive
+  invalid. Fields can be int64, text, bytes, checked buffer or positioned-file
+  handles, or another aggregate. Recursive
   by-value types are rejected; aggregate nesting is limited to 100 levels and
   100,000 expanded field slots per type. A nested occurrence counts its own
   slot and all its descendants, including repeated uses of the same type.
@@ -21,8 +22,8 @@ replacement for either of the future pointer and allocation families.
   yields a copy with one field replaced; assigning that result to a variable
   makes the update visible through that variable. This avoids silently
   introducing implicit mutation of the aggregate value. Handle fields copy
-  their identity, not their allocation: all copies alias the same buffer and
-  become invalid when it is freed. Text and bytes retain their existing
+  their identity, not their resource: all copies alias the same buffer or file
+  and become invalid when it is freed or closed. Text and bytes retain their existing
   immutable-value and storage-lifetime behavior.
 - The field index in the initial get/set operations is a compile-time integer
   literal: heterogeneous fields can have different types, so a dynamic index
