@@ -46,7 +46,9 @@ allocation, primary-edge parity or persistence. Library 74 uses caller-owned
 scratch buffers and can take cubic work in the number of root children.
 The Python `insert_tree` reference plans a midpoint split and returns a private
 updated view given an explicitly supplied unused child ID; it does not
-allocate pages or persist or atomically publish changes.
+allocate pages or persist or atomically publish changes. `delete_tree` returns
+emptied child IDs for caller-managed reclamation without merging underfull
+leaves.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.

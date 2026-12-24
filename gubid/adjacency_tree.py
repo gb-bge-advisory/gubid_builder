@@ -1,6 +1,7 @@
 """Experimental two-level composite adjacency tree reference operations."""
 
-from .adjacency_leaf import HEADER_SIZE, KEY_SIZES, PAGE_SIZE, empty_leaf, insert_leaf, read_leaf, split_leaf
+from .adjacency_leaf import (HEADER_SIZE, KEY_SIZES, PAGE_SIZE, delete_leaf, empty_leaf,
+                             insert_leaf, read_leaf, split_leaf)
 from .adjacency_root import delete_root, insert_root, read_root, route_root
 
 
@@ -78,3 +79,31 @@ def insert_tree(root, leaves, key, new_child=None):
     result = dict(leaves)
     result[child], result[new_child] = left, right
     return root, result, True, new_child
+
+
+def delete_tree(root, leaves, key):
+    """Return (root, leaves, deleted, released_child) after a private-copy delete.
+
+    An emptied leaf is removed from the supplied view and its ID is returned
+    for the caller to reclaim. Nonempty underfull leaves are not merged.
+    """
+    validate_tree(root, leaves)
+    child = route_root(root, key)
+    if child is None:
+        return root, leaves, False, None
+    page = leaves[child]
+    _, keys = read_leaf(page)
+    updated, deleted = delete_leaf(page, key)
+    if not deleted:
+        return root, leaves, False, None
+    _, remaining = read_leaf(updated)
+    result = dict(leaves)
+    if not remaining:
+        root, _ = delete_root(root, keys[0])
+        del result[child]
+        return root, result, True, child
+    result[child] = updated
+    if keys[0] != remaining[0]:
+        root, _ = delete_root(root, keys[0])
+        root = insert_root(root, remaining[0], child)
+    return root, result, True, None

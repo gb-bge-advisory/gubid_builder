@@ -11,7 +11,7 @@ from gubid.adjacency_key import incoming_key, outgoing_key
 from gubid.adjacency_leaf import (HEADER_SIZE, INCOMING, KEY_SIZES, OUTGOING, PAGE_SIZE,
                                   empty_leaf, insert_leaf, read_leaf, split_leaf)
 from gubid.adjacency_root import empty_root, insert_root, read_root
-from gubid.adjacency_tree import insert_tree, validate_tree
+from gubid.adjacency_tree import delete_tree, insert_tree, validate_tree
 from gubid.helper import inspect_function
 from gubid.native_build import _build_catalog_libraries
 from scripts.generate_adjacency_tree import build as generate
@@ -143,6 +143,40 @@ class AdjacencyTreeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "routing page is full"):
                 insert_tree(root, leaves, self.key(kind, capacity), max_children + 1)
             self.assertEqual((root, leaves), (before_root, before_leaves))
+
+    def test_seeded_deletions_reclaim_empty_leaves_and_preserve_missing(self):
+        for kind in (OUTGOING, INCOMING):
+            root, leaves = self.tree(kind)
+            reference = {self.key(kind, value) for value in range(10)}
+            values = list(range(10))
+            random.Random(20261228).shuffle(values)
+            for value in values:
+                before_root, before_leaves = root, leaves
+                key = self.key(kind, value)
+                root, leaves, deleted, released = delete_tree(root, leaves, key)
+                self.assertTrue(deleted)
+                self.assertIn(key, reference)
+                reference.remove(key)
+                if released is not None:
+                    self.assertIn(released, before_leaves)
+                    self.assertNotIn(released, leaves)
+                self.assertEqual(validate_tree(root, leaves)["keys"], len(reference))
+                actual = [item for _, child in read_root(root)[1]
+                          for item in read_leaf(leaves[child])[1]]
+                self.assertEqual(actual, sorted(reference))
+                self.assertIn(key, [item for _, child in read_root(before_root)[1]
+                                    for item in read_leaf(before_leaves[child])[1]])
+                same_root, same_leaves, deleted, released = delete_tree(root, leaves, key)
+                self.assertFalse(deleted)
+                self.assertIsNone(released)
+                self.assertIs(same_root, root)
+                self.assertIs(same_leaves, leaves)
+            self.assertEqual(root, empty_root(kind))
+            self.assertEqual(leaves, {})
+            with self.assertRaises(ValueError):
+                delete_tree(root, leaves, b"bad")
+            with self.assertRaises(ValueError):
+                delete_tree(root, {9: empty_leaf(kind)}, self.key(kind, 1))
 
 
 @unittest.skipUnless(CC and AR, "C compiler and archiver required")

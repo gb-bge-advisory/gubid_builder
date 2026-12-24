@@ -2838,7 +2838,10 @@ updates separators, chooses a midpoint split and rejects a full root or missing
 child ID without modifying the inputs; duplicates are no-ops. It validates
 the whole supplied tree before each insertion. It does not allocate or free
 pages, persist changes, synchronize concurrent users or make primary/index
-updates atomic.
+updates atomic. `delete_tree` similarly returns a private updated view,
+updating the separator when the minimum changes and returning an emptied child
+ID for caller-managed reclamation. It leaves nonempty underfull leaves in
+place rather than merging or rebalancing them.
 
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put

@@ -100,7 +100,8 @@ before every project commit.
   the number of root children.
   `gubid.adjacency_tree.insert_tree` is a private-copy insertion and midpoint
   split reference with an explicitly supplied child ID, not an allocator or
-  persistent transaction.
+  persistent transaction. `delete_tree` returns emptied child IDs to the
+  caller, but does not merge underfull leaves.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such
