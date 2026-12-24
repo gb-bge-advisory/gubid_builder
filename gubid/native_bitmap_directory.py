@@ -545,6 +545,27 @@ def commit_rooted_bitmap_directory(runtime, write_set, journal, transaction, *,
             max_staged_pages=max_staged_pages)
 
 
+def commit_rooted_bitmap_catalog(runtime, write_set, journal, transaction, *,
+                                 directory_path, database_name, temporary_name, journal_name,
+                                 table_count, profile="draft", other_pages=(),
+                                 max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                 max_staged_pages, max_value_bytes, max_records, max_total_bytes):
+    """Validate a rooted catalog before its bounded journal commit.
+
+    The exclusive lock, cache, staged view and reservations must remain stable
+    across both steps. Commit failures retain the journal recovery rules of
+    commit_rooted_bitmap_directory.
+    """
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    validate_rooted_bitmap_catalog(
+        runtime, write_set, table_count=table_count, profile=profile, **limits,
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    return commit_rooted_bitmap_directory(
+        runtime, write_set, journal, transaction, directory_path=directory_path, database_name=database_name,
+        temporary_name=temporary_name, journal_name=journal_name, max_staged_pages=max_staged_pages, **limits)
+
+
 def replace_rooted_bitmap_directory(runtime, write_set, descriptors, page_ids, *, other_pages=(),
                                     max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                     max_write_set_bytes, ranges_per_page=126):

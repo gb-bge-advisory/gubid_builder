@@ -221,7 +221,9 @@ They take precedence over the historical ordering of proposed next steps below.
   and overflow values after ownership validation. A bounded catalog validator
   checks the exact nine- or ten-table layout, canonical records and existing
   SQLite-backed graph/compiler checks; its preflight remains conservative for
-  multi-bitmap capacity. General balancing and resizing remain open.
+  multi-bitmap capacity. A wrapper validates the chosen profile before the
+  existing fixed-size journal commit; lower-level commits can bypass it.
+  General balancing and resizing remain open.
   Existing
   single-bitmap catalogs remain unchanged; initialization of graph records,
   table/graph validation, integration and migration remain open.

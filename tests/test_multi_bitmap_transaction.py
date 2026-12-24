@@ -8,7 +8,8 @@ import unittest
 from gubid.build import build_library
 from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap_rooted_bitmap_directory,
                                            claim_and_stage_bitmap_directory,
-                                           commit_bitmap_directory, commit_rooted_bitmap_directory,
+                                           commit_bitmap_directory, commit_rooted_bitmap_catalog,
+                                           commit_rooted_bitmap_directory,
                                            delete_rooted_bitmap_value, get_rooted_bitmap_value,
                                            merge_rooted_bitmap_leaves, plan_rooted_bitmap_pages,
                                            scan_rooted_bitmap_values,
@@ -846,12 +847,40 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                      **edit_limits, max_value_bytes=100), 0)
         with self.assertRaises(ValueError):
             validate_rooted_bitmap_catalog(runtime, clone, **validation)
+        journal = self.open_journal("rooted-catalog-temp")
+        commit_args = validation | {"directory_path": str(self.root), "database_name": path.name,
+                                    "temporary_name": "rooted-catalog-temp", "journal_name": "rooted-catalog-journal",
+                                    "max_staged_pages": 23}
+        with self.assertRaises(ValueError):
+            commit_rooted_bitmap_catalog(runtime, clone, journal, 7404, **commit_args)
+        self.assertEqual(self.read_locked(journal), b"")
+        with self.assertRaises(ValueError):
+            commit_rooted_bitmap_catalog(runtime, ws, journal, 7404, **(commit_args | {"profile": "executable"}))
+        self.assertEqual(self.read_locked(journal), b"")
         self.assertEqual(self.call(6, 17, clone), (0, 0))
         self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
+        if os.name == "nt":
+            with self.assertRaises(BitmapDirectoryCommitError):
+                commit_rooted_bitmap_catalog(runtime, ws, journal, 7404, **commit_args)
+        else:
+            self.assertGreater(commit_rooted_bitmap_catalog(runtime, ws, journal, 7404, **commit_args), 0)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, file_id)[0], 0)
+        if os.name != "nt":
+            reopened = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+            self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
+            _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
+            _, ws = self.call(18, 1, cache, 1)
+            self.assertEqual(validate_rooted_bitmap_catalog(runtime, ws, **validation),
+                             {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
+            self.assertEqual(self.call(18, 2, ws), (0, 0))
+            self.assertEqual(self.call(11, 2, cache), (0, 0))
+            self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
 
     def test_read_rooted_inline_and_overflow_values(self):
         _, before, file_id, cache, ws, runtime, _, _, limits, _ = self.rooted_overflow_fixture()

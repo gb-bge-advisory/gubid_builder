@@ -714,6 +714,8 @@ order with explicit count and byte limits; it revalidates for every value.
 `validate_rooted_bitmap_catalog` checks required nine- or ten-table layouts,
 canonical records and SQLite-backed draft or compiler semantics. Its reused
 preflight imposes conservative single-bitmap limits and it does not commit.
+`commit_rooted_bitmap_catalog` validates the selected profile before the
+rooted journal commit; lower-level commits can bypass this validation.
 `delete_rooted_bitmap_value` stages a key deletion with rooted ownership checks,
 or leaves the write set unchanged if absent. `reclaim_overflow=True` releases
 the deleted chain across bitmap ranges. It does not merge leaves or validate

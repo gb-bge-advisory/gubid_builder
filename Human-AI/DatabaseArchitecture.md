@@ -2372,6 +2372,15 @@ capacity and routing limits even for this multi-bitmap layout. Validation
 does not commit or make this catalog the authoritative store, and the path
 is not performance-qualified.
 
+`commit_rooted_bitmap_catalog` runs that validation immediately before the
+existing rooted fixed-size journal commit. Validation failure does not start
+the commit; the caller must keep the exclusive lock, cache, staged view and
+reservations stable across both steps. Once the journal operation begins, its
+existing exact-journal recovery and uncertain-outcome rules apply. This
+wrapper can be bypassed by lower-level commits, inherits the preflight's
+conservative limits, and does not establish production durability. Windows
+journal publication remains fail-closed.
+
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put
 bounds error. It returns `(inserted, new_leaf)`, where `new_leaf` is zero if
