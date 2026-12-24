@@ -79,18 +79,30 @@ class ValidationHarnessTests(unittest.TestCase):
             launcher = root / "Windows-Validation" / "step-one" / "validate.ps1"
             launcher.parent.mkdir(parents=True)
             launcher.write_bytes(b"first\nsecond\n")
-            tracked = root / "tracked.txt"
+            for folder in ("gubid", "scripts", "tests", "knowledge"):
+                (root / folder).mkdir()
+            for path in ("scripts/windows_validation.py", "tests/test_sample.py",
+                         "knowledge/language-graph.json", "pyproject.toml"):
+                (root / path).write_text("required", encoding="utf-8")
+            for path in ("AGENTS.md", "gubid/AGENTS.md", "unrelated.txt"):
+                (root / path).write_text("excluded", encoding="utf-8")
+            tracked = root / "gubid" / "tracked.txt"
             tracked.write_text("original", encoding="utf-8")
             git("add", ".")
             git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "step")
             expected = git("rev-parse", "HEAD")
             tracked.write_text("later", encoding="utf-8")
-            git("add", "tracked.txt")
+            git("add", "gubid/tracked.txt")
             git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "later")
             launcher.write_bytes(b"first\r\nsecond\r\n")
             snapshot, revision = prepare_snapshot(root, launcher)
             self.assertEqual(revision, expected)
-            self.assertEqual((snapshot / "tracked.txt").read_text(encoding="utf-8"), "original")
+            self.assertEqual((snapshot / "gubid/tracked.txt").read_text(encoding="utf-8"), "original")
+            for path in ("scripts/windows_validation.py", "tests/test_sample.py",
+                         "knowledge/language-graph.json", "pyproject.toml"):
+                self.assertEqual((snapshot / path).read_text(encoding="utf-8"), "required")
+            for path in ("AGENTS.md", "gubid/AGENTS.md", "unrelated.txt"):
+                self.assertFalse((snapshot / path).exists())
             self.assertEqual(json.loads((snapshot.parent / "step.json").read_text())["revision"], expected)
             launcher.write_bytes(b"modified\n")
             with self.assertRaisesRegex(ValueError, "differs"):

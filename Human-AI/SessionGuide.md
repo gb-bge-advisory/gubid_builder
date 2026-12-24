@@ -19,12 +19,10 @@ GUBID library 77 discovers version 3 directory, manifest and routing-root
 metadata; the inspector still uses Python for tree and ownership checks.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
 The pinned Windows launcher
-`Windows-Validation/20261224-discoverable-reference-batch/validate.ps1` includes
-the seeded-test SQLite cleanup fix, new directory codecs, discovery and
-catalog/index parity validation, migration, indexed graph edits and reads,
-their recovered CLI operations, migration CLI and seeded reference checks.
-Its native result is pending; POSIX-only publication and recovery tests are
-skipped on Windows.
+`Windows-Validation/20261224-gubid-metadata-batch/validate.ps1` includes the
+later versioned SQLite interchange and GUBID metadata-discovery work as well as
+earlier discoverable index work. Its native result is pending; POSIX-only
+publication and recovery tests are skipped on Windows.
 Native Windows snapshot `0176b5c` passed 943 tests with 130 skipped, including
 the fix for six earlier SQLite cleanup failures.
 

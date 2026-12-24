@@ -37,7 +37,9 @@ def prepare_snapshot(root, step_script):
     run = parent / uuid.uuid4().hex
     run.mkdir()
     archive = run / "snapshot.zip"
-    git("archive", "--format=zip", f"--output={archive}", revision)
+    git("archive", "--format=zip", f"--output={archive}", revision, "--",
+        "gubid", "scripts", "tests", "knowledge/language-graph.json", "pyproject.toml",
+        ":(exclude,glob)**/AGENTS.md")
     snapshot = run / "s"
     snapshot.mkdir()
     with zipfile.ZipFile(archive) as source:
