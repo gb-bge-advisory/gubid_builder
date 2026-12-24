@@ -217,8 +217,9 @@ They take precedence over the historical ordering of proposed next steps below.
   insertion, and a fitting adjacent merge reclaims the right leaf. A bounded
   planner can select currently free pages without reserving them, and an
   overflow staging helpers compose planning, claiming and optional automatic
-  leaf splits. A bounded rooted lookup reads inline and overflow values after
-  ownership validation. General balancing and resizing remain open.
+  leaf splits. Bounded rooted lookup and ordered full-table scan read inline
+  and overflow values after ownership validation. General balancing and
+  resizing remain open.
   Existing
   single-bitmap catalogs remain unchanged; initialization of graph records,
   table/graph validation, integration and migration remain open.

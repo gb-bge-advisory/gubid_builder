@@ -11,6 +11,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap
                                            commit_bitmap_directory, commit_rooted_bitmap_directory,
                                            delete_rooted_bitmap_value, get_rooted_bitmap_value,
                                            merge_rooted_bitmap_leaves, plan_rooted_bitmap_pages,
+                                           scan_rooted_bitmap_values,
                                            read_bitmap_directory, release_bitmap_directory, release_rooted_bitmap_tree,
                                            replace_rooted_bitmap_directory, split_rooted_bitmap_leaf, stage_bitmap_directory,
                                            stage_bitmap_directory_head, stage_rooted_bitmap_inline,
@@ -813,6 +814,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                       (1, 43, {"max_value_bytes": True}), (True, 42, {})):
             with self.assertRaises((ValueError, NativeCatalogError)):
                 get_rooted_bitmap_value(runtime, ws, table, key, **(read_limits | overrides))
+        scan_limits = read_limits | {"max_records": 3, "max_total_bytes": 11}
+        self.assertEqual(scan_rooted_bitmap_values(runtime, ws, 1, **scan_limits),
+                         [(42, b"abcdef"), (43, b""), (44, b"hello")])
+        for overrides in ({"max_records": 2}, {"max_total_bytes": 10}, {"max_value_bytes": 5},
+                          {"max_records": True}):
+            with self.assertRaises(ValueError):
+                scan_rooted_bitmap_values(runtime, ws, 1, **(scan_limits | overrides))
         self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
@@ -957,6 +965,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertGreaterEqual(len(results), 2)
         self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits),
                          expected | {"ordinary_pages": 5 + len(results)})
+        scanned = scan_rooted_bitmap_values(runtime, ws, 1, **limits, max_value_bytes=1000,
+                                             max_records=8, max_total_bytes=7006)
+        self.assertEqual(scanned, [(key, b"abcdef" if key == 42 else bytes([key]) * 1000)
+                                   for key in (10, 20, 30, 40, 42, 50, 60, 70)])
         self.assertEqual(self.read_locked(file_id), before)
         self.assertEqual(self.call(18, 4, ws, 2, page), (0, 1))
         envelope, output = self.buffer(1032), self.buffer(1000)

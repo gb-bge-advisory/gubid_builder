@@ -2351,6 +2351,14 @@ validate table-record or graph semantics, and it may update cache state. It
 revalidates the full ownership view on each read and is not
 performance-qualified.
 
+`scan_rooted_bitmap_values` returns the complete selected table as ascending
+`(key, bytes)` pairs, including staged values. Explicit record-count,
+per-value and total-value-byte limits are checked before returning any result.
+It inherits the lookup's locking, ownership and graph-semantics limitations,
+repeats full validation for each value and materializes results in Python.
+The byte limits do not bound Python object overhead or all native workspaces;
+this is not an efficient cursor or a performance-qualified catalog reader.
+
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put
 bounds error. It returns `(inserted, new_leaf)`, where `new_leaf` is zero if

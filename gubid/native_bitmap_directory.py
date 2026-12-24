@@ -425,6 +425,57 @@ def get_rooted_bitmap_value(runtime, write_set, table, key, *, other_pages=(),
         return runtime.read_buffer(output, length)
 
 
+def scan_rooted_bitmap_values(runtime, write_set, table, *, other_pages=(),
+                              max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                              max_value_bytes, max_records, max_total_bytes):
+    """Return all table values in key order under explicit record and byte limits.
+
+    The caller holds the exclusive lock and keeps the cache and view stable.
+    No partial result is returned if a limit or validation check fails.
+    """
+    if type(table) is not int or not 1 <= table < 2**63:
+        raise ValueError("Invalid bitmap directory table")
+    for number, name in ((max_value_bytes, "value byte limit"), (max_records, "record limit"),
+                         (max_total_bytes, "total byte limit")):
+        if type(number) is not int or not 0 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    validate_rooted_bitmap_directory(runtime, write_set, **limits)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        directory, root_page, leaf = (buffer(4096) for _ in range(3))
+        _invoke(runtime, 18, 4, write_set, 1, directory)
+        root = _invoke(runtime, 70, 4, directory, table)
+        if not root:
+            raise ValueError("Bitmap directory table does not exist")
+        _invoke(runtime, 18, 4, write_set, root, root_page)
+        count = _invoke(runtime, 14, 2, root_page)
+        records, total = [], 0
+        for index in range(count):
+            leaf_id = _invoke(runtime, 14, 5, root_page, index)
+            _invoke(runtime, 18, 4, write_set, leaf_id, leaf)
+            key = 0
+            while True:
+                key = _invoke(runtime, 13, 7, leaf, key)
+                if not key:
+                    break
+                if len(records) >= max_records:
+                    raise ValueError("Bitmap directory record limit exceeded")
+                value = get_rooted_bitmap_value(
+                    runtime, write_set, table, key, **limits,
+                    max_value_bytes=min(max_value_bytes, max_total_bytes - total))
+                if value is None:
+                    raise ValueError("Bitmap directory view changed during scan")
+                total += len(value)
+                records.append((key, value))
+        return records
+
+
 def commit_rooted_bitmap_directory(runtime, write_set, journal, transaction, *,
                                    directory_path, database_name, temporary_name, journal_name,
                                    other_pages=(), max_directory_pages, max_ranges, max_file_pages,
