@@ -411,6 +411,10 @@ and each ordered argument definition. Types must reference existing or
 batch-created built-in type nodes. The builder creates exactly one return
 definition; it does not add a return call, entry point or export. Use
 `argument_ref` and `call` to populate the body and invoke the return ghost.
+Optional `prototype_as`, `returns_as`, `arguments_as` and
+`return_definition_as` expose the function's prototype, return list, argument
+list and return definition. `ghost_prototype_as`, `ghost_returns_as` and
+`ghost_arguments_as` expose the corresponding return-ghost nodes.
 Alternatively `{"op":"return", "as":"done", "ghost":"identity_return",
 "definition":"identity_result", "value":"input", "block":"identity_body",
 "position":0}` constructs and attaches that single-argument ghost call. The

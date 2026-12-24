@@ -278,7 +278,10 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     continue
                 if operation["op"] == "function":
                     _fields(operation, ("op", "as", "body_as", "return_as", "return_argument_as",
-                                        "result_type", "arguments"), ("intention",))
+                                        "result_type", "arguments"),
+                            ("intention", "prototype_as", "returns_as", "arguments_as",
+                             "return_definition_as", "ghost_prototype_as", "ghost_returns_as",
+                             "ghost_arguments_as"))
                     arguments = operation["arguments"]
                     if not isinstance(arguments, list):
                         raise ValueError("Function arguments must be a list")
@@ -286,8 +289,11 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                         _fields(argument, ("as", "type"))
                     names = [operation["as"], operation["body_as"], operation["return_as"],
                              operation["return_argument_as"], *(item["as"] for item in arguments)]
-                    if (any(not isinstance(alias, str) or not alias or alias in aliases for alias in names)
-                            or len(set(names)) != len(names)):
+                    optional_names = ("prototype_as", "returns_as", "arguments_as", "return_definition_as",
+                                      "ghost_prototype_as", "ghost_returns_as", "ghost_arguments_as")
+                    all_names = names + [operation[field] for field in optional_names if field in operation]
+                    if (any(not isinstance(alias, str) or not alias or alias in aliases for alias in all_names)
+                            or len(set(all_names)) != len(all_names)):
                         raise ValueError("Node aliases must be unique nonempty strings")
                     intention = operation.get("intention", "")
                     if not isinstance(intention, str):
@@ -310,6 +316,10 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     connection.executemany("INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)", nodes)
                     for alias, node in zip(names, (function, body, ghost, ghost_argument, *definitions)):
                         aliases[alias] = node
+                    for field, node in zip(optional_names, (prototype, returns, argument_list, return_definition,
+                                                            ghost_prototype, ghost_returns, ghost_arguments)):
+                        if field in operation:
+                            aliases[operation[field]] = node
                     created.extend(node[0] for node in nodes)
                     functions[function] = (prototype, returns, argument_list, body, ghost, ghost_prototype,
                                            ghost_returns, ghost_arguments, return_definition,

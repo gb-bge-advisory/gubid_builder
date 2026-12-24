@@ -116,6 +116,8 @@ not approved decisions.
   (`argument_as`, or `left_as` and `right_as`).
   `if`, `while`, `for` and `cleanup` can expose `arguments_as` and their
   named `*_argument_as` aliases; see `Human-AI/Architecture.md` for fields.
+  Function builders can also expose prototype, list, return-definition and
+  return-ghost component aliases; see the same architecture document.
   Int64 vector library 7 offers binary-search bounds, counts and first matches
   for nondecreasing vectors; callers must check sortedness when needed. It
   also provides an in-place, non-stable heapsort and checked range removal and

@@ -722,6 +722,10 @@ class HelperTests(unittest.TestCase):
             {"op": "function", "as": "identity", "body_as": "identity_body",
              "return_as": "identity_return", "return_argument_as": "identity_result",
              "result_type": BUILTINS["int64_type"],
+             "prototype_as": "identity_prototype", "returns_as": "identity_returns",
+             "arguments_as": "identity_arguments", "return_definition_as": "identity_return_definition",
+             "ghost_prototype_as": "identity_ghost_prototype", "ghost_returns_as": "identity_ghost_returns",
+             "ghost_arguments_as": "identity_ghost_arguments",
              "arguments": [{"as": "identity_input", "type": BUILTINS["int64_type"]}]},
             {"op": "argument_ref", "as": "input_value", "definition": "identity_input"},
             {"op": "return", "as": "identity_done", "ghost": "identity_return",
@@ -745,8 +749,24 @@ class HelperTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "aliases"):
             apply_batch(self.path, self.batch(invalid))
         self.assertEqual(export_json(self.path), original)
+        invalid[1] = {**operations[1], "prototype_as": "identity_input"}
+        with self.assertRaisesRegex(ValueError, "aliases"):
+            apply_batch(self.path, self.batch(invalid))
+        self.assertEqual(export_json(self.path), original)
         result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
         self.assertIn(result["aliases"]["identity_input"], result["nodes"])
+        with closing(sqlite3.connect(self.path)) as connection:
+            for source, target in (("identity", "identity_prototype"),
+                                   ("identity_prototype", "identity_returns"),
+                                   ("identity_prototype", "identity_arguments"),
+                                   ("identity_returns", "identity_return_definition"),
+                                   ("identity_return", "identity_ghost_prototype"),
+                                   ("identity_ghost_prototype", "identity_ghost_returns"),
+                                   ("identity_ghost_prototype", "identity_ghost_arguments"),
+                                   ("identity_ghost_arguments", "identity_result")):
+                self.assertEqual(connection.execute(
+                    "SELECT COUNT(*) FROM edges WHERE source_id = ? AND target_id = ? AND kind = 1",
+                    (result["aliases"][source], result["aliases"][target])).fetchone()[0], 1)
         _, executable = build(self.path, "function-builder", cc=CC, output_root=self.root / "build")
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True).stdout, "42\n")

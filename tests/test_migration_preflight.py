@@ -332,6 +332,32 @@ class MigrationPreflightTests(unittest.TestCase):
                             <= set(actual["graph"]["aliases"]))
             native_write.assert_not_called()
 
+    def test_graph_preview_preserves_function_component_aliases(self):
+        path = Path(self.temp.name) / "function-builder-aliases.sqlite"
+        create_example(path)
+        document = {"format": "gubid-graph-batch", "version": 1, "profile": "executable",
+                    "semantic": True, "operations": [
+            {"op": "intention", "node": "prototype", "value": "Function signature."},
+            {"op": "function", "as": "function", "body_as": "body", "return_as": "ghost",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": [],
+             "prototype_as": "prototype", "returns_as": "returns", "arguments_as": "arguments",
+             "return_definition_as": "return_definition", "ghost_prototype_as": "ghost_prototype",
+             "ghost_returns_as": "ghost_returns", "ghost_arguments_as": "ghost_arguments"},
+            {"op": "return", "as": "done", "ghost": "ghost", "definition": "result", "value": "zero",
+             "block": "body", "position": 0},
+            {"op": "node", "as": "zero", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 0},
+        ]}
+        expected = apply_batch(path, document, preview=True)
+        self.assertTrue(expected.pop("preview"))
+        with closing(sqlite3.connect(path)) as connection, \
+             patch("gubid.native_catalog._native_staging_connection", return_value=nullcontext(connection)), \
+             patch("gubid.native_catalog._execute_native_catalog_edits") as native_write:
+            actual = preview_native_graph_batch(None, document, None, 4)
+            self.assertEqual(actual["graph"], expected)
+            self.assertTrue({"prototype", "returns", "arguments", "return_definition",
+                             "ghost_prototype", "ghost_returns", "ghost_arguments"} <= set(actual["graph"]["aliases"]))
+            native_write.assert_not_called()
+
     def test_native_graph_scanned_edge_limit_rejects_invalid_values_before_reading(self):
         for limit in (-1, True, 2**63):
             with self.subTest(limit=limit), patch("gubid.native_catalog._scan_native_node_count") as count, \
