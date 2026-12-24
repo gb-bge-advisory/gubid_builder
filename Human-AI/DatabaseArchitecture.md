@@ -2399,6 +2399,18 @@ pages and the current ownership budget even when old overflow pages will be
 reclaimed, so it may fail where a caller-planned replacement could succeed.
 It does not split a full leaf, resize, commit, or validate graph semantics.
 
+`stage_rooted_bitmap_overflow_auto_split` adds a private-copy split-and-retry
+when the overflow envelope does not fit the routed leaf. It returns
+`(inserted, overflow_page_ids, new_leaf)`, with zero for `new_leaf` if no
+split was needed. It chooses a size-aware legal pivot and plans all required
+pages together before staging the split and chain. Planning considers only
+currently free pages, even if an old chain will be reclaimed. Failures before
+final replacement leave the original set unchanged; cache state may change.
+Discard the set after an unexpected replacement failure. The caller maintains
+the exclusive lock, view and reservations, validates graph semantics, and
+commits separately. It cannot grow the file or split a full root; repeated
+validation and copying are not performance-qualified.
+
 `merge_rooted_bitmap_leaves` merges the leaf selected by a caller-supplied key
 with its right neighbor if their records fit, then releases the right page on
 a private write-set copy. Tagged values and overflow references are retained;

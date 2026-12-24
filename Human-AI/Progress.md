@@ -10,7 +10,7 @@ switch away from SQLite without the roadmap's gates and explicit approval.
 | --- | --- | --- |
 | 0. Finish current work and fix Windows validation | Done | Native Windows validation passed on 2026-12-24: 836 tests, 113 skipped. |
 | 1. Language foundations for database work | In progress | Diagnostics, aggregate values, checked file/buffer handles, scope helpers and an explicit handle ABI are implemented and used for typed page transfers. Static ownership, broader database adoption and validation remain. |
-| 2. Complete and qualify the database | In progress | Bounded rooted-tree inline compaction and automatic split retries are implemented; catalog integration, graph transactions/indexes, allocation/resizing, platform recovery, migration and qualification remain. SQLite is authoritative. |
+| 2. Complete and qualify the database | In progress | Bounded rooted-tree inline and overflow automatic split retries are implemented; catalog integration, graph transactions/indexes, allocation/resizing, platform recovery, migration and qualification remain. SQLite is authoritative. |
 | 2. Approve and perform database switch | Blocked | Requires phase 2 gates and explicit user approval. |
 | 3. Continue broader language implementation | Planned | Resume after the database switch is qualified and approved. |
 
@@ -42,3 +42,4 @@ switch away from SQLite without the roadmap's gates and explicit approval.
 | 2. Rooted inline automatic split | Verified locally | Added size-aware pivot and free-page selection with private-copy split-and-retry for inline inserts and growing replacements. All 17 multi-bitmap transaction tests passed on Linux, including failed-attempt preservation and journal commit/reopen; native Windows execution remains pending. Root growth, catalog integration and qualification remain open. |
 | 2. Repeated rooted inline splits | Verified locally | Added a mixed-order insertion regression spanning multiple automatically split leaf ranges; ownership and every stored value were checked on Linux. Native Windows execution remains pending. |
 | 2. Split with overflow reclamation | Verified locally | Tested automatic split when replacing an overflow value, including cross-range reclamation and unchanged write-set state when reclamation is disabled. The focused Linux test passed; native Windows execution remains pending. |
+| 2. Rooted overflow automatic split | Verified locally | Added size-aware split-and-retry with jointly planned overflow and leaf pages. All 20 multi-bitmap transaction tests passed on Linux, including failure preservation and journal commit/reopen; native Windows execution remains pending. General resizing, integration and qualification remain open. |

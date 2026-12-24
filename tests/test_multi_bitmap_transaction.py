@@ -15,6 +15,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap
                                            stage_bitmap_directory_head, stage_rooted_bitmap_inline,
                                            stage_rooted_bitmap_inline_auto, stage_rooted_bitmap_inline_compact,
                                            stage_rooted_bitmap_overflow, stage_rooted_bitmap_overflow_auto,
+                                           stage_rooted_bitmap_overflow_auto_split,
                                            stage_rooted_bitmap_tree, validate_bitmap_directory,
                                            validate_rooted_bitmap_directory)
 from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
@@ -796,6 +797,65 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+
+    def test_auto_split_overflow_insert(self):
+        path, before, file_id, cache, ws, runtime, page, leaf, limits, expected = self.rooted_overflow_fixture()
+        limits["max_owned_pages"] = 7
+        size = self.call(6, 11, ws)[1]
+        edit_limits = limits | {"max_write_set_bytes": size, "max_staged_pages": 10,
+                                "max_value_bytes": 1275}
+        clone = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
+        self.assertEqual(stage_rooted_bitmap_overflow_auto_split(
+            runtime, clone, 1, 43, b"small overflow", **edit_limits), (1, (4,), 0))
+        self.assertEqual(self.call(6, 17, clone), (0, 0))
+        for key in (10, 20, 30):
+            self.assertEqual(stage_rooted_bitmap_inline(runtime, ws, 1, key, b"a" * 1275, **edit_limits), 1)
+        saved = self.contents(ws, size)
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            stage_rooted_bitmap_overflow_auto_split(
+                runtime, ws, 1, 35, b"overflow", **(edit_limits | {"max_owned_pages": 6}))
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(stage_rooted_bitmap_overflow_auto_split(runtime, ws, 1, 35, b"overflow", **edit_limits),
+                         (1, (8,), 4))
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits),
+                         expected | {"ordinary_pages": 7})
+        self.assertEqual(self.read_locked(file_id), before)
+        self.assertEqual(self.call(18, 4, ws, 2, page), (0, 1))
+        leaf_id = self.call(14, 3, page, 35)[1]
+        self.assertEqual(self.call(18, 4, ws, leaf_id, leaf)[0], 0)
+        envelope, output = self.buffer(32), self.buffer(8)
+        self.assertEqual(self.call(13, 4, leaf, 35, envelope, 0), (0, 32))
+        self.assertEqual(self.call(23, 5, envelope), (0, 8))
+        self.assertEqual(self.call(21, 5, ws, 8, page, output, 0), (0, 8))
+        self.assertEqual(self.contents(output, 8), b"overflow")
+        journal = self.open_journal("overflow-split-temp")
+        commit_args = limits | {"directory_path": str(self.root), "database_name": path.name,
+                                "temporary_name": "overflow-split-temp", "journal_name": "overflow-split-journal",
+                                "max_staged_pages": 10}
+        if os.name == "nt":
+            with self.assertRaises(BitmapDirectoryCommitError):
+                commit_rooted_bitmap_directory(runtime, ws, journal, 7403, **commit_args)
+        else:
+            self.assertGreater(commit_rooted_bitmap_directory(runtime, ws, journal, 7403, **commit_args), 0)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
+        if os.name != "nt":
+            reopened = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+            self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
+            _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
+            _, ws = self.call(18, 1, cache, 4)
+            self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits),
+                             expected | {"ordinary_pages": 7})
+            self.assertEqual(self.call(21, 5, ws, 8, page, output, 0), (0, 8))
+            self.assertEqual(self.contents(output, 8), b"overflow")
+            self.assertEqual(self.call(18, 2, ws), (0, 0))
+            self.assertEqual(self.call(11, 2, cache), (0, 0))
+            self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
 
     def test_auto_split_and_insert_is_atomic(self):
         path, before, file_id, cache, ws, runtime, page, leaf, limits, expected = self.rooted_overflow_fixture()

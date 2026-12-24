@@ -720,6 +720,8 @@ insert retries, pivot selection, balancing and graph validation are separate.
 reserving them; retain the stable lock and view until claiming those pages.
 `stage_rooted_bitmap_overflow_auto` plans currently free pages and stages an
 overflow value; it cannot plan pages reclaimed from the value being replaced.
+`stage_rooted_bitmap_overflow_auto_split` additionally plans a leaf and stages
+a size-aware split when the envelope cannot fit; it does not resize or commit.
 `merge_rooted_bitmap_leaves` merges a selected leaf with its fitting right
 neighbor and reclaims that page; graph validation and commit remain separate.
 Library 26 can stage bitmap claims with page images and stage releases in a
