@@ -112,6 +112,9 @@ before every project commit.
   does not add a catalog pointer or primary/index integration.
   `replace_rooted_bitmap_adjacency_tree` stages already-owned same-direction
   tree images on a private write set, without changing child IDs or committing.
+  `stage_rooted_bitmap_adjacency_tree` additionally claims caller-selected
+  added leaves and releases removed leaves privately; it does not choose
+  pages, coordinate primary edges or commit.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

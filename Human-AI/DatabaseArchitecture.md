@@ -2890,6 +2890,15 @@ caller must coordinate primary-edge edits, keep all reservations stable and
 commit separately; allocations, reclamation and root-directory pointers are
 not handled. Unexpected failure during the final write-set copy requires the
 caller to discard the original write set.
+`stage_rooted_bitmap_adjacency_tree` additionally handles a caller-selected
+change in child IDs: on a private write set it stages modified retained pages,
+releases removed leaf allocations and claims added leaves in the bitmap,
+then verifies the resulting tree and complete supplied ownership before
+copying back. Intermediate private states need not form a valid tree; no
+other code may observe them. It does not choose free pages, change the index
+root pointer, coordinate primary edges or commit. A POSIX test journaled and
+reopened an explicit staged tree; native Windows journal publication remains
+unsupported, and this is not recovery or durability qualification.
 
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put

@@ -61,6 +61,10 @@ catalog pointer, primary/index integration or persistence protocol exists yet.
 `replace_rooted_bitmap_adjacency_tree` stages images privately for an already
 owned tree without changing direction or its child IDs; it does not allocate
 pages, coordinate primary edits or commit.
+`stage_rooted_bitmap_adjacency_tree` can also claim caller-selected new leaf
+IDs and release removed leaves on a private write set, with ownership
+revalidation. POSIX journal commit/reopen has been tested; it does not choose
+free pages or coordinate primary-edge edits.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.

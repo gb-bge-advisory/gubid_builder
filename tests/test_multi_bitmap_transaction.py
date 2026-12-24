@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from gubid.adjacency_key import incoming_key, outgoing_key
-from gubid.adjacency_leaf import INCOMING, OUTGOING, empty_leaf, insert_leaf
+from gubid.adjacency_leaf import INCOMING, OUTGOING, empty_leaf, insert_leaf, split_leaf
 from gubid.adjacency_root import empty_root, insert_root
 import gubid.native_bitmap_directory as bitmap_directory
 from gubid.build import build_library
@@ -44,6 +44,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedCat
                                            stage_bitmap_directory_head, stage_rooted_bitmap_inline,
                                            stage_rooted_bitmap_inline_auto, stage_rooted_bitmap_inline_compact,
                                            stage_rooted_bitmap_catalog_edits, stage_rooted_bitmap_graph_batch,
+                                           stage_rooted_bitmap_adjacency_tree,
                                            stage_rooted_bitmap_overflow, stage_rooted_bitmap_overflow_auto,
                                            stage_rooted_bitmap_overflow_auto_split,
                                            stage_rooted_bitmap_tree, validate_bitmap_directory,
@@ -518,11 +519,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(6, 2, journal)[0], 0)
 
-    def rooted_overflow_fixture(self):
+    def rooted_overflow_fixture(self, capacity=10):
         records = [(2, 5, 7), (7, 6, 3)]
         path, before, file_id, cache = self.database(
             13, records, releases={7: (4,), 3: (8, 10, 11)})
-        _, ws = self.call(18, 1, cache, 10)
+        _, ws = self.call(18, 1, cache, capacity)
         runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
         page, leaf, scratch, overflow = (self.buffer() for _ in range(4))
         envelope = self.buffer(32)
@@ -839,8 +840,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
 
     def test_read_owned_rooted_adjacency_pages(self):
-        path, before, file_id, cache, ws, runtime, page, _, limits, expected = self.rooted_overflow_fixture()
-        limits["max_owned_pages"] = 9
+        path, before, file_id, cache, ws, runtime, page, _, limits, expected = self.rooted_overflow_fixture(20)
+        limits["max_owned_pages"] = 12
         key = outgoing_key(0, -1, 2)
         leaf, _ = insert_leaf(empty_leaf(OUTGOING), key)
         root = insert_root(empty_root(OUTGOING), key, 8)
@@ -921,10 +922,66 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             runtime, ws, 4, updated_root, {8: updated_leaf}, **stage_limits), 2)
         self.assertEqual(read_rooted_bitmap_adjacency_tree(runtime, ws, 4, max_children=1, **limits)[:2],
                          (updated_root, {8: updated_leaf}))
+        left, right = split_leaf(updated_leaf, 1)
+        split_root = insert_root(insert_root(empty_root(OUTGOING), smaller, 8), key, 10)
+        split_limits = stage_limits | {"max_children": 2, "max_staged_pages": 20}
+        prior = self.contents(ws, len(saved))
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            stage_rooted_bitmap_adjacency_tree(runtime, ws, 4, split_root, {8: left, 10: right},
+                                               **(split_limits | {"max_staged_pages": 0}))
+        self.assertEqual(self.contents(ws, len(saved)), prior)
+        occupied_root = insert_root(insert_root(empty_root(OUTGOING), smaller, 8), key, 5)
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            stage_rooted_bitmap_adjacency_tree(runtime, ws, 4, occupied_root, {8: left, 5: right},
+                                               **split_limits)
+        self.assertEqual(self.contents(ws, len(saved)), prior)
+
+        def fail_claim(call, library, operation, *args):
+            if (library, operation) == (64, 1):
+                raise RuntimeError("injected claim failure")
+            return invoke(call, library, operation, *args)
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_claim):
+            with self.assertRaisesRegex(RuntimeError, "injected claim"):
+                stage_rooted_bitmap_adjacency_tree(runtime, ws, 4, split_root, {8: left, 10: right},
+                                                   **split_limits)
+        self.assertEqual(self.contents(ws, len(saved)), prior)
+        self.assertEqual(stage_rooted_bitmap_adjacency_tree(
+            runtime, ws, 4, split_root, {8: left, 10: right}, **split_limits),
+                         {"claimed": (10,), "released": (), "updated": 2})
+        self.assertEqual(read_rooted_bitmap_adjacency_tree(runtime, ws, 4, max_children=2, **limits)[:2],
+                         (split_root, {8: left, 10: right}))
+        merged_root = insert_root(empty_root(OUTGOING), smaller, 10)
+        self.assertEqual(stage_rooted_bitmap_adjacency_tree(
+            runtime, ws, 4, merged_root, {10: updated_leaf}, **split_limits),
+                         {"claimed": (), "released": (8,), "updated": 2})
+        self.assertEqual(read_rooted_bitmap_adjacency_tree(runtime, ws, 4, max_children=2, **limits)[:2],
+                         (merged_root, {10: updated_leaf}))
         self.assertEqual(self.read_locked(file_id), before)
+        if os.name != "nt":
+            journal = self.open_journal("adjacency-pages-temp")
+            committed = commit_rooted_bitmap_directory(
+                runtime, ws, journal, 7502, **limits, other_pages=(4, 10),
+                directory_path=str(self.root), database_name=path.name,
+                temporary_name="adjacency-pages-temp", journal_name="adjacency-pages-journal",
+                max_staged_pages=20)
+            self.assertGreater(committed, 0)
+            self.assertEqual(self.call(6, 2, journal)[0], 0)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, file_id)[0], 0)
+        if os.name != "nt":
+            reopened = ctypes.c_int64()
+            self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+                value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+            self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
+            _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
+            _, ws = self.call(18, 1, cache, 20)
+            self.assertEqual(read_rooted_bitmap_adjacency_tree(runtime, ws, 4, max_children=2, **limits)[:2],
+                             (merged_root, {10: updated_leaf}))
+            self.assertEqual(self.call(18, 2, ws), (0, 0))
+            self.assertEqual(self.call(11, 2, cache), (0, 0))
+            self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
 
     def test_validate_rooted_catalog_records_and_semantics(self):
         ranges = [(2, 23, 2)]
