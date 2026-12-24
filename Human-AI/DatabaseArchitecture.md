@@ -2793,6 +2793,17 @@ reference and cross-compile it for Windows; native Windows execution is pending.
 There are no sibling links, automatic split planning, allocator, journaling or transactional
 coupling to edge rows. This is not an integrated or approved on-disk format.
 
+`gubid.adjacency_root` models a proposed 4096-byte composite-key routing
+page in Python only. It uses magic `GUBIDR01` and the same direction, count
+and reserved-byte conventions as the leaf, followed by ordered pairs of a
+24- or 32-byte minimum key and a positive little-endian 64-bit child page ID.
+Keys and child IDs must each be unique; unused bytes are zero. Routing chooses
+the greatest separator at or below the query, or the first child when the
+query precedes all separators; an empty page has no child. Insert/delete
+return private copies. Child identity and separators are not checked against
+actual pages, so callers must maintain them atomically with allocation and
+leaf mutations. This reference is not persisted or GUBID-authored yet.
+
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put
 bounds error. It returns `(inserted, new_leaf)`, where `new_leaf` is zero if
