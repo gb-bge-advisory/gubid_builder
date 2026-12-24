@@ -51,6 +51,9 @@
 28: validate_catalog_tree_footprint(set, root_id, table_count, table, record_limit, value_limit,
                                     root, leaf, overflow, total_byte_limit, totals, footprint_limit) -> record count
 29: stage_integer_fields(set, root_id, node_id, value, record, root, leaf, work, envelope) -> insertion result
+30: stage_export_fields(set, root_id, node_id, present, external_id, record, root, leaf, work, envelope)
+31: stage_import_fields(set, root_id, node_id, library_id, external_id, source, version,
+                        record, root, leaf, work, envelope)
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -92,6 +95,7 @@ Operation 26 validates canonical catalog records in a caller-validated rooted tr
 Operation 27 additionally bounds and reports their cumulative byte length.
 Operation 28 also bounds and reports their logical leaf footprint.
 Operation 29 encodes and stages an inline integer constant from its signed value.
+Operations 30 and 31 encode and stage inline export and import bindings.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -128,7 +132,8 @@ def build():
                                       (32, 1, 2), (32, 2, 1), (32, 4, 1), (32, 8, 1),
                                       (36, 2, 1), (36, 3, 1), (36, 6, 1),
                                       (39, 2, 1), (39, 3, 1), (39, 4, 1), (39, 6, 1),
-                                      (66, 2, 7), (67, 1, 6), (67, 2, 7)):
+                                      (66, 2, 7), (67, 1, 6), (67, 2, 7),
+                                      (39, 1, 3), (39, 5, 5)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
         prototype, definitions = g.prototype(("int64",) * count, "int64")
         g.edge(function, prototype, 1, 0)
@@ -1444,6 +1449,54 @@ def build():
                                      "Distinct 56-byte inline envelope scratch."),
                result_intention="One for insertion, zero for replacement, or minus one on leaf bounds; "
                                 "caller validates references and kind, reclaims overflow, and discards private set on failure.",
+               return_argument_intention="Insertion result or minus one on leaf bounds failure.")
+
+    def stage_binding_fields(block, args, is_import):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the node ID and distinct workspaces before encoding.")
+        s.require(op("less", c(0), a(args, 2)), state)
+        record_index = 7 if is_import else 5
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(record_index, record_index + 5)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        if is_import:
+            s.edge(call(39, 5, *(a(args, index) for index in range(3, 8))))
+        else:
+            present, _ = s.branch(eq(a(args, 3), c(1)))
+            present.require(op("less", c(0), a(args, 4)), state)
+            s.edge(call(39, 1, a(args, 3), a(args, 4), a(args, 5)))
+        return g.call(inline_function, inline_args,
+                      (a(args, 0), a(args, 1), a(args, 2),
+                       *(a(args, index) for index in range(record_index, record_index + 5)))), s.position
+
+    g.function(30, ("int64",) * 10, "int64",
+               "Encode a nullable public export and stage it in a private catalog tree.",
+               lambda block, args: stage_binding_fields(block, args, False),
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated public-export tree root page ID.", "Positive node ID.",
+                                     "External ID presence flag, zero or one.",
+                                     "Positive external ID when present, otherwise zero.",
+                                     "Distinct 24-byte record scratch.", "Distinct 4096-byte root scratch.",
+                                     "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte leaf workspace.",
+                                     "Distinct 56-byte inline envelope scratch."),
+               result_intention="Insertion result or minus one on leaf bounds. Caller validates references "
+                                "and export uniqueness, reclaims overflow and discards private set on failure.",
+               return_argument_intention="Insertion result or minus one on leaf bounds failure.")
+
+    g.function(31, ("int64",) * 12, "int64",
+               "Encode a library import and stage it in a private catalog tree.",
+               lambda block, args: stage_binding_fields(block, args, True),
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated library-import tree root page ID.", "Positive local node ID.",
+                                     "Positive library ID.", "Positive external ID.", "Source flag, zero or one.",
+                                     "Zero for user libraries, positive bundle version for bundled libraries.",
+                                     "Distinct 40-byte record scratch.", "Distinct 4096-byte root scratch.",
+                                     "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte leaf workspace.",
+                                     "Distinct 72-byte inline envelope scratch."),
+               result_intention="Insertion result or minus one on leaf bounds. Caller validates references, "
+                                "reclaims overflow and discards private set on failure.",
                return_argument_intention="Insertion result or minus one on leaf bounds failure.")
 
     def scan_all_edge_trees(block, args):

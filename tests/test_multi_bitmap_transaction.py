@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 30)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 32)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -345,6 +345,53 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             invalid[index] = value
             self.assertNotEqual(self.call(68, 29, *invalid)[0], 0)
             self.assertEqual(self.contents(private, size), saved)
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.read_locked(file_id), before)
+
+    def test_gubid_encodes_and_stages_binding_fields(self):
+        _, before, file_id, _, trees = self.fixture()
+        ws = trees[0]
+        size = self.call(6, 11, ws)[1]
+        saved = self.contents(ws, size)
+        private, root, leaf, work = self.buffer(size), self.buffer(), self.buffer(), self.buffer()
+        examples = (
+            (30, [0, 0], "public_functions", {"node_id": 2, "external_id": None}),
+            (30, [1, 2**63 - 1], "public_functions", {"node_id": 2, "external_id": 2**63 - 1}),
+            (31, [3, 4, 0, 0], "library_imports",
+             {"local_node_id": 2, "library_id": 3, "external_id": 4, "source": 0, "bundle_version": None}),
+            (31, [3, 4, 1, 7], "library_imports",
+             {"local_node_id": 2, "library_id": 3, "external_id": 4, "source": 1, "bundle_version": 7}),
+        )
+        for operation, fields, name, row in examples:
+            _, key, expected = encode_catalog_row(name, row)
+            record, envelope = self.buffer(len(expected)), self.buffer(len(expected) + 32)
+            self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+            args = [private, 2, key, *fields, record, root, leaf, work, envelope]
+            self.assertEqual(self.call(68, operation, *args), (0, 1))
+            self.assertEqual(self.contents(record, len(expected)), expected)
+            self.assertEqual(self.call(18, 4, private, 5, leaf), (0, 1))
+            self.assertEqual(self.call(13, 4, leaf, key, envelope, 0), (0, len(expected) + 32))
+            self.assertEqual(self.contents(envelope, len(expected) + 32)[32:], expected)
+            self.assertEqual(self.call(68, operation, *args), (0, 0))
+        invalid_cases = (
+            (30, [0, 1]), (30, [1, 0]), (30, [1, -1]), (30, [2, 1]),
+            (31, [0, 4, 0, 0]), (31, [3, 0, 0, 0]), (31, [3, 4, 0, 1]),
+            (31, [3, 4, 1, 0]), (31, [3, 4, 2, 1]),
+        )
+        for operation, fields in invalid_cases:
+            self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+            length = 24 if operation == 30 else 40
+            args = [private, 2, 2, *fields, self.buffer(length), root, leaf, work, self.buffer(length + 32)]
+            self.assertNotEqual(self.call(68, operation, *args)[0], 0)
+            self.assertEqual(self.contents(private, size), saved)
+        for operation, fields, length in ((30, [0, 0], 24), (31, [3, 4, 0, 0], 40)):
+            args = [private, 2, 2, *fields, self.buffer(length), root, leaf, work, self.buffer(length + 32)]
+            record_index = 5 if operation == 30 else 7
+            for index, value in ((2, 0), (record_index, root), (record_index, self.buffer(length - 1))):
+                invalid = args.copy()
+                invalid[index] = value
+                self.assertNotEqual(self.call(68, operation, *invalid)[0], 0)
+                self.assertEqual(self.contents(private, size), saved)
         self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
 

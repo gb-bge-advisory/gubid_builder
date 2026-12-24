@@ -3652,6 +3652,10 @@ record in a caller-supplied tree. The caller must establish ownership, handle
 any old overflow value, and validate the referenced node and its kind. It
 does not split, update indexes, commit or validate a graph transaction.
 Workspaces may change on failure; discard the private write set if it fails.
+Operations 30 and 31 similarly encode and stage public-export and library-import
+fields. The caller must separately establish ownership and node references,
+check export-ID uniqueness, reclaim any old overflow value and validate the
+transaction. These operations do not split, update indexes or commit.
 
 `validate_rooted_bitmap_catalog_gubid_draft` experimentally composes the
 ownership, record, reference, kind, export and graph checks without SQLite.
