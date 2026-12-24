@@ -116,6 +116,25 @@ class MigrationPreflightTests(unittest.TestCase):
                 self.assertEqual(cursor, expected[limit] if len(expected) > limit else None,
                                  (lower, upper, limit))
 
+    def test_rooted_catalog_scan_closes_stream_after_decode_failure(self):
+        from gubid.native_bitmap_directory import _scan_validated_rooted_catalog_rows
+
+        closed = []
+
+        def records(*args, **kwargs):
+            try:
+                yield 1, b"invalid"
+                yield 2, b"unread"
+            finally:
+                closed.append(True)
+
+        with patch("gubid.native_bitmap_directory._iter_validated_rooted_bitmap_values", side_effect=records):
+            with self.assertRaises(ValueError):
+                _scan_validated_rooted_catalog_rows(
+                    None, None, "raw_nodes", 2, table_count=9, max_results=2, page=False,
+                    lower=None, upper=None, max_value_bytes=100, max_records=2, max_total_bytes=100)
+        self.assertEqual(closed, [True])
+
     def test_native_graph_operation_limit_rejects_before_staging_or_recovery(self):
         document = {"format": "gubid-graph-batch", "version": 1, "operations": [{"op": "node"}]}
         options = dict(directory_path=str(self.path.parent), database_name="db",

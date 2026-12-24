@@ -2486,9 +2486,9 @@ inclusive next key. Paged reads seek physical keys after full catalog
 validation. Signed-edge pages visit the minimum-ID sentinel, the negative
 partition in descending physical order, the zero-ID sentinel and the positive
 partition in ascending order, returning the first unread logical ID.
-Nonpaged reads still materialize the selected physical tables. The result
-limit does not bound catalog validation. Separate CLI pages do not retain a
-snapshot and may observe concurrent changes.
+Nonpaged reads process physical records incrementally, but retain and sort
+all matching logical rows. The result limit does not bound catalog validation.
+Separate CLI pages do not retain a snapshot and may observe concurrent changes.
 `RootedCatalogReadView` validates once and reuses that validated view for
 multiple structured lookups and logical table scans, including signed-edge
 pages. It does not acquire a lock or copy the catalog: the caller must retain

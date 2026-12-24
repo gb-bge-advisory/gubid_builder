@@ -967,16 +967,16 @@ def _scan_validated_rooted_catalog_rows(runtime, write_set, table, physical, *, 
         return rows, next_key
     rows, count, total = [], 0, 0
     for partition in (3, 8, 9) if table == "edges" else (physical,):
-        values = _scan_validated_rooted_bitmap_values(
-            runtime, write_set, partition, max_value_bytes=max_value_bytes,
-            max_records=max_records - count, max_total_bytes=max_total_bytes - total)
-        for key, data in values:
-            count += 1
-            total += len(data)
-            _, row = decode_catalog_record(partition, key, data, table_count=table_count)
-            logical_key = row[key_field]
-            if (lower is None or logical_key >= lower) and (upper is None or logical_key < upper):
-                rows.append(row)
+        with closing(_iter_validated_rooted_bitmap_values(
+                runtime, write_set, partition, max_value_bytes=max_value_bytes,
+                max_records=max_records - count, max_total_bytes=max_total_bytes - total)) as values:
+            for key, data in values:
+                count += 1
+                total += len(data)
+                _, row = decode_catalog_record(partition, key, data, table_count=table_count)
+                logical_key = row[key_field]
+                if (lower is None or logical_key >= lower) and (upper is None or logical_key < upper):
+                    rows.append(row)
     rows.sort(key=lambda row: row[key_field])
     if len(rows) > max_results:
         if not page:
