@@ -2744,6 +2744,19 @@ only the smallest page-size-plus-one matching edges after the cursor. Whole
 catalog validation still loads SQLite; this is not a persistent index or a
 performance qualification.
 
+For future persistent adjacency indexes, `gubid.adjacency_key` provides an
+experimental Python key codec. Outgoing keys contain `(source, position,
+edge ID)` and incoming keys contain `(target, source, position, edge ID)`.
+Eight-byte big-endian unsigned node IDs and biased signed int64 fields preserve
+the current graph ordering under bytewise comparison, including root source
+zero and signed extremes. Node prefixes have exclusive upper bounds, including
+the maximum valid node ID. A seeded reference test checks ordering, round
+trips and prefix ranges. This codec is not stored in the current format: the
+rooted tree accepts positive integer keys, not composite byte keys. A usable
+index still requires a versioned composite-key tree, GUBID implementation,
+atomic primary/index updates, rebuild and consistency validation, migration,
+recovery and performance qualification.
+
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put
 bounds error. It returns `(inserted, new_leaf)`, where `new_leaf` is zero if
