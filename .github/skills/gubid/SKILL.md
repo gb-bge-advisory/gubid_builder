@@ -159,7 +159,10 @@ before every project commit.
   includes it; ordinary catalog paths still reject version 3.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged
   tree after full validation; it is a low-level building block, not yet used
-  by graph edge pagination or a performance-qualified indexed read.
+  directly by graph edge pagination. Operation 4 returns bounded packed key
+  pages with one continuation key. One-shot indexed graph reads use it after
+  catalog/parity validation; cached read views still use Python page copies.
+  Neither path is performance-qualified.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,

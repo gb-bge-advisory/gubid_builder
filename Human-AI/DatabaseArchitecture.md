@@ -2337,6 +2337,14 @@ partially change it. The caller must keep the staged view stable and separately
 establish ownership and parity. This primitive is not yet used by graph edge
 pagination and is not performance-qualified.
 
+Library 77 operation 4 copies a bounded inclusive page of staged adjacency
+keys plus at most one continuation key, validating the complete tree each time.
+Output can be partially modified by an unexpected failure after copying starts.
+One-shot explicit and discovered indexed graph reads use this operation in
+bounded chunks, with Python still fetching and filtering catalog records and
+enforcing the scanned-key limit. Reusable indexed read views retain their
+Python-cached page path. Neither is performance-qualified.
+
 `validate_discovered_rooted_bitmap_catalog` additionally validates catalog
 records and, when a manifest is present, primary-edge/index parity in the
 same caller-held stable view. For version 3 it reconstructs a version 2 root

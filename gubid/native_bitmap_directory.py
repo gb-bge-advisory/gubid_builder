@@ -2175,12 +2175,10 @@ def rooted_bitmap_indexed_graph_edges_page(runtime, write_set, outgoing_root_pag
         max_children=max_children, max_scanned_edges=max_scanned_edges, **limits,
         max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
     root_page = incoming_root_page if incoming else outgoing_root_page
-    root, leaves = _read_rooted_bitmap_adjacency_tree_pages(
-        runtime, write_set, root_page, max_children=max_children, max_file_pages=max_file_pages)
-    return _rooted_indexed_graph_edges_page(
-        runtime, write_set, root, leaves, node_id, incoming=incoming, kind=kind, max_results=max_results,
+    return _rooted_indexed_graph_edges_page_staged(
+        runtime, write_set, root_page, node_id, incoming=incoming, kind=kind, max_results=max_results,
         cursor=cursor, table_count=table_count, max_value_bytes=max_value_bytes,
-        max_scanned_index_keys=max_scanned_index_keys)
+        max_scanned_index_keys=max_scanned_index_keys, max_children=max_children)
 
 
 def discovered_rooted_bitmap_indexed_graph_edges_page(
@@ -2208,18 +2206,76 @@ def discovered_rooted_bitmap_indexed_graph_edges_page(
     if metadata["version"] != 3 or metadata["manifest_page"] is None:
         raise ValueError("A version 3 indexed catalog is required")
     root_page = metadata["incoming_root"] if incoming else metadata["outgoing_root"]
-    root, leaves = _read_rooted_bitmap_adjacency_tree_pages(
-        runtime, write_set, root_page, max_children=max_children, max_file_pages=max_file_pages)
     size = _invoke(runtime, 6, 11, write_set)
     with ExitStack() as resources:
         private = _invoke(runtime, 6, 10, size)
         resources.callback(_invoke, runtime, 6, 17, private)
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
         _stage_legacy_root_projection(runtime, private)
-        return _rooted_indexed_graph_edges_page(
-            runtime, private, root, leaves, node_id, incoming=incoming, kind=kind, max_results=max_results,
+        return _rooted_indexed_graph_edges_page_staged(
+            runtime, private, root_page, node_id, incoming=incoming, kind=kind, max_results=max_results,
             cursor=cursor, table_count=table_count, max_value_bytes=max_value_bytes,
-            max_scanned_index_keys=max_scanned_index_keys)
+            max_scanned_index_keys=max_scanned_index_keys, max_children=max_children)
+
+
+def _rooted_indexed_graph_edges_page_staged(runtime, write_set, root_page, node_id, *, incoming, kind, max_results,
+                                            cursor, table_count, max_value_bytes, max_scanned_index_keys,
+                                            max_children):
+    from .adjacency_key import (decode_incoming_key, decode_outgoing_key, incoming_key, incoming_prefix,
+                                outgoing_key, outgoing_prefix)
+    from .edge_page import edge_page_key
+
+    if node_id and _get_validated_rooted_bitmap_value(
+            runtime, write_set, 2, node_id, max_value_bytes=max_value_bytes) is None:
+        raise ValueError(f"Node {node_id} does not exist")
+    minimum = -(2**63)
+    if incoming:
+        prefix = incoming_prefix(node_id)
+        lower = incoming_key(node_id, *(cursor if cursor is not None else (0, minimum, minimum)))
+    else:
+        prefix = outgoing_prefix(node_id)
+        lower = outgoing_key(node_id, *(cursor if cursor is not None else (minimum, minimum)))
+    key_size = len(lower)
+    endpoint = "source_id" if incoming else "target_id"
+    rows, scanned = [], 0
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        root, leaf = buffer(4096), buffer(4096)
+        separator, first, previous = (buffer(key_size) for _ in range(3))
+        query, output = buffer(key_size), buffer(33 * key_size)
+        while True:
+            limit = min(32, max_scanned_index_keys - scanned)
+            runtime.write_buffer(query, lower)
+            count = _invoke(runtime, 77, 4, write_set, root_page, root, leaf, separator, first, previous,
+                            max_children, query, output, limit)
+            data = runtime.read_buffer(output, count * key_size)
+            for index in range(min(count, limit)):
+                key = data[index * key_size:(index + 1) * key_size]
+                if key[:8] != prefix:
+                    return rows, None
+                scanned += 1
+                edge_id = (decode_incoming_key(key) if incoming else decode_outgoing_key(key))[-1]
+                normalized = _normalize_rooted_catalog_keys((("edges", edge_id),), table_count, 1)
+                row, = _get_validated_rooted_catalog_rows(
+                    runtime, write_set, normalized, table_count=table_count, max_value_bytes=max_value_bytes)
+                if row is None:
+                    raise ValueError("Rooted catalog view changed during indexed read")
+                if kind is not None and row["kind"] != kind:
+                    continue
+                if len(rows) == max_results:
+                    return rows, edge_page_key(row, incoming)
+                rows.append({name: row[name] for name in ("id", endpoint, "kind", "position")})
+            if count <= limit:
+                return rows, None
+            lower = data[limit * key_size:(limit + 1) * key_size]
+            if scanned == max_scanned_index_keys:
+                if lower[:8] == prefix:
+                    raise ValueError("Bitmap directory scanned index key limit exceeded")
+                return rows, None
 
 
 def _rooted_indexed_graph_edges_page(runtime, write_set, root, leaves, node_id, *, incoming, kind, max_results,

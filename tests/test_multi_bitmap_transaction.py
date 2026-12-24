@@ -754,6 +754,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.write(output, b"\xff" * len(keys[0]))
             self.assertEqual(self.call(77, 3, *lookup[:7], 0, *lookup[8:]), (0, 0))
             self.assertEqual(self.contents(output, len(keys[0])), b"\xff" * len(keys[0]))
+            self.assertEqual(self.call(77, 4, *lookup[:7], 0, *lookup[8:], 0), (0, 0))
+            self.assertEqual(self.contents(output, len(keys[0])), b"\xff" * len(keys[0]))
             stage(10, root)
             stage(4, first)
             stage(8, second)
@@ -783,6 +785,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 self.assertEqual(self.call(77, 3, *lookup), (0, int(expected is not None)))
                 self.assertEqual(self.contents(output, len(keys[0])),
                                  expected if expected is not None else b"\xff" * len(keys[0]))
+            page_output = self.buffer(5 * len(keys[0]))
+            for sought, limit, expected in ((keys[0], 0, keys[:1]), (keys[0], 2, keys[:3]),
+                                            (keys[1], 3, keys[1:]), (between, 2, keys[2:]),
+                                            (key(5), 4, [])):
+                self.write(query, sought)
+                self.write(page_output, b"\xff" * (5 * len(keys[0])))
+                self.assertEqual(self.call(77, 4, *args, query, page_output, limit), (0, len(expected)))
+                self.assertEqual(self.contents(page_output, 5 * len(keys[0])),
+                                 b"".join(expected) + b"\xff" * ((5 - len(expected)) * len(keys[0])))
+            self.write(query, keys[0])
+            self.write(page_output, b"\xff" * (5 * len(keys[0])))
+            for limit in (-1, 5, 2**63 - 1):
+                self.assertNotEqual(self.call(77, 4, *args, query, page_output, limit)[0], 0)
+                self.assertEqual(self.contents(page_output, 5 * len(keys[0])), b"\xff" * (5 * len(keys[0])))
+            self.assertNotEqual(self.call(77, 4, *args, query, query, 0)[0], 0)
             for invalid_index in (0, 2, 3, 4, 5, 6, 8):
                 invalid = list(lookup)
                 invalid[9] = invalid[invalid_index]
@@ -790,6 +807,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.write(query, b"\xff" * len(keys[0]))
             self.write(output, b"\xa5" * len(keys[0]))
             self.assertNotEqual(self.call(77, 3, *lookup)[0], 0)
+            self.assertEqual(self.contents(output, len(keys[0])), b"\xa5" * len(keys[0]))
+            self.assertNotEqual(self.call(77, 4, *args, query, output, 0)[0], 0)
             self.assertEqual(self.contents(output, len(keys[0])), b"\xa5" * len(keys[0]))
             self.write(query, keys[0])
             self.assertEqual(self.contents(ws, size), saved)
@@ -830,7 +849,94 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 self.assertEqual(self.contents(ws, size), invalid)
             stage(10, root)
             self.assertEqual(self.call(77, 2, *args), (0, 4))
+            ordered = [key(n) for n in range(1, 71)]
+            large_root = empty_root(kind)
+            for page_id, part in ((4, ordered[:35]), (8, ordered[35:])):
+                large_leaf = empty_leaf(kind)
+                for item in part:
+                    large_leaf, _ = insert_leaf(large_leaf, item)
+                large_root = insert_root(large_root, part[0], page_id)
+                stage(page_id, large_leaf)
+            stage(10, large_root)
+            large_saved = self.contents(ws, size)
+            self.write(query, ordered[0])
+            gathered = []
+            while True:
+                error, count = self.call(77, 4, *args, query, page_output, 4)
+                self.assertEqual(error, 0)
+                data = self.contents(page_output, count * len(keys[0]))
+                batch = [data[i:i + len(keys[0])] for i in range(0, len(data), len(keys[0]))]
+                gathered.extend(batch[:4])
+                if count <= 4:
+                    break
+                self.write(query, batch[4])
+            self.assertEqual(gathered, ordered)
+            self.assertEqual(self.contents(ws, size), large_saved)
         self.assertEqual(self.read_locked(file_id), before)
+
+    def test_staged_index_pagination_chunk_and_scan_limits(self):
+        keys = [outgoing_key(0, number, number + 1) for number in range(70)]
+        keys.append(outgoing_key(1, 0, 100))
+        rows = {number + 1: {"id": number + 1, "source_id": 0, "target_id": 1,
+                             "position": number, "kind": number % 2}
+                for number in range(70)}
+
+        class Runtime:
+            def __init__(self):
+                self.buffers = {}
+                self.next_handle = 100
+                self.pages = 0
+
+            def write_buffer(self, handle, data):
+                self.buffers[handle][:len(data)] = data
+
+            def read_buffer(self, handle, size):
+                return bytes(self.buffers[handle][:size])
+
+        runtime = Runtime()
+
+        def invoke(_runtime, library, operation, *arguments):
+            if (library, operation) == (6, 10):
+                handle = runtime.next_handle
+                runtime.next_handle += 1
+                runtime.buffers[handle] = bytearray(arguments[0])
+                return handle
+            if (library, operation) == (6, 17):
+                del runtime.buffers[arguments[0]]
+                return 0
+            self.assertEqual((library, operation), (77, 4))
+            query, output, limit = arguments[-3:]
+            lower = bytes(runtime.buffers[query])
+            matching = [item for item in keys if item >= lower][:limit + 1]
+            runtime.write_buffer(output, b"".join(matching))
+            runtime.pages += 1
+            return len(matching)
+
+        def get_rows(_runtime, _write_set, normalized, **_kwargs):
+            return [rows.get(normalized[0][1])]
+
+        page = bitmap_directory._rooted_indexed_graph_edges_page_staged
+        limits = dict(incoming=False, kind=None, max_results=40, cursor=None, table_count=9,
+                      max_value_bytes=256, max_scanned_index_keys=70, max_children=2)
+        with patch.object(bitmap_directory, "_invoke", side_effect=invoke), \
+             patch.object(bitmap_directory, "_get_validated_rooted_bitmap_value", return_value=b"node"), \
+             patch.object(bitmap_directory, "_get_validated_rooted_catalog_rows", side_effect=get_rows):
+            result, cursor = page(runtime, 1, 2, 0, **limits)
+            self.assertEqual([row["id"] for row in result], list(range(1, 41)))
+            self.assertEqual(cursor, (40, 41))
+            self.assertEqual(runtime.pages, 2)
+            result, cursor = page(runtime, 1, 2, 0, **(limits | {"max_results": 70}))
+            self.assertEqual(len(result), 70)
+            self.assertIsNone(cursor)
+            with self.assertRaisesRegex(ValueError, "index key limit"):
+                page(runtime, 1, 2, 0, **(limits | {"max_results": 70, "max_scanned_index_keys": 69}))
+            with self.assertRaisesRegex(ValueError, "index key limit"):
+                page(runtime, 1, 2, 0, **(limits | {"max_scanned_index_keys": 0}))
+            self.assertEqual(page(runtime, 1, 2, 2, **(limits | {"max_scanned_index_keys": 0})), ([], None))
+            filtered, cursor = page(runtime, 1, 2, 0, **(limits | {"kind": 1, "max_results": 2}))
+            self.assertEqual([row["id"] for row in filtered], [2, 4])
+            self.assertEqual(cursor, (5, 6))
+        self.assertEqual(runtime.buffers, {})
 
     def test_reclaim_deleted_overflow_across_bitmap_ranges(self):
         path, before, file_id, cache, ws, runtime, page, leaf, limits, expected = self.rooted_overflow_fixture()
