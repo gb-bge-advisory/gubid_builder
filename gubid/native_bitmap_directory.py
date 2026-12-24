@@ -1458,3 +1458,85 @@ def stage_rooted_bitmap_catalog_edits(runtime, write_set, edits, *, table_count,
         validate_rooted_bitmap_catalog(runtime, private, **validation)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
         return results
+
+
+def import_snapshot_to_rooted_bitmap_catalog(runtime, snapshot, write_set, *, profile="draft",
+                                             other_pages=(), max_directory_pages, max_ranges, max_file_pages,
+                                             max_owned_pages, max_write_set_bytes, max_staged_pages,
+                                             max_value_bytes, max_records, max_total_bytes):
+    """Stage a pinned SQLite snapshot into empty rooted catalog trees.
+
+    The caller owns the snapshot, exclusive lock and stable staged view.
+    Import is private until all records and the final catalog are verified.
+    """
+    from contextlib import closing
+    from .catalog_interchange import decode_catalog_record
+    from .migration import CatalogSnapshot, MAX_INLINE
+
+    if not isinstance(snapshot, CatalogSnapshot):
+        raise ValueError("A pinned catalog snapshot is required")
+    if profile not in ("draft", "executable", "library"):
+        raise ValueError("Invalid native catalog validation profile")
+    for number, name in ((max_value_bytes, "value byte limit"), (max_records, "record limit"),
+                         (max_total_bytes, "total byte limit"), (max_staged_pages, "staged-page limit")):
+        if type(number) is not int or not 0 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    view = validate_rooted_bitmap_directory(runtime, write_set, **limits)
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    if _invoke(runtime, 18, 3, write_set) > max_staged_pages:
+        raise ValueError("Bitmap directory staged-page limit exceeded")
+    with ExitStack() as resources:
+        directory = _invoke(runtime, 6, 10, 4096)
+        resources.callback(_invoke, runtime, 6, 17, directory)
+        _invoke(runtime, 18, 4, write_set, 1, directory)
+        tables = [_invoke(runtime, 70, 5, directory, i) for i in range(view["table_count"])]
+    if tables != list(range(1, snapshot.table_count + 1)):
+        raise ValueError("Bitmap directory does not contain the required catalog tables")
+    for table in tables:
+        scan_rooted_bitmap_values(runtime, write_set, table, **limits, max_value_bytes=max_value_bytes,
+                                  max_records=0, max_total_bytes=0)
+    records, total, previous = [], 0, (0, 0)
+    with closing(snapshot.records()) as source:
+        for table, key, data in source:
+            decode_catalog_record(table, key, data, table_count=snapshot.table_count)
+            if (table, key) <= previous:
+                raise ValueError("Catalog snapshot keys are not strictly ordered")
+            previous = (table, key)
+            if len(records) >= max_records or len(data) > max_value_bytes:
+                raise ValueError("Bitmap directory snapshot record limit exceeded")
+            total += len(data)
+            if total > max_total_bytes:
+                raise ValueError("Bitmap directory snapshot byte limit exceeded")
+            records.append((table, key, data))
+    options = dict(limits, max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+                   max_value_bytes=max_value_bytes)
+    with ExitStack() as resources:
+        private = _invoke(runtime, 6, 10, size)
+        resources.callback(_invoke, runtime, 6, 17, private)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        for table, key, data in records:
+            if len(data) <= MAX_INLINE:
+                inserted, _ = stage_rooted_bitmap_inline_auto(runtime, private, table, key, data, **options)
+            else:
+                inserted, _, _ = stage_rooted_bitmap_overflow_auto_split(
+                    runtime, private, table, key, data, **options)
+            if inserted != 1:
+                raise ValueError("Catalog snapshot unexpectedly replaced a record")
+        report = validate_rooted_bitmap_catalog(
+            runtime, private, table_count=snapshot.table_count, profile=profile, **limits,
+            max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+        actual = []
+        for table in tables:
+            actual.extend((table, key, data) for key, data in scan_rooted_bitmap_values(
+                runtime, private, table, **limits, max_value_bytes=max_value_bytes,
+                max_records=max_records - len(actual), max_total_bytes=max_total_bytes))
+        if actual != records:
+            raise ValueError("Rooted catalog does not match the pinned snapshot")
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return report

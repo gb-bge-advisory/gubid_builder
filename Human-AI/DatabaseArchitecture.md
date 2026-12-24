@@ -2390,6 +2390,19 @@ single-bitmap preflight limitations, materialization costs and lack of
 performance qualification apply. Publication does not claim crash durability
 or switch the authoritative database.
 
+`import_snapshot_to_rooted_bitmap_catalog` stages a pinned
+`CatalogSnapshot` into already bootstrapped, empty rooted catalog trees on a
+private write-set copy. It requires the exact source table layout, validates
+canonical source records and explicit count, byte and workspace limits,
+stages inline or overflow records, then validates and compares the entire
+result with the pinned snapshot before replacing the original set. Failures
+before replacement leave the original set unchanged; cache state may change.
+Discard it after an unexpected replacement failure. The caller retains the
+snapshot and the same exclusive lock, stable cache, view and reservations
+throughout; commit remains separate. It does not create, resize, publish or
+automatically migrate a file. It inherits conservative source preflight and
+free-page planning limits, materializes data and is not performance-qualified.
+
 `stage_rooted_bitmap_catalog_edits` applies an ordered batch of
 `('put', table, key, canonical_record_bytes)` and `('delete', table, key)`
 edits to a private write set. The original and final views must pass the

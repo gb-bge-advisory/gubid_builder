@@ -14,6 +14,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap
                                            commit_rooted_bitmap_directory,
                                            delete_rooted_bitmap_value, export_rooted_bitmap_catalog_sqlite,
                                            get_rooted_bitmap_value,
+                                           import_snapshot_to_rooted_bitmap_catalog,
                                            merge_rooted_bitmap_leaves, plan_rooted_bitmap_pages,
                                            scan_rooted_bitmap_values,
                                            read_bitmap_directory, release_bitmap_directory, release_rooted_bitmap_tree,
@@ -25,7 +26,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap
                                            stage_rooted_bitmap_overflow_auto_split,
                                            stage_rooted_bitmap_tree, validate_bitmap_directory,
                                            validate_rooted_bitmap_catalog, validate_rooted_bitmap_directory)
-from gubid.migration import encode_catalog_row
+from gubid.migration import CatalogSnapshot, encode_catalog_row
 from gubid.spec import NodeKind
 from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
 from gubid.stdlib import import_source
@@ -828,6 +829,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                "max_records": 1, "max_total_bytes": 40}
         with self.assertRaises(ValueError):
             validate_rooted_bitmap_catalog(runtime, ws, **validation)
+        empty_size = self.call(6, 11, ws)[1]
+        empty = self.contents(ws, empty_size)
         _, _, metadata = encode_catalog_row(
             "metadata", {"singleton": 1, "entry_function_id": None, "language_version": 22, "library_id": None})
         self.assertEqual(stage_rooted_bitmap_inline(runtime, ws, 1, 1, metadata,
@@ -908,6 +911,25 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             export_rooted_bitmap_catalog_sqlite(runtime, ws, destination, **validation)
         self.assertEqual(destination.read_bytes(), before_export)
+        empty_clone = self.buffer(empty_size)
+        self.write(empty_clone, empty)
+        import_limits = limits | {"max_write_set_bytes": empty_size, "max_staged_pages": 23,
+                                  "max_value_bytes": 100, "max_records": 2, "max_total_bytes": 100}
+        with CatalogSnapshot(destination) as snapshot:
+            with self.assertRaises(ValueError):
+                import_snapshot_to_rooted_bitmap_catalog(
+                    runtime, snapshot, empty_clone, **(import_limits | {"max_records": 1}))
+            self.assertEqual(self.contents(empty_clone, empty_size), empty)
+            self.assertEqual(import_snapshot_to_rooted_bitmap_catalog(runtime, snapshot, empty_clone, **import_limits),
+                             {"table_count": 9, "record_count": 2, "record_bytes": 72, "profile": "draft"})
+            self.assertEqual(get_rooted_bitmap_value(runtime, empty_clone, 2, node_id,
+                                                     **limits, max_value_bytes=100), node)
+            imported = self.contents(empty_clone, empty_size)
+            with self.assertRaises(ValueError):
+                import_snapshot_to_rooted_bitmap_catalog(runtime, snapshot, empty_clone, **import_limits)
+            self.assertEqual(self.contents(empty_clone, empty_size), imported)
+        self.assertEqual(self.call(6, 15, empty_clone, 0, ws, 0, empty_size), (0, 0))
+        self.assertEqual(self.call(6, 17, empty_clone), (0, 0))
         if os.name == "nt":
             with self.assertRaises(BitmapDirectoryCommitError):
                 commit_rooted_bitmap_catalog(runtime, ws, journal, 7404, **commit_args)

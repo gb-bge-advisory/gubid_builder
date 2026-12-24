@@ -719,6 +719,9 @@ rooted journal commit; lower-level commits can bypass this validation.
 `export_rooted_bitmap_catalog_sqlite` validates a locked rooted view and
 publishes a new SQLite database without replacement using a same-filesystem
 hard link in a trusted directory.
+`import_snapshot_to_rooted_bitmap_catalog` privately stages a pinned SQLite
+snapshot into an empty bootstrapped rooted catalog and validates and compares
+the result before replacing its write set; creation and commit are separate.
 `stage_rooted_bitmap_catalog_edits` atomically stages bounded ordered physical
 record puts/deletes, validating the initial and final catalog profiles.
 `delete_rooted_bitmap_value` stages a key deletion with rooted ownership checks,

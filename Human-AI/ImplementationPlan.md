@@ -226,7 +226,10 @@ They take precedence over the historical ordering of proposed next steps below.
   A bounded physical-record batch stages ordered puts and deletes on a private
   copy and validates the initial and final catalog views; it is not yet a
   graph helper or the authoritative coding database. A validated rooted
-  view can be exported to a new SQLite file without replacement.
+  view can be exported to a new SQLite file without replacement; a pinned
+  SQLite snapshot can be staged into empty preformatted rooted trees and
+  compared before a separate commit. General file creation, resize and
+  migration publication are not yet integrated.
   General balancing and resizing remain open.
   Existing
   single-bitmap catalogs remain unchanged; initialization of graph records,
