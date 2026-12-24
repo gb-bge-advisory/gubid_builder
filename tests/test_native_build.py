@@ -31,6 +31,53 @@ MINGW, MINGW_AR = shutil.which("x86_64-w64-mingw32-gcc"), shutil.which("x86_64-w
 
 
 class NativeBuildTests(unittest.TestCase):
+    def test_rooted_validate_cli_forwards_limits_and_closes_write_set(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "catalog")
+            options = ["--identity", "1", "--journal", "journal", "--table-count", "10",
+                       "--profile", "library", "--capacity", "4", "--cache-capacity", "2",
+                       "--other-page", "8", "--max-directory-pages", "2", "--max-ranges", "3",
+                       "--max-file-pages", "20", "--max-owned-pages", "10", "--max-value-bytes", "50",
+                       "--max-records", "4", "--max-total-bytes", "100", "--build-root", directory,
+                       "--build-name", "rooted"]
+            report = {"table_count": 10, "record_count": 2, "record_bytes": 60, "profile": "library"}
+            output, errors = io.StringIO(), io.StringIO()
+            with redirect_stdout(output), redirect_stderr(errors), \
+                 patch("gubid.__main__._build_rooted_runtime", return_value=1) as build, \
+                 patch("gubid.native_catalog._require_posix_publication"), \
+                 patch("gubid.native_catalog.RecoveredNativeCatalog",
+                       return_value=nullcontext(SimpleNamespace(cache=2))) as recover, \
+                 patch("gubid.native_catalog._invoke", side_effect=[3, 0]) as invoke, \
+                 patch("gubid.native_bitmap_directory.validate_rooted_bitmap_catalog", return_value=report) as validate:
+                self.assertEqual(main(["rooted-validate", path, *options]), 0)
+            self.assertEqual(json.loads(output.getvalue()), {
+                "format": "gubid-rooted-validation", "version": 1, "source": path, **report})
+            self.assertEqual(errors.getvalue(), "")
+            build.assert_called_once()
+            self.assertEqual(recover.call_args.kwargs["journal_name"], "journal")
+            self.assertEqual(invoke.call_args_list[0].args, (1, 18, 1, 2, 4))
+            self.assertEqual(invoke.call_args_list[1].args, (1, 18, 2, 3))
+            validate.assert_called_once_with(1, 3, table_count=10, profile="library", other_pages=[8],
+                                             max_directory_pages=2, max_ranges=3, max_file_pages=20,
+                                             max_owned_pages=10, max_value_bytes=50, max_records=4,
+                                             max_total_bytes=100)
+            for flag, value in (("--capacity", "0"), ("--max-ranges", "0"), ("--max-records", "-1"),
+                                ("--other-page", "1"), ("--journal", "catalog")):
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                     patch("gubid.__main__._build_rooted_runtime") as build:
+                    self.assertEqual(main(["rooted-validate", path, *options, flag, value]), 2)
+                build.assert_not_called()
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), \
+                 patch("gubid.__main__._build_rooted_runtime", return_value=1), \
+                 patch("gubid.native_catalog._require_posix_publication"), \
+                 patch("gubid.native_catalog.RecoveredNativeCatalog",
+                       return_value=nullcontext(SimpleNamespace(cache=2))), \
+                 patch("gubid.native_catalog._invoke", side_effect=[3, 0]) as invoke, \
+                 patch("gubid.native_bitmap_directory.validate_rooted_bitmap_catalog",
+                       side_effect=ValueError("invalid catalog")):
+                self.assertEqual(main(["rooted-validate", path, *options]), 2)
+            self.assertEqual(invoke.call_args_list[-1].args, (1, 18, 2, 3))
+
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
     def test_build_rooted_runtime_bundle(self):
         from gubid.native_catalog import NativeCatalogRuntime, _invoke

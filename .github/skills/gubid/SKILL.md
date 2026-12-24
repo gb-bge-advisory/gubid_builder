@@ -23,6 +23,10 @@ before every project commit.
   can have descriptive column names and documentation.
 - CLI JSON escapes non-ASCII characters so redirected output works with legacy
   encodings; JSON decoding preserves the original Unicode values.
+- `rooted-validate` builds a fresh matching runtime and recovers and validates
+  an experimental multi-bitmap catalog under an exclusive lock with explicit
+  page and record limits. Recovery may write before validation, limits do not
+  bound all work or memory, and Windows remains fail-closed.
 - Compiler-subset type and scope errors identify relevant node and type IDs.
   They report the first encountered failure, not complete semantic validation.
 - Optimize for generated-program performance and for agents understanding and

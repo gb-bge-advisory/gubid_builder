@@ -2381,6 +2381,16 @@ check but retains the single-routing-page limit for each tree. Validation
 does not commit or make this catalog the authoritative store, and the path
 is not performance-qualified.
 
+`python -m gubid rooted-validate` builds a matching runtime under a fresh
+build name, opens and exclusively locks an existing rooted catalog, recovers
+the exact named journal and validates the resulting on-disk view. It requires
+explicit directory, page and record limits, the expected identity and all
+additional reserved pages. Recovery can modify the file before validation,
+including on validation failure; use the actual recovery journal name, not a
+guessed name. A failed runtime build can leave partial build artifacts. The
+command inherits the validator's time and memory limitations and currently
+fails closed on Windows; it does not switch the authoritative SQLite store.
+
 `commit_rooted_bitmap_catalog` runs that validation immediately before the
 existing rooted fixed-size journal commit. Validation failure does not start
 the commit; the caller must keep the exclusive lock, cache, staged view and

@@ -1,5 +1,6 @@
 import ctypes
-from contextlib import closing
+from contextlib import closing, redirect_stderr, redirect_stdout
+import io
 import json
 import os
 import sqlite3
@@ -1056,6 +1057,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(18, 2, ws), (0, 0))
             self.assertEqual(self.call(11, 2, cache), (0, 0))
             self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+            from gubid.__main__ import main
+            output, errors = io.StringIO(), io.StringIO()
+            options = ["rooted-validate", str(path), "--identity", "123", "--journal",
+                       "rooted-catalog-journal", "--max-directory-pages", "1", "--max-ranges", "1",
+                       "--max-file-pages", "25", "--max-owned-pages", "19", "--max-value-bytes", "100",
+                       "--max-records", "3", "--max-total-bytes", "200", "--build-root", str(self.root),
+                       "--build-name", "unused"]
+            with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                 redirect_stdout(output), redirect_stderr(errors):
+                self.assertEqual(main(options), 0, errors.getvalue())
+            self.assertEqual(json.loads(output.getvalue()),
+                             {"format": "gubid-rooted-validation", "version": 1, "source": str(path),
+                              "table_count": 9, "record_count": 3, "record_bytes": 104, "profile": "draft"})
+            with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                 redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(main([*options, "--max-records", "2"]), 2)
 
     def test_read_rooted_inline_and_overflow_values(self):
         _, before, file_id, cache, ws, runtime, _, _, limits, _ = self.rooted_overflow_fixture()

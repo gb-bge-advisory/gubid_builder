@@ -210,10 +210,37 @@ def _build_native_runtime(args):
                                  for library, path in artifacts.items()})
 
 
+def _build_rooted_runtime(args):
+    import ctypes
+    from .native_build import build_rooted_catalog_libraries
+    from .native_catalog import NativeCatalogRuntime
+
+    artifacts = build_rooted_catalog_libraries(args.build_root, args.build_name, cc=args.cc, ar=args.ar)
+    return NativeCatalogRuntime({library: ctypes.CDLL(str(path.resolve()))
+                                 for library, path in artifacts.items()})
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Experimental GUBID database helper")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("stdlib-list", help="List bundled standard libraries")
+    rooted = commands.add_parser("rooted-validate", help="Recover and validate an experimental rooted catalog")
+    rooted.add_argument("path", help="Path to the rooted native catalog")
+    rooted.add_argument("--identity", type=int, required=True)
+    rooted.add_argument("--journal", required=True, help="Exact prior recovery journal filename")
+    rooted.add_argument("--table-count", type=int, choices=(9, 10), default=9)
+    rooted.add_argument("--profile", choices=("draft", "executable", "library"), default="draft")
+    rooted.add_argument("--capacity", type=int, default=16, help="Read write-set capacity")
+    rooted.add_argument("--cache-capacity", type=int, default=2)
+    rooted.add_argument("--other-page", type=int, action="append", default=[],
+                        help="Additional reserved page ID; repeat for each page")
+    for option in ("directory-pages", "ranges", "file-pages", "owned-pages", "value-bytes",
+                   "records", "total-bytes"):
+        rooted.add_argument(f"--max-{option}", type=int, required=True)
+    rooted.add_argument("--build-root", required=True)
+    rooted.add_argument("--build-name", required=True)
+    rooted.add_argument("--cc", default="cc")
+    rooted.add_argument("--ar", default="ar")
     for name in ("init", "migrate", "validate", "edges", "edges-batch", "graph-query-batch", "export", "import", "example",
                  "compile-c", "build", "library-id", "library-export", "library-bind",
                  "library-info", "library-build", "example-library", "example-consumer",
@@ -492,6 +519,45 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "rooted-validate":
+            from .native_bitmap_directory import validate_rooted_bitmap_catalog
+            from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
+                                         _invoke, _require_posix_publication)
+
+            path = os.path.abspath(args.path)
+            directory, database_name = os.path.split(path)
+            _catalog_names(directory, (database_name, args.journal))
+            _cache_arguments(1, args.cache_capacity, args.identity)
+            if type(args.capacity) is not int or not 1 <= args.capacity < 2**63:
+                raise ValueError("Write-set capacity must be a positive int64")
+            for value, label in ((args.max_directory_pages, "directory pages"), (args.max_ranges, "ranges"),
+                                 (args.max_file_pages, "file pages"), (args.max_owned_pages, "owned pages")):
+                if type(value) is not int or not 1 <= value < 2**63:
+                    raise ValueError(f"Invalid maximum {label}")
+            for value, label in ((args.max_value_bytes, "value bytes"), (args.max_records, "records"),
+                                 (args.max_total_bytes, "total bytes")):
+                if type(value) is not int or not 0 <= value < 2**63:
+                    raise ValueError(f"Invalid maximum {label}")
+            if any(type(page) is not int or not 2 <= page < 2**63 for page in args.other_page):
+                raise ValueError("Invalid reserved page ID")
+            _require_posix_publication()
+            runtime = _build_rooted_runtime(args)
+            with RecoveredNativeCatalog(runtime, path, args.cache_capacity, args.identity,
+                                        directory_path=directory, database_name=database_name,
+                                        journal_name=args.journal) as recovered:
+                write_set = _invoke(runtime, 18, 1, recovered.cache, args.capacity)
+                try:
+                    report = validate_rooted_bitmap_catalog(
+                        runtime, write_set, table_count=args.table_count, profile=args.profile,
+                        other_pages=args.other_page, max_directory_pages=args.max_directory_pages,
+                        max_ranges=args.max_ranges, max_file_pages=args.max_file_pages,
+                        max_owned_pages=args.max_owned_pages, max_value_bytes=args.max_value_bytes,
+                        max_records=args.max_records, max_total_bytes=args.max_total_bytes)
+                finally:
+                    _invoke(runtime, 18, 2, write_set)
+            print(json.dumps({"format": "gubid-rooted-validation", "version": 1,
+                              "source": path, **report}, indent=2, ensure_ascii=True))
+            return 0
         if args.command == "stdlib-list":
             print(json.dumps(catalog(), indent=2))
             return 0
