@@ -2412,6 +2412,10 @@ destination's parent must be trusted and support same-filesystem hard links;
 the export does not promise crash durability. It rejects the catalog and
 recovery journal as destination paths, but recovery may already have modified
 the catalog if a later export step fails.
+`verify_rooted_bitmap_catalog_snapshot` validates a locked rooted view and
+compares its ordered physical records exactly with one pinned SQLite snapshot.
+It inherits the validation and scan budgets, materialization costs and stable
+view requirements. Comparison does not publish or switch databases.
 `rooted-edges` exposes the rooted graph edge scan with incoming/outgoing
 direction, kind filtering and optional inclusive-cursor pages. Every call
 recovers, locks and validates the whole catalog and scans the edge partitions;

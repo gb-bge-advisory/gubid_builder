@@ -31,6 +31,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, apply_roo
                                            stage_rooted_bitmap_overflow, stage_rooted_bitmap_overflow_auto,
                                            stage_rooted_bitmap_overflow_auto_split,
                                            stage_rooted_bitmap_tree, validate_bitmap_directory,
+                                           verify_rooted_bitmap_catalog_snapshot,
                                            validate_rooted_bitmap_catalog, validate_rooted_bitmap_directory)
 from gubid.migration import BITMAP_CAPACITY, CatalogSnapshot, encode_catalog_row
 from gubid.spec import NodeKind
@@ -926,6 +927,25 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(connection.execute("SELECT entry_function_id FROM metadata").fetchone(), (node_id,))
             self.assertEqual(connection.execute("SELECT id, kind FROM raw_nodes").fetchall(),
                              [(node_id, int(NodeKind.BLOCK))])
+        before_verify = self.contents(ws, size)
+        with CatalogSnapshot(destination, multi_bitmap=True) as snapshot:
+            self.assertEqual(verify_rooted_bitmap_catalog_snapshot(
+                runtime, snapshot, ws, **{key: value for key, value in validation.items() if key != "table_count"}),
+                {"table_count": 9, "record_count": 2, "record_bytes": 72, "profile": "draft"})
+            with self.assertRaises(ValueError):
+                verify_rooted_bitmap_catalog_snapshot(
+                    runtime, snapshot, ws, **({key: value for key, value in validation.items()
+                                              if key != "table_count"} | {"max_records": 1}))
+        different = self.root / "rooted-verify-different.sqlite"
+        with closing(sqlite3.connect(destination)) as original, closing(sqlite3.connect(different)) as copy:
+            original.backup(copy)
+            copy.execute("UPDATE raw_nodes SET intention = 'different' WHERE id = ?", (node_id,))
+            copy.commit()
+        with CatalogSnapshot(different, multi_bitmap=True) as snapshot:
+            with self.assertRaisesRegex(ValueError, "Catalog record differs"):
+                verify_rooted_bitmap_catalog_snapshot(
+                    runtime, snapshot, ws, **{key: value for key, value in validation.items() if key != "table_count"})
+        self.assertEqual(self.contents(ws, size), before_verify)
         before_export = destination.read_bytes()
         with self.assertRaises(FileExistsError):
             export_rooted_bitmap_catalog_sqlite(runtime, ws, destination, **validation)

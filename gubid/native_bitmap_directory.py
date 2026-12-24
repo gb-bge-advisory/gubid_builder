@@ -648,6 +648,37 @@ def export_rooted_bitmap_catalog_sqlite(runtime, write_set, path, *, table_count
     return report
 
 
+def verify_rooted_bitmap_catalog_snapshot(runtime, snapshot, write_set, *, profile="draft", other_pages=(),
+                                          max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                          max_value_bytes, max_records, max_total_bytes):
+    """Compare a stable rooted view with every record in a pinned SQLite snapshot."""
+    from .migration import CatalogSnapshot
+
+    if not isinstance(snapshot, CatalogSnapshot):
+        raise ValueError("A pinned catalog snapshot is required")
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    report = validate_rooted_bitmap_catalog(
+        runtime, write_set, table_count=snapshot.table_count, profile=profile, **limits,
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+
+    def records():
+        count, total = 0, 0
+        for table in range(1, snapshot.table_count + 1):
+            rows = scan_rooted_bitmap_values(
+                runtime, write_set, table, **limits, max_value_bytes=max_value_bytes,
+                max_records=max_records - count, max_total_bytes=max_total_bytes - total)
+            for key, data in rows:
+                count += 1
+                total += len(data)
+                yield table, key, data
+
+    count = snapshot.verify(records())
+    if count != report["record_count"]:
+        raise ValueError("Rooted catalog record count changed during comparison")
+    return report
+
+
 def rooted_bitmap_graph_edges(runtime, write_set, node_id, *, incoming=False, kind=None, table_count,
                               other_pages=(), max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                               max_value_bytes, max_records, max_total_bytes, max_scanned_edges, max_edges):
