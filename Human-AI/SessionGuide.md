@@ -34,6 +34,8 @@ copying it back. `apply_discoverable_rooted_bitmap_graph_batch` stages and
 journals these edits; POSIX commit/reopen and simulated rollback were tested.
 POSIX SIGKILL tests also exercise recovery after journal publication and
 partial graph-page writes; they do not establish power-loss durability.
+A seeded staged-view test compares discovered indexed edits and edge pages
+against SQLite; native Windows validation of that test is pending.
 `discovered_rooted_bitmap_indexed_graph_edges_page` reads bounded pages from
 discovered indexes, validating the whole catalog and parity on each call.
 `DiscoveredRootedIndexedGraphReadView` validates at construction and reuses a

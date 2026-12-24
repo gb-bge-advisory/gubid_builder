@@ -172,6 +172,8 @@ before every project commit.
   have been tested; Windows publication fails closed before staging.
   POSIX SIGKILL recovery tests cover publication before and during graph-page
   writes, but do not establish power-loss durability.
+  A seeded staged-view regression compares indexed graph additions, updates,
+  removals and incoming/outgoing edge pages with SQLite.
   `discovered_rooted_bitmap_indexed_graph_edges_page` reads bounded pages
   using discovered indexes, but validates full graph/index parity per call;
   hold the exclusive view stable across pages.

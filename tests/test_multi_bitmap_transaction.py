@@ -3146,6 +3146,87 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             build_runtime.assert_not_called()
         self.assertEqual(path.read_bytes(), before)
 
+    def test_seeded_discovered_indexed_graph_batches_match_sqlite(self):
+        from gubid.database import initialize
+
+        ranges = [(2, 78, 2)]
+        _, _, file_id, cache = self.database(80, ranges, releases={2: tuple(range(3, 80))})
+        blank = self.buffer()
+        self.assertEqual(self.call(6, 14, blank, 0, PAGE_SIZE, 0), (0, 0))
+        self.assertEqual(self.call(9, 6, file_id, 1, blank), (0, 0))
+        self.assertEqual(self.call(11, 4, cache, blank), (0, 0))
+        _, ws = self.call(18, 1, cache, 48)
+        size = self.call(6, 11, ws)[1]
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        source, _, _ = self.work(ranges)
+        descriptors = self.contents(source, 32)
+        tables = tuple((index, index * 2 + 2, index * 2 + 3) for index in range(1, 10))
+        limits = dict(max_directory_pages=1, max_ranges=1, max_file_pages=80, max_owned_pages=60,
+                      max_write_set_bytes=size, max_staged_pages=48)
+        validation = dict(table_count=9, max_children=1, max_scanned_edges=8, max_value_bytes=256,
+                          max_records=50, max_total_bytes=5000)
+        bootstrap_rooted_bitmap_directory(runtime, ws, descriptors, tables, (3,), **limits)
+        _, _, metadata = encode_catalog_row(
+            "metadata", {"singleton": 1, "entry_function_id": None, "language_version": 22, "library_id": None})
+        stage_rooted_bitmap_inline(runtime, ws, 1, 1, metadata, **limits, max_value_bytes=256)
+        bitmap_directory.stage_discoverable_rooted_bitmap_indexes(runtime, ws, **limits, **validation)
+        sqlite = self.root / "discovered-index-reference.sqlite"
+        initialize(sqlite)
+        rng = random.Random(217)
+        positions = list(range(5))
+        rng.shuffle(positions)
+        graph_limits = limits | validation | {"max_operations": 2, "max_touched_rows": 3,
+                                               "max_edits": 3, "max_edit_bytes": 1000}
+        read_limits = {key: value for key, value in graph_limits.items()
+                       if key not in ("max_staged_pages", "max_operations", "max_touched_rows",
+                                      "max_edits", "max_edit_bytes")}
+        read_limits |= {"max_results": 8, "max_scanned_index_keys": 8}
+
+        def verify_edges():
+            with closing(sqlite3.connect(sqlite)) as connection:
+                rows = connection.execute(
+                    "SELECT id, target_id, kind, position FROM edges WHERE source_id = 0 ORDER BY position, id").fetchall()
+            expected = [dict(zip(("id", "target_id", "kind", "position"), row)) for row in rows]
+            actual, cursor = bitmap_directory.discovered_rooted_bitmap_indexed_graph_edges_page(
+                runtime, ws, 0, **read_limits)
+            self.assertEqual((actual, cursor), (expected, None))
+            for row in expected:
+                incoming, cursor = bitmap_directory.discovered_rooted_bitmap_indexed_graph_edges_page(
+                    runtime, ws, row["target_id"], incoming=True, **read_limits)
+                self.assertEqual((incoming, cursor), ([{"id": row["id"], "source_id": 0,
+                                                        "kind": row["kind"], "position": row["position"]}], None))
+            return rows
+
+        for position in positions:
+            document = {"format": "gubid-graph-batch", "version": 1, "operations": [
+                {"op": "node", "as": "n", "kind": int(NodeKind.INTEGER_CONSTANT),
+                 "value": rng.randrange(-1000, 1000), "intention": f"case {position}"},
+                {"op": "edge", "source": 0, "target": "n", "kind": 1, "position": position}]}
+            before = self.contents(ws, size)
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_discoverable_rooted_bitmap_graph_batch(
+                    runtime, ws, document, **(graph_limits | {"max_operations": 1}))
+            self.assertEqual(self.contents(ws, size), before)
+            expected = apply_batch(sqlite, document)
+            actual = bitmap_directory.stage_discoverable_rooted_bitmap_graph_batch(runtime, ws, document, **graph_limits)
+            self.assertEqual(actual["graph"], expected)
+            verify_edges()
+        edge_ids = [row[0] for row in verify_edges()]
+        rng.shuffle(edge_ids)
+        for operation, edge_id in (("update_edge", edge_ids[0]), ("update_edge", edge_ids[1]),
+                                   ("remove_edge", edge_ids[2]), ("remove_edge", edge_ids[3])):
+            item = {"op": operation, "id": edge_id}
+            if operation == "update_edge":
+                item["position"] = rng.randrange(-20, 0)
+            document = {"format": "gubid-graph-batch", "version": 1, "operations": [item]}
+            expected = apply_batch(sqlite, document)
+            actual = bitmap_directory.stage_discoverable_rooted_bitmap_graph_batch(runtime, ws, document, **graph_limits)
+            self.assertEqual(actual["graph"], expected)
+            verify_edges()
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
+
     @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
     def test_seeded_rooted_graph_batches_match_sqlite(self):
         from gubid.__main__ import main

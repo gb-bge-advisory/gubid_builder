@@ -2352,6 +2352,8 @@ partially applied graph/index transaction have been tested.
 POSIX fork/SIGKILL tests also exercise recovery from a published journal
 before writes and after partial/full graph-page writes, with repeated recovery.
 These process-termination tests do not establish power-loss durability.
+A seeded staged-view regression also compares discovered indexed graph
+additions, updates, removals and incoming/outgoing pages with SQLite.
 
 `discovered_rooted_bitmap_indexed_graph_edges_page` validates the complete
 catalog and index parity, then seeks a discovered index and resolves primary
