@@ -26,7 +26,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedGra
                                            plan_rooted_bitmap_pages,
                                            publish_verified_rooted_bitmap_catalog,
                                            rooted_bitmap_graph_edges, rooted_bitmap_graph_edges_page,
-                                           scan_rooted_bitmap_values,
+                                           scan_rooted_bitmap_catalog_rows, scan_rooted_bitmap_values,
                                            read_bitmap_directory, release_bitmap_directory, release_rooted_bitmap_tree,
                                            replace_rooted_bitmap_directory, split_rooted_bitmap_leaf, stage_bitmap_directory,
                                            stage_bitmap_directory_head, stage_rooted_bitmap_inline,
@@ -1035,6 +1035,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     get_rooted_bitmap_catalog_rows(runtime, empty_clone, bad_keys, max_requests=limit,
                                                    **snapshot_limits)
+            first, next_key = scan_rooted_bitmap_catalog_rows(
+                runtime, empty_clone, "edges", max_results=2, page=True, **snapshot_limits)
+            self.assertEqual([row["id"] for row in first], [-1, 0])
+            self.assertEqual(next_key, 1)
+            second, next_key = scan_rooted_bitmap_catalog_rows(
+                runtime, empty_clone, "edges", max_results=2, page=True, lower=next_key, **snapshot_limits)
+            self.assertEqual([row["id"] for row in second], [1])
+            self.assertIsNone(next_key)
+            bounded, _ = scan_rooted_bitmap_catalog_rows(
+                runtime, empty_clone, "edges", lower=0, upper=1, max_results=1, **snapshot_limits)
+            self.assertEqual([row["id"] for row in bounded], [0])
+            with self.assertRaises(ValueError):
+                scan_rooted_bitmap_catalog_rows(runtime, empty_clone, "edges", max_results=2, **snapshot_limits)
+            with self.assertRaises(ValueError):
+                scan_rooted_bitmap_catalog_rows(runtime, empty_clone, "edges", max_results=0, page=True,
+                                                **snapshot_limits)
             with RootedGraphReadSnapshot(runtime, empty_clone, max_nodes=2, max_edges=3,
                                          include_nodes=True, **snapshot_limits) as rooted_snapshot:
                 first, cursor = rooted_snapshot.edges_page(new_id, incoming=True, max_results=1)
@@ -1378,6 +1394,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              redirect_stdout(output), redirect_stderr(errors):
             self.assertEqual(main(options), 0, errors.getvalue())
         self.assertEqual(json.loads(output.getvalue())["rows"], [{"node_id": node_id, "value": "00ff80"}])
+        scan = ["rooted-scan", str(self.root / "rooted-bytes"), "bytes_constants",
+                *options[3:9], *options[11:], "--max-results", "1", "--page"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(scan), 0, errors.getvalue())
+        self.assertEqual(json.loads(output.getvalue())["rows"], [{"node_id": node_id, "value": "00ff80"}])
+        self.assertIsNone(json.loads(output.getvalue())["next_lower"])
 
     @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
     def test_published_rooted_journal_recovers_partial_page_writes(self):

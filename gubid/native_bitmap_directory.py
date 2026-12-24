@@ -744,6 +744,48 @@ def get_rooted_bitmap_catalog_rows(runtime, write_set, keys, *, table_count, max
     return result
 
 
+def scan_rooted_bitmap_catalog_rows(runtime, write_set, table, *, table_count, max_results, page=False,
+                                    lower=None, upper=None, other_pages=(), max_directory_pages, max_ranges,
+                                    max_file_pages, max_owned_pages, max_value_bytes, max_records, max_total_bytes):
+    """Scan logical catalog rows in key order, optionally returning an inclusive next key."""
+    from .catalog_interchange import decode_catalog_record
+    from .interchange import TABLES
+    from .migration import encode_catalog_key
+
+    if type(page) is not bool or type(max_results) is not int or not (1 if page else 0) <= max_results < 2**63:
+        raise ValueError("Invalid rooted catalog scan limit")
+    physical, _ = encode_catalog_key(table, 0 if table == "edges" else 1, table_count=table_count)
+    for bound in (lower, upper):
+        if bound is not None:
+            encode_catalog_key(table, bound, table_count=table_count)
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    validate_rooted_bitmap_catalog(
+        runtime, write_set, table_count=table_count, **limits, max_value_bytes=max_value_bytes,
+        max_records=max_records, max_total_bytes=max_total_bytes)
+    if lower is not None and upper is not None and lower >= upper:
+        return [], None
+    key_field = TABLES[table][0]
+    rows, count, total = [], 0, 0
+    for partition in (3, 8, 9) if table == "edges" else (physical,):
+        values = scan_rooted_bitmap_values(
+            runtime, write_set, partition, **limits, max_value_bytes=max_value_bytes,
+            max_records=max_records - count, max_total_bytes=max_total_bytes - total)
+        for key, data in values:
+            count += 1
+            total += len(data)
+            _, row = decode_catalog_record(partition, key, data, table_count=table_count)
+            logical_key = row[key_field]
+            if (lower is None or logical_key >= lower) and (upper is None or logical_key < upper):
+                rows.append(row)
+    rows.sort(key=lambda row: row[key_field])
+    if len(rows) > max_results:
+        if not page:
+            raise ValueError("Rooted catalog scan result exceeds limit")
+        return rows[:max_results], rows[max_results][key_field]
+    return rows, None
+
+
 def publish_verified_rooted_bitmap_catalog(runtime, snapshot, *, directory_path, private_name,
                                           destination_name, journal_name, identity, capacity,
                                           cache_capacity, profile="draft", other_pages=(), max_directory_pages,

@@ -41,6 +41,8 @@ before every project commit.
   runtime build; it can delay writers and does not switch the compiler store.
   `rooted-get` performs bounded ordered structured lookups, including signed
   edges and bytes constants, after full catalog validation.
+  `rooted-scan` pages logical table rows with inclusive continuation keys;
+  it materializes the scanned tables and separate CLI pages may differ.
 - `rooted-edges` scans incoming or outgoing edges from a recovered rooted
   catalog, with bounded results and optional inclusive-cursor pages. Each CLI
   call has a separate snapshot and still validates and scans the catalog;
