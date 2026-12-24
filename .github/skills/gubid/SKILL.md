@@ -168,6 +168,10 @@ before every project commit.
   it for edits that need neither a split nor leaf reclamation. It does not
   claim pages, update primary edges or commit; Python still validates ownership
   and coordinates the larger graph transaction.
+  Operation 6 splits a private routed leaf and inserts a missing key while
+  updating routing separators. The rooted insertion helper uses it for full
+  leaves, but Python still selects and claims the new page and stages the
+  resulting images. Discard its private buffers after an error.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,

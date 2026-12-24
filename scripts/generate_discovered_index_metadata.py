@@ -8,7 +8,7 @@ def build():
     g = Graph()
     imports = {}
     for library, operations in ((9, ((15, 3),)), (18, ((3, 1), (4, 3), (9, 1), (12, 3))),
-                                (71, ((3, 2),)), (72, ((2, 1), (3, 2), (4, 2), (5, 2), (8, 3))),
+                                (71, ((3, 2),)), (72, ((2, 1), (3, 2), (4, 2), (5, 2), (6, 3), (8, 3))),
                                 (73, ((2, 1), (3, 2), (4, 3), (5, 2))),
                                 (75, ((2, 1), (3, 1), (4, 1))),
                                 (76, ((2, 1), (6, 2), (8, 1), (10, 1)))):
@@ -425,6 +425,84 @@ def build():
                               "Distinct 4096-byte scratch buffer for a single staged page image."),
         result_intention="One if changed, zero if already present or absent; unsupported edits raise an error.",
         return_argument_intention="Whether a key was inserted or deleted.")
+
+    def split_insert(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the page and key buffers before changing the private images.")
+        for left in range(7):
+            for right in range(left + 1, 7):
+                s.require(op("equal", op("equal", a(args, left), a(args, right)), c(0)),
+                          state, "bounds_exception")
+        for index in (7, 8):
+            s.require(op("less", c(1), a(args, index)), state, "bounds_exception")
+        s.require(op("equal", op("equal", a(args, 7), a(args, 8)), c(0)), state, "bounds_exception")
+        count = s.declare(call(73, 2, a(args, 0)), "Validate the routing page before insertion.")
+        leaf_count = s.declare(call(72, 2, a(args, 1)), "Validate the selected populated leaf.")
+        s.require(op("equal", call(72, 2, a(args, 2)), c(0)), state)
+        direction = s.declare(g.native_call(6, 12, a(args, 0), c(8)), "Read the validated direction.")
+        for index in (1, 2):
+            s.require(op("equal", g.native_call(6, 12, a(args, index), c(8)), v(direction)), state)
+        size = s.declare(c(24), "Select the fixed key size for the routing direction.")
+        incoming, _ = s.branch(op("equal", v(direction), c(2)))
+        incoming.edge(g.assign(size, c(32)))
+        for index in (3, 4, 5, 6):
+            s.require(op("equal", g.native_call(6, 11, a(args, index)), v(size)),
+                      state, "bounds_exception")
+        s.require(op("less", c(0), a(args, 9)), state, "bounds_exception")
+        s.require(op("less", a(args, 9), v(leaf_count)), state, "bounds_exception")
+        capacity = op("divide", c(4080), op("add", v(size), c(8)))
+        s.require(op("less", v(count), capacity), state, "bounds_exception")
+        s.require(op("equal", call(73, 3, a(args, 0), a(args, 3)), a(args, 7)), state)
+        s.edge(call(72, 8, a(args, 1), c(0), a(args, 4)))
+        index = s.declare(c(0), "Find the selected child and reject a reused new child ID.")
+        found = s.declare(c(0), "Track the selected root entry.")
+        scan = s.loop(op("less", v(index), v(count)))
+        offset = scan.declare(op("add", c(16), op("multiply", v(index), op("add", v(size), c(8)))),
+                              "Locate the validated root entry.")
+        child = scan.declare(c(0), "Decode its validated little-endian child ID.")
+        for byte in range(7, -1, -1):
+            scan.edge(g.assign(child, op("add", op("multiply", v(child), c(256)),
+                g.native_call(6, 12, a(args, 0), op("add", op("add", v(offset), v(size)), c(byte))))))
+        scan.require(op("equal", op("equal", v(child), a(args, 8)), c(0)), state, "bounds_exception")
+        selected, _ = scan.branch(op("equal", v(child), a(args, 7)))
+        selected.edge(g.assign(found, c(1)))
+        selected.edge(g.native_call(6, 15, a(args, 0), v(offset), a(args, 5), c(0), v(size)))
+        selected.require(op("equal", call(71, 3, a(args, 4), a(args, 5)), c(0)), state)
+        scan.edge(g.assign(index, op("add", v(index), c(1))))
+        s.require(op("equal", v(found), c(1)), state)
+        slot = s.declare(call(72, 3, a(args, 1), a(args, 3)), "Reject an already-present key before splitting.")
+        at_slot, _ = s.branch(op("less", v(slot), v(leaf_count)))
+        at_slot.edge(call(72, 8, a(args, 1), v(slot), a(args, 5)))
+        at_slot.require(op("equal", op("equal", call(71, 3, a(args, 5), a(args, 3)), c(0)), c(0)),
+                        state, "bounds_exception")
+        s.edge(call(72, 6, a(args, 1), a(args, 2), a(args, 9)))
+        s.edge(call(72, 8, a(args, 2), c(0), a(args, 6)))
+        goes_left, goes_right = s.branch(op("equal", call(71, 3, a(args, 3), a(args, 6)), c(-1)))
+        goes_left.edge(call(72, 4, a(args, 1), a(args, 3)))
+        goes_right.edge(call(72, 4, a(args, 2), a(args, 3)))
+        s.edge(call(72, 8, a(args, 1), c(0), a(args, 5)))
+        changed, _ = s.branch(op("equal", op("equal", call(71, 3, a(args, 4), a(args, 5)), c(0)), c(0)))
+        changed.edge(call(73, 5, a(args, 0), a(args, 4)))
+        changed.edge(call(73, 4, a(args, 0), a(args, 5), a(args, 7)))
+        s.edge(call(72, 8, a(args, 2), c(0), a(args, 6)))
+        s.edge(call(73, 4, a(args, 0), a(args, 6), a(args, 8)))
+        return c(1), s.position
+
+    g.function(
+        6, ("int64",) * 10, "int64",
+        "Split a private adjacency leaf and insert a missing key into the resulting pages.", split_insert,
+        parameter_intentions=("Distinct 4096-byte routing page buffer to update.",
+                              "Distinct 4096-byte populated routed leaf buffer to split.",
+                              "Distinct 4096-byte empty leaf buffer of the same direction.",
+                              "Distinct canonical missing key routed to the populated leaf.",
+                              "Distinct key-sized scratch buffer for the old leaf minimum.",
+                              "Distinct key-sized scratch buffer for the selected or new minimum.",
+                              "Distinct key-sized scratch buffer for the right leaf minimum.",
+                              "Existing selected child page ID, at least two.",
+                              "Distinct unused new child page ID, at least two.",
+                              "Split pivot: both output leaves must remain nonempty."),
+        result_intention="One after splitting and inserting; invalid inputs raise an error.",
+        return_argument_intention="One after splitting the private pages and inserting the key.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

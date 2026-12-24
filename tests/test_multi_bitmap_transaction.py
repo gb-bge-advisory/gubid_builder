@@ -950,6 +950,62 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
 
+    def test_gubid_splits_and_inserts_private_adjacency_pages(self):
+        for kind in (OUTGOING, INCOMING):
+            key = (lambda n: outgoing_key(n, 0, n)) if kind == OUTGOING else \
+                  (lambda n: incoming_key(n, 1, 0, n))
+            capacity = (PAGE_SIZE - 16) // len(key(1))
+            initial = [key(n * 2) for n in range(1, capacity + 1)]
+            leaf = empty_leaf(kind)
+            for item in initial:
+                leaf, _ = insert_leaf(leaf, item)
+            root = insert_root(empty_root(kind), initial[0], 8)
+            root_page, left, right = self.buffer(), self.buffer(), self.buffer()
+            query, old, selected, new = (self.buffer(len(initial[0])) for _ in range(4))
+            args = [root_page, left, right, query, old, selected, new, 8, 10, capacity // 2]
+            for inserted in (key(1), key(capacity if capacity % 2 else capacity + 1), key(capacity * 2 + 1)):
+                self.write(root_page, root)
+                self.write(left, leaf)
+                self.write(right, empty_leaf(kind))
+                self.write(query, inserted)
+                expected_root, expected_leaves, changed, used = insert_tree(root, {8: leaf}, inserted, 10)
+                self.assertTrue(changed)
+                self.assertEqual(used, 10)
+                self.assertEqual(self.call(77, 6, *args), (0, 1))
+                self.assertEqual(self.contents(root_page), expected_root)
+                self.assertEqual(self.contents(left), expected_leaves[8])
+                self.assertEqual(self.contents(right), expected_leaves[10])
+                self.assertEqual(self.contents(query, len(inserted)), inserted)
+            self.write(root_page, root)
+            self.write(left, leaf)
+            self.write(right, empty_leaf(kind))
+            self.write(query, initial[0])
+            before = [self.contents(handle) for handle in (root_page, left, right)]
+            self.assertNotEqual(self.call(77, 6, *args)[0], 0)
+            self.assertEqual([self.contents(handle) for handle in (root_page, left, right)], before)
+            self.write(query, key(1))
+            cases = [args[:9] + [0], args[:9] + [capacity],
+                     args[:8] + [8] + args[9:], args[:2] + [left] + args[3:]]
+            for invalid in cases:
+                self.assertNotEqual(self.call(77, 6, *invalid)[0], 0)
+                self.assertEqual([self.contents(handle) for handle in (root_page, left, right)], before)
+            following_key = key(capacity * 2 + 10)
+            following, _ = insert_leaf(empty_leaf(kind), following_key)
+            two_roots = insert_root(root, following_key, 12)
+            inserted = key(capacity if capacity % 2 else capacity + 1)
+            self.write(root_page, two_roots)
+            self.write(left, leaf)
+            self.write(right, empty_leaf(kind))
+            self.write(query, inserted)
+            before = [self.contents(handle) for handle in (root_page, left, right)]
+            self.assertNotEqual(self.call(77, 6, *(args[:8] + [12] + args[9:]))[0], 0)
+            self.assertEqual([self.contents(handle) for handle in (root_page, left, right)], before)
+            expected_root, expected_leaves, _, _ = insert_tree(two_roots, {8: leaf, 12: following}, inserted, 10)
+            self.assertEqual(self.call(77, 6, *args), (0, 1))
+            self.assertEqual(self.contents(root_page), expected_root)
+            self.assertEqual(self.contents(left), expected_leaves[8])
+            self.assertEqual(self.contents(right), expected_leaves[10])
+
     def test_gubid_adjacency_edit_respects_capacity_before_publication(self):
         path, before, file_id, cache = self.database(13, [(2, 5, 7), (7, 6, 3)])
         self.assertEqual(self.call(11, 2, cache), (0, 0))
@@ -1499,8 +1555,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, ws, 4, outgoing_key(0, capacity, capacity),
                 **(split_limits | {"max_children": 1}))
         self.assertEqual(self.contents(ws, len(saved)), before_split)
-        self.assertEqual(insert_rooted_bitmap_adjacency_key(
-            runtime, ws, 4, outgoing_key(0, capacity, capacity), **split_limits), (True, 10))
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(insert_rooted_bitmap_adjacency_key(
+                runtime, ws, 4, outgoing_key(0, capacity, capacity), **split_limits), (True, 10))
+        self.assertTrue(any(call.args[1:3] == (77, 6) for call in native.call_args_list))
         final_root, final_leaves, _ = read_rooted_bitmap_adjacency_tree(runtime, ws, 4, max_children=2, **limits)
         self.assertEqual(set(final_leaves), {8, 10})
         self.assertEqual(validate_tree(final_root, final_leaves)["keys"], capacity + 1)

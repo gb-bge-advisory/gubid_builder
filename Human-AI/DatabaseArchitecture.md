@@ -2357,6 +2357,14 @@ for splits, first-leaf allocation and reclamation. Scratch may change on
 failure; an unexpected failure during the underlying final copy requires
 discarding the write set.
 
+Library 77 operation 6 splits a private routed adjacency leaf at a supplied
+pivot, inserts a missing key into the appropriate half and updates the routing
+separators using a caller-selected unused child ID. Its buffers can change on
+failure and must be discarded; it does not allocate, stage, validate global
+ownership or coordinate graph/index parity. Rooted insertion uses this GUBID
+operation for full leaves after Python validates ownership and selects a free
+page; Python still claims the page and privately stages the resulting images.
+
 `validate_discovered_rooted_bitmap_catalog` additionally validates catalog
 records and, when a manifest is present, primary-edge/index parity in the
 same caller-held stable view. For version 3 it reconstructs a version 2 root

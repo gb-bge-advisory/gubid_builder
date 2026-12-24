@@ -1081,6 +1081,29 @@ def _stage_owned_adjacency_leaf_edit(runtime, write_set, root_page, key, *, max_
                        indexes, images, int(insert), max_staged_pages, one_index, one_image)
 
 
+def _split_adjacency_leaf_for_insert(runtime, root, leaves, child, new_child, key):
+    from .adjacency_leaf import empty_leaf, read_leaf
+    from .adjacency_root import read_root
+
+    direction, _ = read_root(root)
+    _, existing = read_leaf(leaves[child])
+    with ExitStack() as resources:
+        def buffer(data):
+            handle = _invoke(runtime, 6, 10, len(data))
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            runtime.write_buffer(handle, data)
+            return handle
+
+        root_page, left, right = buffer(root), buffer(leaves[child]), buffer(empty_leaf(direction))
+        query = buffer(key)
+        scratch = [buffer(bytes(len(key))) for _ in range(3)]
+        _invoke(runtime, 77, 6, root_page, left, right, query, *scratch, child, new_child, len(existing) // 2)
+        updated = dict(leaves)
+        updated[child] = runtime.read_buffer(left, 4096)
+        updated[new_child] = runtime.read_buffer(right, 4096)
+        return runtime.read_buffer(root_page, 4096), updated
+
+
 def insert_rooted_bitmap_adjacency_key(runtime, write_set, root_page, key, *, max_children, other_pages=(),
                                        max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                        max_write_set_bytes, max_staged_pages):
@@ -1114,7 +1137,11 @@ def insert_rooted_bitmap_adjacency_key(runtime, write_set, root_page, key, *, ma
             max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
             max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
             max_staged_pages=max_staged_pages)
-    root, leaves, inserted, used = insert_tree(root, leaves, key, new_child)
+    if child is not None:
+        root, leaves = _split_adjacency_leaf_for_insert(runtime, root, leaves, child, new_child, key)
+        inserted, used = True, new_child
+    else:
+        root, leaves, inserted, used = insert_tree(root, leaves, key, new_child)
     stage_rooted_bitmap_adjacency_tree(
         runtime, write_set, root_page, root, leaves, **limits,
         max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)

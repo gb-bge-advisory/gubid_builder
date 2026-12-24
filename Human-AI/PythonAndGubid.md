@@ -31,7 +31,7 @@ Examples of GUBID-authored storage pieces are the page cache and write set
 (libraries 11 and 18), multi-bitmap validation and commit (68), adjacency
 keys, leaves, routing and tree checks (71-74), manifest and versioned
 directory codecs (75-76), and staged index discovery, tree checks, key paging
-and limited existing-leaf edits (77).
+limited existing-leaf edits and private leaf splits (77).
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are
