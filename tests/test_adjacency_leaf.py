@@ -10,7 +10,7 @@ import unittest
 
 from gubid.adjacency_key import incoming_key, outgoing_key
 from gubid.adjacency_leaf import (HEADER_SIZE, INCOMING, KEY_SIZES, OUTGOING, PAGE_SIZE,
-                                  delete_leaf, empty_leaf, find_leaf, insert_leaf, read_leaf)
+                                  delete_leaf, empty_leaf, find_leaf, insert_leaf, read_leaf, split_leaf)
 from gubid.build import build_library
 from gubid.helper import inspect_function
 from gubid.stdlib import import_source
@@ -103,6 +103,21 @@ class AdjacencyLeafTests(unittest.TestCase):
         for bad in (0, 3, True, None):
             with self.assertRaises(ValueError):
                 empty_leaf(bad)
+
+    def test_splits_preserve_order_and_reject_invalid_pivots(self):
+        for kind in (OUTGOING, INCOMING):
+            page = empty_leaf(kind)
+            for value in range(10):
+                page, _ = insert_leaf(page, self.key(kind, value))
+            original = read_leaf(page)[1]
+            for pivot in range(1, len(original)):
+                left, right = split_leaf(page, pivot)
+                self.assertEqual(read_leaf(left), (kind, original[:pivot]))
+                self.assertEqual(read_leaf(right), (kind, original[pivot:]))
+            for pivot in (-1, 0, len(original), True, None):
+                with self.assertRaises(ValueError):
+                    split_leaf(page, pivot)
+            self.assertEqual(read_leaf(page)[1], original)
 
 
 @unittest.skipUnless(CC and AR, "C compiler and archiver required")
@@ -318,10 +333,51 @@ class GubidAdjacencyLeafTests(unittest.TestCase):
             self.assertEqual(self.call(runtime, 6, 17, key_buffer)[0], 0)
         self.assertEqual(self.call(runtime, 6, 17, page)[0], 0)
 
+    def test_gubid_split_matches_reference_and_rejects_invalid_inputs(self):
+        runtime = self.runtimes[6]
+        left = self.call(runtime, 6, 10, PAGE_SIZE)[1]
+        right = self.call(runtime, 6, 10, PAGE_SIZE)[1]
+        for kind in (OUTGOING, INCOMING):
+            page = empty_leaf(kind)
+            for value in range((PAGE_SIZE - HEADER_SIZE) // KEY_SIZES[kind]):
+                key = (outgoing_key(value % 5, value - 100, -value) if kind == OUTGOING else
+                       incoming_key(value % 5 + 1, value % 3, value - 100, -value))
+                page, _ = insert_leaf(page, key)
+            count = len(read_leaf(page)[1])
+            for pivot in (1, 2, count // 2, count - 2, count - 1):
+                self.write(left, page)
+                self.write(right, empty_leaf(kind))
+                expected_left, expected_right = split_leaf(page, pivot)
+                self.assertEqual(self.call(self.library, 72, 6, left, right, pivot), (0, count - pivot))
+                self.assertEqual(self.contents(left), expected_left)
+                self.assertEqual(self.contents(right), expected_right)
+                self.assertEqual(self.call(self.library, 72, 2, left), (0, pivot))
+                self.assertEqual(self.call(self.library, 72, 2, right), (0, count - pivot))
+            for pivot in (-1, 0, count, count + 1):
+                self.write(left, page)
+                self.write(right, empty_leaf(kind))
+                self.assertNotEqual(self.call(self.library, 72, 6, left, right, pivot)[0], 0)
+                self.assertEqual(self.contents(left), page)
+                self.assertEqual(self.contents(right), empty_leaf(kind))
+            self.write(left, page)
+            self.write(right, page)
+            self.assertNotEqual(self.call(self.library, 72, 6, left, right, 1)[0], 0)
+            self.assertEqual(self.contents(left), page)
+            self.assertEqual(self.contents(right), page)
+            self.assertNotEqual(self.call(self.library, 72, 6, left, left, 1)[0], 0)
+            self.assertEqual(self.contents(left), page)
+            other = INCOMING if kind == OUTGOING else OUTGOING
+            self.write(right, empty_leaf(other))
+            self.assertNotEqual(self.call(self.library, 72, 6, left, right, 1)[0], 0)
+            self.assertEqual(self.contents(left), page)
+            self.assertEqual(self.contents(right), empty_leaf(other))
+        for handle in (left, right):
+            self.assertEqual(self.call(runtime, 6, 17, handle)[0], 0)
+
     @unittest.skipUnless(MINGW and MINGW_AR, "Windows cross-compiler and archiver required")
     def test_windows_cross_build(self):
         _, _, artifact, manifest = build_library(self.root / "adjacency-leaf.sqlite", "adjacency-leaf-windows",
                                                    cc=MINGW, ar=MINGW_AR,
                                                    output_root=self.root / "build", linkage="shared")
         self.assertTrue(artifact.exists())
-        self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["exports"], [1, 2, 3, 4, 5])
+        self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["exports"], [1, 2, 3, 4, 5, 6])

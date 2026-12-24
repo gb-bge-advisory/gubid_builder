@@ -97,3 +97,11 @@ def delete_leaf(page, key):
         return page, False
     keys.pop(slot)
     return _encode(kind, keys), True
+
+
+def split_leaf(page, pivot):
+    """Return two canonical nonempty leaves split before the pivot slot."""
+    kind, keys = read_leaf(page)
+    if type(pivot) is not int or not 1 <= pivot < len(keys):
+        raise ValueError("Invalid adjacency leaf split pivot")
+    return _encode(kind, keys[:pivot]), _encode(kind, keys[pivot:])

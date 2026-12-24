@@ -243,6 +243,41 @@ def build():
                                      "Live canonical key buffer matching the page direction."),
                result_intention="One if deleted, zero if absent.",
                return_argument_intention="Whether an existing key was deleted.")
+
+    def split(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check both pages and the pivot before changing either buffer.")
+        s.require(op("equal", op("equal", a(args, 0), a(args, 1)), c(0)), state, "bounds_exception")
+        count = s.declare(g.call(validate_function, validate_args, (a(args, 0),)),
+                          "Validate the populated source leaf.")
+        right_count = s.declare(g.call(validate_function, validate_args, (a(args, 1),)),
+                                "Validate the destination leaf.")
+        s.require(op("equal", v(right_count), c(0)), state, "bounds_exception")
+        kind = s.declare(read(a(args, 0), c(8)), "Direction of the source leaf.")
+        s.require(op("equal", v(kind), read(a(args, 1), c(8))), state, "bounds_exception")
+        s.require(op("less", c(0), a(args, 2)), state, "bounds_exception")
+        s.require(op("less", a(args, 2), v(count)), state, "bounds_exception")
+        size = s.declare(c(24), "Key size for the selected direction.")
+        incoming, _ = s.branch(op("equal", v(kind), c(2)))
+        incoming.edge(g.assign(size, c(32)))
+        moved = s.declare(op("subtract", v(count), a(args, 2)), "Number of keys moved to the right leaf.")
+        start = s.declare(op("add", c(HEADER_SIZE), op("multiply", a(args, 2), v(size))),
+                          "First source byte moved to the right leaf.")
+        length = s.declare(op("multiply", v(moved), v(size)), "Number of bytes moved.")
+        s.edge(g.native_call(6, 15, a(args, 0), v(start), a(args, 1), c(HEADER_SIZE), v(length)))
+        s.edge(g.native_call(6, 14, a(args, 0), v(start), v(length), c(0)))
+        for handle, value in ((0, lambda: a(args, 2)), (1, lambda: v(moved))):
+            s.edge(g.native_call(6, 13, a(args, handle), c(10), op("remainder", value(), c(256))))
+            s.edge(g.native_call(6, 13, a(args, handle), c(11), op("divide", value(), c(256))))
+        return v(moved), s.position
+
+    g.function(6, ("int64", "int64", "int64"), "int64",
+               "Split a validated adjacency leaf into a source and an empty destination leaf.", split,
+               parameter_intentions=("Live populated 4096-byte source leaf buffer.",
+                                     "Distinct live empty 4096-byte leaf of the same direction.",
+                                     "Pivot slot; both resulting leaves must be nonempty."),
+               result_intention="Number of keys moved to the destination leaf.",
+               return_argument_intention="The number of keys moved to the right leaf.")
     document = g.document()
     document["metadata"][0]["library_id"] = 72
     return document

@@ -2778,12 +2778,15 @@ validates the page and query key before binary-searching the sorted entries;
 full-page validation still dominates its work. It does not mutate individual
 keys during search. It also inserts or deletes individual keys in the supplied
 page buffer, returning whether the page changed; duplicates and missing keys
-are no-ops, and a full insertion fails before mutation. The caller must keep
+are no-ops, and a full insertion fails before mutation. A split operation
+partitions a populated leaf at an explicit pivot into two nonempty leaves;
+the destination must be distinct, empty and of the same direction. It does
+not allocate a page or update a parent. The caller must keep
 the page and key buffers live and unchanged by other operations throughout.
 This buffer mutation is not a transaction and unexpected runtime failures
 during writes can leave a partially changed buffer. Linux tests compare its compiled behavior against the Python
 reference and cross-compile it for Windows; native Windows execution is pending.
-There are no sibling links, splitting, allocator, journaling or transactional
+There are no sibling links, automatic split planning, allocator, journaling or transactional
 coupling to edge rows. This is not an integrated or approved on-disk format.
 
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
