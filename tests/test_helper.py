@@ -913,11 +913,19 @@ class HelperTests(unittest.TestCase):
             {"op": "aggregate_get", "as": "new", "value": "working_value", "index": "zero"},
             {"op": "binary", "as": "answer", "operator": "add", "left": "old", "right": "new"},
             {"op": "return", "as": "done", "ghost": "return", "definition": "result", "value": "answer",
-             "block": "body", "position": 3},
+             "block": "body", "position": 5},
             *({"op": "node", "as": name, "kind": int(K.INTEGER_CONSTANT), "value": value}
-              for name, value in (("zero", 0), ("forty", 40), ("forty_two", 42))),
+              for name, value in (("zero", 0), ("forty", 40), ("forty_two", 42), ("one", 1), ("two", 2))),
             {"op": "node", "as": "name", "kind": int(K.TEXT_CONSTANT), "value": "page"},
             {"op": "node", "as": "data", "kind": int(K.BYTES_CONSTANT), "value": "00ff"},
+            {"op": "aggregate_set", "as": "with_name", "value": "working_value", "index": "one",
+             "field": "name"},
+            {"op": "aggregate_get", "as": "read_name", "value": "with_name", "index": "one"},
+            {"op": "aggregate_get", "as": "read_data", "value": "working_value", "index": "two"},
+            {"op": "local", "as": "saved_name", "value_as": "name_value", "type": BUILTINS["text_type"],
+             "initial": "read_name", "block": "body", "position": 3},
+            {"op": "local", "as": "saved_data", "value_as": "data_value", "type": BUILTINS["bytes_type"],
+             "initial": "read_data", "block": "body", "position": 4},
             {"op": "entry", "node": "main"},
         ]
         before = export_json(self.path)
