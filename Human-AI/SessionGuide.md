@@ -44,6 +44,9 @@ with the database.
 consistency of an explicitly supplied two-level page mapping, but not
 allocation, primary-edge parity or persistence. Library 74 uses caller-owned
 scratch buffers and can take cubic work in the number of root children.
+The Python `insert_tree` reference plans a midpoint split and returns a private
+updated view given an explicitly supplied unused child ID; it does not
+allocate pages or persist or atomically publish changes.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.

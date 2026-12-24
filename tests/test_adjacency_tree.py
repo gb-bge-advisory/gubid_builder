@@ -2,14 +2,16 @@ import ctypes
 import json
 import os
 from pathlib import Path
+import random
 import shutil
 import tempfile
 import unittest
 
 from gubid.adjacency_key import incoming_key, outgoing_key
-from gubid.adjacency_leaf import INCOMING, KEY_SIZES, OUTGOING, PAGE_SIZE, empty_leaf, insert_leaf, split_leaf
+from gubid.adjacency_leaf import (HEADER_SIZE, INCOMING, KEY_SIZES, OUTGOING, PAGE_SIZE,
+                                  empty_leaf, insert_leaf, read_leaf, split_leaf)
 from gubid.adjacency_root import empty_root, insert_root, read_root
-from gubid.adjacency_tree import validate_tree
+from gubid.adjacency_tree import insert_tree, validate_tree
 from gubid.helper import inspect_function
 from gubid.native_build import _build_catalog_libraries
 from scripts.generate_adjacency_tree import build as generate
@@ -65,6 +67,82 @@ class AdjacencyTreeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_tree(root, leaves | {12: bytes(bad)})
             self.assertEqual(read_root(root)[1][1][1], 12)
+
+    def test_seeded_insertions_split_and_update_minima(self):
+        for kind in (OUTGOING, INCOMING):
+            root, leaves = empty_root(kind), {}
+            reference = set()
+            values = list(range(400))
+            random.Random(20261227).shuffle(values)
+            for value in values + values[:10]:
+                key = self.key(kind, value)
+                previous_root, previous_leaves = root, leaves
+                available = max(leaves, default=0) + 1
+                root, leaves, inserted, used = insert_tree(root, leaves, key, available)
+                self.assertEqual(inserted, key not in reference)
+                if not inserted:
+                    self.assertIs(root, previous_root)
+                    self.assertIs(leaves, previous_leaves)
+                    self.assertIsNone(used)
+                if used is not None:
+                    self.assertEqual(used, available)
+                reference.add(key)
+                self.assertEqual(validate_tree(root, leaves)["keys"], len(reference))
+            self.assertGreater(len(leaves), 1)
+            actual = [key for _, child in read_root(root)[1] for key in read_leaf(leaves[child])[1]]
+            self.assertEqual(actual, sorted(reference))
+            smaller = (outgoing_key(0, -1, 0) if kind == OUTGOING else
+                       incoming_key(1, 0, -1, 0))
+            root, leaves, inserted, used = insert_tree(root, leaves, smaller)
+            self.assertTrue(inserted)
+            self.assertIsNone(used)
+            self.assertEqual(read_root(root)[1][0][0], smaller)
+            self.assertEqual(validate_tree(root, leaves)["keys"], len(reference) + 1)
+
+    def test_insert_rejects_missing_or_invalid_allocations_and_full_root(self):
+        for kind in (OUTGOING, INCOMING):
+            root = empty_root(kind)
+            key = self.key(kind, 1)
+            for candidate in (None, 0, -1, True, 2**63):
+                with self.assertRaises(ValueError):
+                    insert_tree(root, {}, key, candidate)
+            root, leaves, _, _ = insert_tree(root, {}, key, 1)
+            with self.assertRaises(ValueError):
+                insert_tree(root, leaves, key, 1)
+            before_root, before_leaves = root, dict(leaves)
+            with self.assertRaises(ValueError):
+                insert_tree(root, leaves, b"bad", 2)
+            self.assertEqual((root, leaves), (before_root, before_leaves))
+
+            capacity = (PAGE_SIZE - HEADER_SIZE) // KEY_SIZES[kind]
+            page = empty_leaf(kind)
+            for value in range(capacity):
+                page, _ = insert_leaf(page, self.key(kind, value))
+            root = insert_root(empty_root(kind), self.key(kind, 0), 1)
+            leaves = {1: page}
+            before = dict(leaves)
+            with self.assertRaisesRegex(ValueError, "required"):
+                insert_tree(root, leaves, self.key(kind, capacity))
+            self.assertEqual(leaves, before)
+            smaller = (outgoing_key(0, -1, 0) if kind == OUTGOING else
+                       incoming_key(1, 0, -1, 0))
+            split_root, split_leaves, inserted, used = insert_tree(root, leaves, smaller, 2)
+            self.assertTrue(inserted)
+            self.assertEqual(used, 2)
+            self.assertEqual(read_root(split_root)[1][0][0], smaller)
+            self.assertEqual(validate_tree(split_root, split_leaves)["keys"], capacity + 1)
+            self.assertEqual(leaves, before)
+
+            max_children = (PAGE_SIZE - HEADER_SIZE) // (KEY_SIZES[kind] + 8)
+            for child in range(2, max_children + 1):
+                minimum = self.key(kind, 1000 + child)
+                leaf, _ = insert_leaf(empty_leaf(kind), minimum)
+                root = insert_root(root, minimum, child)
+                leaves[child] = leaf
+            before_root, before_leaves = root, dict(leaves)
+            with self.assertRaisesRegex(ValueError, "routing page is full"):
+                insert_tree(root, leaves, self.key(kind, capacity), max_children + 1)
+            self.assertEqual((root, leaves), (before_root, before_leaves))
 
 
 @unittest.skipUnless(CC and AR, "C compiler and archiver required")

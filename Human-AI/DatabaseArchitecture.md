@@ -2831,6 +2831,15 @@ remains pending. Neither validator checks allocator ownership, actual file
 identities, indexes against primary edges, mutation atomicity or recovery;
 neither is an authoritative catalog validator.
 
+`gubid.adjacency_tree.insert_tree` is a private-copy Python reference for
+insertion into this explicit view. The caller supplies an unused positive child
+ID when creating the first leaf or splitting a full leaf. The operation
+updates separators, chooses a midpoint split and rejects a full root or missing
+child ID without modifying the inputs; duplicates are no-ops. It validates
+the whole supplied tree before each insertion. It does not allocate or free
+pages, persist changes, synchronize concurrent users or make primary/index
+updates atomic.
+
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put
 bounds error. It returns `(inserted, new_leaf)`, where `new_leaf` is zero if

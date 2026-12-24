@@ -98,6 +98,9 @@ before every project commit.
   supplied two-level root/leaf mapping, not allocator ownership or primary-edge
   parity. Library 74 uses mutable scratch buffers and may take cubic work in
   the number of root children.
+  `gubid.adjacency_tree.insert_tree` is a private-copy insertion and midpoint
+  split reference with an explicitly supplied child ID, not an allocator or
+  persistent transaction.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such
