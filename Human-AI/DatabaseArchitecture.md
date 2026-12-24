@@ -2460,9 +2460,10 @@ locked as a coordinated cross-store transaction.
 `get_rooted_bitmap_catalog_rows` and `rooted-get` perform ordered structured
 logical-key lookups after full rooted catalog validation, including signed
 edge IDs and optional bytes constants. Duplicates reuse lookup work and
-return independent rows; missing records are null. The command renders bytes
-as hex. Recovery may write, and validation and repeated ownership scans are
-not performance-qualified; request limits do not bound all work or memory.
+return independent rows; missing records are null. The validated ownership
+view is reused for the entire lookup batch. The command renders bytes as hex.
+Recovery may write, and validation and lookups are not performance-qualified;
+request limits do not bound all work or memory.
 `scan_rooted_bitmap_catalog_rows` and `rooted-scan` return logical rows in key
 order, merging all signed-edge partitions and optionally returning an
 inclusive next key. They validate and materialize the selected physical

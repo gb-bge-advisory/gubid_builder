@@ -542,6 +542,10 @@ def get_rooted_bitmap_value(runtime, write_set, table, key, *, other_pages=(),
     validate_rooted_bitmap_directory(
         runtime, write_set, other_pages=other_pages, max_directory_pages=max_directory_pages,
         max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    return _get_validated_rooted_bitmap_value(runtime, write_set, table, key, max_value_bytes=max_value_bytes)
+
+
+def _get_validated_rooted_bitmap_value(runtime, write_set, table, key, *, max_value_bytes):
     with ExitStack() as resources:
         def buffer(length):
             handle = _invoke(runtime, 6, 10, length)
@@ -751,8 +755,8 @@ def get_rooted_bitmap_catalog_rows(runtime, write_set, keys, *, table_count, max
     for table, key, physical, encoded in normalized:
         lookup = (table, key)
         if lookup not in found:
-            data = get_rooted_bitmap_value(
-                runtime, write_set, physical, encoded, **limits, max_value_bytes=max_value_bytes)
+            data = _get_validated_rooted_bitmap_value(
+                runtime, write_set, physical, encoded, max_value_bytes=max_value_bytes)
             found[lookup] = None if data is None else decode_catalog_record(
                 physical, encoded, data, table_count=table_count)[1]
         result.append(None if found[lookup] is None else dict(found[lookup]))

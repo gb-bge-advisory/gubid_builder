@@ -1030,7 +1030,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                         "max_records": 6, "max_total_bytes": 400}
             keys = [("edges", -1), ("edges", 0), ("edges", 1), ("edges", 2),
                     ("raw_nodes", node_id), ("edges", -1)]
-            lookup = get_rooted_bitmap_catalog_rows(runtime, empty_clone, keys, max_requests=6, **snapshot_limits)
+            with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
+                       wraps=validate_rooted_bitmap_directory) as validate:
+                lookup = get_rooted_bitmap_catalog_rows(runtime, empty_clone, keys, max_requests=6, **snapshot_limits)
+            self.assertEqual(validate.call_count, 1)
             self.assertEqual(lookup[:3], edge_rows[1:2] + edge_rows[:1] + edge_rows[2:])
             self.assertIsNone(lookup[3])
             self.assertEqual(lookup[4]["id"], node_id)
