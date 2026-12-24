@@ -2482,11 +2482,13 @@ Recovery may write, and validation and lookups are not performance-qualified;
 request limits do not bound all work or memory.
 `scan_rooted_bitmap_catalog_rows` and `rooted-scan` return logical rows in key
 order, merging all signed-edge partitions and optionally returning an
-inclusive next key. For paged non-edge tables, the result read seeks the
-physical lower key and returns a bounded page after full catalog validation.
-Signed-edge pages and nonpaged reads still materialize the selected physical
-tables. The result limit does not bound catalog validation. Separate CLI pages
-do not retain a snapshot and may observe concurrent changes.
+inclusive next key. Paged reads seek physical keys after full catalog
+validation. Signed-edge pages visit the minimum-ID sentinel, the negative
+partition in descending physical order, the zero-ID sentinel and the positive
+partition in ascending order, returning the first unread logical ID.
+Nonpaged reads still materialize the selected physical tables. The result
+limit does not bound catalog validation. Separate CLI pages do not retain a
+snapshot and may observe concurrent changes.
 `inspect_rooted_bitmap_nodes` and `rooted-nodes-inspect` return ordered node
 inspections with constants, bindings and immediate incoming/outgoing edges.
 Duplicate requests produce independent results; missing nodes fail the batch.

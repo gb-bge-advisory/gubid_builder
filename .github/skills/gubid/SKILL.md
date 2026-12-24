@@ -50,9 +50,8 @@ before every project commit.
   `rooted-get` performs bounded ordered structured lookups, including signed
   edges and bytes constants, after full catalog validation.
   `rooted-scan` pages logical table rows with inclusive continuation keys;
-  paged non-edge reads seek the lower key after full catalog validation,
-  while signed-edge scans still materialize their results; separate CLI pages
-  may differ.
+  paged reads seek physical keys after full catalog validation, including
+  reversed negative-edge IDs; separate CLI pages may differ.
   `rooted_bitmap_values_page` and `rooted_bitmap_values_reverse_page` seek and
   page physical keys under one stable caller-held lock; ownership validation
   still covers the full view.

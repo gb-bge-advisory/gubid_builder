@@ -1197,6 +1197,32 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, empty_clone, "edges", max_results=4,
                 **(snapshot_limits | {"max_records": 7, "max_total_bytes": 500}))
             self.assertEqual([row["id"] for row in all_edges], [-(2**63), -1, 0, 1])
+            extra_edges = [
+                {"id": edge, "source_id": node_id, "target_id": new_id, "kind": 2, "position": 2}
+                for edge in (-7, 2, 2**63 - 1)]
+            extra_encoded = [encode_catalog_row("edges", row) for row in extra_edges]
+            expanded = edge_limits | {"max_records": 10, "max_total_bytes": 1000}
+            stage_rooted_bitmap_catalog_edits(
+                runtime, empty_clone, [("put", table, key, data) for table, key, data in extra_encoded], **expanded)
+            expanded_query = snapshot_limits | {"max_records": 10, "max_total_bytes": 1000}
+            expected_edges, _ = scan_rooted_bitmap_catalog_rows(
+                runtime, empty_clone, "edges", max_results=10, **expanded_query)
+            for lower, upper, page_size in ((None, None, 1), (None, None, 3), (-(2**63), -1, 1),
+                                            (-6, 2, 1), (0, 2**63 - 1, 2), (2**63 - 1, None, 1),
+                                            (-(2**63), -(2**63) + 1, 1)):
+                expected = [row for row in expected_edges if (lower is None or row["id"] >= lower)
+                            and (upper is None or row["id"] < upper)]
+                paged, cursor = [], lower
+                while True:
+                    batch, cursor = scan_rooted_bitmap_catalog_rows(
+                        runtime, empty_clone, "edges", lower=cursor, upper=upper, max_results=page_size,
+                        page=True, **expanded_query)
+                    paged.extend(batch)
+                    if cursor is None:
+                        break
+                self.assertEqual(paged, expected, (lower, upper, page_size))
+            stage_rooted_bitmap_catalog_edits(
+                runtime, empty_clone, [("delete", table, key) for table, key, _ in extra_encoded], **expanded)
             self.assertEqual(stage_rooted_bitmap_catalog_edits(
                 runtime, empty_clone, [("delete", minimum_table, minimum_key)], **minimum_limits), [1])
             with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
