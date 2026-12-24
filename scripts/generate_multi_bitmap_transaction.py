@@ -37,6 +37,8 @@
 20: validate_edge_endpoints(set, node_root, physical, root, leaf, record) -> count
 21: validate_node_key_references(set, node_root, reference_root, limit,
                                  node_root_page, node_leaf, reference_root_page, reference_leaf) -> count
+22: validate_node_key_kinds(set, node_root, reference_root, limit, value_limit, kind,
+                            node_root_page, node_leaf, reference_root_page, reference_leaf, overflow) -> count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -70,6 +72,7 @@ Operation 18 scans a caller-supplied edge tree.
 Operation 19 scans all three supplied edge trees and extracts primary rows.
 Operation 20 checks physical edges' endpoint IDs against a caller-validated node tree.
 Operation 21 checks node-keyed reference trees against a caller-validated node tree.
+Operation 22 additionally validates the referenced node kind.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -82,6 +85,16 @@ from scripts.generate_page_io import Graph, print_document
 def build():
     g = Graph()
     g.node(K.BUILTIN_TYPE, node_id=BUILTINS["text_type"])
+    g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["scoped_cleanup"])
+    for name in ("scoped_body_argument", "scoped_finally_argument"):
+        g.node(K.ARGUMENT_DEFINITION, node_id=BUILTINS[name])
+    for operation in (10, 17):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call positioned-buffer operation {operation}.")
+        prototype, definitions = g.prototype(("int64",), "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 6, "external_id": operation,
+                          "source": 1, "bundle_version": 7})
+        g.native[6, operation] = function, definitions
     imports = {}
     for library, operation, count in ((7, 2, 1), (7, 3, 2), (7, 4, 3), (9, 14, 2), (9, 15, 3),
                                       (11, 6, 1), (13, 2, 2), (13, 3, 2), (13, 4, 4), (13, 5, 6),
@@ -961,7 +974,7 @@ def build():
         leaves.edge(g.assign(child_index, op("add", v(child_index), c(1))))
         return v(count), s.position
 
-    g.function(21, ("int64",) * 8, "int64",
+    reference_function, reference_args = g.function(21, ("int64",) * 8, "int64",
                "Validate bounded node-keyed reference records against a caller-validated node tree.",
                validate_node_key_references,
                parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -974,6 +987,73 @@ def build():
                                      "Distinct 4096-byte reference-leaf scratch."),
                result_intention="Number of references with existing nodes; scratch may change on failure.",
                return_argument_intention="Number of checked node-keyed references.")
+
+    def validate_node_key_kinds(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check additional bounds and isolate the overflow workspace.")
+        s.require(le(c(0), a(args, 4)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        for handle in (a(args, 0), v(cache), *(a(args, index) for index in range(6, 10))):
+            s.require(eq(eq(a(args, 10), handle), c(0)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 10)), c(4096)), state)
+        expected = s.declare(g.call(reference_function, reference_args,
+                             tuple(a(args, index) for index in (0, 1, 2, 3, 6, 7, 8, 9))),
+                             "Validate all node-keyed references before checking their kinds.")
+        children = s.declare(call(14, 2, a(args, 8)), "Count the validated reference leaves.")
+        count = s.declare(c(0), "Count checked node kinds.")
+        child_index = s.declare(c(0), "Visit every reference leaf.")
+        leaves = s.loop(op("less", v(child_index), v(children)))
+        child = leaves.declare(call(14, 5, a(args, 8), v(child_index)), "Read the reference leaf page ID.")
+        leaves.edge(call(18, 4, a(args, 0), v(child), a(args, 9)))
+        key = leaves.declare(call(13, 7, a(args, 9), c(0)), "Find the first node-keyed record.")
+        records = leaves.loop(op("less", c(0), v(key)))
+        records.require(op("less", v(count), v(expected)), state)
+        node_page = records.declare(call(14, 3, a(args, 6), v(key)), "Route to the referenced node.")
+        records.edge(call(18, 4, a(args, 0), v(node_page), a(args, 7)))
+        envelope_size = records.declare(call(13, 3, a(args, 7), v(key)), "Measure its tagged value.")
+        envelope = records.declare(g.native_call(6, 10, v(envelope_size)), "Allocate the exact envelope.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(call(13, 4, a(args, 7), v(key), v(envelope), c(0)))
+        value_size = body.declare(call(23, 4, v(envelope)), "Validate and bound the node record size.")
+        body.require(le(v(value_size), a(args, 4)), state)
+        record = body.declare(g.native_call(6, 10, v(value_size)), "Allocate the bounded node record.")
+        read, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        kind = read.declare(call(23, 3, v(envelope)), "Select inline or overflow reading.")
+        inline, external = read.branch(eq(v(kind), c(0)))
+        inline.edge(call(23, 6, v(envelope), c(0), v(record), c(0), v(value_size)))
+        first = external.declare(call(23, 5, v(envelope)), "Read the first overflow page.")
+        external.require(eq(call(21, 5, a(args, 0), v(first), a(args, 10), v(record), c(0)),
+                            v(value_size)), state, "binary_format_exception")
+        read.require(eq(call(27, 3, v(record)), a(args, 5)), state, "binary_format_exception")
+        release.edge(g.native_call(6, 17, v(record)))
+        body.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (read.block, release.block)))
+        cleanup.edge(g.native_call(6, 17, v(envelope)))
+        records.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (body.block, cleanup.block)))
+        records.edge(g.assign(count, op("add", v(count), c(1))))
+        records.edge(g.assign(key, call(13, 7, a(args, 9), v(key))))
+        leaves.edge(g.assign(child_index, op("add", v(child_index), c(1))))
+        s.require(eq(v(count), v(expected)), state, "binary_format_exception")
+        return v(count), s.position
+
+    g.function(22, ("int64",) * 11, "int64",
+               "Validate bounded node-keyed references and the referenced node record kinds.",
+               validate_node_key_kinds,
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated node tree root page ID.",
+                                     "Caller-validated node-keyed reference tree root page ID.",
+                                     "Nonnegative maximum number of reference records to scan.",
+                                     "Nonnegative maximum byte length of each referenced node record.",
+                                     "Required signed node kind.", "Distinct 4096-byte node-root scratch.",
+                                     "Distinct 4096-byte node-leaf scratch.",
+                                     "Distinct 4096-byte reference-root scratch.",
+                                     "Distinct 4096-byte reference-leaf scratch.",
+                                     "Distinct 4096-byte overflow scratch."),
+               result_intention="Number of nodes with the required kind; scratch may change on failure.",
+               return_argument_intention="Number of checked node kinds.")
 
     def scan_all_edge_trees(block, args):
         s = Steps(block)

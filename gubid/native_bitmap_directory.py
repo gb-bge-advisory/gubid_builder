@@ -1611,6 +1611,7 @@ def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="
     import sqlite3
     from .catalog_interchange import _load_records, decode_catalog_record
     from .native_catalog import _validate_catalog_semantics
+    from .spec import NodeKind
 
     if type(table_count) is not int or table_count not in (9, 10):
         raise ValueError("Native catalog requires nine or ten tables")
@@ -1656,13 +1657,18 @@ def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="
             resources.callback(_invoke, runtime, 6, 17, handle)
             return handle
 
-        directory, node_page, node_leaf, reference_page, reference_leaf = (buffer() for _ in range(5))
+        directory, node_page, node_leaf, reference_page, reference_leaf, overflow = (buffer() for _ in range(6))
         _invoke(runtime, 18, 4, write_set, 1, directory)
         node_root = _invoke(runtime, 70, 4, directory, 2)
+        kinds = {4: NodeKind.INTEGER_CONSTANT, 5: NodeKind.TEXT_CONSTANT, 10: NodeKind.BYTES_CONSTANT}
         for table in (4, 5, 6, 7, *((10,) if table_count == 10 else ())):
             root = _invoke(runtime, 70, 4, directory, table)
-            _invoke(runtime, 68, 21, write_set, node_root, root, max_records,
-                    node_page, node_leaf, reference_page, reference_leaf)
+            if table in kinds:
+                _invoke(runtime, 68, 22, write_set, node_root, root, max_records, max_value_bytes,
+                        int(kinds[table]), node_page, node_leaf, reference_page, reference_leaf, overflow)
+            else:
+                _invoke(runtime, 68, 21, write_set, node_root, root, max_records,
+                        node_page, node_leaf, reference_page, reference_leaf)
     return {"table_count": table_count, "record_count": count, "record_bytes": total,
             "profile": profile}
 

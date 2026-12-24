@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 22)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 23)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -2868,6 +2868,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.contents(ws, size), saved)
         reference_args = [ws, 6, 10, 1, *(self.buffer() for _ in range(4))]
         self.assertEqual(self.call(68, 21, *reference_args), (0, 1))
+        kind_args = [ws, 6, 10, 1, 256, int(NodeKind.INTEGER_CONSTANT), *reference_args[4:], self.buffer()]
+        self.assertEqual(self.call(68, 22, *kind_args), (0, 1))
+        for index, replacement in ((4, 0), (5, int(NodeKind.TEXT_CONSTANT)), (10, kind_args[7])):
+            invalid = kind_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 22, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
         for index, replacement in ((3, 0), (4, reference_args[5]), (7, ws)):
             invalid = reference_args.copy()
             invalid[index] = replacement
@@ -2876,6 +2883,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         empty_reference = reference_args.copy()
         empty_reference[2:4] = [12, 0]
         self.assertEqual(self.call(68, 21, *empty_reference), (0, 0))
+        empty_kind = kind_args.copy()
+        empty_kind[2:4] = [12, 0]
+        self.assertEqual(self.call(68, 22, *empty_kind), (0, 0))
         dangling = self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, dangling, 0, size), (0, 0))
         _, _, missing = encode_catalog_row("integer_constants", {"node_id": 9999, "value": 1})
@@ -2886,6 +2896,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         invalid_before = self.contents(dangling, size)
         self.assertNotEqual(self.call(68, 21, *dangling_args)[0], 0)
         self.assertEqual(self.contents(dangling, size), invalid_before)
+        long_node_set = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, long_node_set, 0, size), (0, 0))
+        _, _, long_node = encode_catalog_row(
+            "raw_nodes", {"id": edge["target_id"], "kind": int(NodeKind.INTEGER_CONSTANT),
+                          "intention": "x" * 4029, "activated": 1})
+        long_limits = validation | {"max_value_bytes": len(long_node), "max_total_bytes": 10000,
+                                    "max_write_set_bytes": size, "max_staged_pages": 28,
+                                    "max_edits": 1, "max_edit_bytes": len(long_node)}
+        self.assertEqual(stage_rooted_bitmap_catalog_edits(
+            runtime, long_node_set, [("put", 2, edge["target_id"], long_node)], **long_limits), [0])
+        overflow_args = kind_args.copy()
+        overflow_args[0], overflow_args[4] = long_node_set, len(long_node)
+        overflow_before = self.contents(long_node_set, size)
+        self.assertEqual(self.call(68, 22, *overflow_args), (0, 1))
+        self.assertEqual(self.contents(long_node_set, size), overflow_before)
         clone = self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
         clone_before = self.contents(clone, size)
