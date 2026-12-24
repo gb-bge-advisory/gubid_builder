@@ -749,13 +749,53 @@ class HelperTests(unittest.TestCase):
         self.assertEqual([item["node"]["intention"] for item in nodes],
                          ["Return the input.", "Value to return.", "The input value, unchanged.",
                           "Value returned to the caller."])
-        signature = inspect_function(self.path, aliases["identity"])["functions"][0]["signature"]
+        function = inspect_function(self.path, aliases["identity"])["functions"][0]
+        signature = function["signature"]
         self.assertEqual(signature["parameters"], [
             {"definition_id": aliases["input"], "intention": "Value to return.",
              "type_ids": [BUILTINS["int64_type"]]}])
         self.assertEqual(signature["returns"], [
             {"definition_id": aliases["result"], "intention": "The input value, unchanged.",
              "type_ids": [BUILTINS["int64_type"]]}])
+        ghost = next(item for item in function["ghosts"] if item["node_id"] == aliases["return"])
+        self.assertEqual(ghost["scope"], "function")
+        self.assertEqual(ghost["prototypes"][0]["parameters"], [
+            {"definition_id": aliases["return_value"], "intention": "Value returned to the caller.",
+             "type_ids": [BUILTINS["int64_type"]]}])
+
+        def minimum_budget(name):
+            for limit in range(100):
+                try:
+                    inspect_function(self.path, aliases["identity"], **{name: limit})
+                except ValueError as error:
+                    self.assertIn("count exceeds limit", str(error))
+                else:
+                    return limit
+            self.fail(f"No successful {name} budget")
+
+        with_prototype = (minimum_budget("max_nodes"), minimum_budget("max_edges"))
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            edge = connection.execute(
+                "SELECT id, target_id, position FROM edges WHERE source_id = ? AND kind = 1",
+                (aliases["return"],)).fetchone()
+            connection.execute("DELETE FROM edges WHERE id = ?", (edge[0],))
+        ghost = inspect_function(self.path, aliases["identity"])["functions"][0]["ghosts"][0]
+        self.assertEqual(ghost["prototypes"], [])
+        without_prototype = (minimum_budget("max_nodes"), minimum_budget("max_edges"))
+        self.assertGreater(with_prototype[0], without_prototype[0])
+        self.assertGreater(with_prototype[1], without_prototype[1])
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT INTO edges (id, source_id, target_id, kind, position) VALUES (?, ?, ?, 1, ?)",
+                               (edge[0], aliases["return"], edge[1], edge[2]))
+            function_prototype = connection.execute(
+                "SELECT edges.target_id FROM edges JOIN raw_nodes ON raw_nodes.id = edges.target_id "
+                "WHERE edges.source_id = ? AND edges.kind = 1 AND raw_nodes.kind = ?",
+                (aliases["identity"], int(K.FUNCTION_PROTOTYPE))).fetchone()[0]
+            connection.execute("INSERT INTO edges (source_id, target_id, kind, position) VALUES (?, ?, 1, ?)",
+                               (aliases["return"], function_prototype, edge[2] + 1))
+        ghost = inspect_function(self.path, aliases["identity"])["functions"][0]["ghosts"][0]
+        self.assertEqual([prototype["node_id"] for prototype in ghost["prototypes"]],
+                         [edge[1], function_prototype])
 
     @unittest.skipUnless(CC, "C compiler required")
     @unittest.skipUnless(CC, "C compiler required")
@@ -3475,6 +3515,10 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(export_json(self.path), before)
         result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
         self.assertNotEqual(result["aliases"]["stop"], result["aliases"]["again"])
+        inspected = next(item for item in inspect_function(self.path, self.base)["functions"]
+                         if item["node_id"] == self.base + 20)
+        body_ghosts = {item["node_id"] for item in inspected["ghosts"] if item["scope"] == "body"}
+        self.assertTrue({result["aliases"]["stop"], result["aliases"]["again"]} <= body_ghosts)
         _, executable = build(self.path, "control-builders", cc=CC, output_root=self.root / "build")
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True, timeout=10).stdout, "100\n")

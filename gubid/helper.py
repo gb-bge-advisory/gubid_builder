@@ -1384,6 +1384,23 @@ def _inspect_function_snapshot(node_id, max_nodes, max_edges, connect, owned):
                     record_edge(edge)
                     yield {"edge_id": edge, "target_id": target, "kind": kind, "position": position}
 
+        def prototype_signature(prototype):
+            signature = {"parameters": [], "returns": []}
+            for listing, kind in children(prototype):
+                if kind != CONTAINMENT:
+                    continue
+                category = {K.ARGUMENT_DEFINITIONS_LIST: "parameters",
+                            K.RETURN_DEFINITIONS_LIST: "returns"}.get(node(listing)["kind"])
+                if category:
+                    for definition, edge_kind in children(listing):
+                        if edge_kind == CONTAINMENT:
+                            signature[category].append({
+                                "definition_id": definition,
+                                "intention": node(definition)["intention"],
+                                "type_ids": [target for target, role in children(definition) if role == REFERENCE],
+                            })
+            return signature
+
         if node(node_id)["kind"] != K.FUNCTION_DEFINITION:
             raise ValueError(f"Node {node_id} is not a function definition")
         functions, imports, pending_functions, seen_functions = [], {}, [node_id], set()
@@ -1400,21 +1417,9 @@ def _inspect_function_snapshot(node_id, max_nodes, max_edges, connect, owned):
                           if kind == CONTAINMENT and node(target)["kind"] == K.FUNCTION_PROTOTYPE]
             if len(prototypes) != 1:
                 raise ValueError(f"Function {function} must contain exactly one prototype")
-            signature = {"parameters": [], "returns": []}
-            for listing, kind in children(prototypes[0]):
-                if kind != CONTAINMENT:
-                    continue
-                category = {K.ARGUMENT_DEFINITIONS_LIST: "parameters",
-                            K.RETURN_DEFINITIONS_LIST: "returns"}.get(node(listing)["kind"])
-                if category:
-                    for definition, edge_kind in children(listing):
-                        if edge_kind == CONTAINMENT:
-                            signature[category].append({
-                                "definition_id": definition,
-                                "intention": node(definition)["intention"],
-                                "type_ids": [target for target, role in children(definition)
-                                             if role == REFERENCE],
-                            })
+            signature = prototype_signature(prototypes[0])
+            function_ghosts = {target for target, kind in children(function)
+                               if kind == CONTAINMENT and node(target)["kind"] == K.GHOST_FUNCTION}
             visited, pending, calls, exceptions, values = set(), [blocks[0]], [], [], []
             while pending:
                 current = pending.pop()
@@ -1480,12 +1485,24 @@ def _inspect_function_snapshot(node_id, max_nodes, max_edges, connect, owned):
                 if current != blocks[0] and item["kind"] == K.FUNCTION_DEFINITION:
                     continue
                 pending.extend(target for target, kind in children(current) if kind == CONTAINMENT)
+            body_ghosts = {item for item in visited if node(item)["kind"] == K.GHOST_FUNCTION}
+            ghosts = []
+            for ghost in sorted(function_ghosts | body_ghosts):
+                ghost_prototypes = [target for target, kind in children(ghost)
+                                    if kind == CONTAINMENT and node(target)["kind"] == K.FUNCTION_PROTOTYPE]
+                ghosts.append({"node_id": ghost, "intention": node(ghost)["intention"],
+                               "activated": node(ghost)["activated"],
+                               "scope": "function" if ghost in function_ghosts else "body",
+                               "prototypes": [{"node_id": prototype, "intention": node(prototype)["intention"],
+                                               "activated": node(prototype)["activated"],
+                                               **prototype_signature(prototype)}
+                                              for prototype in ghost_prototypes]})
             export = connection.execute("SELECT external_id FROM public_functions WHERE node_id = ?",
                                         (function,)).fetchone()
             functions.append({"node_id": function, "external_id": export[0] if export else None,
                               "intention": node(function)["intention"],
                               "activated": node(function)["activated"], "block_id": blocks[0],
-                              "signature": signature,
+                              "signature": signature, "ghosts": ghosts,
                               "calls": sorted(calls, key=lambda item: item["node_id"]),
                               "exception_constructs": sorted(exceptions, key=lambda item: item["node_id"]),
                               "value_constructs": sorted(values, key=lambda item: item["node_id"]),

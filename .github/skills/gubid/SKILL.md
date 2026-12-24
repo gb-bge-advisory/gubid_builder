@@ -28,7 +28,8 @@ before every project commit.
   ghost functions and the exploratory incomplete-prototype build mode.
   The helper `function` builder accepts argument `intention`,
   `result_intention` and `return_argument_intention` fields. Function
-  inspection reports argument and return-definition intentions in signatures.
+  inspection reports argument and return-definition intentions in signatures,
+  plus contained ghost definitions and their prototype intentions.
 - The shared `scripts.generate_page_io.Graph` generator accepts explicit
   parameter, result and return-ghost-argument intentions. The typed page
   transfers, signed-edge scans and multi-bitmap transaction definitions

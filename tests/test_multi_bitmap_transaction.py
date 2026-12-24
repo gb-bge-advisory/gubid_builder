@@ -1046,7 +1046,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 {"op": "function", "as": "function", "body_as": "body", "return_as": "return",
                  "return_argument_as": "return_arg", "result_type": 1, "arguments": [
                      {"as": "argument", "type": 1, "intention": "Input value."}],
-                 "result_intention": "Result value."},
+                 "result_intention": "Result value.", "return_argument_intention": "Ghost result."},
                 {"op": "function", "as": "main", "body_as": "main_body", "return_as": "main_return",
                  "return_argument_as": "main_result", "result_type": 1, "arguments": []},
                 {"op": "node", "as": "answer", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 42},
@@ -1076,6 +1076,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(validate.call_count, 1)
             self.assertEqual(function, inspect_function(reference, function_id))
             self.assertEqual(function["functions"][0]["signature"]["parameters"][0]["intention"], "Input value.")
+            ghost = next(item for item in function["functions"][0]["ghosts"]
+                         if item["node_id"] == function_aliases["return"])
+            self.assertEqual(ghost["prototypes"][0]["parameters"][0]["intention"], "Ghost result.")
             from gubid.compiler import compile_executable
             self.assertEqual(compile_rooted_bitmap_executable(runtime, function_clone, **read_limits),
                              compile_executable(reference))

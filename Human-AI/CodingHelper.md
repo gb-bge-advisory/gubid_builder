@@ -62,7 +62,10 @@ an agent can describe the interface when creating it.
 For reading, `node-inspect`/`nodes-inspect`, `nodes-search`, `edges`,
 `graph-query-batch` and `function-inspect` expose IDs, intentions, references,
 ordered edges and static function structure. Function inspection includes
-intentions for each signature argument and return definition. The Python `GraphReadSnapshot`
+intentions for each signature argument and return definition, and reports
+function-contained and body-contained ghost definitions with their prototype
+arguments and intentions. Containment scope alone does not classify the ghost
+or validate its control-flow use. The Python `GraphReadSnapshot`
 keeps multiple node/edge pages on one SQLite read snapshot. Each independent
 CLI invocation has its own snapshot; cursors are not stable across arbitrary
 concurrent edits. Within `graph-query-batch` and its native/rooted variants,
