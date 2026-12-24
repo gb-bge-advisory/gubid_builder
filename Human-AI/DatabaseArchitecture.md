@@ -2308,8 +2308,14 @@ inspection for `GUBIDD02` and `GUBIDD03`. It validates the appropriate root
 directory, follows an optional checked manifest and both direction-correct
 adjacency trees, and checks all discovered pages against bitmap ownership
 and caller-supplied reservations. The caller must hold the exclusive lock and
-keep the cache and staged view unchanged. The rooted runtime bundle includes
-libraries 75 and 76 for this inspection. This does not validate catalog
+keep the cache and staged view unchanged. GUBID library 77 reads a version 3
+directory, optional manifest and both direction-checked roots using four
+distinct 4096-byte scratch buffers; it rejects aliases, excessive child counts
+and selected root conflicts. Scratch contents may change on failure, but the
+write set is not modified. The inspector still performs its Python tree and
+ownership checks and then consumes library 77's discovered IDs. Library 77
+alone does not validate leaf pages, complete ownership or index parity. The
+rooted runtime bundle includes it. This inspection does not validate catalog
 records, graph semantics or primary/index parity, and it cannot authorize a
 mutation or commit. Ordinary catalog paths still reject `GUBIDD03`.
 

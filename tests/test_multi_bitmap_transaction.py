@@ -3,6 +3,7 @@ from contextlib import closing, redirect_stderr, redirect_stdout
 import io
 import json
 import os
+from pathlib import Path
 import random
 import signal
 import sqlite3
@@ -97,8 +98,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         import_source(68, cls.root / "transaction.sqlite")
         import_source(69, cls.root / "bitmap-directory-page.sqlite")
         import_source(70, cls.root / "bitmap-root-directory.sqlite")
+        import_source(73, cls.root / "adjacency-root.sqlite")
         import_source(75, cls.root / "adjacency-manifest.sqlite")
         import_source(76, cls.root / "indexed-root-directory.sqlite")
+        import_source(77, cls.root / "discovered-index-metadata.sqlite")
         cls.transaction_manifests = {}
         for linkage in ("static", "shared"):
             directory = cls.root / "build" / "compiled-data"
@@ -125,15 +128,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
                     libraries=[cls.all_manifests["shared"]["page"]])
                 cls.loaded[70] = ctypes.CDLL(str(artifact))
+                metadata_manifests = {}
                 for library, source, dependencies in (
+                    (73, "adjacency-root", []),
                     (75, "adjacency-manifest", [cls.all_manifests["shared"]["page"]]),
                     (76, "indexed-root-directory", [cls.all_manifests["shared"]["page"], root_manifest]),
                 ):
-                    _, _, artifact, _ = build_library(
+                    _, _, artifact, metadata_manifests[library] = build_library(
                         cls.root / f"{source}.sqlite", f"transaction-{source}-shared",
                         cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
                         libraries=dependencies)
                     cls.loaded[library] = ctypes.CDLL(str(artifact))
+                _, _, artifact, _ = build_library(
+                    cls.root / "discovered-index-metadata.sqlite", "transaction-discovered-index-metadata-shared",
+                    cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
+                    libraries=[directory / "verifier-write-set-shared.library.json",
+                               *(metadata_manifests[library] for library in (73, 75, 76))])
+                cls.loaded[77] = ctypes.CDLL(str(artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -309,7 +320,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         args = self.arguments(records, trees)
         source = self.buffer(64)
         maps = self.vector([0, 0])
-        for _ in range(10000):
+        for _ in range(abs(source - maps) + 1):
             if source == maps:
                 break
             if source < maps:
@@ -573,6 +584,16 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         return path, before, file_id, cache, ws, runtime, page, leaf, limits, expected
 
     def test_discover_versioned_index_metadata_and_validate_ownership(self):
+        from scripts.generate_discovered_index_metadata import build as generate
+
+        source = self.root / "discovered-index-metadata.sqlite"
+        document = generate()
+        stored = Path(__file__).resolve().parents[1] / "gubid/data/stdlib/discovered-index-metadata.json"
+        self.assertEqual(json.loads(stored.read_text(encoding="utf-8")), document)
+        for exported in document["public_functions"]:
+            signature = inspect_function(source, exported["node_id"])["functions"][0]["signature"]
+            self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
+            self.assertTrue(all(result["intention"] for result in signature["returns"]))
         _, before, file_id, _, ws, runtime, page, _, limits, expected = self.rooted_overflow_fixture(20)
         limits["max_owned_pages"] = 10
         inspect = bitmap_directory.inspect_rooted_bitmap_index_metadata
@@ -584,6 +605,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(76, 12, page, converted), (0, 0))
         self.assertEqual(self.call(18, 5, ws, 1, converted)[0], 0)
         self.assertEqual(inspect(runtime, ws, max_children=0, **limits), empty | {"version": 3})
+        directory_page, manifest_page, outgoing_page, incoming_page = (self.buffer() for _ in range(4))
+        discovery = (ws, directory_page, manifest_page, outgoing_page, incoming_page)
+        saved = self.contents(ws, self.call(6, 11, ws)[1])
+        self.assertEqual(self.call(77, 1, *discovery, 0), (0, 0))
+        self.assertEqual(self.contents(ws, len(saved)), saved)
+        self.assertNotEqual(self.call(77, 1, ws, directory_page, directory_page,
+                                      outgoing_page, incoming_page, 0)[0], 0)
+        self.assertNotEqual(self.call(77, 1, ws, ws, manifest_page,
+                                      outgoing_page, incoming_page, 0)[0], 0)
+        self.assertNotEqual(self.call(77, 1, *discovery, -1)[0], 0)
+        self.assertNotEqual(self.call(77, 1, ws, self.buffer(8), manifest_page,
+                                      outgoing_page, incoming_page, 0)[0], 0)
+        self.assertEqual(self.contents(ws, len(saved)), saved)
         with self.assertRaises(NativeCatalogError):
             validate_rooted_bitmap_directory(runtime, ws, **limits)
         self.assertEqual(self.call(76, 11, converted, 13), (0, 0))
@@ -612,6 +646,34 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         size = self.call(6, 11, ws)[1]
         saved = self.contents(ws, size)
         self.assertEqual(inspect(runtime, ws, max_children=0, **limits), result)
+        self.assertEqual(self.call(77, 1, *discovery, 0), (0, 4))
+        self.assertEqual(self.call(75, 3, manifest_page), (0, 8))
+        self.assertEqual(self.call(75, 4, manifest_page), (0, 10))
+        self.assertEqual(self.contents(outgoing_page, PAGE_SIZE), empty_root(OUTGOING))
+        self.assertEqual(self.contents(incoming_page, PAGE_SIZE), empty_root(INCOMING))
+        self.assertEqual(self.contents(ws, size), saved)
+        for conflict in (2, 12, 4):
+            self.assertEqual(self.call(75, 1, image, conflict, 10), (0, 0))
+            self.assertEqual(self.call(18, 5, ws, 4, image)[0], 0)
+            invalid = self.contents(ws, size)
+            self.assertNotEqual(self.call(77, 1, *discovery, 0)[0], 0)
+            self.assertEqual(self.contents(ws, size), invalid)
+        self.assertEqual(self.call(75, 1, image, 8, 10), (0, 0))
+        self.assertEqual(self.call(18, 5, ws, 4, image)[0], 0)
+        self.assertEqual(self.contents(ws, size), saved)
+        for page_id in (1, 8):
+            self.assertEqual(self.call(18, 4, ws, page_id, image)[0], 0)
+            original = self.contents(image, PAGE_SIZE)
+            corrupt = bytearray(original)
+            corrupt[0] ^= 1
+            self.write(image, bytes(corrupt))
+            self.assertEqual(self.call(18, 5, ws, page_id, image)[0], 0)
+            invalid = self.contents(ws, size)
+            self.assertNotEqual(self.call(77, 1, *discovery, 0)[0], 0)
+            self.assertEqual(self.contents(ws, size), invalid)
+            self.write(image, original)
+            self.assertEqual(self.call(18, 5, ws, page_id, image)[0], 0)
+        self.assertEqual(self.contents(ws, size), saved)
         for overrides in ({"max_owned_pages": 7}, {"max_file_pages": 12}, {"other_pages": (4,)}):
             with self.assertRaises((ValueError, NativeCatalogError)):
                 inspect(runtime, ws, max_children=0, **(limits | overrides))
@@ -624,6 +686,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.write(image, insert_root(empty_root(OUTGOING), key, 11))
         self.assertEqual(self.call(18, 5, ws, 8, image)[0], 0)
         populated = self.contents(ws, size)
+        self.assertNotEqual(self.call(77, 1, *discovery, 0)[0], 0)
+        self.assertEqual(self.call(77, 1, *discovery, 1), (0, 4))
         self.assertEqual(inspect(runtime, ws, max_children=1, **limits),
                          result | {"ownership": expected | {"ordinary_pages": 9}})
         with self.assertRaisesRegex(ValueError, "child limit"):
@@ -640,6 +704,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.write(image, empty_root(OUTGOING))
         self.assertEqual(self.call(18, 5, ws, 10, image)[0], 0)
         bad_direction = self.contents(ws, size)
+        self.assertNotEqual(self.call(77, 1, *discovery, 0)[0], 0)
         with self.assertRaisesRegex(ValueError, "direction"):
             inspect(runtime, ws, max_children=0, **limits)
         self.assertEqual(self.contents(ws, size), bad_direction)
@@ -651,6 +716,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.write(image, bytes(corrupt))
         self.assertEqual(self.call(18, 5, ws, 4, image)[0], 0)
         bad_manifest = self.contents(ws, size)
+        self.assertNotEqual(self.call(77, 1, *discovery, 0)[0], 0)
         with self.assertRaises(NativeCatalogError):
             inspect(runtime, ws, max_children=0, **limits)
         self.assertEqual(self.contents(ws, size), bad_manifest)

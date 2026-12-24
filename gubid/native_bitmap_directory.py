@@ -527,7 +527,17 @@ def inspect_rooted_bitmap_index_metadata(runtime, write_set, *, max_children, ot
                 runtime, write_set, incoming, max_children=max_children, max_file_pages=max_file_pages)
             if read_root(out_root)[0] != OUTGOING or read_root(in_root)[0] != INCOMING:
                 raise ValueError("Adjacency index direction mismatch")
-            reservations += (manifest, outgoing, *out_leaves, incoming, *in_leaves)
+        if library == 76:
+            scratch = []
+            for _ in range(3):
+                handle = _invoke(runtime, 6, 10, 4096)
+                resources.callback(_invoke, runtime, 6, 17, handle)
+                scratch.append(handle)
+            manifest = _invoke(runtime, 77, 1, write_set, page, *scratch, max_children)
+            if manifest:
+                outgoing = _invoke(runtime, 75, 3, scratch[0])
+                incoming = _invoke(runtime, 75, 4, scratch[0])
+                reservations += (manifest, outgoing, *out_leaves, incoming, *in_leaves)
         ownership = validate_bitmap_directory(
             runtime, write_set, roots, head, other_pages=reservations,
             max_directory_pages=max_directory_pages, max_ranges=max_ranges,

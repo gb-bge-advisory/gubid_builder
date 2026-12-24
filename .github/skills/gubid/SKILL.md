@@ -148,8 +148,12 @@ before every project commit.
   directory metadata, follows the optional manifest and both index trees,
   and validates their combined bitmap ownership under the caller's stable
   exclusive lock. It does not validate graph records or primary/index parity
-  and does not permit catalog mutations. The rooted runtime bundle includes
-  libraries 75 and 76; ordinary catalog paths still reject version 3.
+  and does not permit catalog mutations. GUBID library 77 additionally reads
+  the version 3 directory, manifest and routing roots with bounded child
+  counts and basic root conflict checks. The inspector still performs Python
+  tree and ownership checks before using that result. Library 77 alone does
+  not validate leaves, bitmap ownership or parity. The rooted runtime bundle
+  includes it; ordinary catalog paths still reject version 3.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,

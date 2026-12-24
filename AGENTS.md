@@ -64,3 +64,5 @@ for every commit. Record its path and validation status in
 `Human-AI/Progress.md`, and keep developing while the user runs it. Process
 reported results from the directive inbox. Never call a cross-build or skipped
 Windows-only operation native Windows validation.
+For future Windows validation snapshots, copy only the files needed to run the
+batch; do not copy `AGENTS.md` into the validation snapshot.
