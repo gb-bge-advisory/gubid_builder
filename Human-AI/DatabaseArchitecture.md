@@ -2412,6 +2412,12 @@ the native commit starts, failure can leave an uncertain outcome requiring
 inspection and recovery of the exact published journal. A failed journal
 creation or commit may leave private artifacts; do not blindly remove them.
 This path remains experimental, fixed-size and fail-closed on Windows.
+`rooted-import` stages a pinned SQLite snapshot into an already bootstrapped,
+empty rooted catalog, verifies the staged records and commits them with a
+private journal. It does not create, resize or publish that catalog. Recovery
+occurs before opening the source snapshot and may write even if import later
+fails. Journal failure and resource limits have the same caveats as
+`rooted-graph-apply`; SQLite remains authoritative.
 
 `commit_rooted_bitmap_catalog` runs that validation immediately before the
 existing rooted fixed-size journal commit. Validation failure does not start

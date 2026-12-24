@@ -36,6 +36,9 @@ before every project commit.
 - `rooted-graph-apply` stages and validates a bounded graph batch before
   creating a private journal and committing. Recovery may write first, and
   a commit failure may need exact-journal recovery; Windows remains fail-closed.
+- `rooted-import` imports a pinned SQLite snapshot into an existing empty
+  bootstrapped rooted catalog and journal-commits it. It does not create or
+  resize the catalog and inherits the same recovery caveats.
 - Compiler-subset type and scope errors identify relevant node and type IDs.
   They report the first encountered failure, not complete semantic validation.
 - Optimize for generated-program performance and for agents understanding and

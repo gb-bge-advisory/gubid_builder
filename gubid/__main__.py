@@ -224,11 +224,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Experimental GUBID database helper")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("stdlib-list", help="List bundled standard libraries")
-    for name in ("rooted-validate", "rooted-export", "rooted-edges", "rooted-graph-apply"):
+    for name in ("rooted-validate", "rooted-export", "rooted-edges", "rooted-graph-apply", "rooted-import"):
         rooted = commands.add_parser(name, help={"rooted-validate": "Recover and validate an experimental rooted catalog",
                                                  "rooted-export": "Recover and export a rooted catalog to SQLite",
                                                  "rooted-edges": "Recover and scan rooted graph edges",
-                                                 "rooted-graph-apply": "Recover and apply a rooted graph batch"}[name])
+                                                 "rooted-graph-apply": "Recover and apply a rooted graph batch",
+                                                 "rooted-import": "Import SQLite into an empty rooted catalog"}[name])
         rooted.add_argument("path", help="Path to the rooted native catalog")
         if name == "rooted-export":
             rooted.add_argument("--output", required=True, help="New SQLite destination in a trusted directory")
@@ -242,15 +243,20 @@ def main(argv=None):
             rooted.add_argument("--cursor", nargs="+", type=int, help="Inclusive continuation cursor")
         if name == "rooted-graph-apply":
             rooted.add_argument("batch", help="Graph batch JSON path, or - for standard input")
+            for option in ("operations", "touched-rows", "edits", "edit-bytes"):
+                rooted.add_argument(f"--max-{option}", type=int, required=True)
+        if name == "rooted-import":
+            rooted.add_argument("sqlite", help="Source SQLite database")
+        if name in ("rooted-graph-apply", "rooted-import"):
             rooted.add_argument("--temporary", required=True, help="New private journal filename")
             rooted.add_argument("--commit-journal", required=True, help="New published journal filename")
             rooted.add_argument("--transaction", type=int, required=True)
-            for option in ("write-set-bytes", "staged-pages", "operations", "touched-rows", "edits", "edit-bytes"):
+            for option in ("write-set-bytes", "staged-pages"):
                 rooted.add_argument(f"--max-{option}", type=int, required=True)
         rooted.add_argument("--identity", type=int, required=True)
         rooted.add_argument("--journal", required=True, help="Exact prior recovery journal filename")
         rooted.add_argument("--table-count", type=int, choices=(9, 10), default=9)
-        if name in ("rooted-validate", "rooted-export"):
+        if name in ("rooted-validate", "rooted-export", "rooted-import"):
             rooted.add_argument("--profile", choices=("draft", "executable", "library"), default="draft")
         rooted.add_argument("--capacity", type=int, default=16, help="Read write-set capacity")
         rooted.add_argument("--cache-capacity", type=int, default=2)
@@ -541,9 +547,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
-        if args.command in ("rooted-validate", "rooted-export", "rooted-edges", "rooted-graph-apply"):
+        if args.command in ("rooted-validate", "rooted-export", "rooted-edges", "rooted-graph-apply", "rooted-import"):
             from .native_bitmap_directory import (commit_rooted_bitmap_catalog, export_rooted_bitmap_catalog_sqlite,
-                                                  rooted_bitmap_graph_edges, rooted_bitmap_graph_edges_page,
+                                                  import_snapshot_to_rooted_bitmap_catalog, rooted_bitmap_graph_edges,
+                                                  rooted_bitmap_graph_edges_page,
                                                   stage_rooted_bitmap_graph_batch, validate_rooted_bitmap_catalog)
             from .native_catalog import (NativeCatalogJournal, RecoveredNativeCatalog, _cache_arguments, _catalog_names,
                                          _invoke, _require_posix_publication)
@@ -568,15 +575,23 @@ def main(argv=None):
                     raise ValueError("Invalid graph node ID")
                 if not 0 <= args.max_scanned_edges < 2**63 or not 0 <= args.max_edges < 2**63:
                     raise ValueError("Invalid graph edge limit")
-            if args.command == "rooted-graph-apply":
-                from .helper import _validate_batch_document
-
+            if args.command in ("rooted-graph-apply", "rooted-import"):
                 _catalog_names(directory, (database_name, args.journal, args.temporary))
                 _catalog_names(directory, (database_name, args.temporary, args.commit_journal))
                 if not 1 <= args.transaction < 2**63 or not 1 <= args.max_write_set_bytes < 2**63:
                     raise ValueError("Transaction and write-set byte limit must be positive int64 values")
-                for value in (args.max_staged_pages, args.max_operations, args.max_touched_rows,
-                              args.max_edits, args.max_edit_bytes):
+                if not 0 <= args.max_staged_pages < 2**63:
+                    raise ValueError("Invalid staged-page limit")
+            if args.command == "rooted-import":
+                sqlite_path = os.path.abspath(args.sqlite)
+                if os.path.realpath(sqlite_path) in tuple(
+                        os.path.realpath(os.path.join(directory, name))
+                        for name in (database_name, args.journal, args.temporary, args.commit_journal)):
+                    raise ValueError("SQLite source must differ from the catalog and journal files")
+            if args.command == "rooted-graph-apply":
+                from .helper import _validate_batch_document
+
+                for value in (args.max_operations, args.max_touched_rows, args.max_edits, args.max_edit_bytes):
                     if not 0 <= value < 2**63:
                         raise ValueError("Invalid graph batch limit")
                 if args.batch == "-":
@@ -632,6 +647,19 @@ def main(argv=None):
                                 directory_path=directory, database_name=database_name,
                                 temporary_name=args.temporary, journal_name=args.commit_journal,
                                 max_staged_pages=args.max_staged_pages)
+                    elif args.command == "rooted-import":
+                        import_limits = dict(limits)
+                        del import_limits["table_count"]
+                        with CatalogSnapshot(sqlite_path, table_count=args.table_count, multi_bitmap=True) as snapshot:
+                            report = import_snapshot_to_rooted_bitmap_catalog(
+                                runtime, snapshot, write_set, **import_limits, profile=args.profile,
+                                max_write_set_bytes=args.max_write_set_bytes, max_staged_pages=args.max_staged_pages)
+                        with NativeCatalogJournal(runtime, os.path.join(directory, args.temporary)) as journal:
+                            report["committed_pages"] = commit_rooted_bitmap_catalog(
+                                runtime, write_set, journal.handle, args.transaction, **limits, profile=args.profile,
+                                directory_path=directory, database_name=database_name,
+                                temporary_name=args.temporary, journal_name=args.commit_journal,
+                                max_staged_pages=args.max_staged_pages)
                     elif args.command == "rooted-validate":
                         report = validate_rooted_bitmap_catalog(runtime, write_set, **limits, profile=args.profile)
                     else:
@@ -647,6 +675,9 @@ def main(argv=None):
             elif args.command == "rooted-graph-apply":
                 result = {"format": "gubid-rooted-graph-batch-result", "version": 1,
                           "source": path, "journal_name": args.commit_journal, **report}
+            elif args.command == "rooted-import":
+                result = {"format": "gubid-rooted-import-result", "version": 1, "source": sqlite_path,
+                          "destination": path, "journal_name": args.commit_journal, **report}
             else:
                 result = {"format": ("gubid-rooted-validation" if args.command == "rooted-validate"
                                      else "gubid-rooted-export"), "version": 1, "source": path, **report}

@@ -1135,6 +1135,79 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                        "--max-total-bytes", "250"]), 0, errors.getvalue())
             self.assertEqual(json.loads(output.getvalue())["record_count"], 4)
 
+    @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
+    def test_rooted_import_cli_into_empty_bootstrap(self):
+        from gubid.__main__ import main
+        from gubid.database import initialize
+
+        ranges = [(2, 23, 2)]
+        path, _, file_id, cache = self.database(25, ranges, releases={2: tuple(range(3, 25))})
+        blank = self.buffer()
+        self.assertEqual(self.call(6, 14, blank, 0, PAGE_SIZE, 0), (0, 0))
+        self.assertEqual(self.call(9, 6, file_id, 1, blank), (0, 0))
+        self.assertEqual(self.call(11, 4, cache, blank), (0, 0))
+        _, ws = self.call(18, 1, cache, 23)
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        source, _, _ = self.work(ranges)
+        descriptors = self.contents(source, 32)
+        tables = tuple((index, index * 2 + 2, index * 2 + 3) for index in range(1, 10))
+        limits = dict(max_directory_pages=1, max_ranges=1, max_file_pages=25, max_owned_pages=19)
+        self.assertEqual(bootstrap_rooted_bitmap_directory(
+            runtime, ws, descriptors, tables, (3,), **limits,
+            max_write_set_bytes=self.call(6, 11, ws)[1], max_staged_pages=23), 9)
+        journal = self.open_journal("rooted-import-bootstrap-temp")
+        self.assertGreater(commit_rooted_bitmap_directory(
+            runtime, ws, journal, 7503, directory_path=str(self.root), database_name=path.name,
+            temporary_name="rooted-import-bootstrap-temp", journal_name="rooted-import-bootstrap-journal",
+            max_staged_pages=23, **limits), 0)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
+        sqlite = self.root / "rooted-import-source.sqlite"
+        initialize(sqlite)
+        options = ["rooted-import", str(path), str(sqlite), "--identity", "123", "--journal",
+                   "rooted-import-bootstrap-journal", "--temporary", "rooted-import-temp", "--commit-journal",
+                   "rooted-import-journal", "--transaction", "7504", "--max-write-set-bytes", "200000",
+                   "--max-staged-pages", "16", "--max-directory-pages", "1", "--max-ranges", "1",
+                   "--max-file-pages", "25", "--max-owned-pages", "19", "--max-value-bytes", "100",
+                   "--max-records", "1", "--max-total-bytes", "100", "--build-root", str(self.root),
+                   "--build-name", "unused"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(options), 0, errors.getvalue())
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["record_count"], 1)
+        self.assertGreater(result["committed_pages"], 0)
+        self.assertEqual(result["source"], str(sqlite))
+        self.assertEqual(result["destination"], str(path))
+        retry = [*options, "--journal", "rooted-import-journal", "--temporary", "rooted-import-retry"]
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(retry), 2)
+        self.assertFalse((self.root / "rooted-import-retry").exists())
+        with patch("gubid.__main__._build_rooted_runtime") as build, \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["rooted-import", str(path), str(path), *options[3:]]), 2)
+        build.assert_not_called()
+        validation = ["rooted-validate", str(path), "--identity", "123", "--journal", "rooted-import-journal",
+                      "--max-directory-pages", "1", "--max-ranges", "1", "--max-file-pages", "25",
+                      "--max-owned-pages", "19", "--max-value-bytes", "100", "--max-records", "1",
+                      "--max-total-bytes", "100", "--build-root", str(self.root), "--build-name", "unused"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(validation), 0, errors.getvalue())
+        self.assertEqual(json.loads(output.getvalue())["record_count"], 1)
+        exported = self.root / "rooted-import-export.sqlite"
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["rooted-export", str(path), *validation[2:], "--output", str(exported)]), 0)
+        with CatalogSnapshot(sqlite, multi_bitmap=True) as original, \
+             CatalogSnapshot(exported, multi_bitmap=True) as copy:
+            self.assertEqual(list(original.records()), list(copy.records()))
+
     def test_read_rooted_inline_and_overflow_values(self):
         _, before, file_id, cache, ws, runtime, _, _, limits, _ = self.rooted_overflow_fixture()
         read_limits = limits | {"max_value_bytes": 6}
