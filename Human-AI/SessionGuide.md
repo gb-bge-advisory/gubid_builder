@@ -36,12 +36,12 @@ handles ownership and graph coordination. Inline node and signed-edge puts in
 rooted catalog edits now validate records in GUBID before staging; this is not
 yet a direct GUBID graph-batch interface.
 The pinned Windows launcher
-`Windows-Validation/20261224-gubid-value-staging/validate.ps1` includes
-GUBID rooted inline, delete and overflow staging, tree retirement, and earlier
-batch allocation and index work. Native Windows snapshot `3957eb5` failed one
+`Windows-Validation/20261224-gubid-graph-records/validate.ps1` includes
+GUBID inline node and signed-edge record staging, overflow retirement, and
+earlier value, allocation and index work. Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced
 documents. Native Windows snapshot `a079882` passed 950 tests with 131 skipped,
-including the snapshot fix. Native validation of the newer value-staging batch is
+including the snapshot fix. Native validation of the newer graph-records batch is
 pending. POSIX-only publication and recovery remain
 skipped or unsupported on Windows.
 Native Windows snapshot `0176b5c` passed 943 tests with 130 skipped, including
