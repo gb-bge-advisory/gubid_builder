@@ -33,6 +33,9 @@ before every project commit.
   catalog, with bounded results and optional inclusive-cursor pages. Each CLI
   call has a separate snapshot and still validates and scans the catalog;
   persistent adjacency indexes remain unimplemented.
+- `rooted-graph-apply` stages and validates a bounded graph batch before
+  creating a private journal and committing. Recovery may write first, and
+  a commit failure may need exact-journal recovery; Windows remains fail-closed.
 - Compiler-subset type and scope errors identify relevant node and type IDs.
   They report the first encountered failure, not complete semantic validation.
 - Optimize for generated-program performance and for agents understanding and

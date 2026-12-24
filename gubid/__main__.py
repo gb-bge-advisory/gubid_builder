@@ -224,10 +224,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Experimental GUBID database helper")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("stdlib-list", help="List bundled standard libraries")
-    for name in ("rooted-validate", "rooted-export", "rooted-edges"):
+    for name in ("rooted-validate", "rooted-export", "rooted-edges", "rooted-graph-apply"):
         rooted = commands.add_parser(name, help={"rooted-validate": "Recover and validate an experimental rooted catalog",
                                                  "rooted-export": "Recover and export a rooted catalog to SQLite",
-                                                 "rooted-edges": "Recover and scan rooted graph edges"}[name])
+                                                 "rooted-edges": "Recover and scan rooted graph edges",
+                                                 "rooted-graph-apply": "Recover and apply a rooted graph batch"}[name])
         rooted.add_argument("path", help="Path to the rooted native catalog")
         if name == "rooted-export":
             rooted.add_argument("--output", required=True, help="New SQLite destination in a trusted directory")
@@ -239,10 +240,17 @@ def main(argv=None):
             rooted.add_argument("--max-edges", type=int, required=True)
             rooted.add_argument("--page", action="store_true")
             rooted.add_argument("--cursor", nargs="+", type=int, help="Inclusive continuation cursor")
+        if name == "rooted-graph-apply":
+            rooted.add_argument("batch", help="Graph batch JSON path, or - for standard input")
+            rooted.add_argument("--temporary", required=True, help="New private journal filename")
+            rooted.add_argument("--commit-journal", required=True, help="New published journal filename")
+            rooted.add_argument("--transaction", type=int, required=True)
+            for option in ("write-set-bytes", "staged-pages", "operations", "touched-rows", "edits", "edit-bytes"):
+                rooted.add_argument(f"--max-{option}", type=int, required=True)
         rooted.add_argument("--identity", type=int, required=True)
         rooted.add_argument("--journal", required=True, help="Exact prior recovery journal filename")
         rooted.add_argument("--table-count", type=int, choices=(9, 10), default=9)
-        if name != "rooted-edges":
+        if name in ("rooted-validate", "rooted-export"):
             rooted.add_argument("--profile", choices=("draft", "executable", "library"), default="draft")
         rooted.add_argument("--capacity", type=int, default=16, help="Read write-set capacity")
         rooted.add_argument("--cache-capacity", type=int, default=2)
@@ -533,10 +541,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
-        if args.command in ("rooted-validate", "rooted-export", "rooted-edges"):
-            from .native_bitmap_directory import (export_rooted_bitmap_catalog_sqlite, rooted_bitmap_graph_edges,
-                                                  rooted_bitmap_graph_edges_page, validate_rooted_bitmap_catalog)
-            from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
+        if args.command in ("rooted-validate", "rooted-export", "rooted-edges", "rooted-graph-apply"):
+            from .native_bitmap_directory import (commit_rooted_bitmap_catalog, export_rooted_bitmap_catalog_sqlite,
+                                                  rooted_bitmap_graph_edges, rooted_bitmap_graph_edges_page,
+                                                  stage_rooted_bitmap_graph_batch, validate_rooted_bitmap_catalog)
+            from .native_catalog import (NativeCatalogJournal, RecoveredNativeCatalog, _cache_arguments, _catalog_names,
                                          _invoke, _require_posix_publication)
 
             path = os.path.abspath(args.path)
@@ -559,6 +568,23 @@ def main(argv=None):
                     raise ValueError("Invalid graph node ID")
                 if not 0 <= args.max_scanned_edges < 2**63 or not 0 <= args.max_edges < 2**63:
                     raise ValueError("Invalid graph edge limit")
+            if args.command == "rooted-graph-apply":
+                from .helper import _validate_batch_document
+
+                _catalog_names(directory, (database_name, args.journal, args.temporary))
+                _catalog_names(directory, (database_name, args.temporary, args.commit_journal))
+                if not 1 <= args.transaction < 2**63 or not 1 <= args.max_write_set_bytes < 2**63:
+                    raise ValueError("Transaction and write-set byte limit must be positive int64 values")
+                for value in (args.max_staged_pages, args.max_operations, args.max_touched_rows,
+                              args.max_edits, args.max_edit_bytes):
+                    if not 0 <= value < 2**63:
+                        raise ValueError("Invalid graph batch limit")
+                if args.batch == "-":
+                    document = json.load(sys.stdin)
+                else:
+                    with open(args.batch, encoding="utf-8") as source:
+                        document = json.load(source)
+                _validate_batch_document(document, max_operations=args.max_operations)
             _cache_arguments(1, args.cache_capacity, args.identity)
             if type(args.capacity) is not int or not 1 <= args.capacity < 2**63:
                 raise ValueError("Write-set capacity must be a positive int64")
@@ -593,6 +619,19 @@ def main(argv=None):
                         else:
                             rows = rooted_bitmap_graph_edges(runtime, write_set, args.node_id, **limits,
                                                              **edge_args, max_edges=args.max_edges)
+                    elif args.command == "rooted-graph-apply":
+                        report = stage_rooted_bitmap_graph_batch(
+                            runtime, write_set, document, **limits, max_write_set_bytes=args.max_write_set_bytes,
+                            max_staged_pages=args.max_staged_pages, max_operations=args.max_operations,
+                            max_touched_rows=args.max_touched_rows, max_edits=args.max_edits,
+                            max_edit_bytes=args.max_edit_bytes)
+                        profile = document.get("profile", "draft") if document.get("semantic", False) else "draft"
+                        with NativeCatalogJournal(runtime, os.path.join(directory, args.temporary)) as journal:
+                            report["committed_pages"] = commit_rooted_bitmap_catalog(
+                                runtime, write_set, journal.handle, args.transaction, **limits, profile=profile,
+                                directory_path=directory, database_name=database_name,
+                                temporary_name=args.temporary, journal_name=args.commit_journal,
+                                max_staged_pages=args.max_staged_pages)
                     elif args.command == "rooted-validate":
                         report = validate_rooted_bitmap_catalog(runtime, write_set, **limits, profile=args.profile)
                     else:
@@ -605,6 +644,9 @@ def main(argv=None):
                           "node_id": args.node_id, "direction": args.direction, "edges": rows}
                 if args.page:
                     result["cursor"] = cursor
+            elif args.command == "rooted-graph-apply":
+                result = {"format": "gubid-rooted-graph-batch-result", "version": 1,
+                          "source": path, "journal_name": args.commit_journal, **report}
             else:
                 result = {"format": ("gubid-rooted-validation" if args.command == "rooted-validate"
                                      else "gubid-rooted-export"), "version": 1, "source": path, **report}

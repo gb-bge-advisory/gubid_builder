@@ -2402,6 +2402,16 @@ recovers, locks and validates the whole catalog and scans the edge partitions;
 the scanned-edge limit does not bound recovery or validation. Separate CLI
 pages do not retain a snapshot, so concurrent changes can alter results.
 This is not a persistent adjacency index and is not performance-qualified.
+`rooted-graph-apply` recovers a locked rooted catalog, stages a bounded graph
+batch and validates its final view before creating the private journal and
+committing. It requires explicit operation, touched-row, edit, page and byte
+limits and distinct private/published journal names. The recovery name can
+equal the new published journal name. Limits do not bound all validation,
+SQLite staging or memory. Recovery can write before a staging failure; after
+the native commit starts, failure can leave an uncertain outcome requiring
+inspection and recovery of the exact published journal. A failed journal
+creation or commit may leave private artifacts; do not blindly remove them.
+This path remains experimental, fixed-size and fail-closed on Windows.
 
 `commit_rooted_bitmap_catalog` runs that validation immediately before the
 existing rooted fixed-size journal commit. Validation failure does not start

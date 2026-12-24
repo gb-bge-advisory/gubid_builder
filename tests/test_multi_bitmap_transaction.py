@@ -1103,6 +1103,37 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                      redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                     self.assertEqual(main([*export_options, "--output", str(forbidden)]), 2)
                 build.assert_not_called()
+            batch_path = self.root / "rooted-cli-batch.json"
+            batch_path.write_text(json.dumps(graph_document), encoding="utf-8")
+            apply_options = ["rooted-graph-apply", str(path), str(batch_path), *options[2:],
+                             "--max-records", "4", "--max-total-bytes", "250",
+                             "--temporary", "rooted-cli-temp", "--commit-journal", "rooted-cli-journal",
+                             "--transaction", "7405", "--max-write-set-bytes", "200000",
+                             "--max-staged-pages", "16", "--max-operations", "1",
+                             "--max-touched-rows", "1", "--max-edits", "1", "--max-edit-bytes", "100"]
+            with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                 redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(main([*apply_options, "--max-operations", "0"]), 2)
+                self.assertEqual(main([*apply_options, "--max-touched-rows", "0"]), 2)
+            self.assertFalse((self.root / "rooted-cli-temp").exists())
+            with patch("gubid.__main__._build_rooted_runtime") as build, \
+                 redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(main([*apply_options, "--commit-journal", path.name]), 2)
+            build.assert_not_called()
+            output, errors = io.StringIO(), io.StringIO()
+            with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                 redirect_stdout(output), redirect_stderr(errors):
+                self.assertEqual(main(apply_options), 0, errors.getvalue())
+            applied = json.loads(output.getvalue())
+            self.assertEqual(applied["format"], "gubid-rooted-graph-batch-result")
+            self.assertEqual(applied["changes"], 1)
+            self.assertGreater(applied["committed_pages"], 0)
+            output, errors = io.StringIO(), io.StringIO()
+            with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                 redirect_stdout(output), redirect_stderr(errors):
+                self.assertEqual(main([*options, "--journal", "rooted-cli-journal", "--max-records", "4",
+                                       "--max-total-bytes", "250"]), 0, errors.getvalue())
+            self.assertEqual(json.loads(output.getvalue())["record_count"], 4)
 
     def test_read_rooted_inline_and_overflow_values(self):
         _, before, file_id, cache, ws, runtime, _, _, limits, _ = self.rooted_overflow_fixture()
