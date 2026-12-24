@@ -73,7 +73,7 @@ handle for checked open, close, read, write, size, truncate, sync, lock,
 unlock, buffered read/write and lock-mode operations. File and byte-buffer
 handles share the runtime's identity space but are distinct types. Closing
 invalidates every copy, including copies in aggregates. Checked journal
-operations and scoped file ownership remain future work; see
+operations and static file ownership remain future work; see
 [FileIO.md](FileIO.md#checked-positioned-file-handles).
 
 The graph helper's `buffer_scope` composes allocation and release for a
@@ -84,6 +84,9 @@ completion, errors and control transfers. It does not prevent explicit free,
 escaping copies or subsequent graph changes. See
 [Architecture.md](Architecture.md#machine-oriented-coding-helper) for fields
 and error precedence.
+
+`file_scope` builds the same pattern for a checked positioned-file open and
+close, with the same rebinding, escaping and cleanup-error limitations.
 
 ## Experimental GUBID int64 vectors
 

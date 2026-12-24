@@ -1502,6 +1502,131 @@ class HelperTests(unittest.TestCase):
             apply_batch(self.path, self.batch([{"op": "remove_export", "node": result["aliases"][alias]}]))
 
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_file_scope_closes_on_exits_and_skips_failed_open(self):
+        from gubid.library import bind_function
+        open_file, close_file, read_file, size_file = (
+            self.base + 10000 + index * 100 for index in range(4))
+        for node, external in zip((open_file, close_file, read_file, size_file), (1, 2, 3, 5)):
+            bind_function(self.path, node, 6, external, standard=True)
+        file_type = BUILTINS["positioned_file_handle_type"]
+        operations = [
+            {"op": "ensure_builtins", "ids": [file_type, BUILTINS["bounds_exception"],
+                                               BUILTINS["not_found_exception"], BUILTINS["try_statement"]]},
+            {"op": "function", "as": "returning", "body_as": "return_body", "return_as": "return_ghost",
+             "return_argument_as": "return_result", "result_type": file_type,
+             "arguments": [{"as": "fallback", "type": file_type}]},
+            {"op": "argument_ref", "as": "fallback_ref", "definition": "fallback"},
+            {"op": "file_scope", "as": "return_scope", "resource_as": "returned_resource",
+             "value_as": "returned_ref", "open": open_file, "close": close_file,
+             "path": "return_path", "mode": "two", "body": "return_scoped_body",
+             "block": "return_body", "position": 0},
+            {"op": "return", "as": "return_inside", "ghost": "return_ghost", "definition": "return_result",
+             "value": "returned_ref", "block": "return_scoped_body", "position": 0},
+            {"op": "return", "as": "return_fallback", "ghost": "return_ghost", "definition": "return_result",
+             "value": "fallback_ref", "block": "return_body", "position": 1},
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            {"op": "checked_call", "as": "initial_file", "function": open_file,
+             "arguments": [{"value": "initial_path"}, {"value": "two"}]},
+            {"op": "local", "as": "file", "value_as": "file_ref", "type": file_type,
+             "initial": "initial_file", "block": "body", "position": 0},
+            {"op": "local", "as": "saved", "value_as": "saved_ref", "type": file_type,
+             "initial": "file_ref", "block": "body", "position": 1},
+            {"op": "checked_call", "as": "close_initial", "function": close_file,
+             "arguments": [{"value": "file_ref"}], "block": "body", "position": 2},
+            {"op": "file_scope", "as": "normal_scope", "resource_as": "normal_resource", "value_as": "normal_ref",
+             "open": open_file, "close": close_file, "path": "normal_path", "mode": "two",
+             "body": "normal_body", "block": "body", "position": 3},
+            {"op": "assign", "as": "save_normal", "variable": "saved", "value": "normal_ref",
+             "block": "normal_body", "position": 0},
+            {"op": "assign", "as": "rebind_normal", "variable": "normal_resource", "value": "file_ref",
+             "block": "normal_body", "position": 1},
+            {"op": "checked_call", "as": "normal_size", "function": size_file,
+             "arguments": [{"value": "saved_ref"}]},
+            {"op": "try", "as": "normal_checked", "body": "normal_size",
+             "catches": [{"type": BUILTINS["bounds_exception"], "value": "one"}], "finally": "zero"},
+            {"op": "local", "as": "normal_result", "value_as": "normal_result_ref",
+             "type": BUILTINS["int64_type"], "initial": "normal_checked", "block": "body", "position": 4},
+            {"op": "call_inferred", "as": "returned", "function": "returning",
+             "arguments": [{"value": "file_ref"}]},
+            {"op": "checked_call", "as": "return_size", "function": size_file, "arguments": [{"value": "returned"}]},
+            {"op": "try", "as": "return_checked", "body": "return_size",
+             "catches": [{"type": BUILTINS["bounds_exception"], "value": "one"}], "finally": "zero"},
+            {"op": "local", "as": "return_value", "value_as": "return_value_ref",
+             "type": BUILTINS["int64_type"], "initial": "return_checked", "block": "body", "position": 5},
+            {"op": "local", "as": "caught", "value_as": "caught_ref", "type": BUILTINS["int64_type"],
+             "initial": "zero", "block": "body", "position": 6},
+            {"op": "try_statement", "as": "guard", "body": "protected",
+             "catches": [{"type": BUILTINS["bounds_exception"], "block": "handler"}],
+             "finally": "final", "block": "body", "position": 7},
+            {"op": "file_scope", "as": "error_scope", "resource_as": "error_resource", "value_as": "error_ref",
+             "open": open_file, "close": close_file, "path": "error_path", "mode": "two", "body": "error_body",
+             "block": "protected", "position": 0},
+            {"op": "assign", "as": "save_error", "variable": "saved", "value": "error_ref",
+             "block": "error_body", "position": 0},
+            {"op": "checked_call", "as": "trigger", "function": read_file,
+             "arguments": [{"value": "error_ref"}, {"value": "zero"}, {"value": "one"}],
+             "block": "error_body", "position": 1},
+            {"op": "assign", "as": "mark_caught", "variable": "caught", "value": "one",
+             "block": "handler", "position": 0},
+            {"op": "checked_call", "as": "error_size", "function": size_file, "arguments": [{"value": "saved_ref"}]},
+            {"op": "try", "as": "error_checked", "body": "error_size",
+             "catches": [{"type": BUILTINS["bounds_exception"], "value": "one"}], "finally": "zero"},
+            {"op": "local", "as": "error_value", "value_as": "error_value_ref",
+             "type": BUILTINS["int64_type"], "initial": "error_checked", "block": "body", "position": 8},
+            {"op": "local", "as": "failed", "value_as": "failed_ref", "type": BUILTINS["int64_type"],
+             "initial": "zero", "block": "body", "position": 9},
+            {"op": "try_statement", "as": "open_guard", "body": "open_protected",
+             "catches": [{"type": BUILTINS["not_found_exception"], "block": "open_handler"}],
+             "finally": "open_final", "block": "body", "position": 10},
+            {"op": "file_scope", "as": "missing_scope", "resource_as": "missing_resource",
+             "value_as": "missing_ref", "open": open_file, "close": close_file,
+             "path": "missing_path", "mode": "zero", "body": "missing_body",
+             "block": "open_protected", "position": 0},
+            {"op": "assign", "as": "mark_wrong", "variable": "failed", "value": "wrong",
+             "block": "missing_body", "position": 0},
+            {"op": "assign", "as": "mark_failed", "variable": "failed", "value": "one",
+             "block": "open_handler", "position": 0},
+            *({"op": "node", "as": name, "kind": int(K.BLOCK)}
+              for name in ("return_scoped_body", "normal_body", "protected", "handler", "final", "error_body",
+                           "open_protected", "open_handler", "open_final", "missing_body")),
+            *({"op": "node", "as": name + "_path", "kind": int(K.TEXT_CONSTANT),
+               "value": str(self.root / (name + ".bin"))}
+              for name in ("initial", "normal", "return", "error", "missing")),
+            *({"op": "node", "as": name, "kind": int(K.INTEGER_CONSTANT), "value": value}
+              for name, value in (("zero", 0), ("one", 1), ("two", 2), ("wrong", 9))),
+        ]
+        terms = ("normal_result_ref", "return_value_ref", "caught_ref", "error_value_ref", "failed_ref")
+        total = terms[0]
+        for index, term in enumerate(terms[1:]):
+            name = f"sum_{index}"
+            operations.append({"op": "binary", "as": name, "operator": "add", "left": total, "right": term})
+            total = name
+        operations.extend([
+            {"op": "return", "as": "done", "ghost": "ghost", "definition": "result", "value": total,
+             "block": "body", "position": 11},
+            {"op": "entry", "node": "main"},
+        ])
+        before = export_json(self.path)
+        invalid = [dict(operation) for operation in operations]
+        invalid[11] = {**invalid[11], "close": size_file}
+        with self.assertRaisesRegex(ValueError, "requires standard function 6:2"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        preview = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True), preview=True)
+        self.assertTrue(preview.pop("preview"))
+        self.assertEqual(export_json(self.path), before)
+        self.assertEqual(apply_batch(self.path, self.batch(operations, profile="executable", semantic=True)), preview)
+        _, executable = build(self.path, "file-scopes", cc=CC, ar=AR, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "5\n")
+        mingw, mingw_ar = shutil.which("x86_64-w64-mingw32-gcc"), shutil.which("x86_64-w64-mingw32-ar")
+        if mingw and mingw_ar:
+            _, windows = build(self.path, "file-scopes-windows", cc=mingw, ar=mingw_ar,
+                               windows=True, output_root=self.root / "build")
+            self.assertEqual(windows.read_bytes()[:2], b"MZ")
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
     def test_buffer_scope_releases_on_normal_error_and_return(self):
         from gubid.library import bind_function
         numeric_allocate, numeric_length, numeric_free, byte_allocate, byte_get, byte_length, byte_free = (

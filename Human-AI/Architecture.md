@@ -531,11 +531,25 @@ internal aliases appear in batch results and may change if input names collide.
 The operation limit counts this as one top-level operation, not its expansion.
 Native staging uses the same builder.
 
+`file_scope` provides the analogous checked open/close pattern:
+
+```json
+{"op":"file_scope", "as":"scope", "resource_as":"file",
+ "value_as":"file_value", "open":1000100, "close":1000200,
+ "path":"path_value", "mode":"mode_value", "body":"work",
+ "block":"parent", "position":0}
+```
+
+`open` and `close` must be bound to standard functions 6:1 and 6:2. Failed
+open skips the body and close. A successful open is closed on normal, error
+and control-transfer paths, even if the body rebinds its exposed local.
+
 This is not static ownership or escape analysis. Manually freeing the original
-handle leads to a second free during cleanup; returning or saving a copy leaves
-a stale handle after cleanup. Rebound allocations remain the caller's
-responsibility. Cleanup errors take precedence over a pending body error or
-control transfer; later graph edits can also invalidate the generated pattern.
+buffer or closing the original file leads to a second release during cleanup;
+returning or saving a copy leaves a stale handle after cleanup. Rebound
+resources remain the caller's responsibility. Cleanup errors take precedence
+over a pending body error or control transfer; later graph edits can also
+invalidate the generated pattern.
 
 `{"op":"binary", "as":"sum", "operator":"add", "left":"a", "right":"b"}`
 builds the corresponding two-argument built-in call as an expression. Supported

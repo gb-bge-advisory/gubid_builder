@@ -157,7 +157,8 @@ def _validate_batch_document(document, *, max_operations=None):
     if semantic and profile not in ("executable", "library"):
         raise ValueError("Semantic validation requires an executable or library profile")
     used_strings = set()
-    if any(isinstance(item, dict) and item.get("op") == "buffer_scope" for item in operations):
+    if any(isinstance(item, dict) and item.get("op") in ("buffer_scope", "file_scope")
+           for item in operations):
         pending = [document]
         while pending:
             item = pending.pop()
@@ -168,8 +169,8 @@ def _validate_batch_document(document, *, max_operations=None):
             elif isinstance(item, str):
                 used_strings.add(item)
 
-    def internal_alias(label):
-        alias = f"__gubid_buffer_scope_{label}"
+    def internal_alias(label, scope):
+        alias = f"__gubid_{scope}_{label}"
         while alias in used_strings:
             alias += "_"
         used_strings.add(alias)
@@ -177,26 +178,36 @@ def _validate_batch_document(document, *, max_operations=None):
 
     expanded = []
     for operation in operations:
-        if isinstance(operation, dict) and operation.get("op") == "buffer_scope":
-            _fields(operation, ("op", "as", "resource_as", "value_as", "family", "allocate", "free",
-                                "length", "body", "block", "position"), ("intention",))
-            family = operation["family"]
-            if family not in ("numeric", "bytes"):
-                raise ValueError("Buffer scope family must be numeric or bytes")
-            type_id = BUILTINS["numeric_buffer_handle_type" if family == "numeric" else "byte_buffer_handle_type"]
+        if isinstance(operation, dict) and operation.get("op") in ("buffer_scope", "file_scope"):
+            scope = operation["op"]
+            is_file = scope == "file_scope"
+            if is_file:
+                _fields(operation, ("op", "as", "resource_as", "value_as", "open", "close",
+                                    "path", "mode", "body", "block", "position"), ("intention",))
+                type_id = BUILTINS["positioned_file_handle_type"]
+                acquire, release_function = operation["open"], operation["close"]
+                arguments = [{"value": operation["path"]}, {"value": operation["mode"]}]
+            else:
+                _fields(operation, ("op", "as", "resource_as", "value_as", "family", "allocate", "free",
+                                    "length", "body", "block", "position"), ("intention",))
+                family = operation["family"]
+                if family not in ("numeric", "bytes"):
+                    raise ValueError("Buffer scope family must be numeric or bytes")
+                type_id = BUILTINS["numeric_buffer_handle_type" if family == "numeric" else "byte_buffer_handle_type"]
+                acquire, release_function = operation["allocate"], operation["free"]
+                arguments = [{"value": operation["length"]}]
             scope_body, empty, final, allocate, owner, owner_value, inner, release = (
-                internal_alias(name) for name in
+                internal_alias(name, scope) for name in
                 ("body", "empty", "final", "allocate", "owner", "owner_value", "inner", "release"))
             expanded.extend([
                 {"op": "ensure_builtins", "ids": [type_id, BUILTINS["scoped_cleanup"]]},
                 *({"op": "node", "as": alias, "kind": int(K.BLOCK)} for alias in (scope_body, empty, final)),
-                {"op": "checked_call", "as": allocate, "function": operation["allocate"],
-                 "arguments": [{"value": operation["length"]}]},
+                {"op": "checked_call", "as": allocate, "function": acquire, "arguments": arguments},
                 {"op": "local", "as": owner, "value_as": owner_value, "type": type_id,
                  "initial": allocate, "block": scope_body, "position": 0},
                 {"op": "local", "as": operation["resource_as"], "value_as": operation["value_as"],
                  "type": type_id, "initial": owner_value, "block": scope_body, "position": 1},
-                {"op": "checked_call", "as": release, "function": operation["free"],
+                {"op": "checked_call", "as": release, "function": release_function,
                  "arguments": [{"value": owner_value}], "block": final, "position": 0},
                 {"op": "cleanup", "as": inner, "body": operation["body"], "finally": final,
                  "block": scope_body, "position": 2},
@@ -1065,15 +1076,20 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                 else:
                     raise ValueError(f"Unknown graph operation {name!r}")
             for operation in document["operations"]:
-                if isinstance(operation, dict) and operation.get("op") == "buffer_scope":
-                    expected = ((5, 1, 7) if operation["family"] == "numeric" else (6, 10, 17))
-                    for field, external in (("allocate", expected[1]), ("free", expected[2])):
+                if isinstance(operation, dict) and operation.get("op") in ("buffer_scope", "file_scope"):
+                    if operation["op"] == "file_scope":
+                        expected, fields = (6, 1, 2), ("open", "close")
+                        label = "File scope"
+                    else:
+                        expected = ((5, 1, 7) if operation["family"] == "numeric" else (6, 10, 17))
+                        fields, label = ("allocate", "free"), "Buffer scope"
+                    for field, external in zip(fields, expected[1:]):
                         node = typed_reference(operation[field], K.EXTERNAL_FUNCTION, "an external-function node")
                         binding = connection.execute(
                             "SELECT library_id, external_id, source FROM library_imports WHERE local_node_id = ?",
                             (node,)).fetchone()
                         if binding != (expected[0], external, 1):
-                            raise ValueError(f"Buffer scope {field} requires standard function {expected[0]}:{external}")
+                            raise ValueError(f"{label} {field} requires standard function {expected[0]}:{external}")
             for call, function, arguments in inferred_calls:
                 definitions = _call_parameter_definitions(connection, function)
                 if len(definitions) != len(arguments):

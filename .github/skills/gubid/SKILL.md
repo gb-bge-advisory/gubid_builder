@@ -275,8 +275,10 @@ before every project commit.
   Registry 19 adds a distinct checked positioned-file handle and checked
   standard library 6 operations 1-9, 18-19 and 21. File/buffer operations
   require their corresponding distinct types; close invalidates all copies.
-  Journal operations and scoped file ownership remain unsupported by this
-  typed subset. See `Human-AI/FileIO.md` for the runtime limitations.
+  Journal operations and static file ownership remain unsupported by this
+  typed subset. `file_scope` explicitly constructs checked open and scoped
+  close; it shares `buffer_scope`'s error and ownership limitations. See
+  `Human-AI/FileIO.md` for the runtime limitations.
 - Constants are to be stored in type-specific tables keyed by raw node ID.
   Schema 7 stores byte literals as blobs; registry 8 compiles them and JSON
   and graph batches use even-length hex. The default nine-table native layout

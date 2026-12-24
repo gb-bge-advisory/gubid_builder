@@ -75,11 +75,17 @@ released on normal exit or an uncaught GUBID exception.
 Checked calls cover operations 1-9, buffered operations 18-19 and lock-mode
 operation 21. Buffered operations require a file handle and a distinct checked
 byte-buffer handle at their respective positions. The checked subset does not
-yet cover journal operations 22-25 or provide automatic file closure. File
+yet cover journal operations 22-25 or provide implicit file ownership. File
 handles can be copied or used in aggregates, with alias invalidation on close;
 they cannot appear in imported or exported library signatures, including nested
 aggregate fields. Existing integer APIs remain available, so this is not static
 ownership, exclusive access or thread safety.
+
+The graph helper's `file_scope` explicitly constructs checked open and
+scoped close, including error and control-transfer paths. Failed open skips
+body and close. It retains the original handle even if the body rebinds its
+local, but cannot prevent manual close or escaped stale copies. See
+[Architecture.md](Architecture.md#machine-oriented-coding-helper).
 
 | ID | Operation | Parameters | Result |
 | --- | --- | --- | --- |
