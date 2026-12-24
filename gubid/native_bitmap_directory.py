@@ -606,8 +606,26 @@ def rooted_bitmap_values_page(runtime, write_set, table, *, start_key=1, max_res
         max_value_bytes=max_value_bytes, max_total_bytes=max_total_bytes)
 
 
+def rooted_bitmap_values_reverse_page(runtime, write_set, table, *, start_key=2**63 - 1, max_results,
+                                      other_pages=(), max_directory_pages, max_ranges, max_file_pages,
+                                      max_owned_pages, max_value_bytes, max_total_bytes):
+    """Return one descending physical-key page and an inclusive next key."""
+    for number, name in ((table, "table"), (start_key, "start key"), (max_results, "result limit")):
+        if type(number) is not int or not 1 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    for number, name in ((max_value_bytes, "value byte limit"), (max_total_bytes, "total byte limit")):
+        if type(number) is not int or not 0 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    validate_rooted_bitmap_directory(
+        runtime, write_set, other_pages=other_pages, max_directory_pages=max_directory_pages,
+        max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    return _rooted_bitmap_values_page_validated(
+        runtime, write_set, table, start_key=start_key, max_results=max_results,
+        max_value_bytes=max_value_bytes, max_total_bytes=max_total_bytes, reverse=True)
+
+
 def _rooted_bitmap_values_page_validated(runtime, write_set, table, *, start_key, max_results,
-                                         max_value_bytes, max_total_bytes):
+                                         max_value_bytes, max_total_bytes, reverse=False):
     with ExitStack() as resources:
         def buffer(length):
             handle = _invoke(runtime, 6, 10, length)
@@ -624,11 +642,13 @@ def _rooted_bitmap_values_page_validated(runtime, write_set, table, *, start_key
         count = _invoke(runtime, 14, 2, root_page)
         start = next(index for index in range(count) if _invoke(runtime, 14, 5, root_page, index) == leaf_id)
         records, total = [], 0
-        for index in range(start, count):
+        indexes = range(start, -1, -1) if reverse else range(start, count)
+        for index in indexes:
             _invoke(runtime, 18, 4, write_set, _invoke(runtime, 14, 5, root_page, index), leaf)
-            key = start_key - 1 if index == start else 0
+            bound = (start_key if index == start else 2**63 - 1) if reverse else (
+                start_key - 1 if index == start else 0)
             while True:
-                key = _invoke(runtime, 13, 7, leaf, key)
+                key = _invoke(runtime, 13, 9 if reverse else 7, leaf, bound)
                 if not key:
                     break
                 if len(records) == max_results:
@@ -639,6 +659,7 @@ def _rooted_bitmap_values_page_validated(runtime, write_set, table, *, start_key
                     raise ValueError("Bitmap directory view changed during scan")
                 total += len(value)
                 records.append((key, value))
+                bound = key - 1 if reverse else key
         return records, None
 
 

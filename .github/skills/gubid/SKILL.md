@@ -53,8 +53,9 @@ before every project commit.
   paged non-edge reads seek the lower key after full catalog validation,
   while signed-edge scans still materialize their results; separate CLI pages
   may differ.
-  `rooted_bitmap_values_page` seeks and pages physical keys under one stable
-  caller-held lock; ownership validation still covers the full view.
+  `rooted_bitmap_values_page` and `rooted_bitmap_values_reverse_page` seek and
+  page physical keys under one stable caller-held lock; ownership validation
+  still covers the full view.
   `rooted-nodes-inspect` returns node details, constants, bindings and
   immediate edges in request order with explicit count limits.
 - `rooted-edges` scans incoming or outgoing edges from a recovered rooted

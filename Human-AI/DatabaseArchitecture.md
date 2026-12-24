@@ -2429,6 +2429,9 @@ unchanged across pages. Each call validates the complete ownership view; the
 result limits do not bound that validation, Python object overhead or all
 native workspace costs. This is a physical-table API, not a persistent graph
 index, a logical signed-edge cursor or a performance qualification.
+`rooted_bitmap_values_reverse_page` provides the analogous descending
+physical-key page, starting at an inclusive key and returning the first
+unread key. The same lock, validation and resource limitations apply.
 
 `validate_rooted_bitmap_catalog` requires exactly catalog tables 1–9 or 1–10,
 scans their bounded records, checks canonical physical encodings and runs the
