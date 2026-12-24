@@ -30,7 +30,7 @@
     {"id": "graph-edit-preview", "label": "Rollback-only SQLite graph edit preview with provisional IDs", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},
     {"id": "inferred-calls", "label": "Prototype-derived ordered graph call arguments", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},
     {"id": "aggregate-values", "label": "Nominal fixed aggregate values with indexed get and copy-set", "status": "prototype", "source": "Human-AI/Aggregates.md"},
-    {"id": "typed-buffer-handles", "label": "Distinct checked numeric and byte buffer handles", "status": "prototype", "source": "Human-AI/MemoryArchitecture.md#typed-checked-buffer-calls"},
+    {"id": "typed-buffer-handles", "label": "Distinct checked numeric and byte buffer handles, including aggregate fields", "status": "prototype", "source": "Human-AI/MemoryArchitecture.md#typed-checked-buffer-calls"},
     {"id": "edge-query", "label": "Ordered and bounded incoming and outgoing graph queries", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},
     {"id": "edge-pagination", "label": "Cursor-paged SQLite and native ordered edge queries", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},
     {"id": "graph-read-snapshot", "label": "Pinned SQLite transaction for node and edge pages", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},

@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "language_version": 16,
+  "language_version": 17,
   "status": "provisional",
   "reserved_node_id_max": 999999,
   "builtins": {

@@ -261,8 +261,10 @@ before every project commit.
   10-17. It derives argument definitions like `call_inferred`, but checks
   handle positions and allocator results. Ensure handle built-ins explicitly.
   Copies alias, and freeing invalidates all copies; there is no static ownership
-  or automatic scoped cleanup. Handle fields and library signatures are not
-  supported, and legacy untyped APIs remain available. See
+  or automatic scoped cleanup. Registry 17 permits handle fields in aggregates:
+  copying the aggregate copies aliasing handles, and free invalidates every copy.
+  Imported and exported signatures containing handles, including nested
+  aggregate fields, remain unsupported; legacy untyped APIs remain available. See
   `Human-AI/MemoryArchitecture.md` for the complete limitations.
 - Constants are to be stored in type-specific tables keyed by raw node ID.
   Schema 7 stores byte literals as blobs; registry 8 compiles them and JSON

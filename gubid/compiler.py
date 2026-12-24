@@ -308,8 +308,8 @@ class _Compiler:
         if type_id not in self.nodes:
             raise CompileError(f"Type node {type_id} does not exist")
         if type_id in HANDLE_TYPES:
-            if visiting:
-                raise CompileError("Aggregate handle fields are not supported")
+            if visiting and self.language_version < 17:
+                raise CompileError("Aggregate handle fields require language registry version 17")
             self.leaf(type_id, K.BUILTIN_TYPE)
             return
         if self.nodes[type_id][0] == K.AGGREGATE_TYPE:
@@ -704,7 +704,7 @@ class _Compiler:
                         raise CompileError(f"External function {function_id} has duplicate arguments")
                     expected = [self.definition_types[item] for item in definitions]
                     result_type, = self.prototype_returns[prototype]
-                    if any(item in HANDLE_TYPES for item in (*expected, result_type)):
+                    if any(self.contains_handle(item) for item in (*expected, result_type)):
                         raise CompileError("Handle external signatures are not supported")
                     values = self.arguments(argument_list, definitions, depth)
                     prefix = ", ".join(values)
@@ -746,6 +746,17 @@ class _Compiler:
         if type_id in self.aggregate_types:
             return ("aggregate", tuple(self.signature_type(field) for field in self.aggregate_types[type_id]))
         return type_id
+
+    def contains_handle(self, type_id):
+        pending, seen = [type_id], set()
+        while pending:
+            current = pending.pop()
+            if current in HANDLE_TYPES:
+                return True
+            if current not in seen:
+                seen.add(current)
+                pending.extend(self.aggregate_types.get(current, ()))
+        return False
 
     def external_signature(self, signature):
         parameters, result = signature
@@ -1339,7 +1350,7 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
                 raise CompileError(f"Public function {node_id} has no external ID")
             self.function(node_id)
             signature = [self.definition_types[item] for item in self.signatures[node_id]]
-            if any(item in HANDLE_TYPES for item in (*signature, self.return_types[node_id])):
+            if any(self.contains_handle(item) for item in (*signature, self.return_types[node_id])):
                 raise CompileError("Handle library signatures are not supported")
         wrappers = "".join(
             f"\nint64_t gubid_lib_{self.library_id}_fn_{external_id}("

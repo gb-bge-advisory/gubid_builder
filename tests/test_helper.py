@@ -1342,6 +1342,112 @@ class HelperTests(unittest.TestCase):
             self.assertEqual(windows.read_bytes()[:2], b"MZ")
 
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_nested_handle_aggregates_copy_and_reject_library_boundaries(self):
+        from gubid.compiler import compile_library
+        from gubid.library import bind_function, export_function, set_library_id
+        allocate, get, set_value, free, byte_allocate, byte_free = (
+            self.base + 10000 + index * 100 for index in range(6))
+        for node, library, external in (
+                (allocate, 5, 1), (get, 5, 3), (set_value, 5, 4), (free, 5, 7),
+                (byte_allocate, 6, 10), (byte_free, 6, 17)):
+            bind_function(self.path, node, library, external, standard=True)
+        numeric, byte = BUILTINS["numeric_buffer_handle_type"], BUILTINS["byte_buffer_handle_type"]
+        operations = [
+            {"op": "ensure_builtins", "ids": [numeric, byte, BUILTINS["aggregate_get"],
+                                               BUILTINS["aggregate_set"], BUILTINS["bounds_exception"]]},
+            {"op": "aggregate_type", "as": "inner", "fields": [numeric, byte]},
+            {"op": "aggregate_type", "as": "outer", "fields": ["inner", BUILTINS["int64_type"]]},
+            {"op": "function", "as": "identity", "prototype_as": "prototype", "body_as": "identity_body",
+             "return_as": "identity_ghost", "return_argument_as": "identity_result", "result_type": "outer",
+             "arguments": [{"as": "input", "type": "outer"}]},
+            {"op": "argument_ref", "as": "input_value", "definition": "input"},
+            {"op": "return", "as": "identity_done", "ghost": "identity_ghost", "definition": "identity_result",
+             "value": "input_value", "block": "identity_body", "position": 0},
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            {"op": "checked_call", "as": "old_alloc", "function": allocate, "arguments": [{"value": "one"}]},
+            {"op": "local", "as": "old", "value_as": "old_ref", "type": numeric,
+             "initial": "old_alloc", "block": "body", "position": 0},
+            {"op": "checked_call", "as": "new_alloc", "function": allocate, "arguments": [{"value": "one"}]},
+            {"op": "local", "as": "new", "value_as": "new_ref", "type": numeric,
+             "initial": "new_alloc", "block": "body", "position": 1},
+            {"op": "checked_call", "as": "bytes_alloc", "function": byte_allocate, "arguments": [{"value": "one"}]},
+            {"op": "local", "as": "bytes", "value_as": "bytes_ref", "type": byte,
+             "initial": "bytes_alloc", "block": "body", "position": 2},
+            {"op": "aggregate_value", "as": "inner_value", "type": "inner", "values": ["old_ref", "bytes_ref"]},
+            {"op": "aggregate_value", "as": "outer_value", "type": "outer", "values": ["inner_value", "answer"]},
+            {"op": "call_inferred", "as": "copied", "function": "identity", "arguments": [{"value": "outer_value"}]},
+            {"op": "local", "as": "record", "value_as": "record_ref", "type": "outer",
+             "initial": "copied", "block": "body", "position": 3},
+            {"op": "aggregate_get", "as": "inner_read", "value": "record_ref", "index": "zero"},
+            {"op": "aggregate_set", "as": "inner_changed", "value": "inner_read", "index": "zero",
+             "field": "new_ref"},
+            {"op": "aggregate_set", "as": "outer_changed", "value": "record_ref", "index": "zero",
+             "field": "inner_changed"},
+            {"op": "local", "as": "changed", "value_as": "changed_ref", "type": "outer",
+             "initial": "outer_changed", "block": "body", "position": 4},
+            {"op": "aggregate_get", "as": "original_inner", "value": "record_ref", "index": "zero"},
+            {"op": "aggregate_get", "as": "original_handle", "value": "original_inner", "index": "zero"},
+            {"op": "aggregate_get", "as": "changed_inner", "value": "changed_ref", "index": "zero"},
+            {"op": "aggregate_get", "as": "changed_handle", "value": "changed_inner", "index": "zero"},
+            {"op": "aggregate_get", "as": "byte_handle", "value": "changed_inner", "index": "one"},
+            {"op": "checked_call", "as": "set", "function": set_value,
+             "arguments": [{"value": "changed_handle"}, {"value": "zero"}, {"value": "answer"}],
+             "block": "body", "position": 5},
+            {"op": "checked_call", "as": "free_original", "function": free,
+             "arguments": [{"value": "old_ref"}], "block": "body", "position": 6},
+            {"op": "checked_call", "as": "stale_read", "function": get,
+             "arguments": [{"value": "original_handle"}, {"value": "zero"}]},
+            {"op": "checked_call", "as": "new_read", "function": get,
+             "arguments": [{"value": "changed_handle"}, {"value": "zero"}]},
+            {"op": "try", "as": "checked", "body": "stale_read",
+             "catches": [{"type": BUILTINS["bounds_exception"], "value": "new_read"}], "finally": "zero"},
+            {"op": "local", "as": "saved", "value_as": "saved_ref", "type": BUILTINS["int64_type"],
+             "initial": "checked", "block": "body", "position": 7},
+            {"op": "checked_call", "as": "free_new", "function": free,
+             "arguments": [{"value": "changed_handle"}], "block": "body", "position": 8},
+            {"op": "checked_call", "as": "free_bytes", "function": byte_free,
+             "arguments": [{"value": "byte_handle"}], "block": "body", "position": 9},
+            {"op": "return", "as": "done", "ghost": "ghost", "definition": "result",
+             "value": "saved_ref", "block": "body", "position": 10},
+            *({"op": "node", "as": name, "kind": int(K.INTEGER_CONSTANT), "value": value}
+              for name, value in (("zero", 0), ("one", 1), ("answer", 42))),
+            {"op": "entry", "node": "main"},
+        ]
+        before = export_json(self.path)
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 16")
+        before_old = export_json(self.path)
+        with self.assertRaisesRegex(ValueError, "Aggregate handle fields require language registry version 17"):
+            apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before_old)
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 17")
+        invalid = [dict(operation) for operation in operations]
+        invalid[15] = {**invalid[15], "function": "external"}
+        invalid.extend([
+            {"op": "node", "as": "external", "kind": int(K.EXTERNAL_FUNCTION)},
+            {"op": "edge", "source": "external", "target": "prototype", "kind": 1, "position": 0},
+            {"op": "import", "node": "external", "library_id": 8888, "external_id": 1},
+        ])
+        with self.assertRaisesRegex(ValueError, "Handle external signatures are not supported"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        _, executable = build(self.path, "handle-aggregates", cc=CC, ar=AR, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "42\n")
+        mingw, mingw_ar = shutil.which("x86_64-w64-mingw32-gcc"), shutil.which("x86_64-w64-mingw32-ar")
+        if mingw and mingw_ar:
+            _, windows = build(self.path, "handle-aggregates-windows", cc=mingw, ar=mingw_ar,
+                               windows=True, output_root=self.root / "build")
+            self.assertEqual(windows.read_bytes()[:2], b"MZ")
+        set_library_id(self.path, 8888)
+        export_function(self.path, result["aliases"]["identity"], 1)
+        with self.assertRaisesRegex(ValueError, "Handle library signatures are not supported"):
+            compile_library(self.path)
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
     def test_aggregate_library_abi_separate_compilation_and_mismatch(self):
         producer = [
             {"op": "ensure_builtins", "ids": [BUILTINS["text_type"], BUILTINS["bytes_type"]]},

@@ -1,7 +1,8 @@
 # Typed aggregate implementation design
 
 Status: fixed aggregate values are implemented in registry version 14;
-nested values require registry version 15.
+nested values require registry version 15, and typed handle fields require
+registry version 17.
 Structures are fixed-size heterogeneous lists accessed by index, as described
 in the answer to question 14 in [Questions.md](Questions.md). They are not a
 replacement for either of the future pointer and allocation families.
@@ -11,7 +12,7 @@ replacement for either of the future pointer and allocation families.
 - An aggregate type has an ordered, fixed sequence of field types. A field
   index is zero-based in that sequence, not a graph node ID or edge position.
   Graph edge positions order fields and may have gaps; tied positions are
-  invalid. Fields can be int64, text, bytes or another aggregate. Recursive
+  invalid. Fields can be int64, text, bytes, checked buffer handles or another aggregate. Recursive
   by-value types are rejected; aggregate nesting is limited to 100 levels and
   100,000 expanded field slots per type. A nested occurrence counts its own
   slot and all its descendants, including repeated uses of the same type.
@@ -19,8 +20,10 @@ replacement for either of the future pointer and allocation families.
   expression in order. A get operation yields the indexed field. A set operation
   yields a copy with one field replaced; assigning that result to a variable
   makes the update visible through that variable. This avoids silently
-  introducing mutable aliases or pointer-lifetime rules. Text and bytes retain
-  their existing immutable-value and storage-lifetime behavior.
+  introducing implicit mutation of the aggregate value. Handle fields copy
+  their identity, not their allocation: all copies alias the same buffer and
+  become invalid when it is freed. Text and bytes retain their existing
+  immutable-value and storage-lifetime behavior.
 - The field index in the initial get/set operations is a compile-time integer
   literal: heterogeneous fields can have different types, so a dynamic index
   would require a separately defined union or dispatch result. Negative or
@@ -38,8 +41,8 @@ replacement for either of the future pointer and allocation families.
 field expressions. Built-ins 113 and 116 are get and set, respectively, and
 their reserved argument-definition IDs are 114-115 and 117-119. Registry
 versions before 14 reject these constructs when inspected by the compiler;
-versions before 15 reject nested aggregates. Pointer and handle fields remain
-unsupported.
+versions before 15 reject nested aggregates. Versions before 17 reject handle
+fields; pointer fields remain unsupported.
 
 The graph helper supports forward aliases for these operations:
 
@@ -90,7 +93,9 @@ existing error return and output-pointer convention. Producer and consumer
 must use compatible C compilers, target ABIs and options; matching the recorded
 target triple alone does not establish all of those properties. The manifest
 is not an authenticity check. Text and bytes keep their existing lifetime
-rules across the boundary.
+rules across the boundary. Handle-bearing signatures, including handles nested
+at any depth in an aggregate, are rejected on both imports and exports. Local
+functions may pass them by value under the aliasing rules above.
 
 ## Delivery and verification
 
@@ -107,8 +112,9 @@ rules across the boundary.
    prototype binding with static, shared and transitive library tests,
    mismatches and existing scalar manifests. Automatic aggregate prototype
    creation remains unsupported; native Windows execution remains unverified.
-4. Nested by-value types and cycle/depth checks are implemented. Add relevant
-   handle fields only with explicit lifetime and ownership rules. Validate Linux
-   and native Windows separately.
+4. Nested by-value types and cycle/depth checks are implemented. Checked handle
+   fields follow the explicit copy-and-alias rules above; ownership, automatic
+   cleanup and handle-bearing library boundaries remain future work. Validate
+   Linux and native Windows separately.
 
 The database and broader roadmap remain incomplete until their own gates pass.

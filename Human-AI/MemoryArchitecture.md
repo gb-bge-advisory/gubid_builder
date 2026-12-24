@@ -57,8 +57,10 @@ Handles can be copied, stored in locals and passed between local functions;
 free invalidates all copies, and subsequent operations and double free fail
 with a bounds exception. The two handle types cannot be mixed or implicitly
 converted to or from int64. There is no null handle or checked conversion to
-the legacy integer API. Handles are rejected in aggregate fields and exported
-or imported library signatures. Existing untyped standard APIs remain available
+the legacy integer API. Registry 17 permits handles in aggregate fields, with
+the same aliasing and invalidation as ordinary handle copies. Exported or
+imported signatures containing handles, even nested inside aggregates, are
+rejected. Existing untyped standard APIs remain available
 and can affect the same runtime allocations, so this is not exclusive ownership,
 static lifetime checking, automatic scoped cleanup, thread safety or a final
 pointer model. Runtime IDs remain `int64_t`, are not reused during a process,

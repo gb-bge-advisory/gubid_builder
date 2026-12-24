@@ -3,8 +3,9 @@
 The user requested at least two specialized memory/pointer families for numeric
 work and complex objects. Checked handles may be an intermediate choice; the
 long-term priority is optimized programs. Registry 16 provides interim typed
-checked buffer handles; the final pointer model remains unimplemented. See
-[MemoryArchitecture.md](MemoryArchitecture.md) for its scope and limitations.
+checked buffer handles, with aggregate fields in registry 17; the final pointer
+model remains unimplemented. See [MemoryArchitecture.md](MemoryArchitecture.md)
+for its scope and limitations.
 
 ## A. Raw native-style pointers
 
