@@ -2187,8 +2187,8 @@ def import_snapshot_to_rooted_bitmap_catalog(runtime, snapshot, write_set, *, pr
     if tables != list(range(1, snapshot.table_count + 1)):
         raise ValueError("Bitmap directory does not contain the required catalog tables")
     for table in tables:
-        scan_rooted_bitmap_values(runtime, write_set, table, **limits, max_value_bytes=max_value_bytes,
-                                  max_records=0, max_total_bytes=0)
+        _scan_validated_rooted_bitmap_values(runtime, write_set, table, max_value_bytes=max_value_bytes,
+                                              max_records=0, max_total_bytes=0)
     records, total, previous = [], 0, (0, 0)
     with closing(snapshot.records()) as source:
         for table, key, data in source:
@@ -2221,8 +2221,8 @@ def import_snapshot_to_rooted_bitmap_catalog(runtime, snapshot, write_set, *, pr
             max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
         actual = []
         for table in tables:
-            actual.extend((table, key, data) for key, data in scan_rooted_bitmap_values(
-                runtime, private, table, **limits, max_value_bytes=max_value_bytes,
+            actual.extend((table, key, data) for key, data in _scan_validated_rooted_bitmap_values(
+                runtime, private, table, max_value_bytes=max_value_bytes,
                 max_records=max_records - len(actual), max_total_bytes=max_total_bytes))
         if actual != records:
             raise ValueError("Rooted catalog does not match the pinned snapshot")
@@ -2259,8 +2259,8 @@ def stage_rooted_bitmap_graph_batch(runtime, write_set, document, *, table_count
         max_records=max_records, max_total_bytes=max_total_bytes)
     records, total = [], 0
     for table in range(1, table_count + 1):
-        rows = scan_rooted_bitmap_values(
-            runtime, write_set, table, **limits, max_value_bytes=max_value_bytes,
+        rows = _scan_validated_rooted_bitmap_values(
+            runtime, write_set, table, max_value_bytes=max_value_bytes,
             max_records=max_records - len(records), max_total_bytes=max_total_bytes - total)
         for key, data in rows:
             records.append((table, key, data))

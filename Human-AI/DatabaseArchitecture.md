@@ -2531,7 +2531,11 @@ from rooted storage or make it authoritative. The corresponding Python API
 requires the caller to keep the locked view and reservations stable.
 `rooted-graph-apply` recovers a locked rooted catalog, stages a bounded graph
 batch and validates its final view before creating the private journal and
-committing. It requires explicit operation, touched-row, edit, page and byte
+committing. Its initial staging scans reuse the validated original ownership
+view. Snapshot import likewise reuses its initial validated view to check
+empty tables and its validated private view for post-import comparison; the
+caller must keep the respective views and reservations stable between checks.
+It requires explicit operation, touched-row, edit, page and byte
 limits and distinct private/published journal names. The recovery name can
 equal the new published journal name. Limits do not bound all validation,
 SQLite staging or memory. Recovery can write before a staging failure; after

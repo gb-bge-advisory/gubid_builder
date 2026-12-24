@@ -977,7 +977,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 import_snapshot_to_rooted_bitmap_catalog(
                     runtime, snapshot, empty_clone, **(import_limits | {"max_records": 1}))
             self.assertEqual(self.contents(empty_clone, empty_size), empty)
-            self.assertEqual(import_snapshot_to_rooted_bitmap_catalog(runtime, snapshot, empty_clone, **import_limits),
+            with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
+                       wraps=validate_rooted_bitmap_directory) as validate:
+                imported_report = import_snapshot_to_rooted_bitmap_catalog(runtime, snapshot, empty_clone,
+                                                                          **import_limits)
+            self.assertEqual(sum(call.args[1] == empty_clone for call in validate.call_args_list), 1)
+            self.assertEqual(imported_report,
                              {"table_count": 9, "record_count": 2, "record_bytes": 72, "profile": "draft"})
             self.assertEqual(get_rooted_bitmap_value(runtime, empty_clone, 2, node_id,
                                                      **limits, max_value_bytes=100), node)
@@ -1003,7 +1008,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             function_limits = graph_limits | {"max_operations": 2, "max_touched_rows": 100,
                                                "max_edits": 100, "max_edit_bytes": 10000,
                                                "max_records": 100, "max_total_bytes": 10000}
-            stage_rooted_bitmap_graph_batch(runtime, function_clone, function_document, **function_limits)
+            with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
+                       wraps=validate_rooted_bitmap_directory) as validate:
+                stage_rooted_bitmap_graph_batch(runtime, function_clone, function_document, **function_limits)
+            self.assertEqual(sum(call.args[1] == function_clone for call in validate.call_args_list), 1)
             from gubid.helper import inspect_function
             read_limits = limits | {"table_count": 9, "max_value_bytes": 100,
                                     "max_records": 100, "max_total_bytes": 10000}
