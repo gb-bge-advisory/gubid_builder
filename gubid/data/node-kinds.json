@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "language_version": 15,
+  "language_version": 16,
   "status": "provisional",
   "reserved_node_id_max": 999999,
   "builtins": {
@@ -122,7 +122,9 @@
     "aggregate_set": 116,
     "aggregate_set_value_argument": 117,
     "aggregate_set_index_argument": 118,
-    "aggregate_set_field_argument": 119
+    "aggregate_set_field_argument": 119,
+    "numeric_buffer_handle_type": 120,
+    "byte_buffer_handle_type": 121
   },
   "exception_parents": {
     "exception": null,
@@ -169,6 +171,7 @@
     {"id": 27, "name": "VARIABLE_VALUE"},
     {"id": 28, "name": "BYTES_CONSTANT"},
     {"id": 29, "name": "AGGREGATE_TYPE"},
-    {"id": 30, "name": "AGGREGATE_VALUE"}
+    {"id": 30, "name": "AGGREGATE_VALUE"},
+    {"id": 31, "name": "CHECKED_FUNCTION_CALL"}
   ]
 }

@@ -104,11 +104,11 @@ An external C compiler builds the executable;
 it prints the result or reports an unhandled error. See
 [IntegerSubset.md](IntegerSubset.md) for precise semantics and limitations.
 Node-kind and built-in IDs in `gubid/data/node-kinds.json` are provisional;
-new databases record registry version 15. Schema 1/2 migrations and version-2 JSON
+new databases record registry version 16. Schema 1/2 migrations and version-2 JSON
 imports have an unknown (`NULL`) registry version and cannot compile until
 their node IDs and meanings are reviewed and the version is explicitly set.
 Version-3 migration retains its recorded language version. Language versions
-1 to 15 are supported; imported library functions require version 2,
+1 to 16 are supported; imported library functions require version 2,
 user-function arguments require version 3, and byte values and their errors
 require version 4. Scoped initialized locals, comparisons and statement-form
 if/while require version 5; scoped cleanup requires version 6; checked
@@ -116,7 +116,8 @@ arithmetic beyond addition requires version 7; byte literals require version 8;
 statement-form for loops require version 9; short-circuit Boolean operations
 require version 10; bitwise int64 operations require version 11; checked-count
 shifts and rotations require version 12; statement try/catch requires version 13;
-fixed aggregate values require version 14 and nested aggregates version 15; see
+fixed aggregate values require version 14, nested aggregates version 15, and
+typed checked buffer calls version 16; see
 [IntegerSubset.md](IntegerSubset.md).
 Full semantic rules, program graph indexes and editing APIs remain future work.
 
@@ -495,6 +496,14 @@ It does not infer built-in signatures or create built-ins; use `call`, `binary`
 or `unary` for those. This structural check does not validate all prototype
 structure, argument types, activation or scope; request semantic checking for
 the compiler-supported subset. Native graph staging uses the same builder.
+
+Registry 16 adds `checked_call`, with the same fields as `call_inferred`, for
+standard numeric-buffer library 5 operations 1-8 and positioned byte-buffer
+library 6 operations 10-17. It derives definitions from the bound standard
+prototype; compiler checking substitutes distinct numeric-buffer and
+byte-buffer handle types at the documented positions. Create the required
+handle built-ins with `ensure_builtins`. See [MemoryArchitecture.md](MemoryArchitecture.md)
+for lifetime, ABI and ownership limitations.
 
 `{"op":"binary", "as":"sum", "operator":"add", "left":"a", "right":"b"}`
 builds the corresponding two-argument built-in call as an expression. Supported

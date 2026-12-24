@@ -9,8 +9,8 @@ performance guarantee.
 ## Implemented interim int64 buffers
 
 Standard library ID 5 uses positive int64 handles for contiguous mutable int64
-arrays. These are **not** a distinct language pointer type: integers may be
-copied freely, and every operation checks that the handle is currently live.
+arrays. Its legacy API accepts integers, which may be copied freely; every
+operation checks that the handle is currently live.
 Allocation zero-initializes elements. `free` invalidates every copy of a handle;
 handles are never reused during a process, including after cleanup. Unreleased
 buffers are freed on normal program exit or an uncaught GUBID exception.
@@ -39,6 +39,33 @@ Calls can be bound using `library-bind DB LOCAL_ID 5 EXTERNAL_ID --standard`;
 the helper generates the local prototype. The native implementation is a
 foundation callable from GUBID, not a GUBID-authored library. Explicit
 release is needed for bounded memory in long-running programs.
+
+## Typed checked buffer calls
+
+Registry 16 adds distinct built-in numeric-buffer and byte-buffer handle types
+and a `checked_call` graph operation. Bind the existing standard function as
+usual, then use `checked_call` in place of `call_inferred`; its arguments have
+the same ordered `{"value": ...}` form. The compiler checks the standard
+binding and pinned signature, and substitutes the appropriate handle type for
+handle arguments and allocator results. Numeric operations are library 5,
+external IDs 1-8 in the table above. Byte-buffer operations are library 6,
+external IDs 10-17: allocate, length, get, set, fill, copy, resize and free.
+The helper does not create type built-ins automatically: use
+`ensure_builtins` for the handle types.
+
+Handles can be copied, stored in locals and passed between local functions;
+free invalidates all copies, and subsequent operations and double free fail
+with a bounds exception. The two handle types cannot be mixed or implicitly
+converted to or from int64. There is no null handle or checked conversion to
+the legacy integer API. Handles are rejected in aggregate fields and exported
+or imported library signatures. Existing untyped standard APIs remain available
+and can affect the same runtime allocations, so this is not exclusive ownership,
+static lifetime checking, automatic scoped cleanup, thread safety or a final
+pointer model. Runtime IDs remain `int64_t`, are not reused during a process,
+and keep the existing liveness, bounds and error behavior. The positioned-file
+library shares its runtime identity space with byte buffers, but checked calls
+do not expose typed file handles. Cross-library ownership and resource
+management remain future work.
 
 ## Experimental GUBID int64 vectors
 

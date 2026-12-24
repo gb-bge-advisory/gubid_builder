@@ -23,7 +23,8 @@ def _builtin_kind(node_id):
     name = next((name for name, value in BUILTINS.items() if value == node_id), None)
     if name is None:
         raise ValueError(f"Unknown reserved node ID {node_id}")
-    if name in ("int64_type", "text_type", "bytes_type"):
+    if name in ("int64_type", "text_type", "bytes_type", "numeric_buffer_handle_type",
+                "byte_buffer_handle_type"):
         return K.BUILTIN_TYPE
     if name in REGISTRY["exception_parents"]:
         return K.EXCEPTION_TYPE
@@ -532,7 +533,7 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     created.extend([variable, declaration, value_node])
                     locals_[variable] = (declaration, value_node)
                     continue
-                if operation["op"] in ("call", "return", "call_inferred"):
+                if operation["op"] in ("call", "return", "call_inferred", "checked_call"):
                     _fields(operation, ("op", "as", "function", "arguments"),
                             ("intention", "block", "position", "arguments_as"))
                     if ("block" in operation) != ("position" in operation):
@@ -543,7 +544,8 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     if not isinstance(arguments, list):
                         raise ValueError("Call arguments must be a list")
                     for argument in arguments:
-                        required = ("value",) if operation["op"] == "call_inferred" else ("definition", "value")
+                        required = (("value",) if operation["op"] in ("call_inferred", "checked_call")
+                                    else ("definition", "value"))
                         _fields(argument, required, ("as",))
                     names = [alias]
                     if "arguments_as" in operation:
@@ -559,7 +561,8 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     argument_nodes = [allocate() for _ in arguments]
                     connection.executemany(
                         "INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)",
-                        [(call, K.FUNCTION_CALL, intention), (argument_list, K.ARGUMENT_LIST, ""),
+                        [(call, K.CHECKED_FUNCTION_CALL if operation["op"] == "checked_call" else K.FUNCTION_CALL,
+                          intention), (argument_list, K.ARGUMENT_LIST, ""),
                          *((node, K.ARGUMENT, "") for node in argument_nodes)])
                     aliases[alias] = call
                     if "arguments_as" in operation:
@@ -782,7 +785,7 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     add_edge(declaration, reference(operation["initial"]), CONTAINMENT, 1)
                     add_edge(value_node, variable, REFERENCE, 0)
                     add_edge(reference(operation["block"]), declaration, CONTAINMENT, position)
-                elif name in ("call", "return", "call_inferred"):
+                elif name in ("call", "return", "call_inferred", "checked_call"):
                     call = aliases[operation["as"]]
                     argument_list, argument_nodes = calls[call]
                     function = (typed_reference(operation["function"], K.GHOST_FUNCTION, "a ghost function")
@@ -791,13 +794,13 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     add_edge(call, argument_list, CONTAINMENT, 1)
                     for index, (node, argument) in enumerate(zip(argument_nodes, operation["arguments"])):
                         add_edge(argument_list, node, CONTAINMENT, index)
-                        if name != "call_inferred":
+                        if name not in ("call_inferred", "checked_call"):
                             definition = (typed_reference(argument["definition"], K.ARGUMENT_DEFINITION,
                                                           "an argument definition")
                                           if name == "return" else reference(argument["definition"]))
                             add_edge(node, definition, REFERENCE, 0)
                         add_edge(node, reference(argument["value"]), CONTAINMENT, 1)
-                    if name == "call_inferred":
+                    if name in ("call_inferred", "checked_call"):
                         inferred_calls.append((call, function, argument_nodes))
                     if "block" in operation:
                         position = operation["position"]
@@ -1327,7 +1330,7 @@ def _inspect_function_snapshot(node_id, max_nodes, max_edges, connect, owned):
                 visited.add(current)
                 item = node(current)
                 is_statement_try = False
-                if item["kind"] == K.FUNCTION_CALL:
+                if item["kind"] in (K.FUNCTION_CALL, K.CHECKED_FUNCTION_CALL):
                     targets = [target for target, kind in children(current) if kind == REFERENCE]
                     if len(targets) != 1:
                         raise ValueError(f"Function call {current} must reference exactly one target")

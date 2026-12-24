@@ -9,7 +9,7 @@ switch away from SQLite without the roadmap's gates and explicit approval.
 | Step | Status | Comment |
 | --- | --- | --- |
 | 0. Finish current work and fix Windows validation | Done | Native Windows validation passed on 2026-12-24: 836 tests, 113 skipped. |
-| 1. Language foundations for database work | In progress | Diagnostics, prototype-derived calls, nested aggregates and their explicit library ABI are implemented; the metadata codec uses aggregates. Handles, scoped resources and broader validation remain. |
+| 1. Language foundations for database work | In progress | Diagnostics, prototype-derived calls, nested aggregates and an initial checked-buffer handle subset are implemented; the metadata codec uses aggregates. Ownership, scoped resources and broader validation remain. |
 | 2. Complete and qualify the database | Planned | Catalog integration, graph transactions/indexes, allocation/resizing, platform recovery, migration and qualification remain. SQLite is authoritative. |
 | 2. Approve and perform database switch | Blocked | Requires phase 2 gates and explicit user approval. |
 | 3. Continue broader language implementation | Planned | Resume after the database switch is qualified and approved. |
@@ -27,3 +27,4 @@ switch away from SQLite without the roadmap's gates and explicit approval.
 | 1. Database aggregate adoption | Verified locally | Source library 36 groups metadata presence flags and values in internal aggregates without changing its public ABI or record format. Three metadata-codec tests passed, including Windows cross-compilation, and two dependent metadata-validation tests passed on Linux. Native Windows execution remains pending. |
 | 1. Aggregate library ABI | Verified locally | Added versioned aggregate manifests and explicit local prototype bindings, with direct static/shared and transitive interoperability, mismatch rejection and Windows cross-compilation. 170 targeted Linux tests passed; native Windows execution remains pending. |
 | 1. Nested aggregates | Verified locally | Registry 15 and the aggregate V2 ABI support nested values, with recursive-type, depth and expanded-field limits; 173 Linux tests and Windows cross-compilation passed. Native Windows execution remains pending. |
+| 1. Checked buffer handles | Verified locally | Registry 16 adds distinct numeric and byte handle types with checked standard calls, runtime liveness checks and explicit limitations. 262 compiler/helper/control-flow/database/library/staging tests and 35 buffer/stdlib tests passed on Linux (one skipped); Windows cross-compilation passed. Native Windows execution remains pending. |

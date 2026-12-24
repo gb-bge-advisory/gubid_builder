@@ -256,6 +256,14 @@ before every project commit.
   `Human-AI/Aggregates.md` for representation, ABI limitations and remaining work.
   Source library 36 uses aggregate values internally for nullable metadata
   descriptors while preserving its existing scalar exports and record format.
+  Registry 16 adds distinct numeric- and byte-buffer handle types and
+  `checked_call` for standard library 5 operations 1-8 and library 6 operations
+  10-17. It derives argument definitions like `call_inferred`, but checks
+  handle positions and allocator results. Ensure handle built-ins explicitly.
+  Copies alias, and freeing invalidates all copies; there is no static ownership
+  or automatic scoped cleanup. Handle fields and library signatures are not
+  supported, and legacy untyped APIs remain available. See
+  `Human-AI/MemoryArchitecture.md` for the complete limitations.
 - Constants are to be stored in type-specific tables keyed by raw node ID.
   Schema 7 stores byte literals as blobs; registry 8 compiles them and JSON
   and graph batches use even-length hex. The default nine-table native layout

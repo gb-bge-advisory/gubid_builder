@@ -36,6 +36,25 @@ ARITHMETIC = {
     "negate": ("negate_value_argument",),
     "absolute": ("absolute_value_argument",),
 }
+HANDLE_TYPES = {BUILTINS["numeric_buffer_handle_type"], BUILTINS["byte_buffer_handle_type"]}
+CHECKED_BUFFER_OPERATIONS = {
+    (5, 1): ("numeric_buffer_handle_type", (), True, 1),
+    (5, 2): ("numeric_buffer_handle_type", (0,), False, 1),
+    (5, 3): ("numeric_buffer_handle_type", (0,), False, 2),
+    (5, 4): ("numeric_buffer_handle_type", (0,), False, 3),
+    (5, 5): ("numeric_buffer_handle_type", (0,), False, 4),
+    (5, 6): ("numeric_buffer_handle_type", (0, 2), False, 5),
+    (5, 7): ("numeric_buffer_handle_type", (0,), False, 1),
+    (5, 8): ("numeric_buffer_handle_type", (0,), False, 2),
+    (6, 10): ("byte_buffer_handle_type", (), True, 1),
+    (6, 11): ("byte_buffer_handle_type", (0,), False, 1),
+    (6, 12): ("byte_buffer_handle_type", (0,), False, 2),
+    (6, 13): ("byte_buffer_handle_type", (0,), False, 3),
+    (6, 14): ("byte_buffer_handle_type", (0,), False, 4),
+    (6, 15): ("byte_buffer_handle_type", (0, 2), False, 5),
+    (6, 16): ("byte_buffer_handle_type", (0,), False, 2),
+    (6, 17): ("byte_buffer_handle_type", (0,), False, 1),
+}
 ARITHMETIC_HELPERS = {
     "subtract": """
 static int gubid_subtract(int64_t a, int64_t b, int64_t *result) {
@@ -181,6 +200,8 @@ class _Compiler:
             BUILTINS["add_right_argument"]: K.ARGUMENT_DEFINITION,
             BUILTINS["text_type"]: K.BUILTIN_TYPE,
             BUILTINS["bytes_type"]: K.BUILTIN_TYPE,
+            BUILTINS["numeric_buffer_handle_type"]: K.BUILTIN_TYPE,
+            BUILTINS["byte_buffer_handle_type"]: K.BUILTIN_TYPE,
         }
         for name in ("if_then_else", "while_loop", "for_loop", "scoped_cleanup", "try_statement",
                      "aggregate_get", "aggregate_set",
@@ -260,6 +281,8 @@ class _Compiler:
                 "aggregate_set_field_argument")
         }:
             raise CompileError("Aggregates require language registry version 14")
+        if self.language_version < 16 and node_id in HANDLE_TYPES:
+            raise CompileError("Checked buffer handles require language registry version 16")
         builtin_kinds.update({node_id: K.EXCEPTION_TYPE for node_id in self.exception_parents
                               if node_id <= RESERVED_NODE_ID_MAX})
         if node_id <= RESERVED_NODE_ID_MAX and builtin_kinds.get(node_id) != expected:
@@ -282,6 +305,13 @@ class _Compiler:
         self.children(node_id, ())
 
     def value_type(self, type_id, visiting=None):
+        if type_id not in self.nodes:
+            raise CompileError(f"Type node {type_id} does not exist")
+        if type_id in HANDLE_TYPES:
+            if visiting:
+                raise CompileError("Aggregate handle fields are not supported")
+            self.leaf(type_id, K.BUILTIN_TYPE)
+            return
         if self.nodes[type_id][0] == K.AGGREGATE_TYPE:
             if self.language_version < 14:
                 raise CompileError("Aggregates require language registry version 14")
@@ -343,7 +373,7 @@ class _Compiler:
         self.prototype_returns[node_id] = [self.definition_types[child] for child in return_ids]
         return argument_ids
 
-    def arguments(self, list_id, definitions, depth):
+    def arguments(self, list_id, definitions, depth, expected_types=None):
         self.node(list_id, K.ARGUMENT_LIST)
         args = self.children(list_id)
         self.children(list_id, (CONTAINMENT,) * len(args))
@@ -351,16 +381,17 @@ class _Compiler:
             raise CompileError(f"Argument list {list_id} has an incorrect argument count: "
                                f"expected {len(definitions)}, got {len(args)}")
         values = []
-        for argument_id, definition in zip(args, definitions):
+        for index, (argument_id, definition) in enumerate(zip(args, definitions)):
             self.node(argument_id, K.ARGUMENT)
             definition_id, expression_id = self.children(argument_id, (REFERENCE, CONTAINMENT))
             if definition_id != definition:
                 raise CompileError(f"Argument {argument_id} references the wrong definition: "
                                    f"expected {definition}, got {definition_id}")
             value, actual_type = self.expression(expression_id, depth + 1)
-            if actual_type != self.definition_types[definition]:
+            expected = (self.definition_types[definition] if expected_types is None else expected_types[index])
+            if actual_type != expected:
                 raise CompileError(f"Argument {argument_id} has an incompatible type: expression {expression_id}, "
-                                   f"expected type {self.definition_types[definition]}, got {actual_type}")
+                                   f"expected type {expected}, got {actual_type}")
             values.append(value)
         return values
 
@@ -368,6 +399,8 @@ class _Compiler:
         if depth > 100:
             raise CompileError("Expression nesting exceeds the prototype limit of 100")
         kind = self.nodes[node_id][0]
+        if kind == K.CHECKED_FUNCTION_CALL:
+            return self.checked_call(node_id, depth)
         if kind == K.AGGREGATE_VALUE:
             if self.language_version < 14:
                 raise CompileError("Aggregates require language registry version 14")
@@ -671,6 +704,8 @@ class _Compiler:
                         raise CompileError(f"External function {function_id} has duplicate arguments")
                     expected = [self.definition_types[item] for item in definitions]
                     result_type, = self.prototype_returns[prototype]
+                    if any(item in HANDLE_TYPES for item in (*expected, result_type)):
+                        raise CompileError("Handle external signatures are not supported")
                     values = self.arguments(argument_list, definitions, depth)
                     prefix = ", ".join(values)
                     call = f"gubid_lib_{library_id}_fn_{external_id}({prefix}{', ' if prefix else ''}&{{}})"
@@ -702,6 +737,8 @@ class _Compiler:
     def c_type(self, type_id):
         if type_id in self.aggregate_types:
             return f"gubid_aggregate_{type_id}"
+        if type_id in HANDLE_TYPES:
+            return "int64_t"
         return {BUILTINS["int64_type"]: "int64_t", BUILTINS["text_type"]: "gubid_text",
                 BUILTINS["bytes_type"]: "gubid_bytes"}[type_id]
 
@@ -713,6 +750,53 @@ class _Compiler:
     def external_signature(self, signature):
         parameters, result = signature
         return tuple(self.signature_type(item) for item in parameters), self.signature_type(result)
+
+    def checked_call(self, node_id, depth):
+        if self.language_version < 16:
+            raise CompileError("Checked buffer calls require language registry version 16")
+        self.node(node_id, K.CHECKED_FUNCTION_CALL)
+        function_id, argument_list = self.children(node_id, (REFERENCE, CONTAINMENT))
+        self.node(function_id, K.EXTERNAL_FUNCTION)
+        binding = self.imports.get(function_id)
+        if binding is None or binding[2] != 1:
+            raise CompileError(f"Checked call {node_id} requires a standard buffer function")
+        library_id, external_id, source, bundle_version = binding
+        rule = CHECKED_BUFFER_OPERATIONS.get((library_id, external_id))
+        if rule is None:
+            raise CompileError(f"Checked call {node_id} targets an unsupported buffer function")
+        handle_name, positions, returns_handle, count = rule
+        from .stdlib import catalog
+        entry = next((item for item in catalog(bundle_version)["libraries"]
+                      if item["library_id"] == library_id), None)
+        function = (next((item for item in entry["functions"] if item["external_id"] == external_id), None)
+                    if entry is not None else None)
+        if (function is None or function["parameters"] != ["int64"] * count
+                or function["result"] != "int64"):
+            raise CompileError(f"Checked call {node_id} has an incompatible standard signature")
+        prototype, = self.children(function_id, (CONTAINMENT,))
+        definitions = self.prototype(prototype, 1, count)
+        if (len(set(definitions)) != len(definitions)
+                or any(self.definition_types[item] != BUILTINS["int64_type"] for item in definitions)
+                or self.prototype_returns[prototype] != [BUILTINS["int64_type"]]):
+            raise CompileError(f"Checked call {node_id} has an incompatible prototype")
+        handle_type = BUILTINS[handle_name]
+        self.value_type(handle_type)
+        expected = [handle_type if index in positions else BUILTINS["int64_type"] for index in range(count)]
+        values = self.arguments(argument_list, definitions, depth, expected)
+        self.imports_used.add((library_id, external_id, source, bundle_version))
+        self.external_signatures[(library_id, external_id)] = (
+            [BUILTINS["int64_type"]] * count, BUILTINS["int64_type"])
+        self.uses_numeric_buffer |= library_id == 5
+        self.uses_positioned_file |= library_id == 6
+        temporary = f"v{self.next_temp}"
+        self.next_temp += 1
+        arguments = ", ".join(values)
+        self.lines.extend([
+            f"    int64_t {temporary};",
+            f"    if ((gubid_error = gubid_lib_{library_id}_fn_{external_id}"
+            f"({arguments}{', ' if arguments else ''}&{temporary}))) goto {self.error_label};",
+        ])
+        return temporary, handle_type if returns_handle else BUILTINS["int64_type"]
 
     def exception_type(self, node_id, seen=None):
         if self.profile == "library" and node_id > RESERVED_NODE_ID_MAX:
@@ -756,7 +840,7 @@ class _Compiler:
         self.error_label = handler_label
         insertion = len(self.lines)
         value, result_type = self.expression(body, depth + 1)
-        initial = (" = 0" if result_type == BUILTINS["int64_type"] else
+        initial = (" = 0" if result_type == BUILTINS["int64_type"] or result_type in HANDLE_TYPES else
                    "" if result_type in self.aggregate_types else " = {NULL, 0}")
         self.lines.insert(insertion, (
             f"    {self.c_type(result_type)} {result}{initial}; "
@@ -935,6 +1019,10 @@ class _Compiler:
         outer_locals = self.locals.copy()
         for statement in statements:
             kind = self.nodes[statement][0]
+            if kind == K.CHECKED_FUNCTION_CALL:
+                value, _ = self.expression(statement)
+                self.lines.append(f"    (void)({value});")
+                continue
             if kind in (K.VARIABLE_DEFINITION, K.VARIABLE_ASSIGNMENT):
                 if self.language_version < 5:
                     raise CompileError("Variables require language registry version 5")
@@ -1250,6 +1338,9 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
             if external_id is None:
                 raise CompileError(f"Public function {node_id} has no external ID")
             self.function(node_id)
+            signature = [self.definition_types[item] for item in self.signatures[node_id]]
+            if any(item in HANDLE_TYPES for item in (*signature, self.return_types[node_id])):
+                raise CompileError("Handle library signatures are not supported")
         wrappers = "".join(
             f"\nint64_t gubid_lib_{self.library_id}_fn_{external_id}("
             + "".join(f"{self.c_type(self.definition_types[definition])} p{index}, "

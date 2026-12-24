@@ -1135,6 +1135,213 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(export_json(self.path), before)
 
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_checked_buffer_handles_reject_mixing_and_detect_freed_values(self):
+        from gubid.compiler import compile_c, compile_library
+        from gubid.library import bind_function, export_function, set_library_id
+        ids = {}
+        for index, (name, library, external) in enumerate((
+                ("numeric_allocate", 5, 1), ("numeric_get", 5, 3), ("numeric_set", 5, 4),
+                ("numeric_free", 5, 7), ("byte_allocate", 6, 10), ("byte_get", 6, 12),
+                ("byte_free", 6, 17), ("numeric_copy", 5, 6), ("unrelated", 3, 3))):
+            ids[name] = self.base + 10000 + index * 100
+            bind_function(self.path, ids[name], library, external, standard=True)
+        numeric, byte = BUILTINS["numeric_buffer_handle_type"], BUILTINS["byte_buffer_handle_type"]
+        operations = [
+            {"op": "ensure_builtins", "ids": [numeric, byte, BUILTINS["bounds_exception"]]},
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            {"op": "function", "as": "identity", "body_as": "identity_body", "return_as": "identity_ghost",
+             "return_argument_as": "identity_result", "result_type": numeric,
+             "arguments": [{"as": "input", "type": numeric}]},
+            {"op": "argument_ref", "as": "input_value", "definition": "input"},
+            {"op": "return", "as": "identity_done", "ghost": "identity_ghost", "definition": "identity_result",
+             "value": "input_value", "block": "identity_body", "position": 0},
+            {"op": "checked_call", "as": "allocated", "function": ids["numeric_allocate"],
+             "arguments": [{"value": "two"}]},
+            {"op": "call_inferred", "as": "forwarded", "function": "identity",
+             "arguments": [{"value": "allocated"}]},
+            {"op": "local", "as": "numeric", "value_as": "numeric_ref", "type": numeric,
+             "initial": "forwarded", "block": "body", "position": 0},
+            {"op": "checked_call", "as": "write", "function": ids["numeric_set"],
+             "arguments": [{"value": "numeric_ref"}, {"value": "zero"}, {"value": "answer"}],
+             "block": "body", "position": 1},
+            {"op": "checked_call", "as": "bytes_allocated", "function": ids["byte_allocate"],
+             "arguments": [{"value": "two"}]},
+            {"op": "local", "as": "bytes", "value_as": "byte_ref", "type": byte,
+             "initial": "bytes_allocated", "block": "body", "position": 2},
+            {"op": "checked_call", "as": "free_bytes", "function": ids["byte_free"],
+             "arguments": [{"value": "byte_ref"}], "block": "body", "position": 3},
+            {"op": "checked_call", "as": "read", "function": ids["numeric_get"],
+             "arguments": [{"value": "numeric_ref"}, {"value": "zero"}]},
+            {"op": "local", "as": "saved", "value_as": "saved_ref", "type": BUILTINS["int64_type"],
+             "initial": "read", "block": "body", "position": 4},
+            {"op": "checked_call", "as": "free_numeric", "function": ids["numeric_free"],
+             "arguments": [{"value": "numeric_ref"}], "block": "body", "position": 5},
+            {"op": "checked_call", "as": "freed_read", "function": ids["numeric_get"],
+             "arguments": [{"value": "numeric_ref"}, {"value": "zero"}]},
+            {"op": "try", "as": "checked", "body": "freed_read",
+             "catches": [{"type": BUILTINS["bounds_exception"], "value": "saved_ref"}], "finally": "zero"},
+            {"op": "return", "as": "done", "ghost": "ghost", "definition": "result", "value": "checked",
+             "block": "body", "position": 6},
+            *({"op": "node", "as": name, "kind": int(K.INTEGER_CONSTANT), "value": value}
+              for name, value in (("zero", 0), ("two", 2), ("answer", 42))),
+            {"op": "entry", "node": "main"},
+        ]
+        before = export_json(self.path)
+        for argument in ("byte_ref", "zero"):
+            invalid = [dict(operation) for operation in operations]
+            invalid[12] = {**invalid[12], "arguments": [{"value": argument}, {"value": "zero"}]}
+            with self.assertRaisesRegex(ValueError, "incompatible type"):
+                apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+            self.assertEqual(export_json(self.path), before)
+        invalid = [dict(operation) for operation in operations]
+        invalid[12] = {**invalid[12], "function": ids["numeric_copy"],
+                       "arguments": [{"value": value} for value in
+                                     ("numeric_ref", "zero", "byte_ref", "zero", "two")]}
+        with self.assertRaisesRegex(ValueError, "incompatible type"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        invalid = [dict(operation) for operation in operations]
+        invalid[12] = {**invalid[12], "op": "call_inferred"}
+        with self.assertRaisesRegex(ValueError, "incompatible type"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        invalid = [dict(operation) for operation in operations]
+        invalid[12] = {**invalid[12], "function": ids["unrelated"], "arguments": [{"value": "zero"}]}
+        with self.assertRaisesRegex(ValueError, "unsupported buffer function"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        invalid = [dict(operation) for operation in operations]
+        invalid[12] = {**invalid[12], "function": ids["byte_get"]}
+        with self.assertRaisesRegex(ValueError, "incompatible type"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        inspection = inspect_function(self.path, result["aliases"]["main"])
+        self.assertIn(result["aliases"]["free_numeric"],
+                      [call["node_id"] for function in inspection["functions"] for call in function["calls"]])
+        _, executable = build(self.path, "checked-handles", cc=CC, ar=AR, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "42\n")
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 15")
+        with self.assertRaisesRegex(ValueError, "registry version 16"):
+            compile_c(self.path)
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 16")
+        for libraries in ([], [{"library_id": 5, "functions": []}]):
+            with patch("gubid.stdlib.catalog", return_value={"libraries": libraries}):
+                with self.assertRaisesRegex(ValueError, "incompatible standard signature"):
+                    compile_c(self.path)
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            prototype = connection.execute(
+                "SELECT target_id FROM edges WHERE source_id = ? AND kind = 1",
+                (ids["numeric_allocate"],)).fetchone()[0]
+            return_list = connection.execute(
+                "SELECT target_id FROM edges WHERE source_id = ? AND position = 0", (prototype,)).fetchone()[0]
+            return_definition = connection.execute(
+                "SELECT target_id FROM edges WHERE source_id = ?", (return_list,)).fetchone()[0]
+            connection.execute("UPDATE edges SET target_id = ? WHERE source_id = ?",
+                               (numeric, return_definition))
+        with self.assertRaisesRegex(ValueError, "incompatible prototype"):
+            compile_c(self.path)
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE edges SET target_id = ? WHERE source_id = ?",
+                               (BUILTINS["int64_type"], return_definition))
+        set_library_id(self.path, 8888)
+        export_function(self.path, result["aliases"]["identity"], 1)
+        with self.assertRaisesRegex(ValueError, "Handle library signatures are not supported"):
+            compile_library(self.path)
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_checked_buffer_operations_cover_both_families(self):
+        from gubid.library import bind_function
+        ids = {}
+        specifications = (
+            ("n_alloc", 5, 1), ("n_length", 5, 2), ("n_get", 5, 3), ("n_set", 5, 4),
+            ("n_fill", 5, 5), ("n_copy", 5, 6), ("n_free", 5, 7), ("n_resize", 5, 8),
+            ("b_alloc", 6, 10), ("b_length", 6, 11), ("b_get", 6, 12), ("b_set", 6, 13),
+            ("b_fill", 6, 14), ("b_copy", 6, 15), ("b_resize", 6, 16), ("b_free", 6, 17),
+        )
+        for index, (name, library, external) in enumerate(specifications):
+            ids[name] = self.base + 10000 + index * 100
+            bind_function(self.path, ids[name], library, external, standard=True)
+        numeric, byte = BUILTINS["numeric_buffer_handle_type"], BUILTINS["byte_buffer_handle_type"]
+        operations = [
+            {"op": "ensure_builtins", "ids": [numeric, byte, BUILTINS["bounds_exception"]]},
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            *({"op": "node", "as": name, "kind": int(K.INTEGER_CONSTANT), "value": value}
+              for name, value in (("zero", 0), ("one", 1), ("two", 2), ("three", 3),
+                                  ("four", 4), ("five", 5), ("seven", 7), ("thirty_two", 32))),
+        ]
+        position = 0
+
+        def call(name, alias, arguments, statement=False):
+            nonlocal position
+            operation = {"op": "checked_call", "as": alias, "function": ids[name],
+                         "arguments": [{"value": value} for value in arguments]}
+            if statement:
+                operation.update(block="body", position=position)
+                position += 1
+            operations.append(operation)
+
+        def local(name, type_id, initial):
+            nonlocal position
+            operations.append({"op": "local", "as": name, "value_as": name + "_ref", "type": type_id,
+                               "initial": initial, "block": "body", "position": position})
+            position += 1
+
+        for prefix, type_id, fill_value, final_value in (
+                ("n", numeric, "seven", "thirty_two"), ("b", byte, "four", "five")):
+            for suffix in ("source", "target"):
+                call(prefix + "_alloc", prefix + "_" + suffix + "_allocated", ("two",))
+                local(prefix + "_" + suffix, type_id, prefix + "_" + suffix + "_allocated")
+            source, target = prefix + "_source_ref", prefix + "_target_ref"
+            call(prefix + "_fill", prefix + "_filled", (source, "zero", "two", fill_value), True)
+            call(prefix + "_copy", prefix + "_copied", (source, "zero", target, "zero", "two"), True)
+            call(prefix + "_resize", prefix + "_resized", (target, "three"), True)
+            call(prefix + "_set", prefix + "_set_value", (target, "two", final_value), True)
+            for suffix, function, args in (
+                    ("length", "_length", (target,)),
+                    ("middle", "_get", (target, "one")),
+                    ("last", "_get", (target, "two"))):
+                call(prefix + function, prefix + "_" + suffix + "_read", args)
+                local(prefix + "_" + suffix, BUILTINS["int64_type"], prefix + "_" + suffix + "_read")
+            call(prefix + "_free", prefix + "_source_freed", (source,), True)
+            call(prefix + "_free", prefix + "_target_freed", (target,), True)
+            if prefix == "b":
+                call("b_free", "byte_double_free", (target,))
+                operations.append({"op": "try", "as": "byte_caught", "body": "byte_double_free",
+                                   "catches": [{"type": BUILTINS["bounds_exception"], "value": "one"}],
+                                   "finally": "zero"})
+                local("b_caught", BUILTINS["int64_type"], "byte_caught")
+
+        terms = [prefix + "_" + suffix + "_ref" for prefix in ("n", "b")
+                 for suffix in ("length", "middle", "last")]
+        terms.append("b_caught_ref")
+        total = terms[0]
+        for index, term in enumerate(terms[1:]):
+            name = f"sum_{index}"
+            operations.append({"op": "binary", "as": name, "operator": "add", "left": total, "right": term})
+            total = name
+        operations.extend([
+            {"op": "return", "as": "done", "ghost": "ghost", "definition": "result", "value": total,
+             "block": "body", "position": position},
+            {"op": "entry", "node": "main"},
+        ])
+        apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        _, executable = build(self.path, "checked-buffer-operations", cc=CC, ar=AR,
+                              output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "55\n")
+        mingw, mingw_ar = shutil.which("x86_64-w64-mingw32-gcc"), shutil.which("x86_64-w64-mingw32-ar")
+        if mingw and mingw_ar:
+            _, windows = build(self.path, "checked-buffer-windows", cc=mingw, ar=mingw_ar,
+                               windows=True, output_root=self.root / "build")
+            self.assertEqual(windows.read_bytes()[:2], b"MZ")
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
     def test_aggregate_library_abi_separate_compilation_and_mismatch(self):
         producer = [
             {"op": "ensure_builtins", "ids": [BUILTINS["text_type"], BUILTINS["bytes_type"]]},
