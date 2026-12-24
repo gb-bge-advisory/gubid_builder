@@ -22,6 +22,9 @@
 13: stage_edge_fields(set, positive_root, negative_root, special_root, edge_id,
                       source, target, kind, position, record, root, leaf, work, envelope)
     -> inserted or -1 on leaf bounds
+14: stage_node_fields(set, root_id, node_id, kind, active, intention, offset, length,
+                      record, root, leaf, work, envelope, table_count)
+    -> inserted or -1 on leaf bounds
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -47,8 +50,8 @@ retires a caller-supplied old chain. Operations 7 and 8 validate and stage
 inline node and edge records. Operation 9 validates a node before staging its
 overflow pages. Operation 10 validates and stages other inline catalog records;
 operation 11 validates overflow text or byte constants. Operation 12 validates
-the catalog record and physical key without staging. Operation 13 encodes
-and stages a signed edge directly from fields. None validates ownership. Use a private
+the catalog record and physical key without staging. Operations 13 and 14 encode
+and stage signed edge and node fields. None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
 """
@@ -64,7 +67,8 @@ def build():
     for library, operation, count in ((7, 2, 1), (7, 3, 2), (7, 4, 3), (9, 14, 2),
                                       (11, 6, 1), (13, 5, 6), (13, 6, 2), (14, 3, 2),
                                       (18, 4, 3), (18, 5, 3), (18, 6, 2), (18, 9, 1), (23, 1, 4),
-                                      (27, 3, 1), (27, 6, 6), (27, 7, 1), (27, 8, 1), (27, 13, 1),
+                                      (27, 3, 1), (27, 6, 6), (27, 7, 1), (27, 8, 1),
+                                      (27, 13, 1), (27, 14, 6),
                                       (20, 1, 5), (20, 3, 1), (64, 1, 11), (64, 3, 10),
                                       (32, 2, 1), (32, 4, 1), (32, 8, 1),
                                       (36, 2, 1), (39, 2, 1), (39, 6, 1),
@@ -635,6 +639,40 @@ def build():
                                      "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
                                      "Distinct 4096-byte leaf workspace.",
                                      "Distinct 88-byte inline envelope scratch."),
+               result_intention="One for insertion, zero for replacement, or minus one on leaf bounds failure.",
+               return_argument_intention="Insertion result or minus one on leaf bounds failure.")
+
+    def stage_node_fields(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the catalog version, node ID and distinct workspaces.")
+        s.require(op("less", c(0), a(args, 2)), state)
+        s.require(op("less", c(0), op("add", eq(a(args, 13), c(9)), eq(a(args, 13), c(10)))), state)
+        legacy, _ = s.branch(eq(a(args, 13), c(9)))
+        legacy.require(eq(eq(a(args, 3), c(int(K.BYTES_CONSTANT))), c(0)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 5), *(a(args, i) for i in range(8, 13)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.edge(call(27, 14, *(a(args, i) for i in (3, 4, 5, 6, 7, 8))))
+        return g.call(inline_function, inline_args,
+                      (a(args, 0), a(args, 1), a(args, 2), *(a(args, i) for i in range(8, 13)))), s.position
+
+    g.function(14, ("int64",) * 14, "int64",
+               "Encode validated node fields and stage the inline record on a private write set. "
+               "Caller proves ownership, reclaims any old overflow value, and validates graph "
+               "references separately. Discard the private set on failure.",
+               stage_node_fields,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated node tree root page ID.", "Positive node ID.",
+                                     "Signed node kind.", "Activation flag, zero or one.",
+                                     "Distinct UTF-8 intention source buffer.",
+                                     "Nonnegative source offset.", "Nonnegative UTF-8 byte length.",
+                                     "Distinct record scratch, exactly 32 bytes longer than the intention.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                                     "Distinct 4096-byte leaf workspace.",
+                                     "Distinct envelope scratch, exactly 32 bytes longer than the record.",
+                                     "Catalog table count, either nine or ten."),
                result_intention="One for insertion, zero for replacement, or minus one on leaf bounds failure.",
                return_argument_intention="Insertion result or minus one on leaf bounds failure.")
     document = g.document()

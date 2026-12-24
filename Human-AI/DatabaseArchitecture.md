@@ -3408,6 +3408,7 @@ when building.
 | 11 | private write set, sequence, descriptor scratch, bitmap IDs, verify scratch, constant record, packed page IDs, overflow, bitmap, target, indexes, images, table ID | number of overflow pages staged |
 | 12 | table count, table ID, key, record | zero after successful canonical record validation |
 | 13 | private write set, positive/negative/special roots, edge ID, source, target, kind, position, record, root scratch, leaf scratch, leaf workspace, envelope scratch | insertion flag, or -1 on leaf bounds failure |
+| 14 | private write set, node root, node ID, kind, activation, intention buffer, offset, length, record, root scratch, leaf scratch, leaf workspace, envelope scratch, table count | insertion flag, or -1 on leaf bounds failure |
 
 Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
 other reserved ordinary pages. Inventory must have exactly the combined tree
@@ -3476,6 +3477,14 @@ record and envelope workspaces are 56 and 88 bytes. The caller supplies the
 correct roots, proves ownership, reclaims any previous overflow value and
 maintains references and both adjacency indexes. Discard the private set
 after a failure; this primitive neither splits nor commits.
+Operation 14 validates the intention's UTF-8 slice and activation, encodes a
+node and stages its inline record. It rejects nonpositive node IDs, invalid
+table counts and byte-constant nodes in nine-table catalogs. All byte handles,
+including the intention source and borrowed cache, must be distinct; the
+record workspace is 32 bytes longer than the intention and the envelope is
+32 bytes longer than the record. The caller still establishes ownership,
+reclaims previous overflow values and validates references and semantics.
+Discard the private set after failure; this primitive neither splits nor commits.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap

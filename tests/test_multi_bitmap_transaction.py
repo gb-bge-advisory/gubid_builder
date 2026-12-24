@@ -222,7 +222,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 14)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 15)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -272,6 +272,52 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(68, 7, *args), (0, 1))
         self.assertEqual(self.call(68, 7, *args), (0, 0))
         self.assertEqual(self.contents(source, len(node)), node)
+        self.assertEqual(self.read_locked(file_id), before)
+
+    def test_gubid_encodes_and_stages_node_fields(self):
+        _, before, file_id, _, trees = self.fixture()
+        ws = trees[0]
+        size = self.call(6, 11, ws)[1]
+        saved = self.contents(ws, size)
+        private, text, record, root, leaf, work, envelope = (
+            self.buffer(size), self.buffer(6), self.buffer(36), self.buffer(), self.buffer(), self.buffer(),
+            self.buffer(68))
+        self.write(text, b"xhi\xc3\xa9y")
+        for count, kind in ((9, NodeKind.BLOCK), (10, NodeKind.BLOCK), (10, NodeKind.BYTES_CONSTANT)):
+            _, key, expected = encode_catalog_row(
+                "raw_nodes", {"id": 2, "kind": int(kind), "intention": "hi\u00e9", "activated": 1},
+                table_count=count)
+            self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+            args = [private, 2, key, int(kind), 1, text, 1, 4, record, root, leaf, work, envelope, count]
+            self.assertEqual(self.call(68, 14, *args), (0, 1))
+            self.assertEqual(self.contents(record, 36), expected)
+            self.assertEqual(self.call(18, 4, private, 5, leaf), (0, 1))
+            self.assertEqual(self.call(13, 4, leaf, key, envelope, 0), (0, 68))
+            self.assertEqual(self.contents(envelope, 68)[32:], expected)
+            self.assertEqual(self.call(68, 14, *args), (0, 0))
+            self.assertEqual(self.contents(text, 6), b"xhi\xc3\xa9y")
+        self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+        args = [private, 2, 2, int(NodeKind.BYTES_CONSTANT), 1, text, 1, 4,
+                record, root, leaf, work, envelope, 9]
+        for index, value in ((13, 9), (13, 8), (2, 0), (5, record), (4, 2)):
+            invalid = args.copy()
+            invalid[3] = int(NodeKind.BLOCK)
+            invalid[index] = value
+            if index == 13 and value == 9:
+                invalid[3] = int(NodeKind.BYTES_CONSTANT)
+            self.assertNotEqual(self.call(68, 14, *invalid)[0], 0)
+            self.assertEqual(self.contents(private, size), saved)
+        self.write(text, b"xhi\xff\xffy")
+        args[3] = int(NodeKind.BLOCK)
+        self.assertNotEqual(self.call(68, 14, *args)[0], 0)
+        self.assertEqual(self.contents(private, size), saved)
+        long_text, long_record, long_envelope = self.buffer(4032), self.buffer(4064), self.buffer(4096)
+        self.write(long_text, b"x" * 4032)
+        large = [private, 2, 2, int(NodeKind.BLOCK), 1, long_text, 0, 4032,
+                 long_record, root, leaf, work, long_envelope, 9]
+        self.assertEqual(self.call(68, 14, *large), (0, -1))
+        self.assertEqual(self.contents(private, size), saved)
+        self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
 
     def test_gubid_validates_and_stages_signed_edge_records(self):
