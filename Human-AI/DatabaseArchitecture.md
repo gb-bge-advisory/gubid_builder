@@ -2167,6 +2167,7 @@ libraries 9, 18, 25, 26, 60, 61 and 62. It returns int64 values:
 | 2 | write set, sequence, descriptor scratch, vector, verify scratch, input image, bitmap scratch, target scratch, index batch, image batch | lowest claimed free page ID, or zero when full |
 | 3 | write set, sequence, descriptor scratch, vector, verify scratch, page ID, bitmap scratch, target scratch, index batch, image batch | number of newly staged pages (0 or 1) |
 | 4 | private write set, sequence, descriptor scratch, vector, verify scratch, input image, bitmap scratch, target scratch, index batch, image batch, packed page-ID output, staged-page limit | count selected, possibly short if no free pages remain |
+| 5 | private write set, sequence, descriptor scratch, vector, verify scratch, input image, bitmap scratch, target scratch, index batch, image batch, packed page-ID input | number of claimed pages |
 
 Descriptor scratch is 32 bytes; all page and image buffers are exactly 4096
 bytes. Claim operations require a 16-byte index batch and an 8192-byte image
@@ -2187,6 +2188,9 @@ and cache state may change. Operation 4 incrementally claims lowest free pages
 and writes 8-byte little-endian IDs into the output. Its output length specifies
 the requested count. On a short result or any error, discard its private write
 set and output, which may have changed; the file and input remain unchanged.
+Operation 5 similarly claims each packed 8-byte little-endian page ID in a
+private write set; discard that write set on failure. It does not prove that
+the requested pages are unreferenced or unreserved.
 
 The caller must prove claimed pages are genuinely free and unreserved, and
 released pages have no live or staged references and are not reserved; this
@@ -3309,7 +3313,7 @@ and references before commit. This does not claim pages, resize the file or
 modify the catalog. Input or batch validation failure leaves the write set
 unchanged; scratch and cache may change.
 
-`claim_and_stage_bitmap_directory` composes library 64 page claims and
+`claim_and_stage_bitmap_directory` composes library 64's private batch claims and
 directory staging on a private copy of the active write set, then replaces
 the original set only after all steps succeed. Its descriptor sequence must
 describe the existing staged bitmap layout. Page IDs must be free, ordered,

@@ -27,8 +27,8 @@ both staged indexes against packed primary-edge key pairs. Python still
 encodes and sorts rows and coordinates ownership, allocation, staging and
 graph edits.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
-Free-page planning now uses GUBID library 64 for repeated claims on a private
-write set; Python still validates ownership and coordinates actual allocation.
+Free-page planning and directory-page batch claims use GUBID library 64 on a
+private write set; Python still validates ownership and coordinates allocation.
 The pinned Windows launcher
 `Windows-Validation/20261224-gubid-index-parity-batch/validate.ps1` includes
 staged leaf splits, endpoint edits and index parity, together with earlier

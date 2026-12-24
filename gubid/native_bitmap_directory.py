@@ -214,9 +214,11 @@ def claim_and_stage_bitmap_directory(runtime, write_set, descriptors, page_ids, 
         resources.callback(_invoke, runtime, 7, 10, ids)
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
         runtime.write_buffer(sequence, descriptors)
-        for page_id in page_ids:
-            _invoke(runtime, 64, 1, private, sequence, descriptor, ids, verify, page_id,
-                    image, bitmap, target, indexes, images)
+        packed_ids = buffer(len(page_ids) * 8)
+        if page_ids:
+            runtime.write_buffer(packed_ids, b"".join(page.to_bytes(8, "little") for page in page_ids))
+        _invoke(runtime, 64, 5, private, sequence, descriptor, ids, verify,
+                image, bitmap, target, indexes, images, packed_ids)
         stage_bitmap_directory(runtime, private, descriptors, page_ids, max_pages=max_pages,
                                max_ranges=max_ranges, ranges_per_page=ranges_per_page)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)

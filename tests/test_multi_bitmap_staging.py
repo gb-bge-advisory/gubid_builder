@@ -95,7 +95,7 @@ class MultiBitmapStagingTests(unittest.TestCase):
         self.assertEqual(self.cached_file_contents(cache), original)
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/multi-bitmap-staging.json").read_text()),
                          generate())
-        self.assertEqual(json.loads(self.multi_manifests["shared"].read_text())["exports"], [1, 2, 3, 4])
+        self.assertEqual(json.loads(self.multi_manifests["shared"].read_text())["exports"], [1, 2, 3, 4, 5])
 
     def test_find_claim_many_private_set(self):
         _, original, cache, common, image, bitmap, target, indexes, images, _, _ = self.setup_case(
@@ -130,6 +130,39 @@ class MultiBitmapStagingTests(unittest.TestCase):
         before = self.contents(ws, size)
         output = self.buffer(16)
         self.assertNotEqual(self.call(64, 4, *common, image, bitmap, target, indexes, images, output, 2)[0], 0)
+        self.assertNotEqual(self.contents(ws, size), before)
+        self.assertEqual(self.cached_file_contents(cache), original)
+
+    def test_claim_many_private_set(self):
+        _, original, cache, common, image, bitmap, target, indexes, images, _, _ = self.setup_case(
+            {6: (2, 4), 3: (7,)})
+        ws = common[0]
+        size = self.call(6, 11, ws)[1]
+        before = self.contents(ws, size)
+        pages = self.buffer(16)
+        self.write(pages, (2).to_bytes(8, "little") + (7).to_bytes(8, "little"))
+        args = [*common, image, bitmap, target, indexes, images, pages]
+        for invalid_input in (cache, image, self.buffer(9)):
+            invalid = args.copy()
+            invalid[10] = invalid_input
+            self.assertNotEqual(self.call(64, 5, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), before)
+        empty = args.copy()
+        empty[10] = self.buffer(0)
+        self.assertEqual(self.call(64, 5, *empty), (0, 0))
+        self.assertEqual(self.call(64, 5, *args), (0, 2))
+        self.assertEqual(self.contents(pages, 16), (2).to_bytes(8, "little") + (7).to_bytes(8, "little"))
+        self.assertEqual(self.cached_file_contents(cache), original)
+
+    def test_claim_many_failure_changes_only_private_set(self):
+        _, original, cache, common, image, bitmap, target, indexes, images, _, _ = self.setup_case(
+            {6: (2,), 3: (7,)})
+        ws = common[0]
+        size = self.call(6, 11, ws)[1]
+        before = self.contents(ws, size)
+        pages = self.buffer(16)
+        self.write(pages, (2).to_bytes(8, "little") + (2).to_bytes(8, "little"))
+        self.assertNotEqual(self.call(64, 5, *common, image, bitmap, target, indexes, images, pages)[0], 0)
         self.assertNotEqual(self.contents(ws, size), before)
         self.assertEqual(self.cached_file_contents(cache), original)
 

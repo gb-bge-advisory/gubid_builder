@@ -9,7 +9,7 @@ page must not have a staged image; remove it explicitly only when safe.
 Byte handles (including the cache and write set) must all be distinct. The
 numeric vector uses a separate registry. Scratch, vector and cache state may
 change on failure; sequence, input image and file do not. Operations 1-3 also
-preserve the write set on failure; operation 4 requires a disposable private
+preserve the write set on failure; operations 4 and 5 require a disposable private
 write set. This is staging only, not a commit, resize, persistent directory or ownership proof.
 The caller must keep every handle live and prohibit concurrent changes to the
 file, cache, sequence, write set and workspaces, using a correctly refreshed
@@ -26,11 +26,14 @@ or unreserved. The caller must ensure this before claiming it as well.
 4: find_claim_many(write_set, sequence, descriptor, vector, verify_page,
                    image, bitmap, target, indexes16, images8192, output, max_staged)
    -> number selected
+5: claim_many(write_set, sequence, descriptor, vector, verify_page,
+              image, bitmap, target, indexes16, images8192, page_ids) -> count
 
 Find-claim selects the lowest free page, but fails rather than skipping it if
 it already has a staged image. All page and index buffers have exact sizes.
-Operation 4 modifies its supplied write set and output incrementally; use a
-private write set and discard it and the output on failure or short selection.
+Operations 4 and 5 modify their supplied write set incrementally; use a
+private write set and discard it on failure or short selection. Operation 4's
+output must also be discarded in these cases.
 """
 
 from gubid.spec import NodeKind as K
@@ -42,7 +45,7 @@ def build():
     g = Graph()
     imports = {}
     for library, operation, count, source, version in (
-        (6, 15, 5, 1, 7), (9, 15, 3, 0, None),
+        (6, 15, 5, 1, 7), (9, 14, 2, 0, None), (9, 15, 3, 0, None),
         (18, 3, 1, 0, None), (18, 4, 3, 0, None), (18, 9, 1, 0, None), (18, 12, 3, 0, None),
         (25, 2, 1, 0, None), (25, 3, 2, 0, None), (25, 4, 2, 0, None),
         (26, 1, 7, 0, None), (60, 5, 1, 0, None),
@@ -172,7 +175,7 @@ def build():
         "No resize or commit. Sequence, input "
         "image, write set and file are unchanged on failure; scratch, vector and cache may change."
     )
-    g.function(1, ("int64",) * 11, "int64",
+    claim_function, claim_args = g.function(1, ("int64",) * 11, "int64",
                "Claim(write_set, sequence, descriptor32, vector, verify_page4096, page_id, "
                "image4096, bitmap4096, target4096, indexes16, images8192) returns page_id."
                + contract,
@@ -251,6 +254,44 @@ def build():
                                      "Nonnegative maximum staged-page count."),
                result_intention="Number selected, possibly less than requested when free pages run out.",
                return_argument_intention="Number of selected page IDs.")
+
+    def claim_many(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the packed page IDs before modifying the private write set.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        for index in (0, 1, 2, 4, 5, 6, 7, 8, 9):
+            s.require(eq(eq(a(args, 10), a(args, index)), c(0)), state)
+        s.require(eq(eq(a(args, 10), v(cache)), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 10)), "Measure the packed page-ID input.")
+        s.require(eq(op("remainder", v(length), c(8)), c(0)), state)
+        prepare(s, args, {5: PAGE_SIZE, 6: PAGE_SIZE, 7: PAGE_SIZE, 8: 16, 9: 2 * PAGE_SIZE})
+        count = s.declare(op("divide", v(length), c(8)), "Count the requested page IDs.")
+        selected = s.declare(c(0), "Count page IDs claimed in the private write set.")
+        loop = s.loop(op("less", v(selected), v(count)))
+        page = loop.declare(call(9, 14, a(args, 10), op("multiply", v(selected), c(8))),
+                            "Read the next page ID.")
+        loop.edge(g.call(claim_function, claim_args, tuple(
+            [*(a(args, index) for index in range(5)), v(page), *(a(args, index) for index in range(5, 10))])))
+        loop.edge(g.assign(selected, op("add", v(selected), c(1))))
+        return v(selected), s.position
+
+    g.function(5, ("int64",) * 11, "int64",
+               "Claim each packed page ID in a disposable private write set. The caller must validate "
+               "ownership and hold the exclusive stable view. Discard the private write set on failure.",
+               claim_many,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Complete stable bitmap descriptor sequence.",
+                                     "Distinct 32-byte descriptor scratch buffer.",
+                                     "Numeric vector for bitmap IDs.",
+                                     "Distinct 4096-byte verification scratch buffer.",
+                                     "Distinct 4096-byte image for each claimed page.",
+                                     "Distinct 4096-byte bitmap scratch buffer.",
+                                     "Distinct 4096-byte target scratch buffer.",
+                                     "Distinct 16-byte index batch scratch buffer.",
+                                     "Distinct 8192-byte image batch scratch buffer.",
+                                     "Distinct packed 8-byte little-endian page IDs."),
+               result_intention="Number of claimed page IDs.",
+               return_argument_intention="Number of page IDs claimed.")
     document = g.document()
     document["metadata"][0]["library_id"] = 64
     return document
