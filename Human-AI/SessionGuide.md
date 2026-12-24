@@ -102,7 +102,8 @@ catalog edit commands do not maintain the indexes.
 `gubid.adjacency_manifest` and GUBID source library 75 implement only a
 proposed versioned manifest codec; no catalog persists or discovers it yet. The future
 `GUBIDD03` plan and required atomicity and compatibility gates are in
-`DatabaseArchitecture.md`.
+`DatabaseArchitecture.md`. Library 76 implements its standalone directory
+page codec, not catalog migration or integration.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.

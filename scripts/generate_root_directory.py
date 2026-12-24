@@ -10,7 +10,7 @@ ENTRY = 16
 CAPACITY = (PAGE_SIZE - HEADER - 4) // ENTRY
 
 
-def build(magic=MAGIC, library_id=44, head_name="bitmap", head_updates=False):
+def build(magic=MAGIC, library_id=44, head_name="bitmap", head_updates=False, manifest_support=False):
     g = Graph()
     function = g.node(K.EXTERNAL_FUNCTION, "Move bytes within a positioned buffer.")
     prototype, definitions = g.prototype(("int64",) * 5, "int64")
@@ -93,7 +93,14 @@ def build(magic=MAGIC, library_id=44, head_name="bitmap", head_updates=False):
         s.require(le(v(count), c(CAPACITY)), state, "binary_format_exception")
         s.require(le(c(2), v(bitmap)), state, "binary_format_exception")
         s.require(op("less", v(bitmap), c(MAX_PAGES)), state, "binary_format_exception")
-        s.require(eq(call(14, a(args, 0), c(24)), c(0)), state, "binary_format_exception")
+        if manifest_support:
+            manifest = s.declare(call(14, a(args, 0), c(24)), "Read the manifest page ID.")
+            absent = eq(v(manifest), c(0))
+            present_valid = op("multiply", le(c(2), v(manifest)), op("less", v(manifest), c(MAX_PAGES)))
+            s.require(eq(op("add", absent, present_valid), c(1)), state, "binary_format_exception")
+            s.require(eq(eq(v(manifest), v(bitmap)), c(0)), state, "binary_format_exception")
+        else:
+            s.require(eq(call(14, a(args, 0), c(24)), c(0)), state, "binary_format_exception")
         cursor = s.declare(c(0), "Validate table and root identities.")
         previous = s.declare(c(0), "Require strictly increasing table IDs.")
         scan = s.loop(op("less", v(cursor), v(count)))
@@ -103,6 +110,8 @@ def build(magic=MAGIC, library_id=44, head_name="bitmap", head_updates=False):
         scan.require(le(c(2), v(root)), state, "binary_format_exception")
         scan.require(op("less", v(root), c(MAX_PAGES)), state, "binary_format_exception")
         scan.require(eq(eq(v(root), v(bitmap)), c(0)), state, "binary_format_exception")
+        if manifest_support:
+            scan.require(eq(eq(v(root), v(manifest)), c(0)), state, "binary_format_exception")
         other = scan.declare(c(0), "Reject repeated roots.")
         duplicates = scan.loop(op("less", v(other), v(cursor)))
         other_root = call(14, a(args, 0), op("add", slot(v(other)), c(8)))
@@ -136,6 +145,9 @@ def build(magic=MAGIC, library_id=44, head_name="bitmap", head_updates=False):
         s.require(le(c(2), a(args, 2)), state, "numeric_range_exception")
         s.require(op("less", a(args, 2), c(MAX_PAGES)), state, "numeric_range_exception")
         s.require(eq(eq(call(14, a(args, 0), c(16)), a(args, 2)), c(0)), state, "numeric_range_exception")
+        if manifest_support:
+            s.require(eq(eq(call(14, a(args, 0), c(24)), a(args, 2)), c(0)),
+                      state, "numeric_range_exception")
         cursor = s.declare(c(0), "Find the insertion position.")
         position = s.declare(v(count), "Default to appending the table.")
         found = s.declare(c(0), "Track replacement of an existing table.")
@@ -225,6 +237,8 @@ def build(magic=MAGIC, library_id=44, head_name="bitmap", head_updates=False):
             state = s.declare(c(0), "Check the new directory head before changing the page.")
             s.require(le(c(2), a(args, 1)), state, "bounds_exception")
             s.require(op("less", a(args, 1), c(MAX_PAGES)), state, "bounds_exception")
+            if manifest_support:
+                s.require(eq(eq(call(14, a(args, 0), c(24)), a(args, 1)), c(0)), state, "bounds_exception")
             cursor = s.declare(c(0), "Reject a directory head that is also a tree root.")
             scan = s.loop(op("less", v(cursor), v(count)))
             root = call(14, a(args, 0), op("add", slot(v(cursor)), c(8)))
@@ -235,6 +249,39 @@ def build(magic=MAGIC, library_id=44, head_name="bitmap", head_updates=False):
             return c(0), s.position
 
         g.function(9, ("int64",) * 2, "int64", f"Set the {head_name} page ID.", set_head)
+    if manifest_support:
+        def manifest(block, args):
+            s = Steps(block)
+            s.edge(g.call(valid_fn, valid_args, (a(args, 0),)))
+            return call(14, a(args, 0), c(24)), s.position
+
+        g.function(10, ("int64",), "int64", "Read the optional adjacency manifest page ID.", manifest,
+                   parameter_intentions=("Live 4096-byte version-three rooted directory buffer.",),
+                   result_intention="The manifest page ID, or zero when no manifest is recorded.",
+                   return_argument_intention="The validated manifest page ID, or zero.")
+
+        def set_manifest(block, args):
+            s = Steps(block)
+            count = s.declare(g.call(valid_fn, valid_args, (a(args, 0),)), "Validate the directory.")
+            state = s.declare(c(0), "Check the proposed manifest ID before changing the page.")
+            absent = eq(a(args, 1), c(0))
+            present_valid = op("multiply", le(c(2), a(args, 1)), op("less", a(args, 1), c(MAX_PAGES)))
+            s.require(eq(op("add", absent, present_valid), c(1)), state, "bounds_exception")
+            s.require(eq(eq(call(14, a(args, 0), c(16)), a(args, 1)), c(0)), state, "bounds_exception")
+            cursor = s.declare(c(0), "Reject a manifest ID already used by a table root.")
+            scan = s.loop(op("less", v(cursor), v(count)))
+            root = call(14, a(args, 0), op("add", slot(v(cursor)), c(8)))
+            scan.require(eq(eq(root, a(args, 1)), c(0)), state, "bounds_exception")
+            scan.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+            s.edge(call(15, a(args, 0), c(24), a(args, 1)))
+            s.edge(call(8, a(args, 0)))
+            return c(0), s.position
+
+        g.function(11, ("int64",) * 2, "int64", "Set or clear the adjacency manifest page ID.", set_manifest,
+                   parameter_intentions=("Live 4096-byte version-three rooted directory buffer.",
+                                         "Manifest page ID, or zero to clear it."),
+                   result_intention="Zero after the checked page is updated.",
+                   return_argument_intention="Zero after updating the manifest page ID.")
     document = g.document()
     document["metadata"][0]["library_id"] = library_id
     return document

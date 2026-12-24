@@ -2278,6 +2278,14 @@ the new directory, manifest, both indexes and allocation changes in one
 journal transaction. No existing creation, migration, editing or read path
 supports this proposed version yet.
 
+Experimental GUBID source library 76 provides the separate `GUBIDD03`
+directory page codec. Its operations mirror library 70 and add reading and
+setting or clearing the optional manifest page ID. It rejects conflicts with
+the bitmap-directory head or table roots, and libraries 70 and 76 reject
+each other's magic. These are page-buffer operations only: a successful
+pointer update neither allocates nor validates the pointed-to page and must
+not be used as an independently committed catalog update.
+
 The standalone Python `gubid.adjacency_manifest` codec defines a candidate
 4096-byte `GUBIDM01` manifest: outgoing and incoming root IDs at offsets 8
 and 16, little-endian; zero bytes from offset 24 through 4091; and the same
