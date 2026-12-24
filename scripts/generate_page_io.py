@@ -93,9 +93,9 @@ class Graph:
         self.edge(node, variable, 2, 0)
         return node
 
-    def call(self, function, definitions, values):
+    def call(self, function, definitions, values, *, kind=K.FUNCTION_CALL):
         assert len(definitions) == len(values)
-        node, arguments = self.node(K.FUNCTION_CALL), self.node(K.ARGUMENT_LIST)
+        node, arguments = self.node(kind), self.node(K.ARGUMENT_LIST)
         self.edge(node, function, 2, 0)
         self.edge(node, arguments, 1, 1)
         for position, (definition, value) in enumerate(zip(definitions, values)):
@@ -108,6 +108,10 @@ class Graph:
     def native_call(self, library, external, *values):
         function, definitions = self.native[(library, external)]
         return self.call(function, definitions, values)
+
+    def checked_native_call(self, library, external, *values):
+        function, definitions = self.native[(library, external)]
+        return self.call(function, definitions, values, kind=K.CHECKED_FUNCTION_CALL)
 
     def binary(self, operation, left, right):
         return self.call(BUILTINS[f"{operation}_int64"],
@@ -226,14 +230,15 @@ def build():
     count_fn, count_args = graph.function(
         4, ("int64",), "int64", "Count complete pages, rejecting a file with a partial page.", count)
 
-    def transfer(block, args, operation):
+    def transfer(block, args, operation, *, checked=False):
+        native_call = graph.checked_native_call if checked else graph.native_call
         result = graph.declare(block, 0, graph.constant(0), "Retain the page transfer result.")
         then, otherwise = graph.node(K.BLOCK), graph.node(K.BLOCK)
-        transferred = graph.native_call(6, operation, value(args, 0), offset(args),
-                                         value(args, 2), graph.constant(0), graph.constant(PAGE_SIZE))
+        transferred = native_call(6, operation, value(args, 0), offset(args),
+                                  value(args, 2), graph.constant(0), graph.constant(PAGE_SIZE))
         graph.edge(then, graph.assign(result, transferred), 1, 0)
         graph.edge(otherwise, graph.assign(result, graph.fail("bounds_exception")), 1, 0)
-        length = graph.native_call(6, 11, value(args, 2))
+        length = native_call(6, 11, value(args, 2))
         condition = graph.binary("equal", length, graph.constant(PAGE_SIZE))
         graph.edge(block, graph.branch(condition, then, otherwise), 1, 1)
         return graph.local_value(result), 2
@@ -464,7 +469,15 @@ def build():
 
     graph.function(15, ("int64", "int64", "int64"), "int64",
                    "Encode a checked nonnegative int64 into eight little-endian bytes.", write_field)
-    return graph.document()
+    for name in ("positioned_file_handle_type", "byte_buffer_handle_type"):
+        graph.node(K.BUILTIN_TYPE, node_id=BUILTINS[name])
+    for external, operation, label in ((16, 18, "Read"), (17, 19, "Write")):
+        graph.function(external, ("positioned_file_handle", "int64", "byte_buffer_handle"), "int64",
+                       f"{label} a complete page using typed file and buffer handles.",
+                       lambda block, args, operation=operation: transfer(block, args, operation, checked=True))
+    document = graph.document()
+    document["metadata"][0]["language_version"] = 22
+    return document
 
 
 def print_document(document):

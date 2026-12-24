@@ -368,6 +368,7 @@
     {"from": "database-engine", "relation": "may_use", "to": "int64-vector"},
     {"from": "page-io", "relation": "depends_on", "to": "positioned-file-library"},
     {"from": "page-io", "relation": "uses", "to": "byte-buffer"},
+    {"from": "page-io", "relation": "uses", "to": "handle-library-abi"},
     {"from": "page-io", "relation": "implements", "to": "page-header"},
     {"from": "page-cache", "relation": "depends_on", "to": "page-io"},
     {"from": "database-engine", "relation": "may_use", "to": "page-cache"},

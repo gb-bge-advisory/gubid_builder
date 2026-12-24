@@ -293,6 +293,8 @@ It depends on bundle 7 libraries 3 and 6.
 | 13 | validate_file_header | `(file, buffer) -> int64` | Read page zero, validate its header and compare file page count. |
 | 14 | decode_u63 | `(buffer, offset) -> int64` | Read a nonnegative little-endian 64-bit field. |
 | 15 | encode_u63 | `(buffer, offset, value) -> int64` | Write a nonnegative little-endian 64-bit field. |
+| 16 | typed_read_into | `(positioned-file-handle, index, byte-buffer-handle) -> int64` | Read a page into an exactly 4096-byte buffer. |
+| 17 | typed_write_from | `(positioned-file-handle, index, byte-buffer-handle) -> int64` | Write a page from an exactly 4096-byte buffer. |
 
 Indexes are zero-based; checked int64 multiplication computes the byte
 offset, and positioned-file bounds and exact-read checks still apply. Wrong
@@ -301,6 +303,12 @@ overflow raises overflow exception 7 (reported as ABI error 1), and an unaligned
 exception 17. Writes may extend a file, and reads or writes can partially
 modify their destination on an I/O error. Returned immutable bytes use the
 existing process-lifetime allocation; operations 5 and 6 use reusable buffers.
+Operations 16 and 17 have the same transfer behavior as 5 and 6 but use
+checked handle types and the `gubid-handle-values-v1` library ABI. They do
+not acquire, close or free either handle. Their callers must bind explicit
+matching prototypes and share the same live standard runtime instance, as
+described in [HandleLibraryABI.md](HandleLibraryABI.md). Operations 1–15
+retain their scalar signatures; the library manifest now uses the handle ABI.
 Operations 14 and 15 accept a buffer of any length and require eight bytes at
 the specified offset. Decode rejects a set high bit as a format error; encode
 rejects negative values before modifying the buffer.

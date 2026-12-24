@@ -524,7 +524,11 @@ its manifest explicitly. Its lower/upper bounds require sorted input and do
 not validate it; `is_sorted` checks that precondition separately.
 See `Human-AI/MemoryArchitecture.md` for its limits.
 Experimental source library 9 provides checked fixed-page I/O and a
-provisional header with a non-cryptographic corruption check, not a pager;
+provisional header with a non-cryptographic corruption check, not a pager.
+Exports 16 and 17 read and write pages using checked positioned-file and
+byte-buffer handles; exports 1–15 retain scalar signatures. The manifest uses
+the handle ABI, so typed imports need explicit matching prototypes and a shared
+live standard runtime. Neither typed transfer releases its handles;
 see `Human-AI/FileIO.md` for its limits.
 Experimental source library 10 prepares ordered multi-page temporary journals
 and validates rollback-journal files. Under trusted-directory assumptions it

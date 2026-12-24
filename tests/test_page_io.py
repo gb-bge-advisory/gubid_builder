@@ -12,9 +12,10 @@ import unittest
 import zlib
 
 from gubid.build import build, build_library
-from gubid.example import create_consumer_example
+from gubid.example import create_consumer_example, create_example
+from gubid.helper import apply_batch
 from gubid.library import bind_function
-from gubid.spec import RESERVED_NODE_ID_MAX
+from gubid.spec import BUILTINS, NodeKind as K, RESERVED_NODE_ID_MAX
 from gubid.stdlib import import_source
 from scripts.generate_page_io import MAX_PAGES, PAGE_SIZE, build as generate
 
@@ -95,7 +96,11 @@ class PageIOTests(unittest.TestCase):
     def test_source_is_reproducible(self):
         self.assertEqual(json.loads(SOURCE.read_text(encoding="utf-8")), generate())
         manifest = json.loads(self.manifests["shared"].read_text(encoding="utf-8"))
-        self.assertEqual(manifest["exports"], list(range(1, 16)))
+        self.assertEqual(manifest["exports"], list(range(1, 18)))
+        self.assertEqual(manifest["abi"], "gubid-handle-values-v1")
+        for operation in (16, 17):
+            self.assertEqual(manifest["signatures"][str(operation)], {
+                "parameters": ["positioned-file-handle", "int64", "byte-buffer-handle"], "result": "int64"})
         self.assertEqual({item["library_id"] for item in manifest["requirements"]}, {3, 6})
 
     def test_fixed_pages_reopen_and_reject_invalid_ranges(self):
@@ -156,15 +161,115 @@ class PageIOTests(unittest.TestCase):
         self.assertEqual(self.call(self.library, 5, args(handle, 0, buffer))[0], 0)
         self.assertEqual(self.call(runtime, 12, args(buffer, 0))[1].value, 173)
         self.assertEqual(self.call(runtime, 12, args(buffer, PAGE_SIZE - 1))[1].value, 173)
+        self.assertEqual(self.call(runtime, 14, args(buffer, 0, PAGE_SIZE, 91))[0], 0)
+        self.assertEqual(self.call(self.library, 17, args(handle, 0, buffer))[0], 0)
+        self.assertEqual(self.call(runtime, 14, args(buffer, 0, PAGE_SIZE, 0))[0], 0)
+        self.assertEqual(self.call(self.library, 16, args(handle, 0, buffer))[0], 0)
+        self.assertEqual(self.call(runtime, 12, args(buffer, PAGE_SIZE - 1))[1].value, 91)
         self.assertEqual(self.call(self.library, 5, args(handle, 1, buffer))[0], 16)
         self.assertEqual(self.call(self.library, 6, args(handle, -1, buffer))[0], 16)
         self.assertEqual(self.call(self.library, 5, args(handle, 2**63 - 1, buffer))[0], 1)
         self.assertEqual(self.call(runtime, 16, args(buffer, PAGE_SIZE - 1))[0], 0)
-        for operation in (5, 6):
+        for operation in (5, 6, 16, 17):
             self.assertEqual(self.call(self.library, operation, args(handle, 0, buffer))[0], 16)
         self.assertEqual(self.call(runtime, 17, args(buffer))[0], 0)
         self.assertEqual(self.call(self.library, 5, args(handle, 0, buffer))[0], 16)
         self.assertEqual(self.call(runtime, 2, args(handle))[0], 0)
+
+    def test_typed_page_transfer_from_scoped_gubid_resources(self):
+        database = self.root / "typed-page-consumer.sqlite"
+        create_example(database)
+        bindings = {}
+        for index, (name, external) in enumerate((
+                ("open", 1), ("close", 2), ("allocate", 10), ("get", 12), ("fill", 14), ("free", 17))):
+            bindings[name] = RESERVED_NODE_ID_MAX + 20000 + index * 100
+            bind_function(database, bindings[name], 6, external, standard=True)
+        file_type, buffer_type = BUILTINS["positioned_file_handle_type"], BUILTINS["byte_buffer_handle_type"]
+        path = self.root / "typed-page-data"
+        path.write_bytes(b"")
+        operations = [
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            {"op": "local", "as": "saved", "value_as": "saved_ref", "type": BUILTINS["int64_type"],
+             "initial": "zero", "block": "body", "position": 0},
+            {"op": "file_scope", "as": "file_scope", "resource_as": "file", "value_as": "file_ref",
+             "open": bindings["open"], "close": bindings["close"], "path": "path", "mode": "one",
+             "body": "file_body", "block": "body", "position": 1},
+            {"op": "buffer_scope", "as": "buffer_scope", "resource_as": "buffer", "value_as": "buffer_ref",
+             "family": "bytes", "allocate": bindings["allocate"], "free": bindings["free"], "length": "page_size",
+             "body": "buffer_body", "block": "file_body", "position": 0},
+            {"op": "checked_call", "as": "fill", "function": bindings["fill"],
+             "arguments": [{"value": value} for value in ("buffer_ref", "zero", "page_size", "pattern")],
+             "block": "buffer_body", "position": 0},
+            {"op": "call_inferred", "as": "write_page", "function": "page_write",
+             "arguments": [{"value": value} for value in ("file_ref", "zero", "buffer_ref")],
+             "block": "buffer_body", "position": 1},
+            {"op": "checked_call", "as": "clear", "function": bindings["fill"],
+             "arguments": [{"value": value} for value in ("buffer_ref", "zero", "page_size", "zero")],
+             "block": "buffer_body", "position": 2},
+            {"op": "call_inferred", "as": "read_page", "function": "page_read",
+             "arguments": [{"value": value} for value in ("file_ref", "zero", "buffer_ref")],
+             "block": "buffer_body", "position": 3},
+            {"op": "checked_call", "as": "last_byte", "function": bindings["get"],
+             "arguments": [{"value": "buffer_ref"}, {"value": "last_index"}]},
+            {"op": "assign", "as": "save", "variable": "saved", "value": "last_byte",
+             "block": "buffer_body", "position": 4},
+            {"op": "return", "as": "done", "ghost": "ghost", "definition": "result", "value": "saved_ref",
+             "block": "body", "position": 2},
+            *({"op": "node", "as": name, "kind": int(K.BLOCK)} for name in ("file_body", "buffer_body")),
+            {"op": "node", "as": "path", "kind": int(K.TEXT_CONSTANT), "value": str(path)},
+            *({"op": "node", "as": name, "kind": int(K.INTEGER_CONSTANT), "value": value}
+              for name, value in (("zero", 0), ("one", 1), ("page_size", PAGE_SIZE),
+                                  ("last_index", PAGE_SIZE - 1), ("pattern", 173))),
+            {"op": "entry", "node": "main"},
+        ]
+        for name, external in (("page_read", 16), ("page_write", 17)):
+            operations.extend([
+                {"op": "node", "as": name, "kind": int(K.EXTERNAL_FUNCTION)},
+                {"op": "node", "as": name + "_prototype", "kind": int(K.FUNCTION_PROTOTYPE)},
+                {"op": "node", "as": name + "_returns", "kind": int(K.RETURN_DEFINITIONS_LIST)},
+                {"op": "node", "as": name + "_result", "kind": int(K.RETURN_DEFINITION)},
+                {"op": "node", "as": name + "_parameters", "kind": int(K.ARGUMENT_DEFINITIONS_LIST)},
+                *({"op": "node", "as": f"{name}_parameter_{index}", "kind": int(K.ARGUMENT_DEFINITION)}
+                  for index in range(3)),
+                *({"op": "edge", "source": source, "target": target, "kind": kind, "position": position}
+                  for source, target, kind, position in (
+                      (name, name + "_prototype", 1, 0),
+                      (name + "_prototype", name + "_returns", 1, 0),
+                      (name + "_prototype", name + "_parameters", 1, 1),
+                      (name + "_returns", name + "_result", 1, 0),
+                      (name + "_result", BUILTINS["int64_type"], 2, 0),
+                      *((name + "_parameters", f"{name}_parameter_{index}", 1, index)
+                        for index in range(3)),
+                      *((f"{name}_parameter_{index}", type_id, 2, 0)
+                        for index, type_id in enumerate((file_type, BUILTINS["int64_type"], buffer_type))))),
+                {"op": "import", "node": name, "library_id": 9, "external_id": external},
+            ])
+        batch = {"format": "gubid-graph-batch", "version": 1, "operations": operations,
+                 "profile": "executable", "semantic": True}
+        invalid = [dict(operation) for operation in operations]
+        read_index = next(index for index, operation in enumerate(invalid) if operation.get("as") == "read_page")
+        invalid[read_index] = {**invalid[read_index],
+                               "arguments": [{"value": value} for value in ("buffer_ref", "zero", "file_ref")]}
+        with self.assertRaisesRegex(ValueError, "incompatible type"):
+            apply_batch(database, {**batch, "operations": invalid})
+        apply_batch(database, batch)
+        for linkage in ("static", "shared"):
+            with self.subTest(linkage=linkage):
+                _, executable = build(database, f"typed-page-consumer-{linkage}", cc=CC, ar=AR,
+                                      output_root=self.root / "build", libraries=[self.manifests[linkage]],
+                                      linkage=linkage)
+                self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                                check=True).stdout, "173\n")
+                self.assertEqual(path.read_bytes(), bytes([173]) * PAGE_SIZE)
+        if MINGW and MINGW_AR:
+            page_database = self.root / "typed-page-windows.sqlite"
+            import_source(9, page_database)
+            _, _, _, manifest = build_library(page_database, "typed-page-library-windows", cc=MINGW, ar=MINGW_AR,
+                                              output_root=self.root / "build")
+            _, windows = build(database, "typed-page-consumer-windows", cc=MINGW, ar=MINGW_AR, windows=True,
+                               output_root=self.root / "build", libraries=[manifest])
+            self.assertEqual(windows.read_bytes()[:2], b"MZ")
 
     def test_page_corruption_check_and_boundaries(self):
         runtime = self.runtimes[6]
@@ -303,7 +408,7 @@ class PageIOTests(unittest.TestCase):
                                                    output_root=self.root / "windows-build", linkage="shared")
         self.assertEqual(artifact.read_bytes()[:2], b"MZ")
         document = json.loads(manifest.read_text(encoding="utf-8"))
-        self.assertEqual(document["exports"], list(range(1, 16)))
+        self.assertEqual(document["exports"], list(range(1, 18)))
 
 
 if __name__ == "__main__":

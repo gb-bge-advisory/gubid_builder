@@ -51,6 +51,9 @@ contract.
    families, optional and file handles, nested aggregates, stale copies,
    incompatible signatures and bundles, and mixed-runtime rejection.
    Windows cross-compilation passed; native Windows and macOS remain pending.
-3. Remaining: apply the ABI to a representative GUBID-authored storage
-   component and compare existing behavior and failure cleanup. Do not switch
-   the authoritative database as a consequence of this change.
+3. Implemented for source library 9: typed page read/write exports use checked
+   file and byte-buffer handles while preserving the original scalar exports.
+   Scoped consumers and legacy dependent libraries have been exercised on
+   Linux; Windows cross-compilation passed but native Windows remains pending.
+   Broader database adoption and qualification remain. This does not switch the
+   authoritative database.
