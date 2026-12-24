@@ -6,7 +6,8 @@ import sys
 import unittest
 
 from gubid.build import build_library
-from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, claim_and_stage_bitmap_directory,
+from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap_rooted_bitmap_directory,
+                                           claim_and_stage_bitmap_directory,
                                            commit_bitmap_directory, commit_rooted_bitmap_directory,
                                            read_bitmap_directory, release_bitmap_directory,
                                            replace_rooted_bitmap_directory, stage_bitmap_directory,
@@ -447,6 +448,73 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.read_locked(journal), b"")
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(6, 2, journal)[0], 0)
+
+    def test_bootstrap_unpublished_rooted_directory(self):
+        records = [(2, 5, 7), (7, 6, 3)]
+        path, _, file_id, cache = self.database(
+            13, records, releases={7: (2, 4, 5, 6), 3: (8, 9, 10, 11, 12)})
+        _, ws = self.call(18, 1, cache, 9)
+        source, _, _ = self.work(records)
+        descriptors = self.contents(source, 64)
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        tables = ((1, 2, 5), (2, 4, 8))
+        limits = dict(max_directory_pages=2, max_ranges=2, max_file_pages=13,
+                      max_owned_pages=6, max_write_set_bytes=self.call(6, 11, ws)[1],
+                      max_staged_pages=9, ranges_per_page=1)
+        saved = self.contents(ws, limits["max_write_set_bytes"])
+        with self.assertRaisesRegex(ValueError, "zero root page"):
+            bootstrap_rooted_bitmap_directory(runtime, ws, descriptors, tables, (6, 11), **limits)
+        self.assertEqual(self.contents(ws, len(saved)), saved)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        blank = self.buffer()
+        self.assertEqual(self.call(6, 14, blank, 0, PAGE_SIZE, 0), (0, 0))
+        self.assertEqual(self.call(9, 6, file_id, 1, blank), (0, 0))
+        before = self.read_locked(file_id)
+        self.assertEqual(self.call(11, 4, cache, blank), (0, 0))
+        _, ws = self.call(18, 1, cache, 9)
+        saved = self.contents(ws, limits["max_write_set_bytes"])
+        for invalid_tables, overrides in (
+            (((2, 2, 5), (1, 4, 8)), {}),
+            (((1, 2, 5), (2, 4, 5)), {}),
+            (tables, {"max_staged_pages": 8}),
+            (tables, {"max_owned_pages": 5}),
+        ):
+            with self.assertRaises(ValueError):
+                bootstrap_rooted_bitmap_directory(runtime, ws, descriptors, invalid_tables, (6, 11),
+                                                  **(limits | overrides))
+            self.assertEqual(self.contents(ws, len(saved)), saved)
+            self.assertEqual(self.read_locked(file_id), before)
+        self.assertEqual(bootstrap_rooted_bitmap_directory(
+            runtime, ws, descriptors, tables, (6, 11), **limits), 2)
+        validation_limits = {key: limits[key] for key in
+                             ("max_directory_pages", "max_ranges", "max_file_pages", "max_owned_pages")}
+        expected = {"ordinary_pages": 6, "bitmap_ranges": 2, "directory_pages": (6, 11),
+                    "table_count": 2, "directory_head": 6}
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **validation_limits), expected)
+        self.assertEqual(self.read_locked(file_id), before)
+        journal = self.open_journal("bootstrap-directory-temp")
+        commit_args = dict(directory_path=str(self.root), database_name=path.name,
+                           temporary_name="bootstrap-directory-temp", journal_name="bootstrap-directory-journal",
+                           max_staged_pages=9, **validation_limits)
+        if os.name == "nt":
+            with self.assertRaises(NativeCatalogError) as error:
+                commit_rooted_bitmap_directory(runtime, ws, journal, 7001, **commit_args)
+            self.assertEqual(error.exception.code, 12)
+        else:
+            self.assertEqual(commit_rooted_bitmap_directory(runtime, ws, journal, 7001, **commit_args), 9)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        if os.name == "nt":
+            return
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
+        reopened = ctypes.c_int64()
+        self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+            value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+        self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
+        _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
+        _, ws = self.call(18, 1, cache, 1)
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **validation_limits), expected)
 
     def commit(self, args, journal, path, count, commit_buffers=None,
                temporary="transaction-temp", published="transaction-journal"):

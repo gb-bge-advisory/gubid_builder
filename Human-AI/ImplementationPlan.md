@@ -199,8 +199,10 @@
 - Experimental source library 70 encodes a separate root-directory page
   identifying a bitmap-directory head. Bounded helpers derive its roots and
   head for validation and journal commit and can stage a head update or
-  copy-on-write directory replacement. Existing single-bitmap catalogs remain
-  unchanged; table/graph validation, integration and migration remain open.
+  copy-on-write directory replacement. A bounded helper stages empty trees
+  and a directory into an unpublished, preformatted fixed-size file. Existing
+  single-bitmap catalogs remain unchanged; initialization of graph records,
+  table/graph validation, integration and migration remain open.
 - Experimental source library 26 atomically stages a bitmap claim with its
   reused page image, or stages a bitmap release, through library 18. Callers
   still own reference updates, ownership validation and the journal commit.

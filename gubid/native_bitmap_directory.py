@@ -31,7 +31,13 @@ def _stage_inputs(descriptors, page_ids, max_pages, max_ranges, ranges_per_page)
     if (not isinstance(page_ids, (tuple, list)) or len(page_ids) != expected_pages or
             expected_pages > max_pages or expected_pages > (2**63 - 1) // 4096):
         raise ValueError("Invalid bitmap directory page count")
-    return count, tuple(page_ids)
+    page_ids = tuple(page_ids)
+    previous = 1
+    for page_id in page_ids:
+        if type(page_id) is not int or not previous < page_id < 2**63:
+            raise ValueError("Invalid bitmap directory page IDs")
+        previous = page_id
+    return count, page_ids
 
 
 def stage_bitmap_directory(runtime, write_set, descriptors, page_ids, *,
@@ -426,3 +432,89 @@ def replace_rooted_bitmap_directory(runtime, write_set, descriptors, page_ids, *
             max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
         return len(page_ids)
+
+
+def bootstrap_rooted_bitmap_directory(runtime, write_set, descriptors, tables, directory_pages, *,
+                                      other_pages=(), max_directory_pages, max_ranges, max_file_pages,
+                                      max_owned_pages, max_write_set_bytes, max_staged_pages,
+                                      ranges_per_page=126):
+    """Stage empty rooted trees and a directory in an unpublished fixed-size file.
+
+    The caller prepares valid bitmaps with the selected pages free and must
+    own the exclusive lock, file, and all supplied reservations. Page 1 must
+    be zero and the write set empty. This does not create, resize, publish,
+    initialize catalog records or validate graph semantics.
+    """
+    count, directory_pages = _stage_inputs(descriptors, directory_pages, max_directory_pages,
+                                           max_ranges, ranges_per_page)
+    if not isinstance(tables, (tuple, list)) or not 1 <= len(tables) <= 253:
+        raise ValueError("Invalid bitmap directory tables")
+    tables = tuple(tables)
+    previous, selected = 0, set(directory_pages)
+    if len(selected) != len(directory_pages):
+        raise ValueError("Invalid bitmap directory page IDs")
+    normalized = []
+    for row in tables:
+        if not isinstance(row, (tuple, list)) or len(row) != 3:
+            raise ValueError("Invalid bitmap directory table")
+        table, root, leaf = row
+        if (type(table) is not int or not previous < table < 2**63 or
+                type(root) is not int or not 2 <= root < 2**63 or
+                type(leaf) is not int or not 2 <= leaf < 2**63 or
+                root == leaf or root in selected or leaf in selected):
+            raise ValueError("Invalid bitmap directory table IDs or pages")
+        selected.update((root, leaf))
+        normalized.append((table, root, leaf))
+        previous = table
+    tables = tuple(normalized)
+    for value, name in ((max_write_set_bytes, "write-set byte limit"),
+                        (max_file_pages, "maximum file pages")):
+        if type(value) is not int or not 1 <= value < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+        raise ValueError("Invalid bitmap directory staged-page limit")
+    if _invoke(runtime, 18, 3, write_set):
+        raise ValueError("Bitmap directory bootstrap requires an empty write set")
+    cache = _invoke(runtime, 18, 9, write_set)
+    pages = _invoke(runtime, 11, 6, cache)
+    if pages > max_file_pages or any(page >= pages for page in selected):
+        raise ValueError("Bitmap directory bootstrap page is outside the permitted file")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, root_directory, sequence = buffer(size), buffer(4096), buffer(len(descriptors))
+        descriptor, verify, image, bitmap, target = buffer(32), *(buffer(4096) for _ in range(4))
+        indexes, images = buffer(16), buffer(8192)
+        ids = _invoke(runtime, 7, 1, count)
+        resources.callback(_invoke, runtime, 7, 10, ids)
+        _invoke(runtime, 18, 4, write_set, 1, root_directory)
+        if any(runtime.read_buffer(root_directory, 4096)):
+            raise ValueError("Bitmap directory bootstrap requires a zero root page")
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        runtime.write_buffer(sequence, descriptors)
+        _invoke(runtime, 70, 1, root_directory, directory_pages[0])
+        for table, root, leaf in tables:
+            _invoke(runtime, 70, 3, root_directory, table, root)
+            _invoke(runtime, 14, 1, image, leaf)
+            _invoke(runtime, 64, 1, private, sequence, descriptor, ids, verify, root,
+                    image, bitmap, target, indexes, images)
+            _invoke(runtime, 13, 10, image)
+            _invoke(runtime, 64, 1, private, sequence, descriptor, ids, verify, leaf,
+                    image, bitmap, target, indexes, images)
+        claim_and_stage_bitmap_directory(
+            runtime, private, descriptors, directory_pages, max_pages=max_directory_pages,
+            max_ranges=max_ranges, max_write_set_bytes=max_write_set_bytes, ranges_per_page=ranges_per_page)
+        _invoke(runtime, 18, 5, private, 1, root_directory)
+        if _invoke(runtime, 18, 3, private) > max_staged_pages:
+            raise ValueError("Bitmap directory staged-page limit exceeded")
+        validate_rooted_bitmap_directory(
+            runtime, private, other_pages=other_pages, max_directory_pages=max_directory_pages,
+            max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return len(tables)

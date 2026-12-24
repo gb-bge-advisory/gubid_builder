@@ -2293,6 +2293,19 @@ no other references to the retired chain and validate table requirements and
 graph semantics before journal commit. This does not resize or migrate a
 catalog; repeated traversal and private copies are not performance-qualified.
 
+`bootstrap_rooted_bitmap_directory` stages an initial root page, empty
+restricted trees and a bitmap-directory chain on a private write-set copy.
+It requires an unpublished fixed-size file with a zero page 1, an empty
+write set, and already initialized bitmaps marking the selected tree and
+directory pages free. The caller supplies ordered table/root/leaf triples,
+directory pages, any other reservations, and explicit limits. The helper
+claims pages, validates resulting rooted ownership and only then replaces the
+original set. It does not initialize graph records, create or grow the file,
+publish it, migrate a catalog, or validate graph semantics. Failures before
+replacement leave the original set unchanged; cache may change. Discard the
+set after an unexpected replacement failure. Commit remains separate and
+inherits its existing lock, recovery and platform limitations.
+
 Source library 69 encodes a provisional, checksummed page of bitmap range
 descriptors. Import with `gubid stdlib-source DB 69` and provide library 61
 and its transitive dependencies when building. The 4096-byte page contains

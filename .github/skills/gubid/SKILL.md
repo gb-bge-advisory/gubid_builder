@@ -631,6 +631,10 @@ callers must still validate required tables, graph semantics and reservations.
 chain release on a private write-set copy and validates final ownership. It
 requires unchanged bitmap descriptors and does not commit or validate graph
 semantics or other references to the old chain.
+`bootstrap_rooted_bitmap_directory` stages empty trees and a directory in an
+unpublished fixed-size file with preinitialized bitmaps and a zero page 1.
+It does not initialize graph records, grow or publish the file, or migrate a
+catalog; commit and semantic validation are separate.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full
