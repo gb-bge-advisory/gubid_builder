@@ -266,6 +266,11 @@ before every project commit.
   Imported and exported signatures containing handles, including nested
   aggregate fields, remain unsupported; legacy untyped APIs remain available. See
   `Human-AI/MemoryArchitecture.md` for the complete limitations.
+  `buffer_scope` builds a checked numeric or byte-buffer allocation and scoped
+  release, retaining the original handle if the body rebinds its local. The
+  scope releases on normal, error and control-transfer paths; allocation failure
+  skips body and release. It does not prevent manual free or escaping stale
+  copies. See `Human-AI/Architecture.md` for its fields and cleanup precedence.
 - Constants are to be stored in type-specific tables keyed by raw node ID.
   Schema 7 stores byte literals as blobs; registry 8 compiles them and JSON
   and graph batches use even-length hex. The default nine-table native layout

@@ -1342,6 +1342,172 @@ class HelperTests(unittest.TestCase):
             self.assertEqual(windows.read_bytes()[:2], b"MZ")
 
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_buffer_scope_releases_on_normal_error_and_return(self):
+        from gubid.library import bind_function
+        numeric_allocate, numeric_length, numeric_free, byte_allocate, byte_get, byte_length, byte_free = (
+            self.base + 10000 + index * 100 for index in range(7))
+        for node, library, external in (
+                (numeric_allocate, 5, 1), (numeric_length, 5, 2), (numeric_free, 5, 7),
+                (byte_allocate, 6, 10), (byte_get, 6, 12), (byte_length, 6, 11), (byte_free, 6, 17)):
+            bind_function(self.path, node, library, external, standard=True)
+        numeric, byte = BUILTINS["numeric_buffer_handle_type"], BUILTINS["byte_buffer_handle_type"]
+        operations = [
+            {"op": "ensure_builtins", "ids": [numeric, byte, BUILTINS["bounds_exception"],
+                                               BUILTINS["try_statement"]]},
+            {"op": "function", "as": "returning", "body_as": "return_body", "return_as": "return_ghost",
+             "return_argument_as": "return_result", "result_type": numeric,
+             "arguments": [{"as": "fallback", "type": numeric}]},
+            {"op": "argument_ref", "as": "fallback_ref", "definition": "fallback"},
+            {"op": "buffer_scope", "as": "return_scope", "resource_as": "returned_resource",
+             "value_as": "returned_ref", "family": "numeric", "allocate": numeric_allocate,
+             "free": numeric_free, "length": "zero", "body": "return_scoped_body",
+             "block": "return_body", "position": 0},
+            {"op": "return", "as": "return_inside", "ghost": "return_ghost", "definition": "return_result",
+             "value": "returned_ref", "block": "return_scoped_body", "position": 0},
+            {"op": "return", "as": "return_fallback", "ghost": "return_ghost", "definition": "return_result",
+             "value": "fallback_ref", "block": "return_body", "position": 1},
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            {"op": "checked_call", "as": "initial_numeric", "function": numeric_allocate,
+             "arguments": [{"value": "zero"}]},
+            {"op": "local", "as": "numeric", "value_as": "numeric_ref", "type": numeric,
+             "initial": "initial_numeric", "block": "body", "position": 0},
+            {"op": "checked_call", "as": "free_initial_numeric", "function": numeric_free,
+             "arguments": [{"value": "numeric_ref"}], "block": "body", "position": 1},
+            {"op": "buffer_scope", "as": "normal_scope", "resource_as": "normal_resource",
+             "value_as": "normal_ref", "family": "numeric", "allocate": numeric_allocate,
+             "free": numeric_free, "length": "zero", "body": "normal_body", "block": "body", "position": 2},
+            {"op": "assign", "as": "save_normal", "variable": "numeric", "value": "normal_ref",
+             "block": "normal_body", "position": 0},
+            {"op": "call_inferred", "as": "replacement", "function": "returning",
+             "arguments": [{"value": "numeric_ref"}]},
+            {"op": "assign", "as": "rebind_normal", "variable": "normal_resource", "value": "replacement",
+             "block": "normal_body", "position": 1},
+            {"op": "checked_call", "as": "normal_read", "function": numeric_length,
+             "arguments": [{"value": "numeric_ref"}]},
+            {"op": "try", "as": "normal_checked", "body": "normal_read",
+             "catches": [{"type": BUILTINS["bounds_exception"], "value": "one"}], "finally": "zero"},
+            {"op": "local", "as": "normal_result", "value_as": "normal_result_ref",
+             "type": BUILTINS["int64_type"], "initial": "normal_checked", "block": "body", "position": 3},
+            {"op": "call_inferred", "as": "returned", "function": "returning",
+             "arguments": [{"value": "numeric_ref"}]},
+            {"op": "checked_call", "as": "return_read", "function": numeric_length,
+             "arguments": [{"value": "returned"}]},
+            {"op": "try", "as": "return_checked", "body": "return_read",
+             "catches": [{"type": BUILTINS["bounds_exception"], "value": "one"}], "finally": "zero"},
+            {"op": "local", "as": "return_value", "value_as": "return_value_ref",
+             "type": BUILTINS["int64_type"], "initial": "return_checked", "block": "body", "position": 4},
+            {"op": "checked_call", "as": "initial_byte", "function": byte_allocate,
+             "arguments": [{"value": "zero"}]},
+            {"op": "local", "as": "bytes", "value_as": "byte_ref", "type": byte,
+             "initial": "initial_byte", "block": "body", "position": 5},
+            {"op": "checked_call", "as": "free_initial_byte", "function": byte_free,
+             "arguments": [{"value": "byte_ref"}], "block": "body", "position": 6},
+            {"op": "local", "as": "caught", "value_as": "caught_ref", "type": BUILTINS["int64_type"],
+             "initial": "zero", "block": "body", "position": 7},
+            {"op": "try_statement", "as": "guard", "body": "protected",
+             "catches": [{"type": BUILTINS["bounds_exception"], "block": "handler"}],
+             "finally": "final", "block": "body", "position": 8},
+            {"op": "buffer_scope", "as": "error_scope", "resource_as": "error_resource",
+             "value_as": "error_ref", "family": "bytes", "allocate": byte_allocate,
+             "free": byte_free, "length": "zero", "body": "error_body", "block": "protected", "position": 0},
+            {"op": "assign", "as": "save_byte", "variable": "bytes", "value": "error_ref",
+             "block": "error_body", "position": 0},
+            {"op": "checked_call", "as": "trigger", "function": byte_get,
+             "arguments": [{"value": "error_ref"}, {"value": "zero"}], "block": "error_body", "position": 1},
+            {"op": "assign", "as": "mark_caught", "variable": "caught", "value": "one",
+             "block": "handler", "position": 0},
+            {"op": "checked_call", "as": "error_read", "function": byte_length,
+             "arguments": [{"value": "byte_ref"}]},
+            {"op": "try", "as": "error_checked", "body": "error_read",
+             "catches": [{"type": BUILTINS["bounds_exception"], "value": "one"}], "finally": "zero"},
+            {"op": "binary", "as": "sum_a", "operator": "add", "left": "normal_result_ref",
+             "right": "return_value_ref"},
+            {"op": "binary", "as": "sum_b", "operator": "add", "left": "sum_a", "right": "caught_ref"},
+            {"op": "binary", "as": "sum", "operator": "add", "left": "sum_b", "right": "error_checked"},
+            {"op": "return", "as": "done", "ghost": "ghost", "definition": "result",
+             "value": "sum", "block": "body", "position": 9},
+            *({"op": "node", "as": name, "kind": int(K.BLOCK)}
+              for name in ("return_scoped_body", "normal_body", "protected", "handler", "final", "error_body")),
+            *({"op": "node", "as": name, "kind": int(K.INTEGER_CONSTANT), "value": value}
+              for name, value in (("zero", 0), ("one", 1))),
+            {"op": "node", "as": "__gubid_buffer_scope_body", "kind": int(K.BLOCK)},
+            {"op": "entry", "node": "main"},
+        ]
+        before = export_json(self.path)
+        invalid = [dict(operation) for operation in operations]
+        invalid[10] = {**invalid[10], "free": numeric_length}
+        with self.assertRaisesRegex(ValueError, "requires standard function 5:7"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        invalid = [dict(operation) for operation in operations]
+        read_index = next(i for i, operation in enumerate(invalid) if operation.get("as") == "normal_read")
+        invalid[read_index] = {**invalid[read_index], "arguments": [{"value": "normal_ref"}]}
+        with self.assertRaisesRegex(ValueError, "out-of-scope"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True), preview=True)
+        self.assertTrue(result.pop("preview"))
+        self.assertEqual(export_json(self.path), before)
+        applied = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        self.assertEqual(applied, result)
+        _, executable = build(self.path, "buffer-scopes", cc=CC, ar=AR, output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "4\n")
+        mingw, mingw_ar = shutil.which("x86_64-w64-mingw32-gcc"), shutil.which("x86_64-w64-mingw32-ar")
+        if mingw and mingw_ar:
+            _, windows = build(self.path, "buffer-scopes-windows", cc=mingw, ar=mingw_ar,
+                               windows=True, output_root=self.root / "build")
+            self.assertEqual(windows.read_bytes()[:2], b"MZ")
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_buffer_scope_acquisition_failure_does_not_run_body_or_free(self):
+        from gubid.library import bind_function
+        bindings = ((5, 1, 7), (6, 10, 17))
+        ids = {}
+        for index, (library, allocate, free) in enumerate(bindings):
+            ids[library] = (self.base + 10000 + index * 200, self.base + 10100 + index * 200)
+            for node, external in zip(ids[library], (allocate, free)):
+                bind_function(self.path, node, library, external, standard=True)
+        operations = [
+            {"op": "ensure_builtins", "ids": [BUILTINS["try_statement"], BUILTINS["numeric_range_exception"]]},
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            *({"op": "node", "as": name, "kind": int(K.INTEGER_CONSTANT), "value": value}
+              for name, value in (("zero", 0), ("one", 1), ("bad_length", -1), ("wrong", 9))),
+        ]
+        for index, family in enumerate(("numeric", "bytes")):
+            name, library = f"case_{index}", (5, 6)[index]
+            allocate, free = ids[library]
+            operations.extend([
+                {"op": "local", "as": name, "value_as": name + "_ref", "type": BUILTINS["int64_type"],
+                 "initial": "zero", "block": "body", "position": 2 * index},
+                {"op": "try_statement", "as": name + "_try", "body": name + "_protected",
+                 "catches": [{"type": BUILTINS["numeric_range_exception"], "block": name + "_handler"}],
+                 "finally": name + "_final", "block": "body", "position": 2 * index + 1},
+                {"op": "buffer_scope", "as": name + "_scope", "resource_as": name + "_resource",
+                 "value_as": name + "_resource_ref", "family": family, "allocate": allocate, "free": free,
+                 "length": "bad_length", "body": name + "_inner", "block": name + "_protected", "position": 0},
+                {"op": "assign", "as": name + "_body", "variable": name, "value": "wrong",
+                 "block": name + "_inner", "position": 0},
+                {"op": "assign", "as": name + "_catch", "variable": name, "value": "one",
+                 "block": name + "_handler", "position": 0},
+                *({"op": "node", "as": name + suffix, "kind": int(K.BLOCK)}
+                  for suffix in ("_protected", "_handler", "_final", "_inner")),
+            ])
+        operations.extend([
+            {"op": "binary", "as": "sum", "operator": "add", "left": "case_0_ref", "right": "case_1_ref"},
+            {"op": "return", "as": "done", "ghost": "ghost", "definition": "result",
+             "value": "sum", "block": "body", "position": 4},
+            {"op": "entry", "node": "main"},
+        ])
+        apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        _, executable = build(self.path, "buffer-scope-failed-acquisition", cc=CC, ar=AR,
+                              output_root=self.root / "build")
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "2\n")
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
     def test_nested_handle_aggregates_copy_and_reject_library_boundaries(self):
         from gubid.compiler import compile_library
         from gubid.library import bind_function, export_function, set_library_id

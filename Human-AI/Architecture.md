@@ -505,6 +505,34 @@ byte-buffer handle types at the documented positions. Create the required
 handle built-ins with `ensure_builtins`. See [MemoryArchitecture.md](MemoryArchitecture.md)
 for lifetime, ABI and ownership limitations.
 
+`buffer_scope` constructs an allocated, checked numeric or byte-buffer local
+and a scoped release around an existing body block:
+
+```json
+{"op":"buffer_scope", "as":"scope", "resource_as":"buffer",
+ "value_as":"buffer_value", "family":"bytes", "allocate":1000100,
+ "free":1000200, "length":"size", "body":"work",
+ "block":"parent", "position":0}
+```
+
+`allocate` and `free` must be bound to standard functions 5:1 and 5:7 for
+`numeric`, or 6:10 and 6:17 for `bytes`. The builder ensures the type and
+cleanup built-ins, and expands to checked calls, locals and nested cleanup
+blocks; compiler semantic validation still checks the complete graph. The
+exposed resource local is in scope only inside `work`. Cleanup retains its own
+copy of the original handle, so rebinding the exposed local does not change
+which allocation is released. It runs on normal completion, errors and control
+transfers; failed allocation runs neither body nor release. The generated
+internal aliases appear in batch results and may change if input names collide.
+The operation limit counts this as one top-level operation, not its expansion.
+Native staging uses the same builder.
+
+This is not static ownership or escape analysis. Manually freeing the original
+handle leads to a second free during cleanup; returning or saving a copy leaves
+a stale handle after cleanup. Rebound allocations remain the caller's
+responsibility. Cleanup errors take precedence over a pending body error or
+control transfer; later graph edits can also invalidate the generated pattern.
+
 `{"op":"binary", "as":"sum", "operator":"add", "left":"a", "right":"b"}`
 builds the corresponding two-argument built-in call as an expression. Supported
 operators are `add`, `subtract`, `multiply`, `divide`, `remainder`, `less`,

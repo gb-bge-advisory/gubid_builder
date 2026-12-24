@@ -156,8 +156,55 @@ def _validate_batch_document(document, *, max_operations=None):
             raise ValueError("Graph batch operation count exceeds limit")
     if semantic and profile not in ("executable", "library"):
         raise ValueError("Semantic validation requires an executable or library profile")
+    used_strings = set()
+    if any(isinstance(item, dict) and item.get("op") == "buffer_scope" for item in operations):
+        pending = [document]
+        while pending:
+            item = pending.pop()
+            if isinstance(item, dict):
+                pending.extend(item.values())
+            elif isinstance(item, list):
+                pending.extend(item)
+            elif isinstance(item, str):
+                used_strings.add(item)
+
+    def internal_alias(label):
+        alias = f"__gubid_buffer_scope_{label}"
+        while alias in used_strings:
+            alias += "_"
+        used_strings.add(alias)
+        return alias
+
     expanded = []
     for operation in operations:
+        if isinstance(operation, dict) and operation.get("op") == "buffer_scope":
+            _fields(operation, ("op", "as", "resource_as", "value_as", "family", "allocate", "free",
+                                "length", "body", "block", "position"), ("intention",))
+            family = operation["family"]
+            if family not in ("numeric", "bytes"):
+                raise ValueError("Buffer scope family must be numeric or bytes")
+            type_id = BUILTINS["numeric_buffer_handle_type" if family == "numeric" else "byte_buffer_handle_type"]
+            scope_body, empty, final, allocate, owner, owner_value, inner, release = (
+                internal_alias(name) for name in
+                ("body", "empty", "final", "allocate", "owner", "owner_value", "inner", "release"))
+            expanded.extend([
+                {"op": "ensure_builtins", "ids": [type_id, BUILTINS["scoped_cleanup"]]},
+                *({"op": "node", "as": alias, "kind": int(K.BLOCK)} for alias in (scope_body, empty, final)),
+                {"op": "checked_call", "as": allocate, "function": operation["allocate"],
+                 "arguments": [{"value": operation["length"]}]},
+                {"op": "local", "as": owner, "value_as": owner_value, "type": type_id,
+                 "initial": allocate, "block": scope_body, "position": 0},
+                {"op": "local", "as": operation["resource_as"], "value_as": operation["value_as"],
+                 "type": type_id, "initial": owner_value, "block": scope_body, "position": 1},
+                {"op": "checked_call", "as": release, "function": operation["free"],
+                 "arguments": [{"value": owner_value}], "block": final, "position": 0},
+                {"op": "cleanup", "as": inner, "body": operation["body"], "finally": final,
+                 "block": scope_body, "position": 2},
+                {"op": "cleanup", "as": operation["as"], "body": scope_body, "finally": empty,
+                 "block": operation["block"], "position": operation["position"],
+                 **({"intention": operation["intention"]} if "intention" in operation else {})},
+            ])
+            continue
         if isinstance(operation, dict) and operation.get("op") in ("aggregate_type", "aggregate_value"):
             is_type = operation["op"] == "aggregate_type"
             _fields(operation, ("op", "as", "fields") if is_type else ("op", "as", "type", "values"),
@@ -1017,6 +1064,16 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     connection.execute("UPDATE metadata SET entry_function_id = ? WHERE singleton = 1", (node,))
                 else:
                     raise ValueError(f"Unknown graph operation {name!r}")
+            for operation in document["operations"]:
+                if isinstance(operation, dict) and operation.get("op") == "buffer_scope":
+                    expected = ((5, 1, 7) if operation["family"] == "numeric" else (6, 10, 17))
+                    for field, external in (("allocate", expected[1]), ("free", expected[2])):
+                        node = typed_reference(operation[field], K.EXTERNAL_FUNCTION, "an external-function node")
+                        binding = connection.execute(
+                            "SELECT library_id, external_id, source FROM library_imports WHERE local_node_id = ?",
+                            (node,)).fetchone()
+                        if binding != (expected[0], external, 1):
+                            raise ValueError(f"Buffer scope {field} requires standard function {expected[0]}:{external}")
             for call, function, arguments in inferred_calls:
                 definitions = _call_parameter_definitions(connection, function)
                 if len(definitions) != len(arguments):

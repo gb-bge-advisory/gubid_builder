@@ -69,6 +69,15 @@ library shares its runtime identity space with byte buffers, but checked calls
 do not expose typed file handles. Cross-library ownership and resource
 management remain future work.
 
+The graph helper's `buffer_scope` composes allocation and release for a
+lexically scoped checked buffer. It retains a separate copy of the originally
+allocated handle for cleanup, including if the body reassigns its exposed
+local. Failed acquisition skips the body and release; cleanup runs on normal
+completion, errors and control transfers. It does not prevent explicit free,
+escaping copies or subsequent graph changes. See
+[Architecture.md](Architecture.md#machine-oriented-coding-helper) for fields
+and error precedence.
+
 ## Experimental GUBID int64 vectors
 
 Source library ID 7 implements vector operations in GUBID using the checked
