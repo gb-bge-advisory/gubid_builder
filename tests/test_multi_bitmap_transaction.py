@@ -213,7 +213,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], [1, 2, 3, 4, 5, 6, 7])
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], [1, 2, 3, 4, 5, 6, 7, 8])
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -263,6 +263,28 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(68, 7, *args), (0, 1))
         self.assertEqual(self.call(68, 7, *args), (0, 0))
         self.assertEqual(self.contents(source, len(node)), node)
+        self.assertEqual(self.read_locked(file_id), before)
+
+    def test_gubid_validates_and_stages_signed_edge_records(self):
+        _, before, file_id, _, trees = self.fixture()
+        ws = trees[0]
+        size = self.call(6, 11, ws)[1]
+        saved = self.contents(ws, size)
+        private, source, root, leaf, work, envelope = (
+            self.buffer(size), self.buffer(56), self.buffer(), self.buffer(), self.buffer(), self.buffer(88))
+        for edge_id in (1, -1, 0, -(2**63)):
+            table, key, edge = encode_catalog_row(
+                "edges", {"id": edge_id, "source_id": 1, "target_id": 2, "kind": 2, "position": -1})
+            self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+            self.write(source, edge)
+            args = [private, 2, key, source, root, leaf, work, envelope, table]
+            invalid = args.copy()
+            invalid[2] = key + 1
+            self.assertNotEqual(self.call(68, 8, *invalid)[0], 0)
+            self.assertEqual(self.contents(private, size), saved)
+            self.assertEqual(self.call(68, 8, *args)[0], 0)
+            self.assertEqual(self.contents(source, len(edge)), edge)
+        self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
 
     def test_gubid_stages_overflow_pages_on_private_set(self):

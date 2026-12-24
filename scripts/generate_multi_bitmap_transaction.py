@@ -11,6 +11,7 @@
 6: retire_overflow(set, sequence, descriptor, ids, verify, first, max_pages,
                    overflow, bitmap, target, indexes, images, markers) -> page count
 7: stage_node(set, root_id, key, node, root, leaf, work, envelope) -> inserted or -1 on leaf bounds
+8: stage_edge(set, root_id, key, edge, root, leaf, work, envelope, table) -> inserted or -1 on leaf bounds
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -32,8 +33,8 @@ journal recovery and uncertain-failure requirements; after a commit attempt
 the write set, cache and file may change even on error. Windows publication
 fails closed. Operations 3 and 4 stage an inline value or delete a record in a
 caller-owned tree. Operation 5 stages a supplied overflow chain and operation 6
-retires a caller-supplied old chain. Operation 7 validates and stages an inline
-node record. None validates ownership. Use a private
+retires a caller-supplied old chain. Operations 7 and 8 validate and stage
+inline node and edge records. None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
 """
@@ -48,7 +49,8 @@ def build():
     imports = {}
     for library, operation, count in ((7, 2, 1), (7, 3, 2), (7, 4, 3), (9, 14, 2),
                                       (11, 6, 1), (13, 5, 6), (13, 6, 2), (14, 3, 2),
-                                      (18, 4, 3), (18, 5, 3), (18, 6, 2), (18, 9, 1), (23, 1, 4), (27, 13, 1),
+                                      (18, 4, 3), (18, 5, 3), (18, 6, 2), (18, 9, 1), (23, 1, 4),
+                                      (27, 7, 1), (27, 8, 1), (27, 13, 1),
                                       (20, 1, 5), (20, 3, 1), (64, 1, 11), (64, 3, 10),
                                       (66, 2, 7), (67, 1, 6), (67, 2, 7)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
@@ -421,6 +423,38 @@ def build():
                                      "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
                                      "Distinct 4096-byte leaf workspace.",
                                      "Distinct envelope buffer exactly 32 bytes longer than the record."),
+               result_intention="One for insertion, zero for replacement, or minus one on leaf bounds failure.",
+               return_argument_intention="Insertion result or minus one on leaf bounds failure.")
+
+    def stage_edge(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the signed-edge table, key and encoded ID.")
+        s.require(op("less", c(0), a(args, 2)), state)
+        expected = s.declare(a(args, 2), "Translate the physical key to a signed edge ID.")
+        positive, not_positive = s.branch(eq(a(args, 8), c(3)))
+        negative, special = not_positive.branch(eq(a(args, 8), c(8)))
+        special.require(eq(a(args, 8), c(9)), state)
+        special.require(op("less", a(args, 2), c(3)), state)
+        negative.edge(g.assign(expected, op("subtract", c(0), a(args, 2))))
+        minimum, zero = special.branch(eq(a(args, 2), c(1)))
+        minimum.edge(g.assign(expected, c(-(2**63))))
+        zero.edge(g.assign(expected, c(0)))
+        s.edge(call(27, 7, a(args, 3)))
+        s.require(eq(call(27, 8, a(args, 3)), v(expected)), state)
+        return g.call(inline_function, inline_args, tuple(a(args, index) for index in range(8))), s.position
+
+    g.function(8, ("int64",) * 9, "int64",
+               "Validate and stage an inline signed edge record on a private write set. The caller "
+               "supplies the matching edge-tree root, proves ownership, coordinates overflow reclamation "
+               "and validates graph references and indexes. Discard the private set on failure; no split or commit.",
+               stage_edge,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated edge tree root page ID.", "Positive physical record key.",
+                                     "Distinct encoded edge record byte buffer.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                                     "Distinct 4096-byte leaf workspace.",
+                                     "Distinct envelope buffer exactly 32 bytes longer than the record.",
+                                     "Physical edge table ID: 3 positive, 8 negative or 9 special."),
                result_intention="One for insertion, zero for replacement, or minus one on leaf bounds failure.",
                return_argument_intention="Insertion result or minus one on leaf bounds failure.")
     document = g.document()
