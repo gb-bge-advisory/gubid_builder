@@ -69,6 +69,9 @@ free pages or coordinate primary-edge edits.
 midpoint splits using the lowest free page; `delete_rooted_bitmap_adjacency_key`
 stages deletion and releases empty leaves. Neither operation updates primary
 edges, maintains catalog pointers or commits.
+`validate_rooted_bitmap_adjacency_indexes` checks combined ownership and
+compares both explicitly located trees against caller-supplied edge rows from
+the same snapshot; it does not load primary rows or validate graph semantics.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.

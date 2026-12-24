@@ -118,6 +118,8 @@ before every project commit.
   `insert_rooted_bitmap_adjacency_key` plans lowest-free-page creation/splits;
   `delete_rooted_bitmap_adjacency_key` releases empty leaves. Both stage only
   an explicitly located index and must be coordinated with primary-edge edits.
+  `validate_rooted_bitmap_adjacency_indexes` checks both trees' combined
+  ownership and compares them with caller-supplied same-snapshot edge rows.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

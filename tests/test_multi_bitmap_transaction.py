@@ -52,7 +52,8 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedCat
                                            stage_rooted_bitmap_overflow_auto_split,
                                            stage_rooted_bitmap_tree, validate_bitmap_directory,
                                            verify_rooted_bitmap_catalog_snapshot,
-                                           validate_rooted_bitmap_catalog, validate_rooted_bitmap_directory)
+                                           validate_rooted_bitmap_adjacency_indexes, validate_rooted_bitmap_catalog,
+                                           validate_rooted_bitmap_directory)
 from gubid.migration import BITMAP_CAPACITY, CatalogSnapshot, encode_catalog_row
 from gubid.spec import NodeKind
 from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
@@ -1013,6 +1014,41 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(18, 2, ws), (0, 0))
             self.assertEqual(self.call(11, 2, cache), (0, 0))
             self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+
+    def test_validate_owned_adjacency_indexes_against_edges(self):
+        _, before, file_id, cache, ws, runtime, _, _, limits, expected = self.rooted_overflow_fixture(20)
+        limits["max_owned_pages"] = 12
+        edge = {"id": -4, "source_id": 0, "target_id": 1, "position": 3}
+        out_key = outgoing_key(0, 3, -4)
+        in_key = incoming_key(1, 0, 3, -4)
+        out_leaf, _ = insert_leaf(empty_leaf(OUTGOING), out_key)
+        in_leaf, _ = insert_leaf(empty_leaf(INCOMING), in_key)
+        out_root = insert_root(empty_root(OUTGOING), out_key, 8)
+        in_root = insert_root(empty_root(INCOMING), in_key, 11)
+        descriptors, _ = read_bitmap_directory(runtime, ws, 12, max_pages=1, max_ranges=2)
+        sequence = self.buffer(len(descriptors))
+        self.write(sequence, descriptors)
+        descriptor = self.buffer(32)
+        verify, image, bitmap, target = (self.buffer() for _ in range(4))
+        ids = self.vector([0, 0])
+        indexes, images = self.buffer(16), self.buffer(2 * PAGE_SIZE)
+        for page_id, content in ((4, out_root), (8, out_leaf), (10, in_root), (11, in_leaf)):
+            self.write(image, content)
+            self.assertEqual(self.call(64, 1, ws, sequence, descriptor, ids, verify, page_id,
+                                       image, bitmap, target, indexes, images), (0, page_id))
+        saved = self.contents(ws, self.call(6, 11, ws)[1])
+        self.assertEqual(validate_rooted_bitmap_adjacency_indexes(
+            runtime, ws, 4, 10, [edge], max_children=1, max_edges=1, **limits),
+                         {"edges": 1, "ownership": expected | {"ordinary_pages": 9}})
+        for rows, overrides in (([], {}), ([edge], {"max_edges": 0}), ([edge], {"other_pages": (8,)})):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                validate_rooted_bitmap_adjacency_indexes(
+                    runtime, ws, 4, 10, rows, **({"max_children": 1, "max_edges": 1} | limits | overrides))
+            self.assertEqual(self.contents(ws, len(saved)), saved)
+        self.assertEqual(self.read_locked(file_id), before)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
 
     def test_validate_rooted_catalog_records_and_semantics(self):
         ranges = [(2, 23, 2)]

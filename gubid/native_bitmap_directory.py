@@ -471,14 +471,7 @@ def validate_rooted_bitmap_directory(runtime, write_set, *, other_pages=(),
         return {**result, "table_count": count, "directory_head": head}
 
 
-def read_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, *, max_children, other_pages=(),
-                                      max_directory_pages, max_ranges, max_file_pages, max_owned_pages):
-    """Read an explicitly located adjacency tree and validate its bitmap ownership.
-
-    The caller must hold a stable exclusive view and provide every other
-    reserved ordinary page. This experimental format has no catalog pointer,
-    primary-edge parity check, or transactional index maintenance.
-    """
+def _read_rooted_bitmap_adjacency_tree_pages(runtime, write_set, root_page, *, max_children, max_file_pages):
     from .adjacency_root import read_root
     from .adjacency_tree import validate_tree
 
@@ -486,9 +479,6 @@ def read_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, *, max_chil
         raise ValueError("Invalid adjacency root page ID")
     if type(max_children) is not int or not 0 <= max_children < 2**63:
         raise ValueError("Invalid adjacency child limit")
-    if (type(max_owned_pages) is not int or not 1 <= max_owned_pages < 2**63 or
-            not isinstance(other_pages, (tuple, list)) or len(other_pages) >= max_owned_pages):
-        raise ValueError("Invalid bitmap directory reservations")
     cache = _invoke(runtime, 18, 9, write_set)
     pages = _invoke(runtime, 11, 6, cache)
     if type(max_file_pages) is not int or not 1 <= max_file_pages < 2**63 or pages > max_file_pages:
@@ -503,8 +493,6 @@ def read_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, *, max_chil
         _, entries = read_root(root)
         if len(entries) > max_children:
             raise ValueError("Adjacency child limit exceeded")
-        if len(entries) > max_owned_pages - len(other_pages) - 1:
-            raise ValueError("Bitmap directory ownership limit exceeded")
         children = tuple(child for _, child in entries)
         if any(child < 2 or child >= pages or child == root_page for child in children):
             raise ValueError("Invalid adjacency child page ID")
@@ -513,11 +501,56 @@ def read_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, *, max_chil
             _invoke(runtime, 18, 4, write_set, child, page)
             leaves[child] = runtime.read_buffer(page, 4096)
     validate_tree(root, leaves)
+    return root, leaves
+
+
+def read_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, *, max_children, other_pages=(),
+                                      max_directory_pages, max_ranges, max_file_pages, max_owned_pages):
+    """Read an explicitly located adjacency tree and validate its bitmap ownership.
+
+    The caller must hold a stable exclusive view and provide every other
+    reserved ordinary page. This experimental format has no catalog pointer,
+    primary-edge parity check, or transactional index maintenance.
+    """
+    if (type(max_owned_pages) is not int or not 1 <= max_owned_pages < 2**63 or
+            not isinstance(other_pages, (tuple, list)) or len(other_pages) >= max_owned_pages):
+        raise ValueError("Invalid bitmap directory reservations")
+    root, leaves = _read_rooted_bitmap_adjacency_tree_pages(
+        runtime, write_set, root_page, max_children=max_children, max_file_pages=max_file_pages)
+    children = tuple(leaves)
+    if len(children) > max_owned_pages - len(other_pages) - 1:
+        raise ValueError("Bitmap directory ownership limit exceeded")
     ownership = validate_rooted_bitmap_directory(
         runtime, write_set, other_pages=(*other_pages, root_page, *children),
         max_directory_pages=max_directory_pages, max_ranges=max_ranges,
         max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
     return root, leaves, ownership
+
+
+def validate_rooted_bitmap_adjacency_indexes(runtime, write_set, outgoing_root_page, incoming_root_page,
+                                             edges, *, max_children, max_edges, other_pages=(),
+                                             max_directory_pages, max_ranges, max_file_pages, max_owned_pages):
+    """Validate two explicitly located owned trees against caller-supplied edge rows.
+
+    Rows and the exclusive locked write-set view must describe the same stable
+    snapshot; provide every other reserved page. This does not discover roots,
+    load primary rows, validate node semantics or commit.
+    """
+    from .adjacency_tree import validate_indexes
+
+    if (type(max_owned_pages) is not int or not 1 <= max_owned_pages < 2**63 or
+            not isinstance(other_pages, (tuple, list)) or len(other_pages) > max_owned_pages):
+        raise ValueError("Invalid bitmap directory reservations")
+    out_root, out_leaves = _read_rooted_bitmap_adjacency_tree_pages(
+        runtime, write_set, outgoing_root_page, max_children=max_children, max_file_pages=max_file_pages)
+    in_root, in_leaves = _read_rooted_bitmap_adjacency_tree_pages(
+        runtime, write_set, incoming_root_page, max_children=max_children, max_file_pages=max_file_pages)
+    reservations = (*other_pages, outgoing_root_page, *out_leaves, incoming_root_page, *in_leaves)
+    ownership = validate_rooted_bitmap_directory(
+        runtime, write_set, other_pages=reservations, max_directory_pages=max_directory_pages,
+        max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    count = validate_indexes(out_root, out_leaves, in_root, in_leaves, edges, max_edges=max_edges)
+    return {"edges": count, "ownership": ownership}
 
 
 def replace_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, root, leaves, *,

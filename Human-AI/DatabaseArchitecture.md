@@ -2882,6 +2882,12 @@ supplied other reserved pages. It does not change the write set. The caller
 must hold the exclusive view stable and supply complete reservations; this
 experimental root has no catalog pointer and is not maintained by graph edits.
 The read does not check primary-edge parity or establish crash consistency.
+`validate_rooted_bitmap_adjacency_indexes` reads both explicitly located
+trees from the same stable rooted view, validates their combined bitmap
+ownership and compares both against bounded caller-supplied edge rows. The
+caller must supply rows from that same snapshot and all other reservations;
+the function does not discover index roots, read primary rows itself or check
+node and edge semantics.
 `replace_rooted_bitmap_adjacency_tree` validates the currently owned tree and
 stages changed same-direction root/leaf images with exactly the same child IDs
 on a private write set. It checks staged-page and write-set budgets, validates
