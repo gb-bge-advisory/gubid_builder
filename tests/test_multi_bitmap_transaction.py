@@ -1306,6 +1306,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with CatalogSnapshot(sqlite, multi_bitmap=True) as original, \
              CatalogSnapshot(self.root / "rooted-migrate-copy.sqlite", multi_bitmap=True) as copy:
             self.assertEqual(list(original.records()), list(copy.records()))
+        compare = ["rooted-compare", str(destination), str(sqlite), *options[4:]]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(compare), 0, errors.getvalue())
+        self.assertEqual(json.loads(output.getvalue())["format"], "gubid-rooted-comparison")
+        self.assertEqual(json.loads(output.getvalue())["record_count"], 1)
+        changed = self.root / "rooted-migrate-changed.sqlite"
+        with closing(sqlite3.connect(sqlite)) as original, closing(sqlite3.connect(changed)) as copy:
+            original.backup(copy)
+            copy.execute("UPDATE metadata SET language_version = 21")
+            copy.commit()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["rooted-compare", str(destination), str(changed), *options[4:]]), 2)
 
     @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
     def test_rooted_import_cli_into_empty_bootstrap(self):

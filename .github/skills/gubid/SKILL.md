@@ -30,7 +30,8 @@ before every project commit.
   uses the same view to publish a no-replace SQLite copy in a trusted
   hard-link-capable directory, without a crash-durability guarantee.
   `verify_rooted_bitmap_catalog_snapshot` compares all rooted records against
-  a pinned SQLite snapshot without publishing either database.
+  a pinned SQLite snapshot without publishing either database; `rooted-compare`
+  exposes it for independent recovered native and SQLite views.
   `publish_verified_rooted_bitmap_catalog` checks that comparison before
   no-replace publication in a trusted POSIX directory; failures may leave
   names or require recovery and do not switch the authoritative store.

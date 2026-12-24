@@ -2416,6 +2416,10 @@ the catalog if a later export step fails.
 compares its ordered physical records exactly with one pinned SQLite snapshot.
 It inherits the validation and scan budgets, materialization costs and stable
 view requirements. Comparison does not publish or switch databases.
+`rooted-compare` exposes this check for an existing recovered catalog and a
+separately pinned SQLite snapshot. Recovery may write the native file before
+the snapshot opens or comparison fails; neither independent database is
+locked as a coordinated cross-store transaction.
 `publish_verified_rooted_bitmap_catalog` recovers and locks a private rooted
 file, compares it against a pinned SQLite snapshot and publishes it without
 replacement using a hard link, directory sync, private-name unlink and a
