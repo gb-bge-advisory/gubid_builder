@@ -58,6 +58,9 @@ before every project commit.
   a commit failure may need exact-journal recovery; Windows remains fail-closed.
   `rooted-graph-preview` stages without committing, but recovery may still
   write and later apply results or feasibility are not guaranteed.
+  `rooted-edit-preview` and `rooted-edit-apply` accept structured logical
+  catalog puts/deletes and validate initial and final profiles; they share
+  the same recovery, fixed-size and journal caveats.
 - `rooted-import` imports a pinned SQLite snapshot into an existing empty
   bootstrapped rooted catalog and journal-commits it. It does not create or
   resize the catalog and inherits the same recovery caveats.

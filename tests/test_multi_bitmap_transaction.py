@@ -1421,6 +1421,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              redirect_stdout(output), redirect_stderr(errors):
             self.assertEqual(main(inspect), 0, errors.getvalue())
         self.assertEqual(json.loads(output.getvalue())["nodes"][0]["constants"], {"bytes": "00ff80"})
+        edit = {"format": "gubid-native-edits", "version": 1, "edits": [
+            {"op": "put", "table": "bytes_constants", "row": {"node_id": node_id, "value": "aB00"}}]}
+        apply = ["rooted-edit-apply", str(self.root / "rooted-bytes"), "-", *options[3:9], *options[11:],
+                 "--max-edits", "1", "--max-edit-bytes", "18", "--max-write-set-bytes", "200000",
+                 "--max-staged-pages", "24", "--capacity", "24", "--temporary", "rooted-bytes-edit-temp",
+                 "--commit-journal", "rooted-bytes-edit-journal", "--transaction", "7903"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             patch("sys.stdin", io.StringIO(json.dumps(edit))), redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(apply), 0, errors.getvalue())
+        options[6] = "rooted-bytes-edit-journal"
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(options), 0, errors.getvalue())
+        self.assertEqual(json.loads(output.getvalue())["rows"], [{"node_id": node_id, "value": "ab00"}])
 
     @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
     def test_published_rooted_journal_recovers_partial_page_writes(self):
@@ -1616,6 +1632,61 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              redirect_stdout(output), redirect_stderr(errors):
             self.assertEqual(main(options), 0, errors.getvalue())
         self.assertEqual(len(json.loads(output.getvalue())["pages"][0]["nodes"]), 5)
+        edit_path = self.root / "rooted-random-edit.json"
+        changed_node = dict(rows[0], intention="updated")
+        changed_edge = dict(rows[1], id=-100)
+        edit_document = {"format": "gubid-native-edits", "version": 1,
+                         "edits": [{"op": "put", "table": "raw_nodes", "row": changed_node},
+                                   {"op": "delete", "table": "edges", "key": edge_id},
+                                   {"op": "put", "table": "edges", "row": changed_edge}]}
+        edit_path.write_text(json.dumps(edit_document), encoding="utf-8")
+        edit_options = [str(path), str(edit_path), "--identity", "123", "--journal", "rooted-random-update-journal",
+                        "--max-edits", "3", "--max-edit-bytes", "200", "--max-write-set-bytes", "200000",
+                        "--max-staged-pages", "48", "--capacity", "48", "--max-directory-pages", "1",
+                        "--max-ranges", "1", "--max-file-pages", "80", "--max-owned-pages", "60",
+                        "--max-value-bytes", "256", "--max-records", "50", "--max-total-bytes", "5000",
+                        "--build-root", str(self.root), "--build-name", "unused"]
+        before = path.read_bytes()
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(["rooted-edit-preview", *edit_options]), 0, errors.getvalue())
+        preview = json.loads(output.getvalue())
+        self.assertEqual(preview["format"], "gubid-rooted-edit-preview")
+        self.assertEqual(path.read_bytes(), before)
+        edit_path.write_text(json.dumps({"format": "gubid-native-edits", "version": 1, "edits": [
+            {"op": "delete", "table": "raw_nodes", "key": node_id}]}), encoding="utf-8")
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["rooted-edit-apply", *edit_options, "--temporary", "rooted-edit-temp",
+                                   "--commit-journal", "rooted-edit-journal", "--transaction", "7604"]), 2)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertFalse((self.root / "rooted-edit-temp").exists())
+        self.assertFalse((self.root / "rooted-edit-journal").exists())
+        edit_path.write_text(json.dumps(edit_document), encoding="utf-8")
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["rooted-edit-preview", *edit_options, "--max-edit-bytes", "0"]), 2)
+        self.assertEqual(path.read_bytes(), before)
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(["rooted-edit-apply", *edit_options, "--temporary", "rooted-edit-temp",
+                                   "--commit-journal", "rooted-edit-journal", "--transaction", "7604"]),
+                             0, errors.getvalue())
+        self.assertEqual(json.loads(output.getvalue())["results"], preview["results"])
+        with closing(sqlite3.connect(sqlite)) as reference:
+            reference.execute("UPDATE raw_nodes SET intention = ? WHERE id = ?", ("updated", node_id))
+            reference.execute("UPDATE edges SET id = ? WHERE id = ?", (-100, edge_id))
+            reference.commit()
+        compare = ["rooted-compare", str(path), str(sqlite), "--identity", "123", "--journal",
+                   "rooted-edit-journal", "--max-directory-pages", "1", "--max-ranges", "1",
+                   "--max-file-pages", "80", "--max-owned-pages", "60", "--max-value-bytes", "256",
+                   "--max-records", "50", "--max-total-bytes", "5000", "--build-root", str(self.root),
+                   "--build-name", "unused"]
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(compare), 0)
 
     @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
     def test_migrate_pinned_snapshot_to_rooted_catalog(self):

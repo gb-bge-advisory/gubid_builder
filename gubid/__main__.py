@@ -273,7 +273,7 @@ def main(argv=None):
     rooted_migrate.add_argument("--ar", default="ar")
     for name in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-scan", "rooted-nodes-inspect",
                  "rooted-edges", "rooted-graph-query-batch",
-                 "rooted-graph-apply",
+                 "rooted-graph-apply", "rooted-edit-apply", "rooted-edit-preview",
                  "rooted-graph-preview", "rooted-import"):
         rooted = commands.add_parser(name, help={"rooted-validate": "Recover and validate an experimental rooted catalog",
                                                  "rooted-export": "Recover and export a rooted catalog to SQLite",
@@ -285,6 +285,8 @@ def main(argv=None):
                                                  "rooted-graph-query-batch": "Query nodes and edges in one rooted snapshot",
                                                  "rooted-graph-apply": "Recover and apply a rooted graph batch",
                                                  "rooted-graph-preview": "Stage a rooted graph batch without committing",
+                                                 "rooted-edit-apply": "Apply structured rooted catalog edits",
+                                                 "rooted-edit-preview": "Stage rooted catalog edits without committing",
                                                  "rooted-import": "Import SQLite into an empty rooted catalog"}[name])
         rooted.add_argument("path", help="Path to the rooted native catalog")
         if name == "rooted-export":
@@ -317,23 +319,28 @@ def main(argv=None):
             for option in ("requests", "total-results", "nodes", "edges"):
                 rooted.add_argument(f"--max-{option}", type=int, required=True)
             rooted.add_argument("--max-node-intention-bytes", type=int)
-        if name in ("rooted-graph-apply", "rooted-graph-preview"):
-            rooted.add_argument("batch", help="Graph batch JSON path, or - for standard input")
-            for option in ("operations", "touched-rows", "edits", "edit-bytes"):
+        if name in ("rooted-graph-apply", "rooted-graph-preview", "rooted-edit-apply", "rooted-edit-preview"):
+            rooted.add_argument("batch", help="Edit batch JSON path, or - for standard input")
+            for option in ("edits", "edit-bytes"):
                 rooted.add_argument(f"--max-{option}", type=int, required=True)
+            if name in ("rooted-graph-apply", "rooted-graph-preview"):
+                for option in ("operations", "touched-rows"):
+                    rooted.add_argument(f"--max-{option}", type=int, required=True)
         if name == "rooted-import":
             rooted.add_argument("sqlite", help="Source SQLite database")
-        if name in ("rooted-graph-apply", "rooted-graph-preview", "rooted-import"):
+        if name in ("rooted-graph-apply", "rooted-graph-preview", "rooted-edit-apply", "rooted-edit-preview",
+                    "rooted-import"):
             for option in ("write-set-bytes", "staged-pages"):
                 rooted.add_argument(f"--max-{option}", type=int, required=True)
-        if name in ("rooted-graph-apply", "rooted-import"):
+        if name in ("rooted-graph-apply", "rooted-edit-apply", "rooted-import"):
             rooted.add_argument("--temporary", required=True, help="New private journal filename")
             rooted.add_argument("--commit-journal", required=True, help="New published journal filename")
             rooted.add_argument("--transaction", type=int, required=True)
         rooted.add_argument("--identity", type=int, required=True)
         rooted.add_argument("--journal", required=True, help="Exact prior recovery journal filename")
         rooted.add_argument("--table-count", type=int, choices=(9, 10), default=9)
-        if name in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-import"):
+        if name in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-import",
+                    "rooted-edit-apply", "rooted-edit-preview"):
             rooted.add_argument("--profile", choices=("draft", "executable", "library"), default="draft")
         rooted.add_argument("--capacity", type=int, default=16, help="Read write-set capacity")
         rooted.add_argument("--cache-capacity", type=int, default=2)
@@ -708,7 +715,7 @@ def main(argv=None):
             return 0
         if args.command in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-scan",
                             "rooted-nodes-inspect", "rooted-edges",
-                            "rooted-graph-query-batch", "rooted-graph-apply",
+                            "rooted-graph-query-batch", "rooted-graph-apply", "rooted-edit-apply", "rooted-edit-preview",
                             "rooted-graph-preview", "rooted-import"):
             from .native_bitmap_directory import (RootedGraphReadSnapshot, commit_rooted_bitmap_catalog,
                                                   export_rooted_bitmap_catalog_sqlite,
@@ -716,7 +723,8 @@ def main(argv=None):
                                                   inspect_rooted_bitmap_nodes,
                                                   rooted_bitmap_graph_edges,
                                                   rooted_bitmap_graph_edges_page,
-                                                  scan_rooted_bitmap_catalog_rows, stage_rooted_bitmap_graph_batch,
+                                                  scan_rooted_bitmap_catalog_rows, stage_rooted_bitmap_catalog_edits,
+                                                  stage_rooted_bitmap_graph_batch,
                                                   validate_rooted_bitmap_catalog,
                                                   verify_rooted_bitmap_catalog_snapshot)
             from .native_catalog import (NativeCatalogJournal, RecoveredNativeCatalog, _cache_arguments, _catalog_names,
@@ -777,12 +785,13 @@ def main(argv=None):
                     with open(args.batch, encoding="utf-8") as source:
                         query_document = json.load(source)
                 requests = _graph_query_requests(query_document, args.max_requests, args.max_total_results)
-            if args.command in ("rooted-graph-apply", "rooted-graph-preview", "rooted-import"):
+            if args.command in ("rooted-graph-apply", "rooted-graph-preview", "rooted-edit-apply",
+                                "rooted-edit-preview", "rooted-import"):
                 if not 1 <= args.max_write_set_bytes < 2**63:
                     raise ValueError("Write-set byte limit must be a positive int64")
                 if not 0 <= args.max_staged_pages < 2**63:
                     raise ValueError("Invalid staged-page limit")
-            if args.command in ("rooted-graph-apply", "rooted-import"):
+            if args.command in ("rooted-graph-apply", "rooted-edit-apply", "rooted-import"):
                 _catalog_names(directory, (database_name, args.journal, args.temporary))
                 _catalog_names(directory, (database_name, args.temporary, args.commit_journal))
                 if not 1 <= args.transaction < 2**63:
@@ -808,6 +817,25 @@ def main(argv=None):
                     with open(args.batch, encoding="utf-8") as source:
                         document = json.load(source)
                 _validate_batch_document(document, max_operations=args.max_operations)
+            if args.command in ("rooted-edit-apply", "rooted-edit-preview"):
+                from .migration import encode_catalog_key, encode_catalog_row
+
+                if not 0 <= args.max_edits < 2**63 or not 0 <= args.max_edit_bytes < 2**63:
+                    raise ValueError("Invalid rooted edit limit")
+                if args.batch == "-":
+                    edit_document = json.load(sys.stdin)
+                else:
+                    with open(args.batch, encoding="utf-8") as source:
+                        edit_document = json.load(source)
+                logical_edits = _native_edits(edit_document, args.table_count, args.max_edits, args.max_value_bytes)
+                edits = []
+                for edit in logical_edits:
+                    if edit["op"] == "put":
+                        table, key, data = encode_catalog_row(edit["table"], edit["row"], table_count=args.table_count)
+                        edits.append(("put", table, key, data))
+                    else:
+                        table, key = encode_catalog_key(edit["table"], edit["key"], table_count=args.table_count)
+                        edits.append(("delete", table, key))
             _cache_arguments(1, args.cache_capacity, args.identity)
             if type(args.capacity) is not int or not 1 <= args.capacity < 2**63:
                 raise ValueError("Write-set capacity must be a positive int64")
@@ -881,6 +909,21 @@ def main(argv=None):
                                     directory_path=directory, database_name=database_name,
                                     temporary_name=args.temporary, journal_name=args.commit_journal,
                                     max_staged_pages=args.max_staged_pages)
+                    elif args.command in ("rooted-edit-apply", "rooted-edit-preview"):
+                        changes = stage_rooted_bitmap_catalog_edits(
+                            runtime, write_set, edits, **limits, profile=args.profile,
+                            max_write_set_bytes=args.max_write_set_bytes, max_staged_pages=args.max_staged_pages,
+                            max_edits=args.max_edits, max_edit_bytes=args.max_edit_bytes)
+                        report = {"results": changes}
+                        if args.command == "rooted-edit-preview":
+                            report["staged_pages"] = _invoke(runtime, 18, 3, write_set)
+                        else:
+                            with NativeCatalogJournal(runtime, os.path.join(directory, args.temporary)) as journal:
+                                report["committed_pages"] = commit_rooted_bitmap_catalog(
+                                    runtime, write_set, journal.handle, args.transaction, **limits,
+                                    profile=args.profile, directory_path=directory, database_name=database_name,
+                                    temporary_name=args.temporary, journal_name=args.commit_journal,
+                                    max_staged_pages=args.max_staged_pages)
                     elif args.command == "rooted-import":
                         import_limits = dict(limits)
                         del import_limits["table_count"]
@@ -927,6 +970,11 @@ def main(argv=None):
                           "source": path, "journal_name": args.commit_journal, **report}
             elif args.command == "rooted-graph-preview":
                 result = {"format": "gubid-rooted-graph-preview", "version": 1, "source": path, **report}
+            elif args.command in ("rooted-edit-apply", "rooted-edit-preview"):
+                result = {"format": ("gubid-rooted-edit-result" if args.command == "rooted-edit-apply"
+                                     else "gubid-rooted-edit-preview"), "version": 1, "source": path, **report}
+                if args.command == "rooted-edit-apply":
+                    result["journal_name"] = args.commit_journal
             elif args.command == "rooted-import":
                 result = {"format": "gubid-rooted-import-result", "version": 1, "source": sqlite_path,
                           "destination": path, "journal_name": args.commit_journal, **report}

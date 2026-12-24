@@ -2497,6 +2497,17 @@ This path remains experimental, fixed-size and fail-closed on Windows.
 creating a private journal or committing it. It reports staged pages and
 graph results, but recovery may still write the file before staging, and a
 later apply may see a changed catalog or fail during publication.
+`rooted-edit-preview` and `rooted-edit-apply` accept a `gubid-native-edits`
+version 1 document of logical table puts and deletes, with hexadecimal byte
+constant values. They validate both the original and final catalog against
+the selected profile, allowing ordered cross-table edits whose intermediate
+views need not be valid. The preview reports per-edit results and staged
+pages; apply reports those results and committed pages. The explicit edit
+byte limit counts encoded put values, not the input JSON, and other limits do
+not bound all validation work or memory. Recovery may write before a preview
+or failed edit; apply has the same journal and uncertain-outcome caveats as
+graph apply. Later apply may see a different catalog. These commands neither
+resize the file nor make the rooted catalog authoritative.
 `rooted-import` stages a pinned SQLite snapshot into an already bootstrapped,
 empty rooted catalog, verifies the staged records and commits them with a
 private journal. It does not create, resize or publish that catalog. Recovery
