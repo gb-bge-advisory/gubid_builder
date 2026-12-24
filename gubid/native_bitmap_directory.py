@@ -307,10 +307,11 @@ def release_bitmap_directory(runtime, write_set, first_page, *, max_pages, max_r
         ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
         resources.callback(_invoke, runtime, 7, 10, ids)
         runtime.write_buffer(sequence, descriptors)
-        for page_id in pages:
-            _invoke(runtime, 18, 6, private, page_id)
-            _invoke(runtime, 64, 3, private, sequence, descriptor, ids, verify, page_id,
-                    bitmap, target, indexes, images)
+        packed_ids = buffer(len(pages) * 8)
+        if pages:
+            runtime.write_buffer(packed_ids, b"".join(page.to_bytes(8, "little") for page in pages))
+        _invoke(runtime, 64, 6, private, sequence, descriptor, ids, verify,
+                bitmap, target, indexes, images, packed_ids)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
         return len(pages)
 

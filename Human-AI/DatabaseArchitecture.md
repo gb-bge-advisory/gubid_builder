@@ -2168,6 +2168,7 @@ libraries 9, 18, 25, 26, 60, 61 and 62. It returns int64 values:
 | 3 | write set, sequence, descriptor scratch, vector, verify scratch, page ID, bitmap scratch, target scratch, index batch, image batch | number of newly staged pages (0 or 1) |
 | 4 | private write set, sequence, descriptor scratch, vector, verify scratch, input image, bitmap scratch, target scratch, index batch, image batch, packed page-ID output, staged-page limit | count selected, possibly short if no free pages remain |
 | 5 | private write set, sequence, descriptor scratch, vector, verify scratch, input image, bitmap scratch, target scratch, index batch, image batch, packed page-ID input | number of claimed pages |
+| 6 | private write set, sequence, descriptor scratch, vector, verify scratch, bitmap scratch, target scratch, index batch, image batch, packed page-ID input | number of retired pages |
 
 Descriptor scratch is 32 bytes; all page and image buffers are exactly 4096
 bytes. Claim operations require a 16-byte index batch and an 8192-byte image
@@ -2191,6 +2192,9 @@ set and output, which may have changed; the file and input remain unchanged.
 Operation 5 similarly claims each packed 8-byte little-endian page ID in a
 private write set; discard that write set on failure. It does not prove that
 the requested pages are unreferenced or unreserved.
+Operation 6 removes each specified staged page image and releases its page
+on a private write set. The caller must retire all references first; discard
+the private set after failure.
 
 The caller must prove claimed pages are genuinely free and unreserved, and
 released pages have no live or staged references and are not reserved; this

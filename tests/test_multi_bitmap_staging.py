@@ -95,7 +95,7 @@ class MultiBitmapStagingTests(unittest.TestCase):
         self.assertEqual(self.cached_file_contents(cache), original)
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/multi-bitmap-staging.json").read_text()),
                          generate())
-        self.assertEqual(json.loads(self.multi_manifests["shared"].read_text())["exports"], [1, 2, 3, 4, 5])
+        self.assertEqual(json.loads(self.multi_manifests["shared"].read_text())["exports"], [1, 2, 3, 4, 5, 6])
 
     def test_find_claim_many_private_set(self):
         _, original, cache, common, image, bitmap, target, indexes, images, _, _ = self.setup_case(
@@ -163,6 +163,46 @@ class MultiBitmapStagingTests(unittest.TestCase):
         pages = self.buffer(16)
         self.write(pages, (2).to_bytes(8, "little") + (2).to_bytes(8, "little"))
         self.assertNotEqual(self.call(64, 5, *common, image, bitmap, target, indexes, images, pages)[0], 0)
+        self.assertNotEqual(self.contents(ws, size), before)
+        self.assertEqual(self.cached_file_contents(cache), original)
+
+    def test_retire_many_removes_staged_images(self):
+        _, original, cache, common, image, bitmap, target, indexes, images, ri, rp = self.setup_case(
+            {6: (2, 4), 3: (7,)})
+        ws = common[0]
+        pages = self.buffer(16)
+        data = (2).to_bytes(8, "little") + (7).to_bytes(8, "little")
+        self.write(pages, data)
+        self.assertEqual(self.call(64, 5, *common, image, bitmap, target, indexes, images, pages), (0, 2))
+        size = self.call(6, 11, ws)[1]
+        claimed = self.contents(ws, size)
+        args = [*common, bitmap, target, ri, rp, pages]
+        for invalid_input in (cache, bitmap, self.buffer(9)):
+            invalid = args.copy()
+            invalid[9] = invalid_input
+            self.assertNotEqual(self.call(64, 6, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), claimed)
+        empty = args.copy()
+        empty[9] = self.buffer(0)
+        self.assertEqual(self.call(64, 6, *empty), (0, 0))
+        self.assertEqual(self.call(64, 6, *args), (0, 2))
+        for page_id, bitmap_id in ((2, 6), (7, 3)):
+            self.assertEqual(self.call(18, 4, ws, page_id, target), (0, 0))
+            self.assertEqual(self.call(18, 4, ws, bitmap_id, bitmap), (0, 1))
+            self.assertEqual(self.call(25, 5, bitmap, page_id), (0, 1))
+        self.assertEqual(self.contents(pages, 16), data)
+        self.assertEqual(self.cached_file_contents(cache), original)
+
+    def test_retire_many_failure_requires_discarding_private_set(self):
+        _, original, cache, common, image, bitmap, target, indexes, images, ri, rp = self.setup_case(
+            {6: (2,), 3: (7,)})
+        ws = common[0]
+        pages = self.buffer(16)
+        self.write(pages, (2).to_bytes(8, "little") * 2)
+        self.assertEqual(self.call(64, 1, *common, 2, image, bitmap, target, indexes, images), (0, 2))
+        size = self.call(6, 11, ws)[1]
+        before = self.contents(ws, size)
+        self.assertNotEqual(self.call(64, 6, *common, bitmap, target, ri, rp, pages)[0], 0)
         self.assertNotEqual(self.contents(ws, size), before)
         self.assertEqual(self.cached_file_contents(cache), original)
 

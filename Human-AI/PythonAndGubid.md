@@ -28,7 +28,8 @@ primitives are implementation outputs and dependencies, not a claim that the
 engine is written entirely in Python.
 
 Examples of GUBID-authored storage pieces are the page cache and write set
-(libraries 11 and 18), private batch free-page selection and claims (64), multi-bitmap
+(libraries 11 and 18), private batch free-page selection, claims and retirement
+(64), multi-bitmap
 validation and commit (68), adjacency
 keys, leaves, routing and tree checks (71-74), manifest and versioned
 directory codecs (75-76), and staged index discovery, tree checks, key paging,
