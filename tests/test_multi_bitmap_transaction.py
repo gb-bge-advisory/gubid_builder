@@ -109,6 +109,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             directory = cls.root / "build" / "compiled-data"
             deps = [cls.inventory_manifests[linkage], cls.ownership_manifests[linkage],
                     directory / f"sequence-vector-{linkage}.library.json",
+                    directory / f"inventory-multi-{linkage}.library.json",
                     directory / f"verifier-write-set-{linkage}.library.json",
                     cls.all_manifests[linkage]["cache"]]
             _, _, artifact, manifest = build_library(
@@ -203,7 +204,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], [1, 2, 3, 4])
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], [1, 2, 3, 4, 5])
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -233,6 +234,39 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         after = self.contents(ws, size)
         self.assertEqual(self.call(68, 4, *delete), (0, 0))
         self.assertEqual(self.contents(ws, size), after)
+        self.assertEqual(self.read_locked(file_id), before)
+
+    def test_gubid_stages_overflow_pages_on_private_set(self):
+        _, before, file_id, cache, ws, _, _, _, _, _ = self.rooted_overflow_fixture(20)
+        sequence, descriptor, ids = self.work([(2, 5, 7), (7, 6, 3)])
+        verify, overflow, bitmap, target = (self.buffer() for _ in range(4))
+        value, pages = self.buffer(4061), self.buffer(16)
+        data = b"x" * 4061
+        self.write(value, data)
+        self.write(pages, (4).to_bytes(8, "little") + (8).to_bytes(8, "little"))
+        indexes, images = self.buffer(16), self.buffer(8192)
+        args = [ws, sequence, descriptor, ids, verify, value, pages, overflow, bitmap, target, indexes, images]
+        size = self.call(6, 11, ws)[1]
+        saved = self.contents(ws, size)
+        for index, replacement in ((5, cache), (6, self.buffer(8)), (7, bitmap)):
+            invalid = args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 5, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+        private, duplicate = self.buffer(size), self.buffer(16)
+        self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+        self.write(duplicate, (4).to_bytes(8, "little") * 2)
+        invalid = args.copy()
+        invalid[0], invalid[6] = private, duplicate
+        self.assertNotEqual(self.call(68, 5, *invalid)[0], 0)
+        self.assertNotEqual(self.contents(private, size), saved)
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.call(68, 5, *args), (0, 2))
+        self.assertEqual(self.call(18, 4, ws, 4, overflow), (0, 1))
+        self.assertEqual(self.call(20, 3, overflow), (0, 8))
+        self.assertEqual(self.call(18, 4, ws, 8, overflow), (0, 1))
+        self.assertEqual(self.call(20, 3, overflow), (0, 0))
+        self.assertEqual(self.contents(value, len(data)), data)
         self.assertEqual(self.read_locked(file_id), before)
 
     def test_aliases_before_scratch_mutation(self):
@@ -5274,7 +5308,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 ("overflow", ("page",)), ("overflow-reader", ("cache", "write-set", "overflow")),
                 ("envelope", ("page", "overflow-reader")),
                 ("tree-inventory", ("page", "cache", "map", "routing", "write-set", "vector", "envelope")),
-                ("transaction", ("tree-inventory", "ownership", "vector", "write-set", "cache")),
+                ("staging", ("page", "cache", "write-set", "bitmap")),
+                ("multi", ("page", "cache", "write-set", "vector", "bitmap", "descriptor", "sequence",
+                           "verifier", "staging")),
+                ("transaction", ("tree-inventory", "ownership", "vector", "write-set", "cache", "multi")),
             ):
                 _, _, artifact, manifests[name] = build_library(
                     self.root / f"{name}.sqlite", f"transaction-{name}-windows-{linkage}",

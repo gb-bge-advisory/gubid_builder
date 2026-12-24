@@ -6,6 +6,8 @@
           indexes, images, directory, database_name, temporary_name, published_name)
 3: stage_inline(set, root_id, key, value, root, leaf, work, envelope) -> inserted or -1 on leaf bounds
 4: stage_delete(set, root_id, key, root, leaf) -> deleted
+5: stage_overflow_pages(set, sequence, descriptor, ids, verify, value, page_ids,
+                        overflow, bitmap, target, indexes, images) -> page count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -26,7 +28,8 @@ full validation and inherits library 18:7's POSIX trusted-directory, exact
 journal recovery and uncertain-failure requirements; after a commit attempt
 the write set, cache and file may change even on error. Windows publication
 fails closed. Operations 3 and 4 stage an inline value or delete a record in a
-caller-owned tree; they do not validate ownership or reclaim a previous overflow value. Use a private
+caller-owned tree. Operation 5 stages a supplied overflow chain. None validates
+ownership or reclaims a previous overflow value. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
 """
@@ -39,9 +42,10 @@ def build():
     g = Graph()
     g.node(K.BUILTIN_TYPE, node_id=BUILTINS["text_type"])
     imports = {}
-    for library, operation, count in ((7, 2, 1), (7, 3, 2), (7, 4, 3),
+    for library, operation, count in ((7, 2, 1), (7, 3, 2), (7, 4, 3), (9, 14, 2),
                                       (11, 6, 1), (13, 5, 6), (13, 6, 2), (14, 3, 2),
                                       (18, 4, 3), (18, 5, 3), (18, 9, 1), (23, 1, 4),
+                                      (20, 1, 5), (64, 1, 11),
                                       (66, 2, 7), (67, 1, 6), (67, 2, 7)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
         prototype, definitions = g.prototype(("int64",) * count, "int64")
@@ -89,6 +93,11 @@ def build():
             body = Steps(g.node(K.BLOCK))
             self.edge(g.loop(condition, body.block))
             return body
+
+        def branch(self, condition):
+            yes, no = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            self.edge(g.branch(condition, yes.block, no.block))
+            return yes, no
 
     def check_aliases(s, args, commit):
         state = s.declare(c(0), "Reject aliases before any workspace mutation.")
@@ -280,6 +289,65 @@ def build():
                                      "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch."),
                result_intention="One if the key was deleted, zero if it was absent.",
                return_argument_intention="Whether a key was deleted.")
+
+    def stage_overflow_pages(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the packed chain and all buffers before staging.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in (1, 2, 4, 5, 6, 7, 8, 9, 10, 11)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        for index, size in ((2, 32), (4, 4096), (7, 4096), (8, 4096), (9, 4096),
+                            (10, 16), (11, 8192)):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 5)), "Measure the nonempty overflow value.")
+        s.require(op("less", c(0), v(length)), state)
+        packed = s.declare(g.native_call(6, 11, a(args, 6)), "Measure the packed chain page IDs.")
+        s.require(eq(op("remainder", v(packed), c(8)), c(0)), state)
+        count = s.declare(op("divide", v(packed), c(8)), "Count the supplied overflow pages.")
+        needed = s.declare(op("add", op("divide", v(length), c(4060)),
+                              op("less", c(0), op("remainder", v(length), c(4060)))),
+                           "Count the pages required by the value.")
+        s.require(eq(v(count), v(needed)), state)
+        index = s.declare(c(0), "Visit overflow pages in chain order.")
+        loop = s.loop(op("less", v(index), v(count)))
+        page = loop.declare(call(9, 14, a(args, 6), op("multiply", v(index), c(8))),
+                            "Read the current overflow page ID.")
+        following = loop.declare(c(0), "Use zero at the end of the chain.")
+        has_next, _ = loop.branch(op("less", op("add", v(index), c(1)), v(count)))
+        has_next.edge(g.assign(following, call(9, 14, a(args, 6),
+                                               op("multiply", op("add", v(index), c(1)), c(8)))))
+        offset = loop.declare(op("multiply", v(index), c(4060)), "Locate this value fragment.")
+        remaining = loop.declare(op("subtract", v(length), v(offset)), "Measure the remaining bytes.")
+        fragment = loop.declare(c(4060), "Limit a fragment to one overflow page.")
+        shorter, _ = loop.branch(op("less", v(remaining), c(4060)))
+        shorter.edge(g.assign(fragment, v(remaining)))
+        loop.edge(call(20, 1, a(args, 7), v(following), a(args, 5), v(offset), v(fragment)))
+        loop.edge(call(64, 1, *(a(args, i) for i in range(5)), v(page),
+                       *(a(args, i) for i in (7, 8, 9, 10, 11))))
+        loop.edge(g.assign(index, op("add", v(index), c(1))))
+        return v(count), s.position
+
+    g.function(5, ("int64",) * 12, "int64",
+               "Encode and claim an overflow chain on a disposable private write set. The caller "
+               "proves pages free and unreserved, keeps the exclusive view stable, and separately "
+               "updates the owning record. Discard the private set on failure; no commit.",
+               stage_overflow_pages,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Complete stable bitmap descriptor sequence.",
+                                     "Distinct 32-byte descriptor scratch buffer.",
+                                     "Numeric vector for bitmap IDs.",
+                                     "Distinct 4096-byte verification scratch buffer.",
+                                     "Distinct nonempty overflow value byte buffer.",
+                                     "Distinct packed 8-byte little-endian overflow page IDs in chain order.",
+                                     "Distinct 4096-byte overflow image scratch buffer.",
+                                     "Distinct 4096-byte bitmap scratch buffer.",
+                                     "Distinct 4096-byte target scratch buffer.",
+                                     "Distinct 16-byte index batch scratch buffer.",
+                                     "Distinct 8192-byte image batch scratch buffer."),
+               result_intention="Number of encoded and claimed overflow pages.",
+               return_argument_intention="Number of staged overflow pages.")
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document

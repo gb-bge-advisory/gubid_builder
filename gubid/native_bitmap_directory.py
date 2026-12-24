@@ -3070,13 +3070,10 @@ def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete,
                 source, envelope = buffer(len(value)), buffer(32)
                 indexes, images = buffer(16), buffer(8192)
                 runtime.write_buffer(source, value)
-                for index, page in enumerate(overflow_pages):
-                    offset = index * OVERFLOW_CAPACITY
-                    length = min(OVERFLOW_CAPACITY, len(value) - offset)
-                    following = overflow_pages[index + 1] if index + 1 < len(overflow_pages) else 0
-                    _invoke(runtime, 20, 1, overflow, following, source, offset, length)
-                    _invoke(runtime, 64, 1, private, sequence, descriptor, ids, verify, page,
-                            overflow, bitmap, target, indexes, images)
+                packed = buffer(len(overflow_pages) * 8)
+                runtime.write_buffer(packed, b"".join(page.to_bytes(8, "little") for page in overflow_pages))
+                _invoke(runtime, 68, 5, private, sequence, descriptor, ids, verify,
+                        source, packed, overflow, bitmap, target, indexes, images)
                 _invoke(runtime, 23, 2, len(value), overflow_pages[0], envelope)
                 changed = _invoke(runtime, 13, 5, leaf, key, envelope, 0, 32, scratch)
         if overflow_pages is not None:

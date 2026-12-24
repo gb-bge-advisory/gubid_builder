@@ -3219,7 +3219,8 @@ validate table or graph semantics. The same lock, commit and failure rules
 apply as for inline insertion; reservations must be complete and accurate.
 
 `stage_rooted_bitmap_overflow` inserts or replaces a value using a bounded
-caller-selected chain of free pages, in caller-specified order. It may
+caller-selected chain of free pages, in caller-specified order. GUBID library
+68 operation 5 encodes and claims the overflow pages in the private set. It may
 optionally reclaim the old overflow chain first, allowing those pages to be
 reused. It validates rooted ownership before and after the private staged
 edit, but does not choose pages, split leaves, resize, commit, or validate
@@ -3385,7 +3386,7 @@ Source library 68 combines staged restricted-tree inventory, multi-bitmap
 ownership checking, the fixed-size library 18 journal commit and a separate
 private inline-value staging primitive.
 Import with `gubid stdlib-source DB 68` and provide the transitive manifests for
-libraries 7, 11, 13, 14, 18, 23, 66 and 67 when building.
+libraries 7, 9, 11, 13, 14, 18, 20, 23, 64, 66 and 67 when building.
 
 | ID | Parameters | Result |
 | --- | --- | --- |
@@ -3393,6 +3394,7 @@ libraries 7, 11, 13, 14, 18, 23, 66 and 67 when building.
 | 2 | same parameters, journal file, transaction ID, commit page, indexes, images, directory, database name, temporary name, published name | committed staged-page count |
 | 3 | private write set, root page ID, key, value, root scratch, leaf scratch, leaf workspace, envelope scratch | insertion flag, or -1 on leaf bounds failure |
 | 4 | private write set, root page ID, key, root scratch, leaf scratch | deletion flag |
+| 5 | private write set, sequence, descriptor scratch, bitmap IDs, verify scratch, value, packed page IDs, overflow, bitmap, target, indexes, images | number of overflow pages staged |
 
 Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
 other reserved ordinary pages. Inventory must have exactly the combined tree
@@ -3422,6 +3424,12 @@ write set on failure. Operation 3 does not check graph semantics or commit.
 Operation 4 routes and deletes a key, staging its leaf only when found. Its
 root, leaf, write set and cache buffers must be distinct; the same ownership,
 overflow-reclamation, private-set and graph-semantics limitations apply.
+Operation 5 encodes the supplied nonempty value into 4060-byte fragments and
+claims the packed page IDs in chain order. The page count must exactly match
+the value length. All byte handles, including the borrowed cache, must be
+distinct. The caller must establish that pages are free and unreserved, update
+the owning record and discard the private set on failure; earlier pages may
+already be staged. It does not reclaim an old chain, prove ownership or commit.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap
