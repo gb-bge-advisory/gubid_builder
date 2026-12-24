@@ -2681,8 +2681,9 @@ conservative about reclaimed overflow pages, and repeated scans and private
 copies are not performance-qualified. This is a bounded physical-record
 interface, not the existing graph helper API or an authoritative database.
 
-`stage_rooted_bitmap_graph_batch` applies the existing graph-helper batch
-format to an in-memory SQLite staging copy of a bounded rooted catalog. It
+`stage_rooted_bitmap_graph_batch` streams the validated rooted records into
+an in-memory SQLite staging copy and applies the existing graph-helper batch
+format. It
 tracks touched rows, encodes the resulting physical edits, stages those on a
 private rooted write set, and checks the requested final semantics before
 replacement. Explicit operation, touched-row, edit, record, byte and

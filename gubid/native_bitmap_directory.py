@@ -1128,7 +1128,6 @@ def inspect_rooted_bitmap_nodes(runtime, write_set, node_ids, *, table_count, ma
 def _rooted_catalog_connection(runtime, write_set, *, table_count, other_pages, max_directory_pages,
                                max_ranges, max_file_pages, max_owned_pages, max_value_bytes, max_records,
                                max_total_bytes):
-    from contextlib import closing
     import sqlite3
     from .catalog_interchange import _load_records
 
@@ -2582,9 +2581,7 @@ def stage_rooted_bitmap_graph_batch(runtime, write_set, document, *, table_count
     The exclusive lock, cache, view and reservations must remain stable.
     Final validation precedes replacement; journal commit remains separate.
     """
-    from contextlib import closing
     import sqlite3
-    from .catalog_interchange import _load_records
     from .helper import _apply_batch_connection, _validate_batch_document
     from .migration import _preflight
     from .native_catalog import _graph_touch_limit, _track_native_graph_changes, _tracked_native_graph_edits
@@ -2597,19 +2594,9 @@ def stage_rooted_bitmap_graph_batch(runtime, write_set, document, *, table_count
     _graph_touch_limit(max_touched_rows)
     limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
-    validate_rooted_bitmap_catalog(
-        runtime, write_set, table_count=table_count, **limits, max_value_bytes=max_value_bytes,
-        max_records=max_records, max_total_bytes=max_total_bytes)
-    records, total = [], 0
-    for table in range(1, table_count + 1):
-        rows = _scan_validated_rooted_bitmap_values(
-            runtime, write_set, table, max_value_bytes=max_value_bytes,
-            max_records=max_records - len(records), max_total_bytes=max_total_bytes - total)
-        for key, data in rows:
-            records.append((table, key, data))
-            total += len(data)
-    with closing(sqlite3.connect(":memory:")) as connection:
-        _load_records(connection, iter(records), table_count=table_count, multi_bitmap=True)
+    with _rooted_catalog_connection(
+            runtime, write_set, table_count=table_count, **limits,
+            max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes) as connection:
         _track_native_graph_changes(connection, max_touched_rows=max_touched_rows)
         try:
             graph = _apply_batch_connection(connection, document)
