@@ -2508,6 +2508,12 @@ not bound all validation work or memory. Recovery may write before a preview
 or failed edit; apply has the same journal and uncertain-outcome caveats as
 graph apply. Later apply may see a different catalog. These commands neither
 resize the file nor make the rooted catalog authoritative.
+One Linux recovery regression kills a forked writer after it manually publishes
+a real rollback journal and writes one complete and one partial page. The
+surviving process recovers the exact original file and verifies SQLite parity.
+This tests abrupt process termination and lock release at that controlled
+point, not interruption of the full commit routine, repeated recovery
+interruption, a power loss, or filesystem durability.
 `rooted-import` stages a pinned SQLite snapshot into an already bootstrapped,
 empty rooted catalog, verifies the staged records and commits them with a
 private journal. It does not create, resize or publish that catalog. Recovery
