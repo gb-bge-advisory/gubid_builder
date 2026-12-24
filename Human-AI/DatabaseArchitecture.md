@@ -2390,9 +2390,10 @@ Library 77 operation 9 validates both staged trees against packed 56-byte
 outgoing/incoming key pairs in strict signed edge-ID order. It checks matching
 pair fields, directions, counts and membership, using distinct input and scratch
 buffers under the same exclusive stable view. The rooted parity helpers
-validate ownership in Python. For catalog parity, Python gathers bounded
-physical edge records, then GUBID library 68 operation 17 extracts the
-primary rows; caller-supplied logical rows are still packed in Python. GUBID
+validate ownership in Python. For catalog parity, GUBID library 68 operation
+18 scans the three supplied edge trees in count and collection passes and
+operation 17 extracts the primary rows; caller-supplied logical rows are still
+packed in Python. GUBID
 library 77 operation 11 sorts those rows and operation 10 encodes their key
 pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit
@@ -3424,6 +3425,7 @@ when building.
 | 15 | private write set, sequence, descriptor scratch, bitmap IDs, verify scratch, kind, activation, intention buffer, offset, length, record, packed page IDs, overflow, bitmap, target, indexes, images, table count | number of overflow pages staged |
 | 16 | private write set, positive/negative/special roots, edge ID, root scratch, leaf scratch | deletion flag |
 | 17 | packed physical edge records, packed primary rows, record scratch | number of edge records extracted |
+| 18 | write set, edge root, table, record limit, mode, output offset, output, root, leaf, overflow, two envelope workspaces, record scratch | number of edge records scanned |
 
 Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
 other reserved ordinary pages. Inventory must have exactly the combined tree
@@ -3515,6 +3517,14 @@ target, position and ID fields into library 77's 40-byte primary rows. Each
 followed by a 56-byte edge record. The input, output and 56-byte record
 workspace must be distinct; discard output and workspace on failure. This
 checks the record and key mapping, not references or index membership.
+Operation 18 counts or collects records from a caller-selected staged edge
+tree, validating each edge and physical key and supporting inline and
+overflow values. Count mode requires an empty output; collection writes
+72-byte entries starting at the requested entry offset. All byte handles,
+including the borrowed cache, must be distinct. The caller supplies the
+correct owned root, keeps the exclusive view stable across count and
+collection, and separately validates ownership, references and indexes.
+Output and scratch must be discarded on failure.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap

@@ -222,7 +222,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 18)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 19)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -527,6 +527,52 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertNotEqual(self.call(68, 17, source, source, scratch)[0], 0)
         self.assertNotEqual(self.call(68, 17, source, self.buffer(39), scratch)[0], 0)
         self.assertEqual(self.call(68, 17, self.buffer(0), self.buffer(0), scratch), (0, 0))
+
+    def test_gubid_scans_staged_edge_tree(self):
+        _, before, file_id, _, trees = self.fixture()
+        ws = trees[0]
+        size = self.call(6, 11, ws)[1]
+        original = self.contents(ws, size)
+        private, root, leaf, work, record, envelope = (
+            self.buffer(size), self.buffer(), self.buffer(), self.buffer(), self.buffer(56), self.buffer(88))
+        self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+        self.assertEqual(self.call(68, 4, private, 2, 1, root, leaf), (0, 1))
+        expected = bytearray()
+        for edge in (1, 2):
+            _, key, data = encode_catalog_row(
+                "edges", {"id": edge, "source_id": 1, "target_id": 2, "kind": 2, "position": -edge})
+            self.assertEqual(self.call(68, 13, private, 2, 0, 0, edge, 1, 2, 2, -edge,
+                                       record, root, leaf, work, envelope), (0, 1))
+            expected.extend((3).to_bytes(8, "little") + key.to_bytes(8, "little") + data)
+        saved = self.contents(private, size)
+        output, overflow, short = self.buffer(144), self.buffer(), self.buffer(32)
+        args = [private, 2, 3, 2, 1, 0, output, root, leaf, overflow, short, envelope, record]
+        self.assertEqual(self.call(68, 18, *args), (0, 2))
+        self.assertEqual(self.contents(output, 144), bytes(expected))
+        self.assertEqual(self.contents(private, size), saved)
+        count = args.copy()
+        count[4], count[6] = 0, self.buffer(0)
+        self.assertEqual(self.call(68, 18, *count), (0, 2))
+        for index, value in ((2, 8), (3, 1), (5, 1), (6, private)):
+            invalid = args.copy()
+            invalid[index] = value
+            self.assertNotEqual(self.call(68, 18, *invalid)[0], 0)
+            self.assertEqual(self.contents(private, size), saved)
+        self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+        edge = bytes(expected[16:72])
+        self.write(overflow, self.fragment(0, edge))
+        self.assertEqual(self.call(18, 5, private, 8, overflow), (0, 0))
+        self.assertEqual(self.call(23, 2, 56, 8, short), (0, 0))
+        self.assertEqual(self.call(18, 4, private, 5, leaf), (0, 1))
+        self.assertEqual(self.call(13, 5, leaf, 1, short, 0, 32, work), (0, 0))
+        self.assertEqual(self.call(18, 5, private, 5, leaf), (0, 0))
+        overflow_state = self.contents(private, size)
+        args[3], args[6] = 1, self.buffer(72)
+        self.assertEqual(self.call(68, 18, *args), (0, 1))
+        self.assertEqual(self.contents(args[6], 72), bytes(expected[:72]))
+        self.assertEqual(self.contents(private, size), overflow_state)
+        self.assertEqual(self.contents(ws, size), original)
+        self.assertEqual(self.read_locked(file_id), before)
 
     def test_gubid_stages_overflow_pages_on_private_set(self):
         _, before, file_id, cache, ws, _, _, _, _, _ = self.rooted_overflow_fixture(20)
@@ -2924,6 +2970,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             result = validate_rooted_bitmap_catalog_adjacency(
                 runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)
         self.assertTrue(any(call.args[1:3] == (68, 17) for call in invoke.call_args_list))
+        self.assertEqual(sum(call.args[1:3] == (68, 18) for call in invoke.call_args_list), 6)
         self.assertEqual(result["edges"], 1)
         self.assertEqual(result["catalog"]["record_count"], 4)
         for overrides in ({"max_scanned_edges": 0}, {"max_children": 0}, {"other_pages": (24,)}):

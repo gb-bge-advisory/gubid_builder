@@ -30,6 +30,8 @@
                                bitmap, target, indexes, images, table_count) -> page count
 16: delete_edge(set, positive_root, negative_root, special_root, edge_id, root, leaf) -> deleted
 17: edge_records_to_rows(records, rows, record_scratch) -> count
+18: scan_edge_tree(set, root_id, table, limit, mode, offset, output, root, leaf,
+                   overflow, envelope32, envelope88, record) -> count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -59,6 +61,7 @@ the catalog record and physical key without staging. Operations 13 and 14 encode
 and stage signed edge and inline node fields. Operation 15 stages overflow
 pages encoded from node fields. Operation 16 deletes a signed edge by ID.
 Operation 17 validates packed physical edge records and extracts index fields.
+Operation 18 scans a caller-supplied edge tree.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -72,9 +75,12 @@ def build():
     g = Graph()
     g.node(K.BUILTIN_TYPE, node_id=BUILTINS["text_type"])
     imports = {}
-    for library, operation, count in ((7, 2, 1), (7, 3, 2), (7, 4, 3), (9, 14, 2),
-                                      (11, 6, 1), (13, 5, 6), (13, 6, 2), (14, 3, 2),
-                                      (18, 4, 3), (18, 5, 3), (18, 6, 2), (18, 9, 1), (23, 1, 4),
+    for library, operation, count in ((7, 2, 1), (7, 3, 2), (7, 4, 3), (9, 14, 2), (9, 15, 3),
+                                      (11, 6, 1), (13, 3, 2), (13, 4, 4), (13, 5, 6), (13, 6, 2),
+                                      (13, 7, 2), (14, 2, 1), (14, 3, 2), (14, 5, 2),
+                                      (18, 4, 3), (18, 5, 3), (18, 6, 2), (18, 9, 1),
+                                      (21, 5, 5), (23, 1, 4), (23, 3, 1), (23, 4, 1),
+                                      (23, 5, 1), (23, 6, 5),
                                       (27, 3, 1), (27, 6, 6), (27, 7, 1), (27, 8, 1),
                                       (27, 13, 1), (27, 14, 6),
                                       (20, 1, 5), (20, 3, 1), (64, 1, 11), (64, 3, 10),
@@ -793,6 +799,81 @@ def build():
                                      "Distinct 56-byte edge-record validation workspace."),
                result_intention="Number of validated rows; discard output and workspace on failure.",
                return_argument_intention="Number of physical edge records extracted.")
+
+    def scan_edge_tree(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct scan workspaces.")
+        s.require(op("less", c(0), a(args, 1)), state)
+        s.require(op("less", c(0), op("add", eq(a(args, 2), c(3)),
+                                      op("add", eq(a(args, 2), c(8)), eq(a(args, 2), c(9))))), state)
+        s.require(le(c(0), a(args, 3)), state)
+        s.require(op("less", c(0), op("add", eq(a(args, 4), c(0)), eq(a(args, 4), c(1)))), state)
+        s.require(le(c(0), a(args, 5)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(6, 13)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        for index, size in ((7, 4096), (8, 4096), (9, 4096), (10, 32), (11, 88), (12, 56)):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 6)), "Measure the packed output.")
+        s.require(eq(op("remainder", v(length), c(72)), c(0)), state)
+        capacity = s.declare(op("divide", v(length), c(72)), "Count available output entries.")
+        count_only, writing = s.branch(eq(a(args, 4), c(0)))
+        count_only.require(eq(v(capacity), c(0)), state)
+        count_only.require(eq(a(args, 5), c(0)), state)
+        writing.require(le(a(args, 5), v(capacity)), state)
+        s.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 7)))
+        children = s.declare(call(14, 2, a(args, 7)), "Validate the routing page and count its children.")
+        count = s.declare(c(0), "Count validated edge records.")
+        child_index = s.declare(c(0), "Visit each routed leaf.")
+        children_loop = s.loop(op("less", v(child_index), v(children)))
+        child = children_loop.declare(call(14, 5, a(args, 7), v(child_index)), "Read the child page ID.")
+        children_loop.edge(call(18, 4, a(args, 0), v(child), a(args, 8)))
+        key = children_loop.declare(call(13, 7, a(args, 8), c(0)), "Read the first physical key.")
+        rows = children_loop.loop(op("less", c(0), v(key)))
+        rows.require(op("less", v(count), a(args, 3)), state)
+        envelope_length = rows.declare(call(13, 3, a(args, 8), v(key)), "Measure the edge envelope.")
+        envelope = rows.declare(a(args, 10), "Choose the exact-size inline or overflow envelope.")
+        inline_size, other_size = rows.branch(eq(v(envelope_length), c(88)))
+        inline_size.edge(g.assign(envelope, a(args, 11)))
+        other_size.require(eq(v(envelope_length), c(32)), state)
+        rows.edge(call(13, 4, a(args, 8), v(key), v(envelope), c(0)))
+        kind = rows.declare(call(23, 3, v(envelope)), "Validate the envelope and read its kind.")
+        rows.require(eq(call(23, 4, v(envelope)), c(56)), state)
+        inline, chain = rows.branch(eq(v(kind), c(0)))
+        inline.edge(call(23, 6, v(envelope), c(0), a(args, 12), c(0), c(56)))
+        first = chain.declare(call(23, 5, v(envelope)), "Read the overflow chain head.")
+        chain.require(eq(call(21, 5, a(args, 0), v(first), a(args, 9), a(args, 12), c(0)), c(56)), state)
+        check_edge(rows, a(args, 2), v(key), a(args, 12), state)
+        write, _ = rows.branch(eq(a(args, 4), c(1)))
+        write.require(op("less", v(count), op("subtract", v(capacity), a(args, 5))), state)
+        output_offset = write.declare(op("multiply", op("add", a(args, 5), v(count)), c(72)),
+                                      "Locate this packed physical edge.")
+        write.edge(call(9, 15, a(args, 6), v(output_offset), a(args, 2)))
+        write.edge(call(9, 15, a(args, 6), op("add", v(output_offset), c(8)), v(key)))
+        write.edge(g.native_call(6, 15, a(args, 12), c(0), a(args, 6),
+                                 op("add", v(output_offset), c(16)), c(56)))
+        rows.edge(g.assign(count, op("add", v(count), c(1))))
+        rows.edge(g.assign(key, call(13, 7, a(args, 8), v(key))))
+        children_loop.edge(g.assign(child_index, op("add", v(child_index), c(1))))
+        return v(count), s.position
+
+    g.function(18, ("int64",) * 13, "int64",
+               "Count or collect validated physical edge records from one staged rooted tree.",
+               scan_edge_tree,
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated edge tree root page ID.",
+                                     "Physical edge table ID: three, eight or nine.",
+                                     "Nonnegative maximum number of scanned records.",
+                                     "Zero to count with an empty output buffer, one to collect.",
+                                     "First 72-byte output entry when collecting, otherwise zero.",
+                                     "Distinct packed physical-edge output, a multiple of 72 bytes.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                                     "Distinct 4096-byte overflow scratch.", "Distinct 32-byte envelope scratch.",
+                                     "Distinct 88-byte envelope scratch.", "Distinct 56-byte edge-record scratch."),
+               result_intention="Number of validated records; discard output and scratch on failure.",
+               return_argument_intention="Number of edge records scanned.")
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document
