@@ -652,6 +652,59 @@ def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_p
     return {"catalog": catalog, "edges": count}
 
 
+def validate_discovered_rooted_bitmap_catalog(runtime, write_set, *, table_count, max_children,
+                                              max_scanned_edges, max_write_set_bytes, profile="draft",
+                                              other_pages=(), max_directory_pages, max_ranges, max_file_pages,
+                                              max_owned_pages, max_value_bytes, max_records, max_total_bytes):
+    """Validate discovered metadata, catalog and, when present, index parity.
+
+    The exclusive cache/write-set view and complete external reservations must
+    remain stable. Version 3 validation uses a private version 2 projection,
+    never a migration; it needs capacity to stage the projected directory.
+    """
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    if type(max_scanned_edges) is not int or not 0 <= max_scanned_edges < 2**63:
+        raise ValueError("Invalid rooted graph edge scan limit")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    metadata = inspect_rooted_bitmap_index_metadata(runtime, write_set, max_children=max_children, **limits)
+    validation = limits | dict(table_count=table_count, profile=profile, max_value_bytes=max_value_bytes,
+                               max_records=max_records, max_total_bytes=max_total_bytes)
+    with ExitStack() as resources:
+        projected = write_set
+        if metadata["version"] == 3:
+            private = _invoke(runtime, 6, 10, size)
+            resources.callback(_invoke, runtime, 6, 17, private)
+            source = _invoke(runtime, 6, 10, 4096)
+            resources.callback(_invoke, runtime, 6, 17, source)
+            directory = _invoke(runtime, 6, 10, 4096)
+            resources.callback(_invoke, runtime, 6, 17, directory)
+            _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+            _invoke(runtime, 18, 4, private, 1, source)
+            count = _invoke(runtime, 76, 2, source)
+            _invoke(runtime, 70, 1, directory, _invoke(runtime, 76, 8, source))
+            for index in range(count):
+                _invoke(runtime, 70, 3, directory, _invoke(runtime, 76, 5, source, index),
+                        _invoke(runtime, 76, 6, source, index))
+            _invoke(runtime, 18, 5, private, 1, directory)
+            projected = private
+        manifest = metadata["manifest_page"]
+        if manifest is None:
+            catalog = validate_rooted_bitmap_catalog(runtime, projected, **validation)
+            edges = None
+        else:
+            validation["other_pages"] = (*other_pages, manifest)
+            result = validate_rooted_bitmap_catalog_adjacency(
+                runtime, projected, metadata["outgoing_root"], metadata["incoming_root"],
+                max_children=max_children, max_scanned_edges=max_scanned_edges, **validation)
+            catalog, edges = result["catalog"], result["edges"]
+        return {"metadata": metadata, "catalog": catalog, "edges": edges}
+
+
 def build_rooted_bitmap_adjacency_indexes(runtime, write_set, *, table_count, max_children, max_scanned_edges,
                                           other_pages=(), max_directory_pages, max_ranges, max_file_pages,
                                           max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,

@@ -2313,6 +2313,15 @@ libraries 75 and 76 for this inspection. This does not validate catalog
 records, graph semantics or primary/index parity, and it cannot authorize a
 mutation or commit. Ordinary catalog paths still reject `GUBIDD03`.
 
+`validate_discovered_rooted_bitmap_catalog` additionally validates catalog
+records and, when a manifest is present, primary-edge/index parity in the
+same caller-held stable view. For version 3 it reconstructs a version 2 root
+directory only in a private write-set copy, reserves the manifest, and runs
+the existing catalog and parity validators. It never publishes that copy.
+The copy is limited by `max_write_set_bytes` and must have room to stage page
+1 if it was not already staged. No manifest means there is no index parity
+claim; the result reports `edges` as `None`.
+
 Integration must validate the manifest ID, its allocation, the two distinct
 roots, all children, ownership disjointness and primary/index parity under
 one stable lock. All supported graph edits must update both indexes; ordinary

@@ -150,6 +150,11 @@ before every project commit.
   exclusive lock. It does not validate graph records or primary/index parity
   and does not permit catalog mutations. The rooted runtime bundle includes
   libraries 75 and 76; ordinary catalog paths still reject version 3.
+  `validate_discovered_rooted_bitmap_catalog` separately validates records
+  and, if a manifest exists, primary/index parity using a private version 2
+  projection of the version 3 staged view. It needs capacity to stage page 1,
+  never publishes that projection, and requires the same stable exclusive
+  view; no manifest means no parity claim.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

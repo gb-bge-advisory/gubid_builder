@@ -1214,6 +1214,60 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(validate_rooted_bitmap_catalog_adjacency(
             runtime, clone, built["outgoing_root"], built["incoming_root"], **validation,
             max_children=1, max_scanned_edges=1)["edges"], 1)
+        discovered = bitmap_directory.validate_discovered_rooted_bitmap_catalog
+        discovery_limits = validation | {"max_children": 1, "max_scanned_edges": 1,
+                                         "max_write_set_bytes": size}
+        unindexed = discovered(runtime, clone, **(discovery_limits | {"other_pages": (22, 23, 24, 25)}))
+        self.assertEqual((unindexed["metadata"]["version"], unindexed["edges"]), (2, None))
+        converted, legacy = self.buffer(), self.buffer()
+        self.assertEqual(self.call(18, 4, clone, 1, legacy)[0], 0)
+        self.assertEqual(self.call(76, 12, legacy, converted), (0, 0))
+        self.assertEqual(self.call(18, 5, clone, 1, converted)[0], 0)
+        unindexed = discovered(runtime, clone, **(discovery_limits | {"other_pages": (22, 23, 24, 25)}))
+        self.assertEqual((unindexed["metadata"]["version"], unindexed["edges"]), (3, None))
+        sequence, descriptor = self.buffer(32), self.buffer(32)
+        self.write(sequence, descriptors)
+        verify, image, bitmap, target = (self.buffer() for _ in range(4))
+        ids = self.vector([0])
+        indexes, images = self.buffer(16), self.buffer(2 * PAGE_SIZE)
+        self.assertEqual(self.call(75, 1, image, 22, 23), (0, 0))
+        self.assertEqual(self.call(64, 1, clone, sequence, descriptor, ids, verify, 26,
+                                   image, bitmap, target, indexes, images), (0, 26))
+        self.assertEqual(self.call(76, 11, converted, 26), (0, 0))
+        self.assertEqual(self.call(18, 5, clone, 1, converted)[0], 0)
+        indexed = self.contents(clone, size)
+        result = discovered(runtime, clone, **discovery_limits)
+        self.assertEqual((result["metadata"]["manifest_page"], result["edges"],
+                          result["catalog"]["record_count"]), (26, 1, 4))
+        self.assertEqual(self.contents(clone, size), indexed)
+        for overrides in ({"max_scanned_edges": 0}, {"max_scanned_edges": -1},
+                          {"max_write_set_bytes": size - 1},
+                          {"other_pages": (26,)}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                discovered(runtime, clone, **(discovery_limits | overrides))
+            self.assertEqual(self.contents(clone, size), indexed)
+        invoke = bitmap_directory._invoke
+
+        def fail_projection(call, library, operation, *args):
+            if (library, operation) == (70, 3):
+                raise RuntimeError("injected projection failure")
+            return invoke(call, library, operation, *args)
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_projection):
+            with self.assertRaisesRegex(RuntimeError, "injected projection"):
+                discovered(runtime, clone, **discovery_limits)
+        self.assertEqual(self.contents(clone, size), indexed)
+        wrong_key = outgoing_key(edge["source_id"], edge["position"], edge["id"] + 1)
+        wrong_leaf, _ = insert_leaf(empty_leaf(OUTGOING), wrong_key)
+        for page_id, content in ((22, insert_root(empty_root(OUTGOING), wrong_key, 24)), (24, wrong_leaf)):
+            self.write(image, content)
+            self.assertEqual(self.call(18, 5, clone, page_id, image)[0], 0)
+        mismatched_discovered = self.contents(clone, size)
+        with self.assertRaisesRegex(ValueError, "do not match"):
+            discovered(runtime, clone, **discovery_limits)
+        self.assertEqual(self.contents(clone, size), mismatched_discovered)
+        self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
+        self.assertEqual(build_rooted_bitmap_adjacency_indexes(runtime, clone, **build_limits), built)
         built_state = self.contents(clone, size)
         invoke = bitmap_directory._invoke
         releases = []
