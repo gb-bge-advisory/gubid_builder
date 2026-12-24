@@ -249,8 +249,10 @@ before every project commit.
   fields, compile-time indexed get and value-copy set. `aggregate_type`,
   `aggregate_value`, `aggregate_get` and `aggregate_set` graph operations
   build them; `ensure_builtins` creates the get/set definitions. Nested
-  aggregates and aggregate library signatures are not supported. See
-  `Human-AI/Aggregates.md` for representation and remaining work.
+  aggregates are not supported. The `gubid-aggregate-values-v1` library ABI
+  supports flat scalar-field aggregates with manually authored importing
+  prototypes and build-time structural signature checks. See
+  `Human-AI/Aggregates.md` for representation, ABI limitations and remaining work.
   Source library 36 uses aggregate values internally for nullable metadata
   descriptors while preserving its existing scalar exports and record format.
 - Constants are to be stored in type-specific tables keyed by raw node ID.

@@ -652,8 +652,6 @@ class _Compiler:
                         raise CompileError(f"External function {function_id} has duplicate arguments")
                     expected = [self.definition_types[item] for item in definitions]
                     result_type, = self.prototype_returns[prototype]
-                    if any(item in self.aggregate_types for item in (*expected, result_type)):
-                        raise CompileError("Aggregate external signatures are not supported")
                     values = self.arguments(argument_list, definitions, depth)
                     prefix = ", ".join(values)
                     call = f"gubid_lib_{library_id}_fn_{external_id}({prefix}{', ' if prefix else ''}&{{}})"
@@ -687,6 +685,15 @@ class _Compiler:
             return f"gubid_aggregate_{type_id}"
         return {BUILTINS["int64_type"]: "int64_t", BUILTINS["text_type"]: "gubid_text",
                 BUILTINS["bytes_type"]: "gubid_bytes"}[type_id]
+
+    def signature_type(self, type_id):
+        if type_id in self.aggregate_types:
+            return ("aggregate", self.aggregate_types[type_id])
+        return type_id
+
+    def external_signature(self, signature):
+        parameters, result = signature
+        return tuple(self.signature_type(item) for item in parameters), self.signature_type(result)
 
     def exception_type(self, node_id, seen=None):
         if self.profile == "library" and node_id > RESERVED_NODE_ID_MAX:
@@ -1224,9 +1231,6 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
             if external_id is None:
                 raise CompileError(f"Public function {node_id} has no external ID")
             self.function(node_id)
-            signature = [self.definition_types[item] for item in self.signatures[node_id]]
-            if any(item in self.aggregate_types for item in (*signature, self.return_types[node_id])):
-                raise CompileError("Aggregate library signatures are not supported")
         wrappers = "".join(
             f"\nint64_t gubid_lib_{self.library_id}_fn_{external_id}("
             + "".join(f"{self.c_type(self.definition_types[definition])} p{index}, "
@@ -1256,7 +1260,8 @@ def _compile_executable_connection(connection, *, include_signatures=False):
     compiler = _Compiler(connection)
     source = compiler.compile()
     result = source, sorted(compiler.imports_used)
-    return (*result, compiler.user_signatures) if include_signatures else result
+    signatures = {key: compiler.external_signature(value) for key, value in compiler.user_signatures.items()}
+    return (*result, signatures) if include_signatures else result
 
 
 def compile_library(path, bundle_version=None, include_signatures=False, include_dependencies=False):
@@ -1279,12 +1284,14 @@ def _compile_library_connection(connection, *, bundle_version=None, include_sign
     ))
     result = source, compiler.library_id, sorted(external_id for _, external_id in compiler.exports)
     signatures = {
-        external_id: (tuple(compiler.definition_types[item] for item in compiler.signatures[node_id]),
-                      compiler.return_types[node_id])
+        external_id: compiler.external_signature((
+            tuple(compiler.definition_types[item] for item in compiler.signatures[node_id]),
+            compiler.return_types[node_id]))
         for node_id, external_id in compiler.exports
     }
     if include_signatures:
         result = (*result, signatures)
     if include_dependencies:
-        result = (*result, sorted(compiler.imports_used), compiler.user_signatures)
+        imports = {key: compiler.external_signature(value) for key, value in compiler.user_signatures.items()}
+        result = (*result, sorted(compiler.imports_used), imports)
     return result

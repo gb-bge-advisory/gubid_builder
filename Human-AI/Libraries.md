@@ -1,8 +1,8 @@
 # GUBID libraries: initial implementation
 
 This describes the user-built library prototype for the currently supported subset:
-functions taking int64, text or bytes arguments and returning one
-int64, text or bytes value. Library-to-library dependencies and propagation of
+functions taking int64, text, bytes or supported fixed aggregates as arguments
+and returning one such value. Library-to-library dependencies and propagation of
 built-in typed exceptions are supported. Explicit runtime dynamic loading,
 package management, external ABI integration, and user-defined exception
 identities across library boundaries are not implemented.
@@ -22,7 +22,7 @@ exhaustion is not checked or converted to a GUBID exception.
   imports pin the bundle version and are resolved automatically during builds;
   external imports still require an explicit manifest.
 - A caller's local external-function node can contain a prototype specifying
-  one return and any number of int64, text or bytes argument definitions.
+  one return and any number of int64, text, bytes or aggregate argument definitions.
   Its calls refer to those local definitions. A leaf external-function node
   denotes the original no-argument int64 signature. The build compares every
   used external signature with the supplied manifest before invoking the linker,
@@ -77,6 +77,10 @@ the bind command alone does not authenticate a library.
 For a bundled function add `--standard`; its catalog entry must exist. Bundled
 text-file functions support typed arguments and returns; binding them also
 creates their local prototypes. See `FileIO.md`.
+Aggregate signatures require an explicitly authored local prototype and a
+binding without `--manifest`; the build compares its field shape with the
+versioned manifest. See [Aggregates.md](Aggregates.md) for identity and ABI
+limitations.
 `library-info` shows a database's imports and exports. `graph-apply` supports
 setting `library_id`, creating or updating an `export`, and explicitly
 adding or removing import and export bindings in an atomic graph batch.
@@ -107,7 +111,8 @@ The manifest refers to its library using a relative path, so keep the
 The consumer build copies a shared library next to the executable if needed;
 include both when distributing the executable. User libraries with typed exports use `gubid-values-v2`, with parameter and
 result types for each external ID in the manifest. No-argument int64-only
-libraries use `gubid-int64-noargs-v2`. Functions return an int64 error identity
+libraries use `gubid-int64-noargs-v2`. Libraries with aggregate exports use
+`gubid-aggregate-values-v1`. Functions return an int64 error identity
 and write their result through an output parameter. Text and bytes are immutable views:
 their current backing storage remains valid only according to the existing
 process-lifetime rules; there is no new ownership-transfer or resource ABI.

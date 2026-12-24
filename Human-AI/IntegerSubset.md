@@ -37,8 +37,9 @@ describe the first encountered error; they are not complete semantic analysis.
 - Registry version 12 adds checked-count int64 shifts and rotations.
 - Registry version 13 adds statement-form typed try/catch/finally.
 - Registry version 14 adds fixed heterogeneous aggregate values and indexed
-  get/copy-set for scalar fields; see [Aggregates.md](Aggregates.md). Nested
-  aggregates and aggregate library signatures are not yet supported.
+  get/copy-set for scalar fields, including explicitly bound aggregate library
+  signatures; see [Aggregates.md](Aggregates.md). Nested aggregates are not yet
+  supported.
 - Node IDs 1-999999 are provisionally reserved. Built-in node 1 is the int64
   type, 2 is int64 Add, and 3 and 4 are the left and right Add argument
   definitions. All four must be present in a database that calls Add. The

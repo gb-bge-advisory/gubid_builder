@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from gubid.build import build
+from gubid.build import build, build_library
 from gubid.database import initialize
 from gubid.example import create_consumer_example, create_example
 from gubid.helper import (_apply_batch_connection, _recursive_groups, apply_batch, inspect_function,
@@ -22,6 +22,7 @@ from gubid.stdlib import catalog
 
 ROOT = Path(__file__).resolve().parents[1]
 CC = shutil.which("cc") or shutil.which("gcc")
+AR = shutil.which("ar")
 
 
 class HelperTests(unittest.TestCase):
@@ -988,8 +989,7 @@ class HelperTests(unittest.TestCase):
                         "-c", str(library_source), "-o", str(self.root / "aggregate-library.o")],
                        capture_output=True, text=True, check=True)
         export_function(self.path, result["aliases"]["identity"], 1)
-        with self.assertRaisesRegex(ValueError, "Aggregate library signatures are not supported"):
-            compile_library(self.path)
+        self.assertIn("gubid_lib_8888_fn_1", compile_library(self.path)[0])
 
     @unittest.skipUnless(CC, "C compiler required")
     def test_aggregate_empty_value_and_exception_recovery(self):
@@ -1033,6 +1033,139 @@ class HelperTests(unittest.TestCase):
                         str(source), "-o", str(binary)], capture_output=True, text=True, check=True)
         self.assertEqual(subprocess.run([str(binary)], capture_output=True, text=True,
                                         check=True).stdout, "42\n")
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_aggregate_library_abi_separate_compilation_and_mismatch(self):
+        producer = [
+            {"op": "ensure_builtins", "ids": [BUILTINS["text_type"]]},
+            {"op": "aggregate_type", "as": "record", "fields": [BUILTINS["int64_type"], BUILTINS["text_type"]]},
+            {"op": "function", "as": "identity", "body_as": "body", "return_as": "ghost",
+             "return_argument_as": "result", "result_type": "record",
+             "arguments": [{"as": "input", "type": "record"}]},
+            {"op": "argument_ref", "as": "input_value", "definition": "input"},
+            {"op": "return", "as": "done", "ghost": "ghost", "definition": "result",
+             "value": "input_value", "block": "body", "position": 0},
+            {"op": "aggregate_type", "as": "empty_type", "fields": []},
+            {"op": "aggregate_value", "as": "empty", "type": "empty_type", "values": []},
+            {"op": "function", "as": "empty_function", "body_as": "empty_body", "return_as": "empty_ghost",
+             "return_argument_as": "empty_result", "result_type": "empty_type", "arguments": []},
+            {"op": "return", "as": "empty_done", "ghost": "empty_ghost", "definition": "empty_result",
+             "value": "empty", "block": "empty_body", "position": 0},
+            {"op": "function", "as": "scalar", "body_as": "scalar_body", "return_as": "scalar_ghost",
+             "return_argument_as": "scalar_result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            {"op": "node", "as": "scalar_value", "kind": int(K.INTEGER_CONSTANT), "value": 42},
+            {"op": "return", "as": "scalar_done", "ghost": "scalar_ghost", "definition": "scalar_result",
+             "value": "scalar_value", "block": "scalar_body", "position": 0},
+            {"op": "library_id", "value": 8888},
+            {"op": "export", "node": "identity", "external_id": 1},
+            {"op": "export", "node": "empty_function", "external_id": 2},
+            {"op": "export", "node": "scalar", "external_id": 3},
+        ]
+        apply_batch(self.path, self.batch(producer, profile="library", semantic=True))
+        consumer = self.root / "aggregate-consumer.sqlite"
+        create_example(consumer)
+        operations = [
+            {"op": "ensure_builtins", "ids": [BUILTINS["aggregate_get"], BUILTINS["text_type"]]},
+            {"op": "aggregate_type", "as": "record", "fields": [BUILTINS["int64_type"], BUILTINS["text_type"]]},
+            {"op": "aggregate_value", "as": "value", "type": "record", "values": ["answer", "name"]},
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            {"op": "node", "as": "external", "kind": int(K.EXTERNAL_FUNCTION)},
+            {"op": "node", "as": "prototype", "kind": int(K.FUNCTION_PROTOTYPE)},
+            {"op": "node", "as": "returns", "kind": int(K.RETURN_DEFINITIONS_LIST)},
+            {"op": "node", "as": "return_definition", "kind": int(K.RETURN_DEFINITION)},
+            {"op": "node", "as": "parameters", "kind": int(K.ARGUMENT_DEFINITIONS_LIST)},
+            {"op": "node", "as": "parameter", "kind": int(K.ARGUMENT_DEFINITION)},
+            {"op": "aggregate_type", "as": "empty_type", "fields": []},
+            {"op": "node", "as": "empty_external", "kind": int(K.EXTERNAL_FUNCTION)},
+            {"op": "node", "as": "empty_prototype", "kind": int(K.FUNCTION_PROTOTYPE)},
+            {"op": "node", "as": "empty_returns", "kind": int(K.RETURN_DEFINITIONS_LIST)},
+            {"op": "node", "as": "empty_return", "kind": int(K.RETURN_DEFINITION)},
+            {"op": "node", "as": "empty_parameters", "kind": int(K.ARGUMENT_DEFINITIONS_LIST)},
+            *({"op": "edge", "source": source, "target": target, "kind": kind, "position": position}
+              for source, target, kind, position in (
+                  ("external", "prototype", 1, 0), ("prototype", "returns", 1, 0),
+                  ("prototype", "parameters", 1, 1), ("returns", "return_definition", 1, 0),
+                  ("return_definition", "record", 2, 0), ("parameters", "parameter", 1, 0),
+                  ("parameter", "record", 2, 0), ("empty_external", "empty_prototype", 1, 0),
+                  ("empty_prototype", "empty_returns", 1, 0), ("empty_prototype", "empty_parameters", 1, 1),
+                  ("empty_returns", "empty_return", 1, 0), ("empty_return", "empty_type", 2, 0))),
+            {"op": "import", "node": "external", "library_id": 8888, "external_id": 1},
+            {"op": "import", "node": "empty_external", "library_id": 8888, "external_id": 2},
+            {"op": "call_inferred", "as": "empty", "function": "empty_external", "arguments": []},
+            {"op": "local", "as": "empty_local", "value_as": "empty_value", "type": "empty_type",
+             "initial": "empty", "block": "body", "position": 0},
+            {"op": "call_inferred", "as": "returned", "function": "external",
+             "arguments": [{"value": "value"}]},
+            {"op": "aggregate_get", "as": "read", "value": "returned", "index": "zero"},
+            {"op": "return", "as": "done", "ghost": "ghost", "definition": "result",
+             "value": "read", "block": "body", "position": 1},
+            {"op": "node", "as": "zero", "kind": int(K.INTEGER_CONSTANT), "value": 0},
+            {"op": "node", "as": "answer", "kind": int(K.INTEGER_CONSTANT), "value": 42},
+            {"op": "node", "as": "name", "kind": int(K.TEXT_CONSTANT), "value": "page"},
+            {"op": "entry", "node": "main"},
+        ]
+        consumer_result = apply_batch(consumer, self.batch(operations, profile="executable", semantic=True))
+        from gubid.library import bind_function
+        for linkage in ("static", "shared"):
+            with self.subTest(linkage=linkage):
+                _, _, _, manifest = build_library(self.path, f"aggregate-{linkage}", cc=CC, ar=AR,
+                                                   output_root=self.root / "build", linkage=linkage)
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+                self.assertEqual(data["abi"], "gubid-aggregate-values-v1")
+                record = {"aggregate": ["int64", "text"]}
+                self.assertEqual(data["signatures"]["1"], {"parameters": [record], "result": record})
+                self.assertEqual(data["signatures"]["2"], {"parameters": [], "result": {"aggregate": []}})
+                self.assertEqual(data["signatures"]["3"], {"parameters": [], "result": "int64"})
+                with self.assertRaisesRegex(ValueError, "explicitly authored local prototype"):
+                    bind_function(consumer, self.base + 10000, 8888, 1, manifest=manifest)
+                scalar_consumer = self.root / f"aggregate-scalar-{linkage}.sqlite"
+                create_example(scalar_consumer)
+                bind_function(scalar_consumer, self.base + 10000, 8888, 3, manifest=manifest)
+                _, executable = build(consumer, f"aggregate-consumer-{linkage}", cc=CC,
+                                      output_root=self.root / "build", libraries=[manifest])
+                self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                                check=True).stdout, "42\n")
+                data["signatures"]["1"]["result"] = {"aggregate": ["int64", "bytes"]}
+                wrong = manifest.with_name(f"aggregate-wrong-{linkage}.json")
+                wrong.write_text(json.dumps(data), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Incompatible signature"):
+                    build(consumer, f"aggregate-wrong-{linkage}", cc=CC,
+                          output_root=self.root / "build", libraries=[wrong])
+                data["signatures"]["1"]["result"] = {"aggregate": [{"aggregate": []}]}
+                wrong.write_text(json.dumps(data), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Invalid or incompatible library manifest"):
+                    build(consumer, f"aggregate-invalid-{linkage}", cc=CC,
+                          output_root=self.root / "build", libraries=[wrong])
+        mingw, mingw_ar = shutil.which("x86_64-w64-mingw32-gcc"), shutil.which("x86_64-w64-mingw32-ar")
+        if mingw and mingw_ar:
+            _, _, _, windows_manifest = build_library(self.path, "aggregate-windows-lib", cc=mingw, ar=mingw_ar,
+                                                      output_root=self.root / "build", linkage="static")
+            _, windows_executable = build(consumer, "aggregate-windows-app", cc=mingw, windows=True,
+                                          output_root=self.root / "build", libraries=[windows_manifest])
+            self.assertEqual(windows_executable.read_bytes()[:2], b"MZ")
+        apply_batch(consumer, self.batch([
+            {"op": "library_id", "value": 8889},
+            {"op": "export", "node": consumer_result["aliases"]["main"], "external_id": 1},
+        ], profile="library", semantic=True))
+        _, _, _, intermediary = build_library(consumer, "aggregate-intermediary", cc=CC, ar=AR,
+                                               output_root=self.root / "build", linkage="shared",
+                                               libraries=[manifest])
+        intermediate_data = json.loads(intermediary.read_text(encoding="utf-8"))
+        requirement = next(item for item in intermediate_data["requirements"] if item["external_id"] == 1)
+        self.assertEqual(requirement["signature"], {"parameters": [record], "result": record})
+        application = self.root / "aggregate-transitive.sqlite"
+        create_consumer_example(application, library_id=8889, external_id=1)
+        _, executable = build(application, "aggregate-transitive", cc=CC, output_root=self.root / "build",
+                              libraries=[intermediary])
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, "42\n")
+        requirement["signature"]["result"] = {"aggregate": ["bytes"]}
+        wrong_intermediary = intermediary.with_name("aggregate-transitive-wrong.json")
+        wrong_intermediary.write_text(json.dumps(intermediate_data), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Incompatible signature"):
+            build(application, "aggregate-transitive-wrong", cc=CC, output_root=self.root / "build",
+                  libraries=[wrong_intermediary])
 
     def test_return_builder_matches_explicit_call_and_rolls_back(self):
         setup = [

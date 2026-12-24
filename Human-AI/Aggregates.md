@@ -64,14 +64,26 @@ error/cleanup paths; aggregate support must not weaken scope checking.
 
 ## Library boundary
 
-Do not silently treat local graph IDs as cross-library type IDs. Before
-exporting or importing aggregates, define a versioned manifest representation
-of field shapes and an explicit binding to the consumer's local nominal type.
-Verify shape, order and component ABI at binding and build time. Generated C
-types must be compatible across separately compiled translation units, with
-matching compiler and target ABI assumptions documented. Existing manifests
-and scalar exports must remain compatible. Until that is implemented, reject
-aggregate library signatures explicitly instead of producing an unchecked ABI.
+Aggregate exports use the `gubid-aggregate-values-v1` manifest ABI. Each
+aggregate signature type is encoded as `{"aggregate":["int64","text"]}`,
+including an empty list for an empty aggregate. Field shape and order are
+checked during builds, including transitive requirements. Scalar-only
+libraries continue using their existing ABIs; a library with aggregate
+exports may also export scalars.
+
+Local graph type IDs are not cross-library identities. An importing program
+must explicitly author an external-function prototype using its own aggregate
+types, then bind the function without `--manifest`. That prototype is the
+intentional local mapping at the boundary. The build compares its field shapes
+against the library manifest; nominal distinctions are enforced inside each
+program, not shared globally between programs. `library-bind --manifest`
+rejects aggregate signatures rather than inventing local type identity.
+Generated C uses compatible untagged structures, passed by value with the
+existing error return and output-pointer convention. Producer and consumer
+must use compatible C compilers, target ABIs and options; matching the recorded
+target triple alone does not establish all of those properties. The manifest
+is not an authenticity check. Text and bytes keep their existing lifetime
+rules across the boundary.
 
 ## Delivery and verification
 
@@ -84,8 +96,10 @@ aggregate library signatures explicitly instead of producing an unchecked ABI.
    nullable field's presence flag and value in an aggregate before validating
    and encoding it. Its public scalar ABI and on-disk format are unchanged.
    Expand evaluation-order, cleanup and native-platform validation.
-3. Implement and validate the cross-library manifest and binding ABI; test
-   separate compilation, round trips, mismatches and old manifests.
+3. Implemented for scalar-field aggregates: versioned manifest and explicit
+   prototype binding with static, shared and transitive library tests,
+   mismatches and existing scalar manifests. Automatic aggregate prototype
+   creation remains unsupported; native Windows execution remains unverified.
 4. Add nested types and relevant handle fields only with explicit cycle,
    lifetime and ownership rules. Validate Linux and native Windows separately.
 
