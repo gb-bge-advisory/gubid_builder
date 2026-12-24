@@ -3213,8 +3213,9 @@ the deletion. It returns 1 when present and 0 without staging changes when
 absent, and validates rooted ownership and explicit workspace budgets.
 By default it does not reclaim overflow pages, so deletion leaving an
 unaccounted chain fails final validation. With `reclaim_overflow=True`, it
-removes staged chain images and releases their allocation bits on the private
-copy, including chains spanning bitmap ranges. It does not merge leaves or
+uses GUBID library 68 operation 6 to remove staged chain images and release
+their allocation bits on the private copy, including chains spanning bitmap
+ranges. It does not merge leaves or
 validate table or graph semantics. The same lock, commit and failure rules
 apply as for inline insertion; reservations must be complete and accurate.
 
@@ -3395,6 +3396,7 @@ libraries 7, 9, 11, 13, 14, 18, 20, 23, 64, 66 and 67 when building.
 | 3 | private write set, root page ID, key, value, root scratch, leaf scratch, leaf workspace, envelope scratch | insertion flag, or -1 on leaf bounds failure |
 | 4 | private write set, root page ID, key, root scratch, leaf scratch | deletion flag |
 | 5 | private write set, sequence, descriptor scratch, bitmap IDs, verify scratch, value, packed page IDs, overflow, bitmap, target, indexes, images | number of overflow pages staged |
+| 6 | private write set, sequence, descriptor scratch, bitmap IDs, verify scratch, first page, page limit, overflow, bitmap, target, indexes, images, markers | number of overflow pages retired |
 
 Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
 other reserved ordinary pages. Inventory must have exactly the combined tree
@@ -3430,6 +3432,10 @@ the value length. All byte handles, including the borrowed cache, must be
 distinct. The caller must establish that pages are free and unreserved, update
 the owning record and discard the private set on failure; earlier pages may
 already be staged. It does not reclaim an old chain, prove ownership or commit.
+Operation 6 follows a bounded retired overflow chain, detects cycles with a
+scratch marker byte per file page, removes staged images and releases pages.
+The caller must first retire every reference and establish ownership. On
+failure, discard the private set; earlier pages may already be released.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap

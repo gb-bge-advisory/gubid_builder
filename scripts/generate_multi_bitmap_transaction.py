@@ -8,6 +8,8 @@
 4: stage_delete(set, root_id, key, root, leaf) -> deleted
 5: stage_overflow_pages(set, sequence, descriptor, ids, verify, value, page_ids,
                         overflow, bitmap, target, indexes, images) -> page count
+6: retire_overflow(set, sequence, descriptor, ids, verify, first, max_pages,
+                   overflow, bitmap, target, indexes, images, markers) -> page count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -28,8 +30,8 @@ full validation and inherits library 18:7's POSIX trusted-directory, exact
 journal recovery and uncertain-failure requirements; after a commit attempt
 the write set, cache and file may change even on error. Windows publication
 fails closed. Operations 3 and 4 stage an inline value or delete a record in a
-caller-owned tree. Operation 5 stages a supplied overflow chain. None validates
-ownership or reclaims a previous overflow value. Use a private
+caller-owned tree. Operation 5 stages a supplied overflow chain and operation 6
+retires a caller-supplied old chain. None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
 """
@@ -44,8 +46,8 @@ def build():
     imports = {}
     for library, operation, count in ((7, 2, 1), (7, 3, 2), (7, 4, 3), (9, 14, 2),
                                       (11, 6, 1), (13, 5, 6), (13, 6, 2), (14, 3, 2),
-                                      (18, 4, 3), (18, 5, 3), (18, 9, 1), (23, 1, 4),
-                                      (20, 1, 5), (64, 1, 11),
+                                      (18, 4, 3), (18, 5, 3), (18, 6, 2), (18, 9, 1), (23, 1, 4),
+                                      (20, 1, 5), (20, 3, 1), (64, 1, 11), (64, 3, 10),
                                       (66, 2, 7), (67, 1, 6), (67, 2, 7)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
         prototype, definitions = g.prototype(("int64",) * count, "int64")
@@ -348,6 +350,58 @@ def build():
                                      "Distinct 8192-byte image batch scratch buffer."),
                result_intention="Number of encoded and claimed overflow pages.",
                return_argument_intention="Number of staged overflow pages.")
+
+    def retire_overflow(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct buffers before retiring any pages.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in (1, 2, 4, 7, 8, 9, 10, 11, 12)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        for index, size in ((2, 32), (4, 4096), (7, 4096), (8, 4096), (9, 4096), (10, 8), (11, 4096)):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state)
+        s.require(le(c(0), a(args, 6)), state)
+        pages = s.declare(call(11, 6, v(cache)), "Measure the fixed-size file.")
+        s.require(eq(g.native_call(6, 11, a(args, 12)), v(pages)), state)
+        s.edge(g.native_call(6, 14, a(args, 12), c(0), v(pages), c(0)))
+        current = s.declare(a(args, 5), "Start at the caller-retired overflow chain.")
+        count = s.declare(c(0), "Count retired overflow pages.")
+        loop = s.loop(eq(eq(v(current), c(0)), c(0)))
+        loop.require(op("less", v(count), a(args, 6)), state)
+        loop.require(le(c(2), v(current)), state)
+        loop.require(op("less", v(current), v(pages)), state)
+        loop.require(eq(g.native_call(6, 12, a(args, 12), v(current)), c(0)), state)
+        loop.edge(g.native_call(6, 13, a(args, 12), v(current), c(1)))
+        loop.edge(call(18, 4, a(args, 0), v(current), a(args, 7)))
+        following = loop.declare(call(20, 3, a(args, 7)), "Read the next page before retirement.")
+        loop.edge(call(18, 6, a(args, 0), v(current)))
+        loop.edge(call(64, 3, *(a(args, i) for i in range(5)), v(current),
+                       *(a(args, i) for i in (8, 9, 10, 11))))
+        loop.edge(g.assign(current, v(following)))
+        loop.edge(g.assign(count, op("add", v(count), c(1))))
+        return v(count), s.position
+
+    g.function(6, ("int64",) * 13, "int64",
+               "Retire a bounded overflow chain on a disposable private write set. The caller must "
+               "retire all references, prove ownership and maintain the exclusive stable view. "
+               "Discard the private set on failure; no commit.",
+               retire_overflow,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Complete stable bitmap descriptor sequence.",
+                                     "Distinct 32-byte descriptor scratch buffer.",
+                                     "Numeric vector for bitmap IDs.",
+                                     "Distinct 4096-byte verification scratch buffer.",
+                                     "First retired overflow page ID, or zero for an empty chain.",
+                                     "Nonnegative maximum retired page count.",
+                                     "Distinct 4096-byte overflow image scratch buffer.",
+                                     "Distinct 4096-byte bitmap scratch buffer.",
+                                     "Distinct 4096-byte target scratch buffer.",
+                                     "Distinct 8-byte index batch scratch buffer.",
+                                     "Distinct 4096-byte image batch scratch buffer.",
+                                     "Distinct marker scratch buffer, one byte per file page."),
+               result_intention="Number of retired overflow pages.",
+               return_argument_intention="Number of pages retired.")
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document

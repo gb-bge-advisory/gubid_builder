@@ -204,7 +204,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], [1, 2, 3, 4, 5])
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], [1, 2, 3, 4, 5, 6])
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -267,6 +267,38 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(18, 4, ws, 8, overflow), (0, 1))
         self.assertEqual(self.call(20, 3, overflow), (0, 0))
         self.assertEqual(self.contents(value, len(data)), data)
+        self.assertEqual(self.read_locked(file_id), before)
+
+    def test_gubid_retires_bounded_overflow_chain(self):
+        _, before, file_id, cache, ws, _, _, _, _, _ = self.rooted_overflow_fixture(20)
+        sequence, descriptor, ids = self.work([(2, 5, 7), (7, 6, 3)])
+        verify, overflow, bitmap, target = (self.buffer() for _ in range(4))
+        indexes, images, markers = self.buffer(8), self.buffer(), self.buffer(13)
+        args = [ws, sequence, descriptor, ids, verify, 6, 2, overflow, bitmap, target, indexes, images, markers]
+        size = self.call(6, 11, ws)[1]
+        saved = self.contents(ws, size)
+        for index, replacement in ((12, cache), (12, self.buffer(12)), (7, bitmap), (6, -1)):
+            invalid = args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 6, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+        private = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+        limited = args.copy()
+        limited[0], limited[6] = private, 1
+        self.assertNotEqual(self.call(68, 6, *limited)[0], 0)
+        self.assertNotEqual(self.contents(private, size), saved)
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+        self.write(overflow, self.fragment(6, b"def"))
+        self.assertEqual(self.call(18, 5, private, 9, overflow)[0], 0)
+        cyclic = args.copy()
+        cyclic[0], cyclic[6] = private, 4
+        self.assertNotEqual(self.call(68, 6, *cyclic)[0], 0)
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.call(68, 6, *args), (0, 2))
+        for page_id in (6, 9):
+            self.assertEqual(self.call(18, 4, ws, page_id, overflow), (0, 0))
         self.assertEqual(self.read_locked(file_id), before)
 
     def test_aliases_before_scratch_mutation(self):

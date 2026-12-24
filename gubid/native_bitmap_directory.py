@@ -3055,17 +3055,11 @@ def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete,
             ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
             resources.callback(_invoke, runtime, 7, 10, ids)
             runtime.write_buffer(sequence, descriptors)
-            seen = set()
-            while first:
-                if first in seen or len(seen) >= max_owned_pages:
-                    raise ValueError("Invalid bitmap directory overflow chain")
-                seen.add(first)
-                _invoke(runtime, 18, 4, private, first, overflow)
-                following = _invoke(runtime, 20, 3, overflow)
-                _invoke(runtime, 18, 6, private, first)
-                _invoke(runtime, 64, 3, private, sequence, descriptor, ids, verify, first,
-                        bitmap, target, release_indexes, release_images)
-                first = following
+            if first:
+                cache = _invoke(runtime, 18, 9, private)
+                markers = buffer(_invoke(runtime, 11, 6, cache))
+                _invoke(runtime, 68, 6, private, sequence, descriptor, ids, verify, first, max_owned_pages,
+                        overflow, bitmap, target, release_indexes, release_images, markers)
             if overflow_pages is not None:
                 source, envelope = buffer(len(value)), buffer(32)
                 indexes, images = buffer(16), buffer(8192)
