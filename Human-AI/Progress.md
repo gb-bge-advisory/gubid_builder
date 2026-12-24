@@ -18,6 +18,7 @@ switch away from SQLite without the roadmap's gates and explicit approval.
 
 | Step | Status | Comment |
 | --- | --- | --- |
+| 2. Versioned index metadata inspection | Verified locally | Added read-only discovery for `GUBIDD02` and `GUBIDD03`, optional manifest and direction-checked adjacency trees, with complete bitmap ownership validation. Linux tests covered both versions, bounds, malformed manifests, direction, page ownership, failure preservation, existing index parity and rooted bundle loading. Catalog parity, mutation, migration and native Windows validation remain open. |
 | 0. Windows regression and roadmap | Done | SQLite cleanup and ASCII-safe CLI JSON fixes passed native Windows validation `20261224-060114-9274a4bf`: 836 tests, 113 skipped. |
 | 0. Rooted bundle Windows regression | Done | Run `20261224-093236-0f26ccf7` reported a loaded-DLL cleanup error followed by 249 storage-test failures. The isolated subprocess fix passed native Windows run `20261224-095724-13e111d8`: 877 tests, 122 skipped. |
 | 0. Autopilot guidance and validation snapshots | Verified locally | Recorded language objectives, ignored directive inbox and revision-pinned per-step Windows validation. Five Linux validation-harness tests passed. Run `Windows-Validation/20261224-workflow/validate.ps1` for native Windows validation; result pending. |

@@ -97,6 +97,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         import_source(68, cls.root / "transaction.sqlite")
         import_source(69, cls.root / "bitmap-directory-page.sqlite")
         import_source(70, cls.root / "bitmap-root-directory.sqlite")
+        import_source(75, cls.root / "adjacency-manifest.sqlite")
+        import_source(76, cls.root / "indexed-root-directory.sqlite")
         cls.transaction_manifests = {}
         for linkage in ("static", "shared"):
             directory = cls.root / "build" / "compiled-data"
@@ -118,11 +120,20 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                for name in ("vector", "bitmap", "descriptor", "sequence")]
                               + [cls.all_manifests["shared"]["page"]])
                 cls.loaded[69] = ctypes.CDLL(str(artifact))
-                _, _, artifact, _ = build_library(
+                _, _, artifact, root_manifest = build_library(
                     cls.root / "bitmap-root-directory.sqlite", "transaction-root-shared",
                     cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
                     libraries=[cls.all_manifests["shared"]["page"]])
                 cls.loaded[70] = ctypes.CDLL(str(artifact))
+                for library, source, dependencies in (
+                    (75, "adjacency-manifest", [cls.all_manifests["shared"]["page"]]),
+                    (76, "indexed-root-directory", [cls.all_manifests["shared"]["page"], root_manifest]),
+                ):
+                    _, _, artifact, _ = build_library(
+                        cls.root / f"{source}.sqlite", f"transaction-{source}-shared",
+                        cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
+                        libraries=dependencies)
+                    cls.loaded[library] = ctypes.CDLL(str(artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -560,6 +571,90 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     "table_count": 1, "directory_head": 12}
         self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits), expected)
         return path, before, file_id, cache, ws, runtime, page, leaf, limits, expected
+
+    def test_discover_versioned_index_metadata_and_validate_ownership(self):
+        _, before, file_id, _, ws, runtime, page, _, limits, expected = self.rooted_overflow_fixture(20)
+        limits["max_owned_pages"] = 10
+        inspect = bitmap_directory.inspect_rooted_bitmap_index_metadata
+        empty = {"version": 2, "manifest_page": None, "outgoing_root": None,
+                 "incoming_root": None, "ownership": expected}
+        self.assertEqual(inspect(runtime, ws, max_children=0, **limits), empty)
+        converted = self.buffer()
+        self.assertEqual(self.call(18, 4, ws, 1, page)[0], 0)
+        self.assertEqual(self.call(76, 12, page, converted), (0, 0))
+        self.assertEqual(self.call(18, 5, ws, 1, converted)[0], 0)
+        self.assertEqual(inspect(runtime, ws, max_children=0, **limits), empty | {"version": 3})
+        with self.assertRaises(NativeCatalogError):
+            validate_rooted_bitmap_directory(runtime, ws, **limits)
+        self.assertEqual(self.call(76, 11, converted, 13), (0, 0))
+        self.assertEqual(self.call(18, 5, ws, 1, converted)[0], 0)
+        with self.assertRaisesRegex(ValueError, "outside"):
+            inspect(runtime, ws, max_children=0, **limits)
+        self.assertEqual(self.call(76, 11, converted, 0), (0, 0))
+        self.assertEqual(self.call(18, 5, ws, 1, converted)[0], 0)
+
+        descriptors, _ = read_bitmap_directory(runtime, ws, 12, max_pages=1, max_ranges=2)
+        sequence, descriptor = self.buffer(len(descriptors)), self.buffer(32)
+        self.write(sequence, descriptors)
+        verify, image, bitmap, target = (self.buffer() for _ in range(4))
+        ids = self.vector([0, 0])
+        indexes, images = self.buffer(16), self.buffer(2 * PAGE_SIZE)
+        self.assertEqual(self.call(75, 1, image, 8, 10), (0, 0))
+        for page_id, content in ((4, self.contents(image, PAGE_SIZE)),
+                                 (8, empty_root(OUTGOING)), (10, empty_root(INCOMING))):
+            self.write(image, content)
+            self.assertEqual(self.call(64, 1, ws, sequence, descriptor, ids, verify, page_id,
+                                       image, bitmap, target, indexes, images), (0, page_id))
+        self.assertEqual(self.call(76, 11, converted, 4), (0, 0))
+        self.assertEqual(self.call(18, 5, ws, 1, converted)[0], 0)
+        result = {"version": 3, "manifest_page": 4, "outgoing_root": 8, "incoming_root": 10,
+                  "ownership": expected | {"ordinary_pages": 8}}
+        size = self.call(6, 11, ws)[1]
+        saved = self.contents(ws, size)
+        self.assertEqual(inspect(runtime, ws, max_children=0, **limits), result)
+        for overrides in ({"max_owned_pages": 7}, {"max_file_pages": 12}, {"other_pages": (4,)}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                inspect(runtime, ws, max_children=0, **(limits | overrides))
+            self.assertEqual(self.contents(ws, size), saved)
+        key = outgoing_key(0, -1, 2)
+        out_leaf, _ = insert_leaf(empty_leaf(OUTGOING), key)
+        self.write(image, out_leaf)
+        self.assertEqual(self.call(64, 1, ws, sequence, descriptor, ids, verify, 11,
+                                   image, bitmap, target, indexes, images), (0, 11))
+        self.write(image, insert_root(empty_root(OUTGOING), key, 11))
+        self.assertEqual(self.call(18, 5, ws, 8, image)[0], 0)
+        populated = self.contents(ws, size)
+        self.assertEqual(inspect(runtime, ws, max_children=1, **limits),
+                         result | {"ownership": expected | {"ordinary_pages": 9}})
+        with self.assertRaisesRegex(ValueError, "child limit"):
+            inspect(runtime, ws, max_children=0, **limits)
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            inspect(runtime, ws, max_children=1, **(limits | {"other_pages": (11,)}))
+        self.assertEqual(self.contents(ws, size), populated)
+        self.write(image, empty_root(OUTGOING))
+        self.assertEqual(self.call(18, 5, ws, 8, image)[0], 0)
+        self.assertEqual(self.call(18, 6, ws, 11), (0, 1))
+        self.assertEqual(self.call(64, 3, ws, sequence, descriptor, ids, verify, 11,
+                                   bitmap, target, self.buffer(8), self.buffer())[0], 0)
+        self.assertEqual(inspect(runtime, ws, max_children=0, **limits), result)
+        self.write(image, empty_root(OUTGOING))
+        self.assertEqual(self.call(18, 5, ws, 10, image)[0], 0)
+        bad_direction = self.contents(ws, size)
+        with self.assertRaisesRegex(ValueError, "direction"):
+            inspect(runtime, ws, max_children=0, **limits)
+        self.assertEqual(self.contents(ws, size), bad_direction)
+        self.write(image, empty_root(INCOMING))
+        self.assertEqual(self.call(18, 5, ws, 10, image)[0], 0)
+        self.assertEqual(self.call(18, 4, ws, 4, image)[0], 0)
+        corrupt = bytearray(self.contents(image, PAGE_SIZE))
+        corrupt[-1] ^= 1
+        self.write(image, bytes(corrupt))
+        self.assertEqual(self.call(18, 5, ws, 4, image)[0], 0)
+        bad_manifest = self.contents(ws, size)
+        with self.assertRaises(NativeCatalogError):
+            inspect(runtime, ws, max_children=0, **limits)
+        self.assertEqual(self.contents(ws, size), bad_manifest)
+        self.assertEqual(self.read_locked(file_id), before)
 
     def test_reclaim_deleted_overflow_across_bitmap_ranges(self):
         path, before, file_id, cache, ws, runtime, page, leaf, limits, expected = self.rooted_overflow_fixture()

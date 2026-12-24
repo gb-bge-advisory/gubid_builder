@@ -144,6 +144,12 @@ before every project commit.
   neither format is integrated with catalog operations. See
   `Human-AI/DatabaseArchitecture.md` for required ownership, atomic migration
   and fail-closed mutation gates.
+  `inspect_rooted_bitmap_index_metadata` separately reads version 2 or 3
+  directory metadata, follows the optional manifest and both index trees,
+  and validates their combined bitmap ownership under the caller's stable
+  exclusive lock. It does not validate graph records or primary/index parity
+  and does not permit catalog mutations. The rooted runtime bundle includes
+  libraries 75 and 76; ordinary catalog paths still reject version 3.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

@@ -2276,7 +2276,7 @@ ID of an optional adjacency manifest, with zero meaning no indexes. Old
 An upgrade must preserve the table roots and bitmap head and atomically stage
 the new directory, manifest, both indexes and allocation changes in one
 journal transaction. No existing creation, migration, editing or read path
-supports this proposed version yet.
+for catalog records supports this proposed version yet.
 
 Experimental GUBID source library 76 provides the separate `GUBIDD03`
 directory page codec. Its operations mirror library 70 and add reading and
@@ -2302,6 +2302,16 @@ contents to the caller; neither is connected to a catalog. There is
 deliberately no half-index state. Library 75 validates inputs before
 initialization, but an unexpected write failure after mutation begins can
 partially change the destination.
+
+`inspect_rooted_bitmap_index_metadata` is a separate read-only staged-view
+inspection for `GUBIDD02` and `GUBIDD03`. It validates the appropriate root
+directory, follows an optional checked manifest and both direction-correct
+adjacency trees, and checks all discovered pages against bitmap ownership
+and caller-supplied reservations. The caller must hold the exclusive lock and
+keep the cache and staged view unchanged. The rooted runtime bundle includes
+libraries 75 and 76 for this inspection. This does not validate catalog
+records, graph semantics or primary/index parity, and it cannot authorize a
+mutation or commit. Ordinary catalog paths still reject `GUBIDD03`.
 
 Integration must validate the manifest ID, its allocation, the two distinct
 roots, all children, ownership disjointness and primary/index parity under

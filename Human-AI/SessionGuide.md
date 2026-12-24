@@ -7,17 +7,19 @@ clarifications supersede earlier proposals. [AutopilotRoadmap.md](AutopilotRoadm
 sets the work order; [Progress.md](Progress.md) is the human-facing checkpoint
 and native-validation record.
 
-**Paused at the user's request.** Do not resume development until the user
-asks. The latest committed work adds the `GUBIDD03` page codec and a
-buffer-only conversion from `GUBIDD02`; catalog integration is not implemented.
+Development has resumed at the user's request. The `GUBIDD03` page codec
+and buffer-only conversion from `GUBIDD02` are not catalog migration.
+The read-only `inspect_rooted_bitmap_index_metadata` discovers versioned
+directory and manifest pointers and validates their page ownership; it does
+not validate primary/index parity or enable catalog operations on `GUBIDD03`.
 The pinned Windows launcher
 `Windows-Validation/20261224-indexed-directory-batch/validate.ps1` includes
 the seeded-test SQLite cleanup fix and the new directory codecs. Its native
 result is pending. Six earlier snapshots failed on the same unclosed test
 connection, not an established storage failure; see Progress for exact runs.
 
-When development resumes, integrate versioned directory and manifest
-discovery with ownership and primary/index parity under one lock, and ensure
+Continue integrating versioned directory and manifest discovery with
+primary/index parity under one lock, and ensure
 unindexed mutations fail closed or maintain indexes. Atomic migration,
 recovery and failure-injection tests must cover all updated pages. Current
 catalog operations use library 70 and reject `GUBIDD03`; do not simply

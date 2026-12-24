@@ -471,6 +471,72 @@ def validate_rooted_bitmap_directory(runtime, write_set, *, other_pages=(),
         return {**result, "table_count": count, "directory_head": head}
 
 
+def inspect_rooted_bitmap_index_metadata(runtime, write_set, *, max_children, other_pages=(),
+                                         max_directory_pages, max_ranges, max_file_pages, max_owned_pages):
+    """Inspect versioned directory metadata and validate its complete page ownership.
+
+    The caller must keep the exclusive locked view stable. This does not check
+    catalog records or primary/index parity, or authorize a catalog mutation.
+    """
+    from .adjacency_leaf import INCOMING, OUTGOING
+    from .adjacency_root import read_root
+
+    if type(max_file_pages) is not int or not 1 <= max_file_pages < 2**63:
+        raise ValueError("Invalid bitmap directory maximum file pages")
+    if type(max_children) is not int or not 0 <= max_children < 2**63:
+        raise ValueError("Invalid adjacency child limit")
+    if (type(max_owned_pages) is not int or not 1 <= max_owned_pages < 2**63 or
+            not isinstance(other_pages, (tuple, list)) or len(other_pages) > max_owned_pages):
+        raise ValueError("Invalid bitmap directory reservations")
+    cache = _invoke(runtime, 18, 9, write_set)
+    pages = _invoke(runtime, 11, 6, cache)
+    if pages > max_file_pages:
+        raise ValueError("Bitmap directory file page limit exceeded")
+    with ExitStack() as resources:
+        page = _invoke(runtime, 6, 10, 4096)
+        resources.callback(_invoke, runtime, 6, 17, page)
+        _invoke(runtime, 18, 4, write_set, 1, page)
+        magic = runtime.read_buffer(page, 8)
+        if magic == b"GUBIDD02":
+            library = 70
+        elif magic == b"GUBIDD03":
+            library = 76
+        else:
+            raise ValueError("Unsupported bitmap root directory version")
+        count = _invoke(runtime, library, 2, page)
+        if not count:
+            raise ValueError("Bitmap root directory has no trees")
+        head = _invoke(runtime, library, 8, page)
+        root_ids = sorted(_invoke(runtime, library, 6, page, index) for index in range(count))
+        roots = _invoke(runtime, 6, 10, len(root_ids) * 8)
+        resources.callback(_invoke, runtime, 6, 17, roots)
+        runtime.write_buffer(roots, b"".join(root.to_bytes(8, "little") for root in root_ids))
+        manifest = _invoke(runtime, 76, 10, page) if library == 76 else 0
+        outgoing = incoming = None
+        reservations = tuple(other_pages)
+        if manifest:
+            if manifest >= pages:
+                raise ValueError("Adjacency manifest page lies outside the file")
+            _invoke(runtime, 18, 4, write_set, manifest, page)
+            _invoke(runtime, 75, 2, page)
+            outgoing = _invoke(runtime, 75, 3, page)
+            incoming = _invoke(runtime, 75, 4, page)
+            out_root, out_leaves = _read_rooted_bitmap_adjacency_tree_pages(
+                runtime, write_set, outgoing, max_children=max_children, max_file_pages=max_file_pages)
+            in_root, in_leaves = _read_rooted_bitmap_adjacency_tree_pages(
+                runtime, write_set, incoming, max_children=max_children, max_file_pages=max_file_pages)
+            if read_root(out_root)[0] != OUTGOING or read_root(in_root)[0] != INCOMING:
+                raise ValueError("Adjacency index direction mismatch")
+            reservations += (manifest, outgoing, *out_leaves, incoming, *in_leaves)
+        ownership = validate_bitmap_directory(
+            runtime, write_set, roots, head, other_pages=reservations,
+            max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+            max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+        return {"version": 2 if library == 70 else 3, "manifest_page": manifest or None,
+                "outgoing_root": outgoing, "incoming_root": incoming,
+                "ownership": {**ownership, "table_count": count, "directory_head": head}}
+
+
 def _read_rooted_bitmap_adjacency_tree_pages(runtime, write_set, root_page, *, max_children, max_file_pages):
     from .adjacency_root import read_root
     from .adjacency_tree import validate_tree

@@ -179,6 +179,11 @@ page = _invoke(runtime, 6, 10, 4096)
 try:
     _invoke(runtime, 70, 1, page, 3)
     assert _invoke(runtime, 70, 8, page) == 3
+    _invoke(runtime, 76, 1, page, 3)
+    assert _invoke(runtime, 76, 10, page) == 0
+    _invoke(runtime, 75, 1, page, 4, 5)
+    assert _invoke(runtime, 75, 3, page) == 4
+    assert _invoke(runtime, 75, 4, page) == 5
 finally:
     _invoke(runtime, 6, 17, page)
 """
