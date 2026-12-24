@@ -4565,6 +4565,79 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), original)
         self.assertFalse(journal.exists())
 
+    def test_gubid_draft_catalog_cross_table_differential(self):
+        ranges = [(2, 23, 2)]
+        _, _, file_id, cache = self.database(25, ranges, releases={2: tuple(range(3, 25))})
+        blank = self.buffer()
+        self.assertEqual(self.call(6, 14, blank, 0, PAGE_SIZE, 0), (0, 0))
+        self.assertEqual(self.call(9, 6, file_id, 1, blank), (0, 0))
+        self.assertEqual(self.call(11, 4, cache, blank), (0, 0))
+        _, ws = self.call(18, 1, cache, 23)
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        source, _, _ = self.work(ranges)
+        tables = tuple((index, index * 2 + 2, index * 2 + 3) for index in range(1, 10))
+        limits = dict(max_directory_pages=1, max_ranges=1, max_file_pages=25, max_owned_pages=19)
+        size = self.call(6, 11, ws)[1]
+        edit_limits = limits | {"max_write_set_bytes": size, "max_staged_pages": 23}
+        self.assertEqual(bootstrap_rooted_bitmap_directory(
+            runtime, ws, self.contents(source, 32), tables, (3,), **edit_limits), 9)
+        rows = [
+            ("metadata", {"singleton": 1, "entry_function_id": 101, "language_version": 22, "library_id": None}),
+            ("raw_nodes", {"id": 101, "kind": int(NodeKind.BLOCK), "intention": "root", "activated": 1}),
+            ("raw_nodes", {"id": 102, "kind": int(NodeKind.INTEGER_CONSTANT), "intention": "", "activated": 1}),
+            ("raw_nodes", {"id": 103, "kind": int(NodeKind.TEXT_CONSTANT), "intention": "", "activated": 0}),
+            ("integer_constants", {"node_id": 102, "value": -(2**63)}),
+            ("text_constants", {"node_id": 103, "value": "hello"}),
+            ("public_functions", {"node_id": 101, "external_id": None}),
+            ("public_functions", {"node_id": 102, "external_id": 55}),
+            ("library_imports", {"local_node_id": 103, "library_id": 9, "external_id": 10,
+                                 "source": 1, "bundle_version": 2}),
+            ("edges", {"id": 1, "source_id": 0, "target_id": 101, "kind": 1, "position": 0}),
+            ("edges", {"id": -1, "source_id": 101, "target_id": 102, "kind": 1, "position": -2}),
+            ("edges", {"id": 0, "source_id": 102, "target_id": 101, "kind": 2, "position": 2}),
+            ("edges", {"id": -(2**63), "source_id": 103, "target_id": 101, "kind": 2, "position": 0}),
+        ]
+        total = 0
+        for name, row in rows:
+            table, key, record = encode_catalog_row(name, row)
+            total += len(record)
+            self.assertEqual(stage_rooted_bitmap_inline(runtime, ws, table, key, record,
+                                                        **edit_limits, max_value_bytes=100), 1)
+        validation = limits | {"table_count": 9, "max_value_bytes": 100, "max_records": len(rows),
+                               "max_total_bytes": total}
+        before = self.contents(ws, size)
+        expected = validate_rooted_bitmap_catalog(runtime, ws, **validation)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, ws, **validation),
+                             expected)
+        self.assertEqual(self.contents(ws, size), before)
+        for overrides in ({"max_records": len(rows) - 1}, {"max_total_bytes": total - 1},
+                          {"max_value_bytes": 55}):
+            for validator in (validate_rooted_bitmap_catalog,
+                              bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft):
+                with self.assertRaises(ValueError):
+                    validator(runtime, ws, **(validation | overrides))
+                self.assertEqual(self.contents(ws, size), before)
+        invalid_rows = [
+            ("raw_nodes", {"id": 102, "kind": int(NodeKind.BLOCK), "intention": "", "activated": 1}),
+            ("edges", {"id": -(2**63), "source_id": 103, "target_id": 999, "kind": 2, "position": 0}),
+            ("library_imports", {"local_node_id": 999, "library_id": 9, "external_id": 10,
+                                 "source": 0, "bundle_version": None}),
+        ]
+        clone = self.buffer(size)
+        for name, row in invalid_rows:
+            self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
+            table, key, record = encode_catalog_row(name, row)
+            stage_rooted_bitmap_inline(runtime, clone, table, key, record, **edit_limits, max_value_bytes=100)
+            invalid_before = self.contents(clone, size)
+            for validator in (validate_rooted_bitmap_catalog,
+                              bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft):
+                with self.assertRaises(ValueError):
+                    validator(runtime, clone, **(validation | {"max_records": len(rows) + 1,
+                                                               "max_total_bytes": total + 100}))
+                self.assertEqual(self.contents(clone, size), invalid_before)
+        self.assertEqual(self.contents(ws, size), before)
+
     def test_gubid_draft_catalog_validation_with_bytes_constants(self):
         ranges = [(2, 28, 2)]
         _, _, file_id, cache = self.database(30, ranges, releases={2: tuple(range(3, 30))})
