@@ -2356,6 +2356,13 @@ inspector uses this traversal; the general directory reader remains available
 without library 77. Neither traversal establishes coverage, allocation or
 ownership by itself.
 
+Library 77 operation 18 validates packed ordinary page IDs against the file
+page count and transfers them to an exactly sized numeric vector. The
+discovered-index inspector uses it to populate the ownership workspace.
+It validates all IDs before writing, but does not detect duplicates or prove
+ownership; those remain the responsibility of the complete ownership check.
+Discard the destination after an unexpected write failure.
+
 Library 77 operation 2 validates an explicitly supplied root in the stable
 staged view, reads its referenced leaves directly, and checks canonical pages,
 directions, nonempty leaves, separator minima, nonoverlapping ranges and the

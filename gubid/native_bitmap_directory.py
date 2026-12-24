@@ -364,7 +364,7 @@ def release_bitmap_directory(runtime, write_set, first_page, *, max_pages, max_r
 @contextmanager
 def _directory_workspace(runtime, write_set, roots, first_page, *, other_pages,
                          max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
-                         directory_reader=read_bitmap_directory):
+                         directory_reader=read_bitmap_directory, reservation_loader=None):
     for value, name in ((roots, "roots"), (max_file_pages, "maximum file pages"),
                         (max_owned_pages, "maximum owned pages")):
         if type(value) is not int or not 1 <= value < 2**63:
@@ -406,8 +406,13 @@ def _directory_workspace(runtime, write_set, roots, first_page, *, other_pages,
             raise ValueError("Bitmap directory owners exceed file capacity")
         bitmap_ids, tree_ids = vector(range_count), vector(tree_count)
         other_ids = vector(len(reservations))
-        for index, page in enumerate(reservations):
-            _invoke(runtime, 7, 4, other_ids, index, page)
+        if reservation_loader is None:
+            for index, page in enumerate(reservations):
+                _invoke(runtime, 7, 4, other_ids, index, page)
+        else:
+            packed = buffer(len(reservations) * 8)
+            runtime.write_buffer(packed, b"".join(page.to_bytes(8, "little") for page in reservations))
+            reservation_loader(runtime, packed, other_ids, pages)
         inventory = vector(tree_count + len(reservations))
         owners = vector(tree_count + len(reservations) + range_count)
         args = (*tree_args, sequence, descriptor, bitmap_ids, bitmap_page,
@@ -427,16 +432,17 @@ def validate_bitmap_directory(runtime, write_set, roots, first_page, *, other_pa
         runtime, write_set, roots, first_page, other_pages=other_pages,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges,
         max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
-        directory_reader=read_bitmap_directory)
+        directory_reader=read_bitmap_directory, reservation_loader=None)
 
 
 def _validate_bitmap_directory(runtime, write_set, roots, first_page, *, other_pages,
                                max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
-                               directory_reader):
+                               directory_reader, reservation_loader):
     with _directory_workspace(
         runtime, write_set, roots, first_page, other_pages=other_pages,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges,
         max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, directory_reader=directory_reader,
+        reservation_loader=reservation_loader,
     ) as (args, range_count, directory_pages):
         count = _invoke(runtime, 68, 1, *args)
         return {"ordinary_pages": count, "bitmap_ranges": range_count,
@@ -608,7 +614,8 @@ def inspect_rooted_bitmap_index_metadata(runtime, write_set, *, max_children, ot
             runtime, write_set, roots, head, other_pages=reservations,
             max_directory_pages=max_directory_pages, max_ranges=max_ranges,
             max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
-            directory_reader=read_bitmap_directory_gubid)
+            directory_reader=read_bitmap_directory_gubid,
+            reservation_loader=lambda rt, packed, ids, pages: _invoke(rt, 77, 18, packed, ids, pages))
         return {"version": 2 if library == 70 else 3, "manifest_page": manifest or None,
                 "outgoing_root": outgoing, "incoming_root": incoming,
                 "ownership": {**ownership, "table_count": count, "directory_head": head}}

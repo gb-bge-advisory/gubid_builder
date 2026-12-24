@@ -976,6 +976,17 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(collect[7], 64), descriptors)
         self.assertEqual(bitmap_directory.read_bitmap_directory_gubid(runtime, ws, 6, max_pages=2, max_ranges=2),
                          (descriptors, (6, 11)))
+        reservations = self.vector([99, 99])
+        self.assertEqual(self.call(77, 18, collect[6], reservations, 13), (0, 2))
+        self.assertEqual(self.values(reservations), [6, 11])
+        self.assertEqual(self.call(77, 18, self.buffer(0), self.vector([]), 2), (0, 0))
+        for packed, limit, output in (
+            (self.buffer(7), 13, reservations),
+            (collect[6], 11, reservations),
+            (collect[6], 13, self.vector([99])),
+        ):
+            self.assertNotEqual(self.call(77, 18, packed, output, limit)[0], 0)
+        self.assertEqual(self.values(reservations), [6, 11])
         for index, replacement in ((1, 13), (2, 1), (3, 1), (4, 2), (6, self.buffer(8)),
                                    (7, self.buffer(32)), (8, collect[9]), (11, self.vector([0]))):
             invalid = collect.copy()

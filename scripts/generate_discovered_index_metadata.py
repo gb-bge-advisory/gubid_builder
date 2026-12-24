@@ -7,7 +7,7 @@ from scripts.generate_page_io import Graph, print_document
 def build():
     g = Graph()
     imports = {}
-    for library, operations in ((7, ((2, 1),)), (9, ((14, 2), (15, 3))), (11, ((6, 1),)),
+    for library, operations in ((7, ((2, 1), (4, 3))), (9, ((14, 2), (15, 3))), (11, ((6, 1),)),
                                 (18, ((3, 1), (4, 3), (5, 3), (9, 1), (12, 3))),
                                 (61, ((1, 3),)), (68, ((19, 14),)), (69, ((3, 1),)),
                                 (70, ((1, 2), (2, 1), (3, 3), (6, 2))),
@@ -1130,6 +1130,38 @@ def build():
                               "Distinct numeric vector, empty for count or one slot per descriptor for collection."),
         result_intention="Directory page count; discard all outputs and scratch on failure.",
         return_argument_intention="Number of visited directory pages.")
+
+    def unpack_reservations(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the complete packed list before changing the numeric vector.")
+        s.require(op("less", c(1), a(args, 2)), state, "bounds_exception")
+        length = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the packed little-endian page IDs.")
+        s.require(op("equal", op("remainder", v(length), c(8)), c(0)), state, "bounds_exception")
+        count = s.declare(op("divide", v(length), c(8)), "Count complete page IDs.")
+        s.require(op("equal", call(7, 2, a(args, 1)), v(count)), state, "bounds_exception")
+        index = s.declare(c(0), "Validate every page ID before transferring any.")
+        loop = s.loop(op("less", v(index), v(count)))
+        page = loop.declare(call(9, 14, a(args, 0), op("multiply", v(index), c(8))),
+                            "Read a packed page ID.")
+        loop.require(op("less", c(1), v(page)), state, "bounds_exception")
+        loop.require(op("less", v(page), a(args, 2)), state, "bounds_exception")
+        loop.edge(g.assign(index, op("add", v(index), c(1))))
+        s.edge(g.assign(index, c(0)))
+        loop = s.loop(op("less", v(index), v(count)))
+        loop.edge(call(7, 4, a(args, 1), v(index),
+                       call(9, 14, a(args, 0), op("multiply", v(index), c(8)))))
+        loop.edge(g.assign(index, op("add", v(index), c(1))))
+        return v(count), s.position
+
+    g.function(
+        18, ("int64",) * 3, "int64",
+        "Validate and transfer packed ordinary page reservations to a numeric vector.",
+        unpack_reservations,
+        parameter_intentions=("Stable byte buffer of packed little-endian eight-byte page IDs.",
+                              "Numeric output vector with exactly one slot per packed ID.",
+                              "Fixed file page count; every ID must be at least two and below this bound."),
+        result_intention="Number of copied page IDs; discard the vector after unexpected write failure.",
+        return_argument_intention="Number of validated and copied page IDs.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document
