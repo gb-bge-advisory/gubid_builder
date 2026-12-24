@@ -1,6 +1,8 @@
 import ctypes
+from contextlib import closing
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import unittest
@@ -10,7 +12,8 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap
                                            claim_and_stage_bitmap_directory,
                                            commit_bitmap_directory, commit_rooted_bitmap_catalog,
                                            commit_rooted_bitmap_directory,
-                                           delete_rooted_bitmap_value, get_rooted_bitmap_value,
+                                           delete_rooted_bitmap_value, export_rooted_bitmap_catalog_sqlite,
+                                           get_rooted_bitmap_value,
                                            merge_rooted_bitmap_leaves, plan_rooted_bitmap_pages,
                                            scan_rooted_bitmap_values,
                                            read_bitmap_directory, release_bitmap_directory, release_rooted_bitmap_tree,
@@ -882,6 +885,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             commit_rooted_bitmap_catalog(runtime, clone, journal, 7404, **commit_args)
         self.assertEqual(self.read_locked(journal), b"")
+        destination = self.root / "rooted-catalog-export.sqlite"
+        with self.assertRaises(ValueError):
+            export_rooted_bitmap_catalog_sqlite(runtime, clone, destination, **validation)
+        self.assertFalse(destination.exists())
         with self.assertRaises(ValueError):
             commit_rooted_bitmap_catalog(runtime, ws, journal, 7404, **(commit_args | {"profile": "executable"}))
         self.assertEqual(self.read_locked(journal), b"")
@@ -891,6 +898,16 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(stage_rooted_bitmap_catalog_edits(runtime, ws, edits, **batch_limits), [0, 1])
         validation = validation | {"max_records": 2, "max_total_bytes": 100}
         commit_args = commit_args | {"max_records": 2, "max_total_bytes": 100}
+        self.assertEqual(export_rooted_bitmap_catalog_sqlite(runtime, ws, destination, **validation),
+                         {"table_count": 9, "record_count": 2, "record_bytes": 72, "profile": "draft"})
+        with closing(sqlite3.connect(destination)) as connection:
+            self.assertEqual(connection.execute("SELECT entry_function_id FROM metadata").fetchone(), (node_id,))
+            self.assertEqual(connection.execute("SELECT id, kind FROM raw_nodes").fetchall(),
+                             [(node_id, int(NodeKind.BLOCK))])
+        before_export = destination.read_bytes()
+        with self.assertRaises(FileExistsError):
+            export_rooted_bitmap_catalog_sqlite(runtime, ws, destination, **validation)
+        self.assertEqual(destination.read_bytes(), before_export)
         if os.name == "nt":
             with self.assertRaises(BitmapDirectoryCommitError):
                 commit_rooted_bitmap_catalog(runtime, ws, journal, 7404, **commit_args)

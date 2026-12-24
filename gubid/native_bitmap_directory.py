@@ -525,6 +525,34 @@ def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="
             "profile": profile}
 
 
+def export_rooted_bitmap_catalog_sqlite(runtime, write_set, path, *, table_count, profile="draft",
+                                        other_pages=(), max_directory_pages, max_ranges, max_file_pages,
+                                        max_owned_pages, max_value_bytes, max_records, max_total_bytes):
+    """Export a validated rooted catalog to a new SQLite file without replacement.
+
+    The exclusive lock, cache, staged view and reservations must remain stable
+    until export finishes. Publication inherits the hard-link requirements of
+    write_catalog_sqlite.
+    """
+    from .catalog_interchange import write_catalog_sqlite
+
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    report = validate_rooted_bitmap_catalog(
+        runtime, write_set, table_count=table_count, profile=profile, **limits,
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    records, total = [], 0
+    for table in range(1, table_count + 1):
+        rows = scan_rooted_bitmap_values(
+            runtime, write_set, table, **limits, max_value_bytes=max_value_bytes,
+            max_records=max_records - len(records), max_total_bytes=max_total_bytes - total)
+        for key, data in rows:
+            records.append((table, key, data))
+            total += len(data)
+    write_catalog_sqlite(iter(records), path, table_count=table_count)
+    return report
+
+
 def commit_rooted_bitmap_directory(runtime, write_set, journal, transaction, *,
                                    directory_path, database_name, temporary_name, journal_name,
                                    other_pages=(), max_directory_pages, max_ranges, max_file_pages,

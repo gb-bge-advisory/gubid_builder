@@ -2381,6 +2381,15 @@ wrapper can be bypassed by lower-level commits, inherits the preflight's
 conservative limits, and does not establish production durability. Windows
 journal publication remains fail-closed.
 
+`export_rooted_bitmap_catalog_sqlite` validates a locked staged catalog and
+exports it to a new SQLite file without replacement. It re-scans the same
+stable view and uses the existing SQLite interchange publisher; the parent
+must be trusted and support same-filesystem hard links. Failed validation
+does not publish the destination. The same profile, record limits,
+single-bitmap preflight limitations, materialization costs and lack of
+performance qualification apply. Publication does not claim crash durability
+or switch the authoritative database.
+
 `stage_rooted_bitmap_catalog_edits` applies an ordered batch of
 `('put', table, key, canonical_record_bytes)` and `('delete', table, key)`
 edits to a private write set. The original and final views must pass the
