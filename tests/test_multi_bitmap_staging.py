@@ -95,7 +95,7 @@ class MultiBitmapStagingTests(unittest.TestCase):
         self.assertEqual(self.cached_file_contents(cache), original)
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/multi-bitmap-staging.json").read_text()),
                          generate())
-        self.assertEqual(json.loads(self.multi_manifests["shared"].read_text())["exports"], [1, 2, 3, 4, 5, 6])
+        self.assertEqual(json.loads(self.multi_manifests["shared"].read_text())["exports"], [1, 2, 3, 4, 5, 6, 7])
 
     def test_find_claim_many_private_set(self):
         _, original, cache, common, image, bitmap, target, indexes, images, _, _ = self.setup_case(
@@ -204,6 +204,26 @@ class MultiBitmapStagingTests(unittest.TestCase):
         before = self.contents(ws, size)
         self.assertNotEqual(self.call(64, 6, *common, bitmap, target, ri, rp, pages)[0], 0)
         self.assertNotEqual(self.contents(ws, size), before)
+        self.assertEqual(self.cached_file_contents(cache), original)
+
+    def test_retire_page_vector_preserves_input(self):
+        _, original, cache, common, image, bitmap, target, indexes, images, ri, rp = self.setup_case(
+            {6: (2, 4), 3: (7,)})
+        ws = common[0]
+        pages = self.call(7, 1, 2)[1]
+        self.assertEqual(self.call(7, 4, pages, 0, 2), (0, 0))
+        self.assertEqual(self.call(7, 4, pages, 1, 7), (0, 0))
+        self.assertEqual(self.call(64, 1, *common, 2, image, bitmap, target, indexes, images), (0, 2))
+        self.assertEqual(self.call(64, 1, *common, 7, image, bitmap, target, indexes, images), (0, 7))
+        size = self.call(6, 11, ws)[1]
+        before = self.contents(ws, size)
+        self.assertNotEqual(self.call(64, 7, *common, bitmap, target, ri, rp, common[3])[0], 0)
+        self.assertEqual(self.contents(ws, size), before)
+        self.assertEqual(self.call(64, 7, *common, bitmap, target, ri, rp, pages), (0, 2))
+        self.assertEqual(self.call(7, 3, pages, 0), (0, 2))
+        self.assertEqual(self.call(7, 3, pages, 1), (0, 7))
+        for page_id in (2, 7):
+            self.assertEqual(self.call(18, 4, ws, page_id, target), (0, 0))
         self.assertEqual(self.cached_file_contents(cache), original)
 
     def test_failures_preserve_source_input_set_and_file(self):

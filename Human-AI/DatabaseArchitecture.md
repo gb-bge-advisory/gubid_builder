@@ -2169,6 +2169,7 @@ libraries 9, 18, 25, 26, 60, 61 and 62. It returns int64 values:
 | 4 | private write set, sequence, descriptor scratch, vector, verify scratch, input image, bitmap scratch, target scratch, index batch, image batch, packed page-ID output, staged-page limit | count selected, possibly short if no free pages remain |
 | 5 | private write set, sequence, descriptor scratch, vector, verify scratch, input image, bitmap scratch, target scratch, index batch, image batch, packed page-ID input | number of claimed pages |
 | 6 | private write set, sequence, descriptor scratch, vector, verify scratch, bitmap scratch, target scratch, index batch, image batch, packed page-ID input | number of retired pages |
+| 7 | private write set, sequence, descriptor scratch, vector, verify scratch, bitmap scratch, target scratch, index batch, image batch, page-ID vector | number of retired pages |
 
 Descriptor scratch is 32 bytes; all page and image buffers are exactly 4096
 bytes. Claim operations require a 16-byte index batch and an 8192-byte image
@@ -2194,7 +2195,9 @@ private write set; discard that write set on failure. It does not prove that
 the requested pages are unreferenced or unreserved.
 Operation 6 removes each specified staged page image and releases its page
 on a private write set. The caller must retire all references first; discard
-the private set after failure.
+the private set after failure. Operation 7 has the same retirement semantics
+for an input numeric vector distinct from the bitmap workspace vector.
+`release_rooted_bitmap_tree` uses operation 7 after inventorying the tree.
 
 The caller must prove claimed pages are genuinely free and unreserved, and
 released pages have no live or staged references and are not reserved; this

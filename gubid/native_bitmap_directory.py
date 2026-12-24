@@ -2969,11 +2969,8 @@ def release_rooted_bitmap_tree(runtime, write_set, table, *, other_pages=(),
         runtime.write_buffer(sequence, descriptors)
         _invoke(runtime, 70, 7, directory, table)
         _invoke(runtime, 18, 5, private, 1, directory)
-        for index in range(count):
-            page_id = _invoke(runtime, 7, 3, tree_ids, index)
-            _invoke(runtime, 18, 6, private, page_id)
-            _invoke(runtime, 64, 3, private, sequence, descriptor, ids, verify, page_id,
-                    bitmap, target, indexes, images)
+        _invoke(runtime, 64, 7, private, sequence, descriptor, ids, verify,
+                bitmap, target, indexes, images, tree_ids)
         if _invoke(runtime, 18, 3, private) > max_staged_pages:
             raise ValueError("Bitmap directory staged-page limit exceeded")
         validate_rooted_bitmap_directory(

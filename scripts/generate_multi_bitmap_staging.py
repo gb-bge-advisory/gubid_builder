@@ -9,7 +9,7 @@ page must not have a staged image; remove it explicitly only when safe.
 Byte handles (including the cache and write set) must all be distinct. The
 numeric vector uses a separate registry. Scratch, vector and cache state may
 change on failure; sequence, input image and file do not. Operations 1-3 also
-preserve the write set on failure; operations 4-6 require a disposable private
+preserve the write set on failure; operations 4-7 require a disposable private
 write set. This is staging only, not a commit, resize, persistent directory or ownership proof.
 The caller must keep every handle live and prohibit concurrent changes to the
 file, cache, sequence, write set and workspaces, using a correctly refreshed
@@ -30,13 +30,15 @@ or unreserved. The caller must ensure this before claiming it as well.
               image, bitmap, target, indexes16, images8192, page_ids) -> count
 6: retire_many(write_set, sequence, descriptor, vector, verify_page,
                bitmap, target, indexes8, images4096, page_ids) -> count
+7: retire_vector(write_set, sequence, descriptor, vector, verify_page,
+                 bitmap, target, indexes8, images4096, page_ids_vector) -> count
 
 Find-claim selects the lowest free page, but fails rather than skipping it if
 it already has a staged image. All page and index buffers have exact sizes.
-Operations 4-6 modify their supplied write set incrementally; use a
+Operations 4-7 modify their supplied write set incrementally; use a
 private write set and discard it on failure or short selection. Operation 4's
-output must also be discarded in these cases. Operation 6 removes staged page
-images before releasing those pages: the caller must retire all references.
+output must also be discarded in these cases. Operations 6 and 7 remove staged
+page images before releasing those pages: the caller must retire all references.
 """
 
 from gubid.spec import NodeKind as K
@@ -48,7 +50,8 @@ def build():
     g = Graph()
     imports = {}
     for library, operation, count, source, version in (
-        (6, 15, 5, 1, 7), (9, 14, 2, 0, None), (9, 15, 3, 0, None),
+        (6, 15, 5, 1, 7), (7, 2, 1, 0, None), (7, 3, 2, 0, None),
+        (9, 14, 2, 0, None), (9, 15, 3, 0, None),
         (18, 3, 1, 0, None), (18, 4, 3, 0, None), (18, 6, 2, 0, None),
         (18, 9, 1, 0, None), (18, 12, 3, 0, None),
         (25, 2, 1, 0, None), (25, 3, 2, 0, None), (25, 4, 2, 0, None),
@@ -297,20 +300,25 @@ def build():
                result_intention="Number of claimed page IDs.",
                return_argument_intention="Number of page IDs claimed.")
 
-    def retire_many(block, args):
+    def retire_many(block, args, vector_input=False):
         s = Steps(block)
-        state = s.declare(c(0), "Check the packed page IDs before modifying the private write set.")
-        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
-        for index in (0, 1, 2, 4, 5, 6, 7, 8):
-            s.require(eq(eq(a(args, 9), a(args, index)), c(0)), state)
-        s.require(eq(eq(a(args, 9), v(cache)), c(0)), state)
-        length = s.declare(g.native_call(6, 11, a(args, 9)), "Measure the packed page-ID input.")
-        s.require(eq(op("remainder", v(length), c(8)), c(0)), state)
+        state = s.declare(c(0), "Check the page-ID input before modifying the private write set.")
+        if vector_input:
+            s.require(eq(eq(a(args, 9), a(args, 3)), c(0)), state)
+            count = s.declare(call(7, 2, a(args, 9)), "Count page IDs in the distinct input vector.")
+        else:
+            cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+            for index in (0, 1, 2, 4, 5, 6, 7, 8):
+                s.require(eq(eq(a(args, 9), a(args, index)), c(0)), state)
+            s.require(eq(eq(a(args, 9), v(cache)), c(0)), state)
+            length = s.declare(g.native_call(6, 11, a(args, 9)), "Measure the packed page-ID input.")
+            s.require(eq(op("remainder", v(length), c(8)), c(0)), state)
+            count = s.declare(op("divide", v(length), c(8)), "Count the retired page IDs.")
         prepare(s, args, {5: PAGE_SIZE, 6: PAGE_SIZE, 7: 8, 8: PAGE_SIZE})
-        count = s.declare(op("divide", v(length), c(8)), "Count the retired page IDs.")
         retired = s.declare(c(0), "Count page IDs released in the private write set.")
         loop = s.loop(op("less", v(retired), v(count)))
-        page = loop.declare(call(9, 14, a(args, 9), op("multiply", v(retired), c(8))),
+        page = loop.declare(call(7, 3, a(args, 9), v(retired)) if vector_input else
+                            call(9, 14, a(args, 9), op("multiply", v(retired), c(8))),
                             "Read the next retired page ID.")
         loop.edge(call(18, 6, a(args, 0), v(page)))
         loop.edge(g.call(release_function, release_args, tuple(
@@ -333,6 +341,24 @@ def build():
                                      "Distinct 8-byte index batch scratch buffer.",
                                      "Distinct 4096-byte image batch scratch buffer.",
                                      "Distinct packed 8-byte little-endian retired page IDs."),
+               result_intention="Number of retired page IDs.",
+               return_argument_intention="Number of page IDs retired.")
+
+    g.function(7, ("int64",) * 10, "int64",
+               "Remove staged images and release vector page IDs in a disposable private write set. "
+               "The caller must retire all references and validate ownership under the exclusive stable view. "
+               "Discard the private write set on failure.",
+               lambda block, args: retire_many(block, args, True),
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Complete stable bitmap descriptor sequence.",
+                                     "Distinct 32-byte descriptor scratch buffer.",
+                                     "Numeric vector for bitmap IDs, distinct from page IDs.",
+                                     "Distinct 4096-byte verification scratch buffer.",
+                                     "Distinct 4096-byte bitmap scratch buffer.",
+                                     "Distinct 4096-byte target scratch buffer.",
+                                     "Distinct 8-byte index batch scratch buffer.",
+                                     "Distinct 4096-byte image batch scratch buffer.",
+                                     "Distinct numeric vector of retired page IDs."),
                result_intention="Number of retired page IDs.",
                return_argument_intention="Number of page IDs retired.")
     document = g.document()
