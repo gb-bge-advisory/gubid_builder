@@ -2306,6 +2306,16 @@ replacement leave the original set unchanged; cache may change. Discard the
 set after an unexpected replacement failure. Commit remains separate and
 inherits its existing lock, recovery and platform limitations.
 
+`stage_rooted_bitmap_tree` adds a new empty restricted tree to an existing
+rooted view. It claims caller-selected free root and leaf pages, updates the
+root directory and validates final ownership on a private write-set copy.
+Table IDs must be new; limits apply to directory traversal, ownership, file
+pages, write-set bytes and staged pages. The caller validates table and graph
+semantics and commits separately. Failures before replacement leave the
+original set unchanged, though cache may change; discard it after an
+unexpected final replacement failure. It does not initialize table records or
+modify the existing catalog format.
+
 Source library 69 encodes a provisional, checksummed page of bitmap range
 descriptors. Import with `gubid stdlib-source DB 69` and provide library 61
 and its transitive dependencies when building. The 4096-byte page contains

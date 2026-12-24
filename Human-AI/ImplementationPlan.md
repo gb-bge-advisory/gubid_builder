@@ -194,13 +194,14 @@
   view using library 68; another atomically stages caller-planned directory
   pages. A copy-on-write helper also claims free directory pages before
   staging; another retires a caller-specified old chain and releases its
-  pages. Authoritative head updates, complete root/reference discovery,
-  catalog integration and durability qualification remain open.
+  pages. Integration of the provisional head with the authoritative catalog,
+  complete root/reference discovery and durability qualification remain open.
 - Experimental source library 70 encodes a separate root-directory page
   identifying a bitmap-directory head. Bounded helpers derive its roots and
   head for validation and journal commit and can stage a head update or
   copy-on-write directory replacement. A bounded helper stages empty trees
-  and a directory into an unpublished, preformatted fixed-size file. Existing
+  and a directory into an unpublished, preformatted fixed-size file; another
+  adds an empty tree to an existing rooted view. Existing
   single-bitmap catalogs remain unchanged; initialization of graph records,
   table/graph validation, integration and migration remain open.
 - Experimental source library 26 atomically stages a bitmap claim with its

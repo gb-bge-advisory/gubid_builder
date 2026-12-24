@@ -637,6 +637,9 @@ semantics or other references to the old chain.
 unpublished fixed-size file with preinitialized bitmaps and a zero page 1.
 It does not initialize graph records, grow or publish the file, or migrate a
 catalog; commit and semantic validation are separate.
+`stage_rooted_bitmap_tree` claims pages and adds an empty tree and root entry
+using a private write-set copy; record initialization, graph semantics and
+commit remain separate.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full

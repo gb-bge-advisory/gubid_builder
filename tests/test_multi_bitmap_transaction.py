@@ -11,7 +11,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap
                                            commit_bitmap_directory, commit_rooted_bitmap_directory,
                                            read_bitmap_directory, release_bitmap_directory,
                                            replace_rooted_bitmap_directory, stage_bitmap_directory,
-                                           stage_bitmap_directory_head, validate_bitmap_directory,
+                                           stage_bitmap_directory_head, stage_rooted_bitmap_tree, validate_bitmap_directory,
                                            validate_rooted_bitmap_directory)
 from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
 from gubid.stdlib import import_source
@@ -476,6 +476,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         for invalid_tables, overrides in (
             (((2, 2, 5), (1, 4, 8)), {}),
             (((1, 2, 5), (2, 4, 5)), {}),
+            (((1, 2, 5), (2, 3, 8)), {}),
             (tables, {"max_staged_pages": 8}),
             (tables, {"max_owned_pages": 5}),
         ):
@@ -513,8 +514,39 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
         self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
         _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
-        _, ws = self.call(18, 1, cache, 1)
+        _, ws = self.call(18, 1, cache, 4)
         self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **validation_limits), expected)
+        new_limits = validation_limits | {"max_owned_pages": 8, "max_write_set_bytes": self.call(6, 11, ws)[1],
+                                          "max_staged_pages": 4}
+        saved = self.contents(ws, new_limits["max_write_set_bytes"])
+        for table, root, leaf, overrides in ((1, 9, 10, {}), (3, 9, 7, {}),
+                                              (3, 9, 13, {}), (3, 9, 10, {"max_staged_pages": 3}),
+                                              (3, 9, 10, {"max_owned_pages": 7})):
+            with self.assertRaises(ValueError):
+                stage_rooted_bitmap_tree(runtime, ws, table, root, leaf, **(new_limits | overrides))
+            self.assertEqual(self.contents(ws, len(saved)), saved)
+        self.assertEqual(stage_rooted_bitmap_tree(runtime, ws, 3, 9, 10, **new_limits), 9)
+        self.assertEqual(validate_rooted_bitmap_directory(
+            runtime, ws, **(validation_limits | {"max_owned_pages": 8})),
+            {"ordinary_pages": 8, "bitmap_ranges": 2, "directory_pages": (6, 11),
+             "table_count": 3, "directory_head": 6})
+        journal = self.open_journal("bootstrap-add-tree-temp")
+        add_args = commit_args | {"temporary_name": "bootstrap-add-tree-temp",
+                                  "journal_name": "bootstrap-add-tree-journal",
+                                  "max_staged_pages": 4, "max_owned_pages": 8}
+        self.assertEqual(commit_rooted_bitmap_directory(runtime, ws, journal, 7002, **add_args), 4)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+        reopened = ctypes.c_int64()
+        self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+            value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+        self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
+        _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
+        _, ws = self.call(18, 1, cache, 1)
+        self.assertEqual(validate_rooted_bitmap_directory(
+            runtime, ws, **(validation_limits | {"max_owned_pages": 8}))["table_count"], 3)
 
     def commit(self, args, journal, path, count, commit_buffers=None,
                temporary="transaction-temp", published="transaction-journal"):
