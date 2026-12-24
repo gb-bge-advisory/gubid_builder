@@ -746,13 +746,52 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             root = insert_root(insert_root(empty_root(kind), keys[0], 4), keys[2], 8)
             scratch = [self.buffer(len(keys[0])) for _ in range(3)]
             args = [ws, 10, root_page, leaf_page, *scratch, 2]
+            query, output = self.buffer(len(keys[0])), self.buffer(len(keys[0]))
+            lookup = [*args, query, output]
             stage(10, empty_root(kind))
             self.assertEqual(self.call(77, 2, *args[:-1], 0), (0, 0))
+            self.write(query, keys[0])
+            self.write(output, b"\xff" * len(keys[0]))
+            self.assertEqual(self.call(77, 3, *lookup[:7], 0, *lookup[8:]), (0, 0))
+            self.assertEqual(self.contents(output, len(keys[0])), b"\xff" * len(keys[0]))
             stage(10, root)
             stage(4, first)
             stage(8, second)
             saved = self.contents(ws, size)
             self.assertEqual(self.call(77, 2, *args), (0, 4))
+            self.assertEqual(self.contents(ws, size), saved)
+            between = (outgoing_key(2, 0, 0) if kind == OUTGOING else incoming_key(2, 1, 0, 0))
+            for sought, expected in ((key(0) if kind == OUTGOING else incoming_key(1, 0, 0, 0), keys[0]),
+                                     (keys[0], keys[0]), (keys[1], keys[1]),
+                                     (between, keys[2]), (keys[2], keys[2]), (keys[3], keys[3]),
+                                     (key(5), None)):
+                self.write(query, sought)
+                self.write(output, b"\xff" * len(keys[0]))
+                self.assertEqual(self.call(77, 3, *lookup), (0, int(expected is not None)))
+                self.assertEqual(self.contents(output, len(keys[0])),
+                                 expected if expected is not None else b"\xff" * len(keys[0]))
+                self.assertEqual(self.contents(query, len(keys[0])), sought)
+                self.assertEqual(self.contents(ws, size), saved)
+            rng = random.Random(802 + kind)
+            for _ in range(50):
+                node, position, edge = rng.randrange(1, 7), rng.randrange(-8, 8), rng.randrange(-5, 6)
+                sought = (outgoing_key(node, position, edge) if kind == OUTGOING else
+                          incoming_key(node, 1, position, edge))
+                expected = next((candidate for candidate in keys if candidate >= sought), None)
+                self.write(query, sought)
+                self.write(output, b"\xff" * len(keys[0]))
+                self.assertEqual(self.call(77, 3, *lookup), (0, int(expected is not None)))
+                self.assertEqual(self.contents(output, len(keys[0])),
+                                 expected if expected is not None else b"\xff" * len(keys[0]))
+            for invalid_index in (0, 2, 3, 4, 5, 6, 8):
+                invalid = list(lookup)
+                invalid[9] = invalid[invalid_index]
+                self.assertNotEqual(self.call(77, 3, *invalid)[0], 0)
+            self.write(query, b"\xff" * len(keys[0]))
+            self.write(output, b"\xa5" * len(keys[0]))
+            self.assertNotEqual(self.call(77, 3, *lookup)[0], 0)
+            self.assertEqual(self.contents(output, len(keys[0])), b"\xa5" * len(keys[0]))
+            self.write(query, keys[0])
             self.assertEqual(self.contents(ws, size), saved)
             for limit in (-1, 1):
                 self.assertNotEqual(self.call(77, 2, *args[:-1], limit)[0], 0)
@@ -778,6 +817,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 stage(page_id, data)
                 invalid = self.contents(ws, size)
                 self.assertNotEqual(self.call(77, 2, *args)[0], 0)
+                self.write(output, b"\xa5" * len(keys[0]))
+                self.assertNotEqual(self.call(77, 3, *lookup)[0], 0)
+                self.assertEqual(self.contents(output, len(keys[0])), b"\xa5" * len(keys[0]))
                 self.assertEqual(self.contents(ws, size), invalid)
                 stage(page_id, first if page_id == 4 else second)
             for child in (1, 10, 13):

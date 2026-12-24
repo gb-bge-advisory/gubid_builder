@@ -7,8 +7,8 @@ from scripts.generate_page_io import Graph, print_document
 def build():
     g = Graph()
     imports = {}
-    for library, operations in ((18, ((4, 3),)), (71, ((3, 2),)), (72, ((2, 1), (8, 3))),
-                                (73, ((2, 1),)),
+    for library, operations in ((18, ((4, 3),)), (71, ((3, 2),)), (72, ((2, 1), (3, 2), (8, 3))),
+                                (73, ((2, 1), (3, 2))),
                                 (75, ((2, 1), (3, 1), (4, 1))),
                                 (76, ((2, 1), (6, 2), (8, 1), (10, 1)))):
         for operation, count in operations:
@@ -164,7 +164,7 @@ def build():
         entries.edge(g.assign(slot, op("add", v(slot), c(1))))
         return v(total), s.position
 
-    g.function(
+    tree_function, tree_args = g.function(
         2, ("int64",) * 8, "int64",
         "Validate a staged two-level adjacency tree by reading each referenced leaf.", validate_tree,
         parameter_intentions=("Active write-set buffer bound to a stable exclusively locked cache.",
@@ -177,6 +177,78 @@ def build():
                               "Nonnegative maximum allowed child count."),
         result_intention="Total key count; malformed pages or inconsistent ranges raise an error.",
         return_argument_intention="The total key count of the validated tree.")
+
+    def lower_bound(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Keep query and output distinct from the staged view and scratch buffers.")
+        for index in (0, 2, 3, 4, 5, 6):
+            for other in (8, 9):
+                s.require(op("equal", op("equal", a(args, index), a(args, other)), c(0)),
+                          state, "bounds_exception")
+        s.require(op("equal", op("equal", a(args, 8), a(args, 9)), c(0)), state, "bounds_exception")
+        s.edge(g.call(tree_function, tree_args, tuple(a(args, index) for index in range(8))))
+        child = s.declare(call(73, 3, a(args, 2), a(args, 8)),
+                          "Validate and route the query in the validated root.")
+        size = s.declare(g.native_call(6, 11, a(args, 8)), "Read the validated query key size.")
+        s.require(op("equal", g.native_call(6, 11, a(args, 9)), v(size)), state, "bounds_exception")
+        result = s.declare(c(0), "Return zero when no key meets the lower bound.")
+        present, _ = s.branch(op("less", c(0), v(child)))
+        count = present.declare(
+            op("add", g.native_call(6, 12, a(args, 2), c(10)),
+               op("multiply", g.native_call(6, 12, a(args, 2), c(11)), c(256))),
+            "Count the already validated root entries.")
+        index = present.declare(c(0), "Find the routed child in the validated root.")
+        found = present.declare(c(0), "Track the matching routing entry.")
+        search = present.loop(op("multiply", op("less", v(index), v(count)), op("equal", v(found), c(0))))
+        offset = search.declare(
+            op("add", op("add", c(16), op("multiply", v(index), op("add", v(size), c(8)))), v(size)),
+            "Locate the routed entry's little-endian child ID.")
+        candidate = search.declare(c(0), "Decode the current validated child ID.")
+        for byte in range(7, -1, -1):
+            search.edge(g.assign(candidate, op("add", op("multiply", v(candidate), c(256)),
+                g.native_call(6, 12, a(args, 2), op("add", v(offset), c(byte))))))
+        equal, unequal = search.branch(op("equal", v(candidate), v(child)))
+        equal.edge(g.assign(found, c(1)))
+        unequal.edge(g.assign(index, op("add", v(index), c(1))))
+        present.require(op("equal", v(found), c(1)), state)
+        present.edge(call(18, 4, a(args, 0), v(child), a(args, 3)))
+        slot = present.declare(call(72, 3, a(args, 3), a(args, 8)),
+                               "Locate the lower bound in the routed leaf.")
+        leaf_count = present.declare(call(72, 2, a(args, 3)), "Count the routed leaf's keys.")
+        advance, _ = present.branch(op("equal", v(slot), v(leaf_count)))
+        advance.edge(g.assign(index, op("add", v(index), c(1))))
+        next_leaf, _ = advance.branch(op("less", v(index), v(count)))
+        next_offset = next_leaf.declare(
+            op("add", op("add", c(16), op("multiply", v(index), op("add", v(size), c(8)))), v(size)),
+            "Locate the next validated child ID.")
+        following = next_leaf.declare(c(0), "Decode the following child page ID.")
+        for byte in range(7, -1, -1):
+            next_leaf.edge(g.assign(following, op("add", op("multiply", v(following), c(256)),
+                g.native_call(6, 12, a(args, 2), op("add", v(next_offset), c(byte))))))
+        next_leaf.edge(call(18, 4, a(args, 0), v(following), a(args, 3)))
+        next_leaf.edge(g.assign(slot, c(0)))
+        next_leaf.edge(g.assign(leaf_count, call(72, 2, a(args, 3))))
+        remaining, _ = present.branch(op("less", v(index), v(count)))
+        remaining.require(op("less", v(slot), v(leaf_count)), state)
+        remaining.edge(call(72, 8, a(args, 3), v(slot), a(args, 9)))
+        remaining.edge(g.assign(result, c(1)))
+        return v(result), s.position
+
+    g.function(
+        3, ("int64",) * 10, "int64",
+        "Find the inclusive lower-bound key in a staged adjacency tree.", lower_bound,
+        parameter_intentions=("Active write-set buffer bound to a stable exclusively locked cache.",
+                              "Root page ID in the staged view, at least two.",
+                              "Distinct 4096-byte scratch buffer receiving the root.",
+                              "Distinct 4096-byte scratch buffer receiving leaf pages.",
+                              "Distinct key-sized scratch buffer receiving separators.",
+                              "Distinct key-sized scratch buffer receiving leaf minima.",
+                              "Distinct key-sized scratch buffer receiving leaf maxima.",
+                              "Nonnegative maximum allowed child count.",
+                              "Distinct canonical query key matching the routing direction.",
+                              "Distinct key-sized output buffer, unchanged if no key is found."),
+        result_intention="One if a key was copied, zero when exhausted; invalid input raises an error.",
+        return_argument_intention="Whether a lower-bound key was copied.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

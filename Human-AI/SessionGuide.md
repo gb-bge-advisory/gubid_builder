@@ -17,7 +17,9 @@ directory and manifest pointers and validates their page ownership. Separate
 discovered primary/index parity through a private, read-only projection.
 GUBID library 77 discovers version 3 directory, manifest and routing-root
 metadata and validates explicitly located staged adjacency trees. The inspector
-still uses Python to collect page images and check ownership.
+still uses Python to collect page images and check ownership. Library 77 also
+supports a staged-tree lower-bound lookup; graph edge pagination does not yet
+use it.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
 The pinned Windows launcher
 `Windows-Validation/20261224-gubid-metadata-batch/validate.ps1` includes the

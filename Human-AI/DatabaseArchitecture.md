@@ -2329,6 +2329,14 @@ validation, while Python still gathers page images and verifies bitmap
 ownership. This operation alone does not establish ownership, cross-tree
 disjointness, graph semantics or primary/index parity.
 
+Library 77 operation 3 finds an inclusive lower-bound key in a staged
+adjacency tree, including across child boundaries. It validates the complete
+tree first and requires distinct query, output and scratch buffers. Exhaustion
+leaves the output unchanged; an unexpected failure during the final copy may
+partially change it. The caller must keep the staged view stable and separately
+establish ownership and parity. This primitive is not yet used by graph edge
+pagination and is not performance-qualified.
+
 `validate_discovered_rooted_bitmap_catalog` additionally validates catalog
 records and, when a manifest is present, primary-edge/index parity in the
 same caller-held stable view. For version 3 it reconstructs a version 2 root
