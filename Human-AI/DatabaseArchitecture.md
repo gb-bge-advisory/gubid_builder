@@ -2755,7 +2755,8 @@ same outgoing and incoming keys into exact-size 24- and 32-byte buffers,
 respectively, using the existing integer buffer-handle ABI. It checks node IDs
 and buffer sizes before writing. It also compares equal-size key buffers in
 unsigned lexicographic byte order; comparison checks sizes but does not validate
-the keys' semantic contents. Seeded and boundary tests compare compiled
+the keys' semantic contents. Its field reader checks node prefixes, length
+and field bounds before decoding signed positions or edge IDs. Seeded and boundary tests compare compiled
 GUBID output with Python and check invalid-input preservation; Windows
 cross-compilation is not native execution. This codec is not stored in the current format: the
 rooted tree accepts positive integer keys, not composite byte keys. A usable

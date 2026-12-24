@@ -117,6 +117,51 @@ def build():
                                      "Live second key buffer of the same size."),
                result_intention="Negative one, zero or one in unsigned lexicographic byte order.",
                return_argument_intention="The ordering of the first key relative to the second.")
+
+    def field(block, args):
+        steps = Steps(block)
+        state = steps.declare(c(0), "Check the key shape and requested field.")
+        size = steps.declare(g.native_call(6, 11, a(args, 0)), "Measure the fixed-size key.")
+        valid = op("add", op("equal", g.local_value(size), c(24)),
+                   op("equal", g.local_value(size), c(32)))
+        steps.require(op("equal", valid, c(1)), state)
+        steps.require(op("equal", op("less", a(args, 1), c(0)), c(0)), state)
+        steps.require(op("less", a(args, 1), op("divide", g.local_value(size), c(8))), state)
+        steps.require(op("less", g.native_call(6, 12, a(args, 0), c(0)), c(128)), state)
+        incoming, _ = steps.branch(op("equal", g.local_value(size), c(32)))
+        incoming.require(op("less", g.native_call(6, 12, a(args, 0), c(8)), c(128)), state)
+        target_sum = incoming.declare(c(0), "Check that the incoming target node is positive.")
+        for index in range(8):
+            incoming.edge(g.assign(target_sum, op("add", g.local_value(target_sum),
+                                                   g.native_call(6, 12, a(args, 0), c(index)))))
+        incoming.require(op("equal", op("equal", g.local_value(target_sum), c(0)), c(0)), state)
+        node_fields = steps.declare(c(1), "Count the unsigned node fields in this key.")
+        incoming, _ = steps.branch(op("equal", g.local_value(size), c(32)))
+        incoming.edge(g.assign(node_fields, c(2)))
+        signed = steps.declare(op("equal", op("less", a(args, 1), g.local_value(node_fields)), c(0)),
+                               "Signed position and edge ID fields use biased ordering.")
+        offset = steps.declare(op("multiply", a(args, 1), c(8)), "Locate the selected field.")
+        first = steps.declare(g.native_call(6, 12, a(args, 0), g.local_value(offset)), "Read its first byte.")
+        negative = steps.declare(c(0), "Remember whether the signed field represents a negative value.")
+        signed_branch, _ = steps.branch(g.local_value(signed))
+        low, high = signed_branch.branch(op("less", g.local_value(first), c(128)))
+        low.edge(g.assign(negative, c(1)))
+        high.edge(g.assign(first, op("subtract", g.local_value(first), c(128))))
+        value = steps.declare(g.local_value(first), "Accumulate the remaining seven bytes without overflow.")
+        for index in range(1, 8):
+            steps.edge(g.assign(value, op("add", op("multiply", g.local_value(value), c(256)),
+                                          g.native_call(6, 12, a(args, 0),
+                                                        op("add", g.local_value(offset), c(index))))))
+        negative_branch, _ = steps.branch(g.local_value(negative))
+        negative_branch.edge(g.assign(value, op("add", c(MIN_INT64), g.local_value(value))))
+        return g.local_value(value), steps.position
+
+    g.function(4, ("int64",) * 2, "int64",
+               "Validate an encoded adjacency key and read one signed or node-ID field.", field,
+               parameter_intentions=("Live 24- or 32-byte encoded adjacency key buffer.",
+                                     "Zero-based field index in the key."),
+               result_intention="The selected node ID, signed position or signed edge ID.",
+               return_argument_intention="The decoded field value.")
     document = g.document()
     document["metadata"][0]["library_id"] = 71
     return document
