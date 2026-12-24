@@ -240,6 +240,24 @@ def main(argv=None):
     rooted_create.add_argument("--build-name", required=True)
     rooted_create.add_argument("--cc", default="cc")
     rooted_create.add_argument("--ar", default="ar")
+    rooted_migrate = commands.add_parser("rooted-migrate", help="Migrate a SQLite snapshot to a new rooted catalog")
+    rooted_migrate.add_argument("path", help="Source SQLite database")
+    rooted_migrate.add_argument("--directory", required=True, help="Trusted destination directory")
+    for option in ("private-name", "destination-name", "bootstrap-temporary-name", "bootstrap-journal-name",
+                   "import-temporary-name", "import-journal-name"):
+        rooted_migrate.add_argument(f"--{option}", required=True)
+    for option in ("identity", "bootstrap-transaction", "import-transaction", "page-count", "capacity"):
+        rooted_migrate.add_argument(f"--{option}", type=int, required=True)
+    rooted_migrate.add_argument("--table-count", type=int, choices=(9, 10), default=9)
+    rooted_migrate.add_argument("--cache-capacity", type=int, default=2)
+    rooted_migrate.add_argument("--profile", choices=("draft", "executable", "library"), default="draft")
+    for option in ("directory-pages", "ranges", "file-pages", "owned-pages", "write-set-bytes", "staged-pages",
+                   "value-bytes", "records", "total-bytes"):
+        rooted_migrate.add_argument(f"--max-{option}", type=int, required=True)
+    rooted_migrate.add_argument("--build-root", required=True)
+    rooted_migrate.add_argument("--build-name", required=True)
+    rooted_migrate.add_argument("--cc", default="cc")
+    rooted_migrate.add_argument("--ar", default="ar")
     for name in ("rooted-validate", "rooted-export", "rooted-edges", "rooted-graph-apply",
                  "rooted-graph-preview", "rooted-import"):
         rooted = commands.add_parser(name, help={"rooted-validate": "Recover and validate an experimental rooted catalog",
@@ -566,6 +584,36 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "rooted-migrate":
+            from .native_bitmap_directory import migrate_snapshot_to_rooted_bitmap_catalog
+            from .native_catalog import _cache_arguments, _catalog_names, _require_posix_publication
+
+            source = os.path.abspath(args.path)
+            directory = os.path.abspath(args.directory)
+            names = (args.private_name, args.destination_name, args.bootstrap_temporary_name,
+                     args.bootstrap_journal_name, args.import_temporary_name, args.import_journal_name)
+            _catalog_names(directory, names)
+            _cache_arguments(1, args.cache_capacity, args.identity)
+            if os.path.realpath(source) in tuple(os.path.realpath(os.path.join(directory, name)) for name in names):
+                raise ValueError("SQLite source must differ from the rooted migration files")
+            _require_posix_publication()
+            with CatalogSnapshot(source, table_count=args.table_count, multi_bitmap=True) as snapshot:
+                runtime = _build_rooted_runtime(args)
+                report = migrate_snapshot_to_rooted_bitmap_catalog(
+                    runtime, snapshot, directory_path=directory, private_name=args.private_name,
+                    destination_name=args.destination_name, bootstrap_temporary_name=args.bootstrap_temporary_name,
+                    bootstrap_journal_name=args.bootstrap_journal_name, import_temporary_name=args.import_temporary_name,
+                    import_journal_name=args.import_journal_name, identity=args.identity,
+                    bootstrap_transaction=args.bootstrap_transaction, import_transaction=args.import_transaction,
+                    page_count=args.page_count, capacity=args.capacity, cache_capacity=args.cache_capacity,
+                    profile=args.profile, max_directory_pages=args.max_directory_pages, max_ranges=args.max_ranges,
+                    max_file_pages=args.max_file_pages, max_owned_pages=args.max_owned_pages,
+                    max_write_set_bytes=args.max_write_set_bytes, max_staged_pages=args.max_staged_pages,
+                    max_value_bytes=args.max_value_bytes, max_records=args.max_records, max_total_bytes=args.max_total_bytes)
+            print(json.dumps({"format": "gubid-rooted-migration-result", "version": 1, "source": source,
+                              "destination": os.path.join(directory, args.destination_name),
+                              "journal_name": args.import_journal_name, **report}, indent=2, ensure_ascii=True))
+            return 0
         if args.command == "rooted-create":
             from .native_bitmap_directory import create_empty_rooted_bitmap_catalog
             from .native_catalog import _cache_arguments, _catalog_names, _require_posix_publication

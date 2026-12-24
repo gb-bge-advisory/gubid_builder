@@ -1268,9 +1268,30 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     migrate_snapshot_to_rooted_bitmap_catalog(runtime, snapshot, **(args | overrides))
                 self.assertFalse(private.exists())
-            report = migrate_snapshot_to_rooted_bitmap_catalog(runtime, snapshot, **args)
-            self.assertEqual(report["record_count"], 1)
-            self.assertGreater(report["committed_pages"], 0)
+        cli = ["rooted-migrate", str(sqlite), "--directory", str(self.root), "--private-name", args["private_name"],
+               "--destination-name", args["destination_name"], "--bootstrap-temporary-name",
+               args["bootstrap_temporary_name"], "--bootstrap-journal-name", args["bootstrap_journal_name"],
+               "--import-temporary-name", args["import_temporary_name"], "--import-journal-name",
+               args["import_journal_name"], "--identity", "123", "--bootstrap-transaction", "7501",
+               "--import-transaction", "7502", "--page-count", "25", "--capacity", "23",
+               "--max-directory-pages", "1", "--max-ranges", "1", "--max-file-pages", "25",
+               "--max-owned-pages", "19", "--max-write-set-bytes", "200000", "--max-staged-pages", "23",
+               "--max-value-bytes", "100", "--max-records", "1", "--max-total-bytes", "100",
+               "--build-root", str(self.root), "--build-name", "unused"]
+        with patch("gubid.__main__._build_rooted_runtime") as build, \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main([*cli, "--destination-name", sqlite.name]), 2)
+        build.assert_not_called()
+        original_sqlite = sqlite.read_bytes()
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(cli), 0, errors.getvalue())
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["format"], "gubid-rooted-migration-result")
+        self.assertEqual(report["record_count"], 1)
+        self.assertGreater(report["committed_pages"], 0)
+        self.assertEqual(sqlite.read_bytes(), original_sqlite)
         self.assertFalse(private.exists())
         self.assertTrue(destination.exists())
         options = ["rooted-export", str(destination), "--output", str(self.root / "rooted-migrate-copy.sqlite"),

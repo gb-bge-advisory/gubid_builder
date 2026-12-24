@@ -36,6 +36,8 @@ before every project commit.
   names or require recovery and do not switch the authoritative store.
   `migrate_snapshot_to_rooted_bitmap_catalog` composes private creation,
   pinned import and verified publication without automatic resize or retry.
+  `rooted-migrate` exposes this path and holds the SQLite snapshot during the
+  runtime build; it can delay writers and does not switch the compiler store.
 - `rooted-edges` scans incoming or outgoing edges from a recovered rooted
   catalog, with bounded results and optional inclusive-cursor pages. Each CLI
   call has a separate snapshot and still validates and scans the catalog;

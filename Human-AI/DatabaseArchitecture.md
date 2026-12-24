@@ -2432,6 +2432,10 @@ private files or journals; after publication begins the destination may exist
 even if the operation reports an error. Inspect state and recover the exact
 journal before retrying. It inherits the platform, memory and durability
 limitations above and does not change the authoritative store.
+`rooted-migrate` exposes that operation through the CLI and pins the SQLite
+snapshot while building the runtime and migrating. This can delay SQLite
+writers or WAL checkpoints. It requires explicitly chosen names, transactions,
+fixed file size and resource limits; it does not switch the compiler database.
 `rooted-edges` exposes the rooted graph edge scan with incoming/outgoing
 direction, kind filtering and optional inclusive-cursor pages. Every call
 recovers, locks and validates the whole catalog and scans the edge partitions;
