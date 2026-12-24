@@ -645,6 +645,9 @@ commit remain separate.
 `release_rooted_bitmap_tree` reclaims a specified tree's root, leaf and
 overflow pages on a private copy, retaining at least one tree. Callers retire
 references and validate graph semantics before commit.
+`stage_rooted_bitmap_inline` stages a fitting inline tree value with rooted
+ownership checks. It does not split leaves, reclaim overflow values or validate
+graph semantics.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full

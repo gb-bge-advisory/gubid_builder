@@ -2316,6 +2316,17 @@ original set unchanged, though cache may change; discard it after an
 unexpected final replacement failure. It does not initialize table records or
 modify the existing catalog format.
 
+`stage_rooted_bitmap_inline` inserts or replaces a fitting inline tagged value
+in a selected rooted tree, using a private write-set copy. It validates rooted
+ownership before and after the edit, bounds input and workspaces, and returns
+1 for an inserted key or 0 for a replacement. A full leaf fails rather than
+splitting, and the helper does not allocate or reclaim overflow pages. An
+unaccounted overflow chain left by replacement fails ownership validation.
+The caller supplies other reservations and validates table and graph semantics;
+commit remains separate. A pre-replacement failure leaves the original set
+unchanged, though cache may change; discard it after an unexpected replacement
+failure. This is not a general native graph-editing interface.
+
 `release_rooted_bitmap_tree` inventories one specified staged tree, removes its
 root-directory entry, and reclaims its root, leaf and overflow pages on a
 private write-set copy. It requires at least one tree to remain, validates the
