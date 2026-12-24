@@ -94,6 +94,8 @@ before every project commit.
   GUBID source library 73 initializes, validates, searches, reads and mutates page
   buffers, with quadratic duplicate-ID checking. Neither validates child
   pages or integrates with the database; mutations are not transactional.
+  `gubid.adjacency_tree.validate_tree` checks an explicitly supplied Python
+  two-level root/leaf mapping, not allocator ownership or primary-edge parity.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

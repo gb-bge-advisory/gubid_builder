@@ -40,6 +40,8 @@ Neither provides a tree, allocation, automatic split planning or transactions.
 `gubid.adjacency_root` models composite-key routing pages; GUBID library 73
 initializes, validates, searches, reads and mutates them. Neither validates real child pages or integrates
 with the database.
+`gubid.adjacency_tree.validate_tree` checks consistency of a supplied Python
+two-level page mapping, but not allocation, primary-edge parity or persistence.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.

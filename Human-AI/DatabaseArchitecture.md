@@ -2815,6 +2815,13 @@ are not transactional: callers must keep buffers stable and discard a buffer
 after an unexpected write failure. The format is
 not integrated into persistent storage.
 
+`gubid.adjacency_tree.validate_tree` checks a Python-only, explicitly supplied
+two-level routing page and complete child mapping. It rejects missing or extra
+children, empty or wrong-direction leaves, separators unequal to leaf minima
+and overlapping adjacent ranges. It does not validate allocator ownership,
+actual file identities, indexes against primary edges, mutation atomicity or
+recovery; it is not an authoritative catalog validator.
+
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put
 bounds error. It returns `(inserted, new_leaf)`, where `new_leaf` is zero if
