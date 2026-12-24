@@ -990,7 +990,8 @@ def rooted_bitmap_graph_edges(runtime, write_set, node_id, *, incoming=False, ki
                               max_value_bytes, max_records, max_total_bytes, max_scanned_edges, max_edges):
     """Return bounded incoming or outgoing graph edges from a stable rooted view.
 
-    This scans the physical edge tables; it is not a persistent index.
+    This scans the physical edge tables; it is not a persistent index. The
+    caller must keep the locked view and its reservations stable throughout.
     """
     from .catalog_interchange import decode_catalog_record
 
@@ -1006,13 +1007,13 @@ def rooted_bitmap_graph_edges(runtime, write_set, node_id, *, incoming=False, ki
     validate_rooted_bitmap_catalog(
         runtime, write_set, table_count=table_count, **limits, max_value_bytes=max_value_bytes,
         max_records=max_records, max_total_bytes=max_total_bytes)
-    if node_id and get_rooted_bitmap_value(
-            runtime, write_set, 2, node_id, **limits, max_value_bytes=max_value_bytes) is None:
+    if node_id and _get_validated_rooted_bitmap_value(
+            runtime, write_set, 2, node_id, max_value_bytes=max_value_bytes) is None:
         raise ValueError(f"Node {node_id} does not exist")
     selected, scanned = [], 0
     for table in (3, 8, 9):
-        rows = scan_rooted_bitmap_values(
-            runtime, write_set, table, **limits, max_value_bytes=max_value_bytes,
+        rows = _scan_validated_rooted_bitmap_values(
+            runtime, write_set, table, max_value_bytes=max_value_bytes,
             max_records=max_scanned_edges - scanned, max_total_bytes=max_total_bytes)
         scanned += len(rows)
         for key, data in rows:
@@ -1058,7 +1059,7 @@ def rooted_bitmap_graph_edges_page(runtime, write_set, node_id, *, incoming=Fals
 
 
 class RootedGraphReadSnapshot(NativeGraphReadSnapshot):
-    """Bounded materialized adjacency and optional node summaries for a rooted view."""
+    """Bounded adjacency and node summaries from one locked, stable rooted view."""
 
     def __init__(self, runtime, write_set, *, table_count, max_nodes, max_edges,
                  include_nodes=False, include_edges=True, max_node_intention_bytes=None, other_pages=(),
@@ -1083,8 +1084,8 @@ class RootedGraphReadSnapshot(NativeGraphReadSnapshot):
             max_records=max_records, max_total_bytes=max_total_bytes)
         nodes, node_rows = set(), {} if include_nodes else None
         outgoing, incoming = ({}, {}) if include_edges else (None, None)
-        rows = scan_rooted_bitmap_values(
-            runtime, write_set, 2, **limits, max_value_bytes=max_value_bytes,
+        rows = _scan_validated_rooted_bitmap_values(
+            runtime, write_set, 2, max_value_bytes=max_value_bytes,
             max_records=max_nodes, max_total_bytes=max_total_bytes)
         intention_bytes = 0
         for key, data in rows:
@@ -1097,8 +1098,8 @@ class RootedGraphReadSnapshot(NativeGraphReadSnapshot):
                 node_rows[row["id"]] = dict(row)
         edge_count, edge_bytes = 0, 0
         for table in (3, 8, 9):
-            rows = scan_rooted_bitmap_values(
-                runtime, write_set, table, **limits, max_value_bytes=max_value_bytes,
+            rows = _scan_validated_rooted_bitmap_values(
+                runtime, write_set, table, max_value_bytes=max_value_bytes,
                 max_records=max_edges - edge_count, max_total_bytes=max_total_bytes - edge_bytes)
             for key, data in rows:
                 edge_count += 1

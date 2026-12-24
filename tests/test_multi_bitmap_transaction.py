@@ -1024,7 +1024,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                              [1, 1, 1])
             query_limits = limits | {"table_count": 9, "max_value_bytes": 100, "max_records": 6,
                                      "max_total_bytes": 400, "max_scanned_edges": 3, "max_edges": 3}
-            self.assertEqual(rooted_bitmap_graph_edges(runtime, empty_clone, node_id, **query_limits), [
+            with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
+                       wraps=validate_rooted_bitmap_directory) as validate:
+                outgoing = rooted_bitmap_graph_edges(runtime, empty_clone, node_id, **query_limits)
+            self.assertEqual(validate.call_count, 1)
+            self.assertEqual(outgoing, [
                 {"id": -1, "target_id": new_id, "kind": 2, "position": -1},
                 {"id": 1, "target_id": new_id, "kind": 1, "position": -1}])
             self.assertEqual(rooted_bitmap_graph_edges(runtime, empty_clone, new_id, incoming=True, **query_limits), [
@@ -1081,8 +1085,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual([row["id"] for row in all_edges], [-(2**63), -1, 0, 1])
             self.assertEqual(stage_rooted_bitmap_catalog_edits(
                 runtime, empty_clone, [("delete", minimum_table, minimum_key)], **minimum_limits), [1])
-            with RootedGraphReadSnapshot(runtime, empty_clone, max_nodes=2, max_edges=3,
-                                         include_nodes=True, **snapshot_limits) as rooted_snapshot:
+            with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
+                       wraps=validate_rooted_bitmap_directory) as validate:
+                rooted_snapshot = RootedGraphReadSnapshot(runtime, empty_clone, max_nodes=2, max_edges=3,
+                                                          include_nodes=True, **snapshot_limits)
+            self.assertEqual(validate.call_count, 1)
+            with rooted_snapshot:
                 first, cursor = rooted_snapshot.edges_page(new_id, incoming=True, max_results=1)
                 second, cursor = rooted_snapshot.edges_page(new_id, incoming=True, max_results=2, cursor=cursor)
                 self.assertIsNone(cursor)

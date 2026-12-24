@@ -2511,7 +2511,9 @@ still scans and bounds edge records. Validation, scans and Python object
 overhead are not fully bounded by those counts. The caller must keep the
 catalog view stable during construction and close the snapshot when done;
 the in-memory snapshot does not track later writes and is not a persistent
-index.
+index. Both the edge scan and snapshot construction reuse the catalog's
+validated ownership view for their node and edge reads; this requires the lock,
+staged view and page reservations to remain unchanged throughout the operation.
 `rooted-graph-query-batch` serves mixed node and edge page requests from one
 such recovered snapshot. It validates request count and requested page sizes,
 plus node, edge and optional intention-byte limits. Node-only batches omit
