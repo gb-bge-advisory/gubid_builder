@@ -1073,6 +1073,28 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
                  redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 self.assertEqual(main([*options, "--max-records", "2"]), 2)
+            destination = self.root / "rooted-cli-export.sqlite"
+            export_options = ["rooted-export", *options[1:], "--output", str(destination)]
+            output, errors = io.StringIO(), io.StringIO()
+            with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                 redirect_stdout(output), redirect_stderr(errors):
+                self.assertEqual(main(export_options), 0, errors.getvalue())
+            self.assertEqual(json.loads(output.getvalue()),
+                             {"format": "gubid-rooted-export", "version": 1, "source": str(path),
+                              "destination": str(destination), "table_count": 9, "record_count": 3,
+                              "record_bytes": 104, "profile": "draft"})
+            with CatalogSnapshot(destination, multi_bitmap=True) as snapshot:
+                self.assertEqual(len(list(snapshot.records())), 3)
+            saved_export = destination.read_bytes()
+            with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                 redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(main(export_options), 2)
+            self.assertEqual(destination.read_bytes(), saved_export)
+            for forbidden in (path, self.root / "rooted-catalog-journal"):
+                with patch("gubid.__main__._build_rooted_runtime") as build, \
+                     redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    self.assertEqual(main([*export_options, "--output", str(forbidden)]), 2)
+                build.assert_not_called()
 
     def test_read_rooted_inline_and_overflow_values(self):
         _, before, file_id, cache, ws, runtime, _, _, limits, _ = self.rooted_overflow_fixture()

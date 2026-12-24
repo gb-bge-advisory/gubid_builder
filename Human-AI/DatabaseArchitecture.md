@@ -2390,6 +2390,12 @@ including on validation failure; use the actual recovery journal name, not a
 guessed name. A failed runtime build can leave partial build artifacts. The
 command inherits the validator's time and memory limitations and currently
 fails closed on Windows; it does not switch the authoritative SQLite store.
+`rooted-export` uses the same recovered locked view and limits to publish a
+validated SQLite copy without replacing an existing destination. The
+destination's parent must be trusted and support same-filesystem hard links;
+the export does not promise crash durability. It rejects the catalog and
+recovery journal as destination paths, but recovery may already have modified
+the catalog if a later export step fails.
 
 `commit_rooted_bitmap_catalog` runs that validation immediately before the
 existing rooted fixed-size journal commit. Validation failure does not start

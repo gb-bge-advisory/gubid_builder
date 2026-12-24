@@ -26,7 +26,9 @@ before every project commit.
 - `rooted-validate` builds a fresh matching runtime and recovers and validates
   an experimental multi-bitmap catalog under an exclusive lock with explicit
   page and record limits. Recovery may write before validation, limits do not
-  bound all work or memory, and Windows remains fail-closed.
+  bound all work or memory, and Windows remains fail-closed. `rooted-export`
+  uses the same view to publish a no-replace SQLite copy in a trusted
+  hard-link-capable directory, without a crash-durability guarantee.
 - Compiler-subset type and scope errors identify relevant node and type IDs.
   They report the first encountered failure, not complete semantic validation.
 - Optimize for generated-program performance and for agents understanding and

@@ -224,23 +224,28 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Experimental GUBID database helper")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("stdlib-list", help="List bundled standard libraries")
-    rooted = commands.add_parser("rooted-validate", help="Recover and validate an experimental rooted catalog")
-    rooted.add_argument("path", help="Path to the rooted native catalog")
-    rooted.add_argument("--identity", type=int, required=True)
-    rooted.add_argument("--journal", required=True, help="Exact prior recovery journal filename")
-    rooted.add_argument("--table-count", type=int, choices=(9, 10), default=9)
-    rooted.add_argument("--profile", choices=("draft", "executable", "library"), default="draft")
-    rooted.add_argument("--capacity", type=int, default=16, help="Read write-set capacity")
-    rooted.add_argument("--cache-capacity", type=int, default=2)
-    rooted.add_argument("--other-page", type=int, action="append", default=[],
-                        help="Additional reserved page ID; repeat for each page")
-    for option in ("directory-pages", "ranges", "file-pages", "owned-pages", "value-bytes",
-                   "records", "total-bytes"):
-        rooted.add_argument(f"--max-{option}", type=int, required=True)
-    rooted.add_argument("--build-root", required=True)
-    rooted.add_argument("--build-name", required=True)
-    rooted.add_argument("--cc", default="cc")
-    rooted.add_argument("--ar", default="ar")
+    for name in ("rooted-validate", "rooted-export"):
+        rooted = commands.add_parser(name, help=("Recover and validate an experimental rooted catalog"
+                                                  if name == "rooted-validate" else
+                                                  "Recover and export an experimental rooted catalog to SQLite"))
+        rooted.add_argument("path", help="Path to the rooted native catalog")
+        if name == "rooted-export":
+            rooted.add_argument("--output", required=True, help="New SQLite destination in a trusted directory")
+        rooted.add_argument("--identity", type=int, required=True)
+        rooted.add_argument("--journal", required=True, help="Exact prior recovery journal filename")
+        rooted.add_argument("--table-count", type=int, choices=(9, 10), default=9)
+        rooted.add_argument("--profile", choices=("draft", "executable", "library"), default="draft")
+        rooted.add_argument("--capacity", type=int, default=16, help="Read write-set capacity")
+        rooted.add_argument("--cache-capacity", type=int, default=2)
+        rooted.add_argument("--other-page", type=int, action="append", default=[],
+                            help="Additional reserved page ID; repeat for each page")
+        for option in ("directory-pages", "ranges", "file-pages", "owned-pages", "value-bytes",
+                       "records", "total-bytes"):
+            rooted.add_argument(f"--max-{option}", type=int, required=True)
+        rooted.add_argument("--build-root", required=True)
+        rooted.add_argument("--build-name", required=True)
+        rooted.add_argument("--cc", default="cc")
+        rooted.add_argument("--ar", default="ar")
     for name in ("init", "migrate", "validate", "edges", "edges-batch", "graph-query-batch", "export", "import", "example",
                  "compile-c", "build", "library-id", "library-export", "library-bind",
                  "library-info", "library-build", "example-library", "example-consumer",
@@ -519,14 +524,19 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
-        if args.command == "rooted-validate":
-            from .native_bitmap_directory import validate_rooted_bitmap_catalog
+        if args.command in ("rooted-validate", "rooted-export"):
+            from .native_bitmap_directory import export_rooted_bitmap_catalog_sqlite, validate_rooted_bitmap_catalog
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
                                          _invoke, _require_posix_publication)
 
             path = os.path.abspath(args.path)
             directory, database_name = os.path.split(path)
             _catalog_names(directory, (database_name, args.journal))
+            if args.command == "rooted-export":
+                output = os.path.abspath(args.output)
+                if os.path.realpath(output) in (os.path.realpath(path),
+                                               os.path.realpath(os.path.join(directory, args.journal))):
+                    raise ValueError("SQLite destination must differ from the catalog and recovery journal")
             _cache_arguments(1, args.cache_capacity, args.identity)
             if type(args.capacity) is not int or not 1 <= args.capacity < 2**63:
                 raise ValueError("Write-set capacity must be a positive int64")
@@ -547,16 +557,22 @@ def main(argv=None):
                                         journal_name=args.journal) as recovered:
                 write_set = _invoke(runtime, 18, 1, recovered.cache, args.capacity)
                 try:
-                    report = validate_rooted_bitmap_catalog(
-                        runtime, write_set, table_count=args.table_count, profile=args.profile,
+                    operation = (validate_rooted_bitmap_catalog if args.command == "rooted-validate"
+                                 else export_rooted_bitmap_catalog_sqlite)
+                    operation_args = (runtime, write_set) if args.command == "rooted-validate" else (runtime, write_set, output)
+                    report = operation(
+                        *operation_args, table_count=args.table_count, profile=args.profile,
                         other_pages=args.other_page, max_directory_pages=args.max_directory_pages,
                         max_ranges=args.max_ranges, max_file_pages=args.max_file_pages,
                         max_owned_pages=args.max_owned_pages, max_value_bytes=args.max_value_bytes,
                         max_records=args.max_records, max_total_bytes=args.max_total_bytes)
                 finally:
                     _invoke(runtime, 18, 2, write_set)
-            print(json.dumps({"format": "gubid-rooted-validation", "version": 1,
-                              "source": path, **report}, indent=2, ensure_ascii=True))
+            result = {"format": ("gubid-rooted-validation" if args.command == "rooted-validate"
+                                 else "gubid-rooted-export"), "version": 1, "source": path, **report}
+            if args.command == "rooted-export":
+                result["destination"] = output
+            print(json.dumps(result, indent=2, ensure_ascii=True))
             return 0
         if args.command == "stdlib-list":
             print(json.dumps(catalog(), indent=2))
