@@ -34,6 +34,7 @@
                    overflow, envelope32, envelope88, record) -> count
 19: scan_all_edge_trees(set, positive_root, negative_root, special_root, limit, mode,
                         physical, rows, root, leaf, overflow, envelope32, envelope88, record) -> count
+20: validate_edge_endpoints(set, node_root, physical, root, leaf, record) -> count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -65,6 +66,7 @@ pages encoded from node fields. Operation 16 deletes a signed edge by ID.
 Operation 17 validates packed physical edge records and extracts index fields.
 Operation 18 scans a caller-supplied edge tree.
 Operation 19 scans all three supplied edge trees and extracts primary rows.
+Operation 20 checks physical edges' endpoint IDs against a caller-validated node tree.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -79,12 +81,12 @@ def build():
     g.node(K.BUILTIN_TYPE, node_id=BUILTINS["text_type"])
     imports = {}
     for library, operation, count in ((7, 2, 1), (7, 3, 2), (7, 4, 3), (9, 14, 2), (9, 15, 3),
-                                      (11, 6, 1), (13, 3, 2), (13, 4, 4), (13, 5, 6), (13, 6, 2),
-                                      (13, 7, 2), (14, 2, 1), (14, 3, 2), (14, 5, 2),
+                                      (11, 6, 1), (13, 2, 2), (13, 3, 2), (13, 4, 4), (13, 5, 6),
+                                      (13, 6, 2), (13, 7, 2), (14, 2, 1), (14, 3, 2), (14, 5, 2),
                                       (18, 4, 3), (18, 5, 3), (18, 6, 2), (18, 9, 1),
                                       (21, 5, 5), (23, 1, 4), (23, 3, 1), (23, 4, 1),
                                       (23, 5, 1), (23, 6, 5),
-                                      (27, 3, 1), (27, 6, 6), (27, 7, 1), (27, 8, 1),
+                                      (27, 3, 1), (27, 6, 6), (27, 7, 1), (27, 8, 1), (27, 9, 1), (27, 10, 1),
                                       (27, 13, 1), (27, 14, 6),
                                       (20, 1, 5), (20, 3, 1), (64, 1, 11), (64, 3, 10),
                                       (32, 2, 1), (32, 4, 1), (32, 8, 1),
@@ -877,6 +879,52 @@ def build():
                                      "Distinct 88-byte envelope scratch.", "Distinct 56-byte edge-record scratch."),
                result_intention="Number of validated records; discard output and scratch on failure.",
                return_argument_intention="Number of edge records scanned.")
+
+    def validate_edge_endpoints(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct buffers before reading.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(2, 6)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(op("less", c(1), a(args, 1)), state)
+        for index, size in ((3, 4096), (4, 4096), (5, 56)):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 2)), "Measure the physical edge records.")
+        s.require(eq(op("remainder", v(length), c(72)), c(0)), state)
+        count = s.declare(op("divide", v(length), c(72)), "Count the physical edges.")
+        s.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 3)))
+        index = s.declare(c(0), "Validate endpoints of each canonical edge.")
+        rows = s.loop(op("less", v(index), v(count)))
+        offset = rows.declare(op("multiply", v(index), c(72)), "Locate the physical record.")
+        table = rows.declare(call(9, 14, a(args, 2), v(offset)), "Read its signed-edge table.")
+        key = rows.declare(call(9, 14, a(args, 2), op("add", v(offset), c(8))), "Read its physical key.")
+        rows.edge(g.native_call(6, 15, a(args, 2), op("add", v(offset), c(16)), a(args, 5), c(0), c(56)))
+        check_edge(rows, v(table), v(key), a(args, 5), state)
+        for operation, optional in ((9, True), (10, False)):
+            endpoint = rows.declare(call(27, operation, a(args, 5)), "Read a checked edge endpoint.")
+            if optional:
+                present, _ = rows.branch(op("less", c(0), v(endpoint)))
+            else:
+                present = rows
+            child = present.declare(call(14, 3, a(args, 3), v(endpoint)), "Route to the node leaf.")
+            present.edge(call(18, 4, a(args, 0), v(child), a(args, 4)))
+            present.require(le(c(0), call(13, 2, a(args, 4), v(endpoint))), state, "binary_format_exception")
+        rows.edge(g.assign(index, op("add", v(index), c(1))))
+        return v(count), s.position
+
+    g.function(20, ("int64",) * 6, "int64",
+               "Validate physical edge endpoints against a caller-validated staged node tree.",
+               validate_edge_endpoints,
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated node tree root page ID.",
+                                     "Distinct 72-byte-per-edge physical record input.",
+                                     "Distinct 4096-byte node-root scratch.",
+                                     "Distinct 4096-byte node-leaf scratch.",
+                                     "Distinct 56-byte edge-record scratch."),
+               result_intention="Number of validated edges; scratch may change on failure.",
+               return_argument_intention="Number of edges with existing required endpoints.")
 
     def scan_all_edge_trees(block, args):
         s = Steps(block)

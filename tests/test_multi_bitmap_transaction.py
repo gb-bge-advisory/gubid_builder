@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 20)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 21)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -2839,6 +2839,33 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, ws, table_count=9, max_value_bytes=256, max_records=50,
                 max_total_bytes=5000, max_scanned_edges=2)) as rows:
             edge, = rows
+        physical, node_root, node_leaf, record = self.buffer(72), self.buffer(), self.buffer(), self.buffer(56)
+        edge_table, edge_key, edge_record = encode_catalog_row("edges", edge)
+        self.write(physical, edge_table.to_bytes(8, "little") + edge_key.to_bytes(8, "little") + edge_record)
+        endpoint_args = [ws, 6, physical, node_root, node_leaf, record]
+        saved = self.contents(ws, size)
+        input_before = self.contents(physical, 72)
+        self.assertEqual(self.call(68, 20, *endpoint_args), (0, 1))
+        self.assertEqual(self.contents(physical, 72), input_before)
+        for edge_id in (-1, 0, 1):
+            table, key, valid = encode_catalog_row(
+                "edges", edge | {"id": edge_id, "source_id": edge["target_id"]})
+            self.write(physical, table.to_bytes(8, "little") + key.to_bytes(8, "little") + valid)
+            self.assertEqual(self.call(68, 20, *endpoint_args), (0, 1))
+        empty_args = endpoint_args.copy()
+        empty_args[2] = self.buffer(0)
+        self.assertEqual(self.call(68, 20, *empty_args), (0, 0))
+        for field in ("source_id", "target_id"):
+            table, key, bad = encode_catalog_row("edges", edge | {field: 9999})
+            self.write(physical, table.to_bytes(8, "little") + key.to_bytes(8, "little") + bad)
+            self.assertNotEqual(self.call(68, 20, *endpoint_args)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+        self.write(physical, edge_table.to_bytes(8, "little") + edge_key.to_bytes(8, "little") + edge_record)
+        for index, replacement in ((2, self.buffer(71)), (3, node_leaf), (5, ws)):
+            invalid = endpoint_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 20, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
         clone = self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
         clone_before = self.contents(clone, size)

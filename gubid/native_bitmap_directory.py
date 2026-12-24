@@ -820,6 +820,11 @@ def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_p
         actual = _invoke(runtime, 77, operation, *arguments, 1, *discovery, physical, packed, sort, pairs, *scratch)
         if actual != count:
             raise ValueError("Rooted edge view changed during scan")
+        endpoint_set = write_set if _discovered_write_set is None else _discovered_write_set
+        _invoke(runtime, 18, 4, endpoint_set, 1, directory)
+        node_root = _invoke(runtime, 70 if _discovered_write_set is None else 76, 4, directory, 2)
+        if _invoke(runtime, 68, 20, endpoint_set, node_root, physical, root, leaf, record) != count:
+            raise ValueError("Rooted edge view changed during endpoint validation")
     return {"catalog": catalog, "edges": count}
 
 
