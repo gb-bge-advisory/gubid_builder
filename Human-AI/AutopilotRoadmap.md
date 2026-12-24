@@ -26,7 +26,8 @@ machine-oriented graph representation and the no-operator requirement.
 2. Design and implement typed aggregate records and field access suitable for
    page descriptors, workspace groups and structured arguments. Define
    semantics, validation, representation, compiler lowering and library ABI;
-   exercise the feature in GUBID-authored database code.
+   exercise the feature in GUBID-authored database code. The initial design and
+   staged delivery are recorded in [Aggregates.md](Aggregates.md).
 3. Implement distinct typed handles or references and check invalid mixing,
    lifetimes and relevant ownership boundaries. Preserve the chosen portable
    memory model and measure significant performance and memory tradeoffs.
