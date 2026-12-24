@@ -55,6 +55,9 @@ primary-edge rows, but does not establish a shared storage snapshot or validate
 allocator ownership or node existence. `stage_indexed_edge` models one
 coordinated primary/index edit in private Python copies; it does not reserve
 pages, stage a write set or publish a transaction.
+`read_rooted_bitmap_adjacency_tree` can read an explicitly located adjacency
+tree from a stable rooted write set and check its bitmap ownership, but no
+catalog pointer, primary/index integration or persistence protocol exists yet.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.

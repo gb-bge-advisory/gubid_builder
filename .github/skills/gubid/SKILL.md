@@ -107,6 +107,9 @@ before every project commit.
   establish a shared snapshot or check allocator ownership.
   `stage_indexed_edge` models private-copy primary and two-index edits, not
   allocator reservations, persisted write sets or transactions.
+  `read_rooted_bitmap_adjacency_tree` reads a caller-located tree and checks
+  bitmap ownership with all supplied reservations in a stable rooted view; it
+  does not add a catalog pointer or primary/index integration.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

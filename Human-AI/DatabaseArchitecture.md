@@ -2875,6 +2875,13 @@ index. Row dictionaries are shallow-copied. Caller-supplied unused child IDs
 are not reserved, and the function does not validate node existence or edge
 semantics, stage a write set, publish changes, or establish snapshot isolation.
 It is a reference for transactional integration, not a transaction itself.
+`read_rooted_bitmap_adjacency_tree` reads a caller-specified adjacency root and
+its bounded leaf set from a stable rooted write-set/cache view, validates the
+page relationships and checks bitmap ownership while including all caller-
+supplied other reserved pages. It does not change the write set. The caller
+must hold the exclusive view stable and supply complete reservations; this
+experimental root has no catalog pointer and is not maintained by graph edits.
+The read does not check primary-edge parity or establish crash consistency.
 
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put
