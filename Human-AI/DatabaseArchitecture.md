@@ -2524,6 +2524,8 @@ and `cursor` follow the graph edge-page API. Instead of `cursor`, it may use
 `continue_from` to reference an earlier edge request with the same node,
 direction and kind. An exhausted chain stays empty. Each edge page scans the
 edge tables independently against its own required `max_scanned_edges` limit.
+Optional `--max-total-scanned-edges` bounds the sum of those requested limits
+before opening the catalog; exhausted continuations still count conservatively.
 Continuations still count against both request and result limits.
 Separate invocations recover and lock separately and may see changes.
 Input/output bytes and full catalog validation work are not bounded by the

@@ -1450,6 +1450,27 @@ finally:
                 _rooted_catalog_query_requests(document([first, bad]), 9, 2, 2)
         with self.assertRaises(ValueError):
             _rooted_catalog_query_requests(document([first, second]), 9, 2, 1)
+        self.assertEqual(len(_rooted_catalog_query_requests(document([first, second]), 9, 2, 2, 8)), 2)
+        for limit in (7, -1, True, 2**63):
+            with self.subTest(scanned_limit=limit), self.assertRaises(ValueError):
+                _rooted_catalog_query_requests(document([first, second]), 9, 2, 2, limit)
+        with self.assertRaisesRegex(ValueError, "total requested scanned edges"):
+            _rooted_catalog_query_requests(document([first, second, third]), 9, 3, 3, 11)
+        self.assertEqual(_rooted_catalog_query_requests(document([]), 9, 0, 0, 0), [])
+        with tempfile.TemporaryDirectory() as directory:
+            options = ["rooted-catalog-query-batch", str(Path(directory) / "catalog"), "-",
+                       "--identity", "1", "--journal", "journal", "--max-requests", "2",
+                       "--max-total-results", "2", "--max-total-scanned-edges", "7",
+                       "--max-directory-pages", "1", "--max-ranges", "1", "--max-file-pages", "25",
+                       "--max-owned-pages", "19", "--max-value-bytes", "100", "--max-records", "10",
+                       "--max-total-bytes", "1000", "--build-root", directory, "--build-name", "unused"]
+            errors = io.StringIO()
+            with patch("gubid.__main__._build_rooted_runtime") as build_runtime, \
+                 patch("sys.stdin", io.StringIO(json.dumps(document([first, second])))), \
+                 redirect_stdout(io.StringIO()), redirect_stderr(errors):
+                self.assertEqual(main(options), 2)
+            self.assertIn("total requested scanned edges", errors.getvalue())
+            build_runtime.assert_not_called()
 
     def test_native_get_rejects_invalid_input_before_building(self):
         with tempfile.TemporaryDirectory() as directory:

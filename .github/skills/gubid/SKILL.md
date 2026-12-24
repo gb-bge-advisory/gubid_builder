@@ -66,7 +66,9 @@ before every project commit.
   `rooted-catalog-query-batch` serves bounded structured lookups and logical
   table pages and bounded graph edge pages under one recovered locked view.
   Graph edge requests require `max_scanned_edges` per page and can chain with
-  `continue_from` for matching node, direction and kind. A scan can use `lower_from` to
+  `continue_from` for matching node, direction and kind. An optional
+  `--max-total-scanned-edges` caps their combined requested scan limits.
+  A scan can use `lower_from` to
   continue an earlier same-table, same-upper scan in the batch; exhausted
   chains stay exhausted. Request/result limits do not bound validation or
   JSON bytes, and later invocations may differ.

@@ -79,7 +79,8 @@ def _native_lookup_keys(document, table_count, max_requests):
     return keys
 
 
-def _rooted_catalog_query_requests(document, table_count, max_requests, max_total_results):
+def _rooted_catalog_query_requests(document, table_count, max_requests, max_total_results,
+                                   max_total_scanned_edges=None):
     from .migration import encode_catalog_key
     from .native_bitmap_directory import _validate_rooted_catalog_scan
 
@@ -90,9 +91,12 @@ def _rooted_catalog_query_requests(document, table_count, max_requests, max_tota
         raise ValueError("Invalid rooted catalog query document")
     if any(type(limit) is not int or not 0 <= limit < 2**63 for limit in (max_requests, max_total_results)):
         raise ValueError("Invalid rooted catalog query limit")
+    if max_total_scanned_edges is not None and (
+            type(max_total_scanned_edges) is not int or not 0 <= max_total_scanned_edges < 2**63):
+        raise ValueError("Invalid rooted catalog total scanned edge limit")
     if len(document["requests"]) > max_requests:
         raise ValueError("Rooted catalog query count exceeds limit")
-    result, total = [], 0
+    result, total, scanned = [], 0, 0
     for request in document["requests"]:
         if not isinstance(request, dict):
             raise ValueError("Invalid rooted catalog query")
@@ -129,6 +133,9 @@ def _rooted_catalog_query_requests(document, table_count, max_requests, max_tota
                     raise ValueError("Invalid rooted graph edge continuation reference")
                 normalized["continue_from"] = previous
             total += normalized["max_results"]
+            scanned += normalized["max_scanned_edges"]
+            if max_total_scanned_edges is not None and scanned > max_total_scanned_edges:
+                raise ValueError("Rooted catalog total requested scanned edges exceeds limit")
             result.append({"type": kind, **normalized})
         else:
             raise ValueError("Invalid rooted catalog query fields")
@@ -457,6 +464,7 @@ def main(argv=None):
             rooted.add_argument("batch", help="Catalog-query JSON path, or - for standard input")
             for option in ("requests", "total-results"):
                 rooted.add_argument(f"--max-{option}", type=int, required=True)
+            rooted.add_argument("--max-total-scanned-edges", type=int)
         if name in ("rooted-graph-apply", "rooted-graph-preview", "rooted-edit-apply", "rooted-edit-preview"):
             rooted.add_argument("batch", help="Edit batch JSON path, or - for standard input")
             for option in ("edits", "edit-bytes"):
@@ -946,7 +954,8 @@ def main(argv=None):
                     with open(args.batch, encoding="utf-8") as source:
                         query_document = json.load(source)
                 requests = _rooted_catalog_query_requests(
-                    query_document, args.table_count, args.max_requests, args.max_total_results)
+                    query_document, args.table_count, args.max_requests, args.max_total_results,
+                    args.max_total_scanned_edges)
             if args.command in ("rooted-graph-apply", "rooted-graph-preview", "rooted-edit-apply",
                                 "rooted-edit-preview", "rooted-compact-apply", "rooted-compact-preview",
                                 "rooted-import"):
