@@ -2442,8 +2442,9 @@ per-record and total-record-byte limits apply across all tables. The caller
 must keep the exclusive lock, cache, staged view and reservations stable.
 Ownership is validated once for the full catalog, then reused for its
 individual table scans within that stable view.
-This materializes records and SQLite/compiler state, so limits do not bound
-all memory or time. Multi-bitmap mode skips the single-bitmap capacity
+Records stream into in-memory SQLite without a separate Python record list;
+SQLite, preflight and compiler state still materialize data, so limits do not
+bound all memory or time. Multi-bitmap mode skips the single-bitmap capacity
 check but retains the single-routing-page limit for each tree. Validation
 does not commit or make this catalog the authoritative store, and the path
 is not performance-qualified.
@@ -2498,8 +2499,8 @@ the exclusive lock and keep the underlying file, cache, staged write set and
 reservations unchanged from construction until close. Use it as a context
 manager and do not read from it after closing. A violated stability contract
 can invalidate results; there is no automatic detection. Initial validation
-still materializes the whole catalog, and neither this view nor its individual
-scans are performance-qualified.
+still loads the whole catalog into SQLite, and neither this view nor its
+individual scans are performance-qualified.
 `rooted-catalog-query-batch` uses this view for a JSON batch of structured
 lookups and logical table pages after recovery under one exclusive lock. Its
 input has `format: "gubid-rooted-catalog-query-requests"`, `version: 1` and
@@ -2558,7 +2559,7 @@ validated ownership view for their node and edge reads; this requires the lock,
 staged view and page reservations to remain unchanged throughout the operation.
 Those result reads process physical records incrementally, closing their
 temporary buffers on success or error; the earlier whole-catalog validation
-still materializes its records, and snapshots still retain their selected maps.
+still loads SQLite, and snapshots still retain their selected maps.
 `rooted-graph-query-batch` serves mixed node and edge page requests from one
 such recovered snapshot. It validates request count and requested page sizes,
 plus node, edge and optional intention-byte limits. Node-only batches omit
@@ -2711,8 +2712,8 @@ bounded page size and inclusive continuation cursor, using the existing graph
 cursor format. Keep the same exclusively locked view stable across pages.
 Each page still scans all edge records up to the scanned limit but retains
 only the smallest page-size-plus-one matching edges after the cursor. Whole
-catalog validation still materializes records; this is not a persistent index
-or a performance qualification.
+catalog validation still loads SQLite; this is not a persistent index or a
+performance qualification.
 
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put

@@ -158,6 +158,36 @@ class MigrationPreflightTests(unittest.TestCase):
         self.assertEqual(seen, [1, 2])
         self.assertEqual(closed, [True])
 
+    def test_rooted_catalog_validation_closes_stream_on_sqlite_error(self):
+        from gubid.native_bitmap_directory import validate_rooted_bitmap_catalog
+
+        closed = []
+        _, key, data = encode_catalog_row(
+            "raw_nodes", {"id": 1, "kind": int(NodeKind.BLOCK), "intention": "", "activated": 1})
+
+        def invoke(runtime, library, operation, *args):
+            return args[1] + 1 if (library, operation) == (70, 5) else 1
+
+        def records(runtime, write_set, table, **kwargs):
+            try:
+                if table == 2:
+                    yield key, data
+                    yield key, data
+                    yield 2, data
+            finally:
+                closed.append(table)
+
+        with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
+                   return_value={"table_count": 9}), \
+             patch("gubid.native_bitmap_directory._invoke", side_effect=invoke), \
+             patch("gubid.native_bitmap_directory._iter_validated_rooted_bitmap_values", side_effect=records):
+            with self.assertRaisesRegex(ValueError, "Invalid catalog records"):
+                validate_rooted_bitmap_catalog(
+                    None, None, table_count=9, max_directory_pages=1, max_ranges=1,
+                    max_file_pages=10, max_owned_pages=10, max_value_bytes=100,
+                    max_records=10, max_total_bytes=1000)
+        self.assertEqual(closed, [1, 2])
+
     def test_native_graph_operation_limit_rejects_before_staging_or_recovery(self):
         document = {"format": "gubid-graph-batch", "version": 1, "operations": [{"op": "node"}]}
         options = dict(directory_path=str(self.path.parent), database_name="db",

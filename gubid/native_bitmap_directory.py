@@ -711,8 +711,8 @@ def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="
                                    max_value_bytes, max_records, max_total_bytes):
     """Validate provisional catalog rows and optionally compiler semantics.
 
-    Requires exactly the nine or ten catalog tables. Results are materialized
-    and checked through the existing SQLite-backed catalog validator.
+    Requires exactly the nine or ten catalog tables. Records are streamed to
+    the existing SQLite-backed catalog validator.
     """
     from contextlib import closing
     import sqlite3
@@ -737,22 +737,27 @@ def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="
         tables = [_invoke(runtime, 70, 5, directory, i) for i in range(view["table_count"])]
     if tables != list(range(1, table_count + 1)):
         raise ValueError("Bitmap directory does not contain the required catalog tables")
-    records, total = [], 0
-    for table in tables:
-        rows = _scan_validated_rooted_bitmap_values(
-            runtime, write_set, table, max_value_bytes=max_value_bytes,
-            max_records=max_records - len(records), max_total_bytes=max_total_bytes - total)
-        for key, data in rows:
-            decode_catalog_record(table, key, data, table_count=table_count)
-            records.append((table, key, data))
-            total += len(data)
-    if profile == "draft":
-        with closing(sqlite3.connect(":memory:")) as connection:
-            _load_records(connection, iter(records), table_count=table_count, multi_bitmap=True)
-    else:
-        _validate_catalog_semantics((record for record in records), profile,
-                                    table_count=table_count, multi_bitmap=True)
-    return {"table_count": table_count, "record_count": len(records), "record_bytes": total,
+    count, total = 0, 0
+
+    def records():
+        nonlocal count, total
+        for table in tables:
+            with closing(_iter_validated_rooted_bitmap_values(
+                    runtime, write_set, table, max_value_bytes=max_value_bytes,
+                    max_records=max_records - count, max_total_bytes=max_total_bytes - total)) as rows:
+                for key, data in rows:
+                    decode_catalog_record(table, key, data, table_count=table_count)
+                    count += 1
+                    total += len(data)
+                    yield table, key, data
+
+    with closing(records()) as stream:
+        if profile == "draft":
+            with closing(sqlite3.connect(":memory:")) as connection:
+                _load_records(connection, stream, table_count=table_count, multi_bitmap=True)
+        else:
+            _validate_catalog_semantics(stream, profile, table_count=table_count, multi_bitmap=True)
+    return {"table_count": table_count, "record_count": count, "record_bytes": total,
             "profile": profile}
 
 
