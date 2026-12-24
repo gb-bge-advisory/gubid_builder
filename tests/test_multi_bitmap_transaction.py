@@ -43,6 +43,7 @@ from gubid.stdlib import import_source
 from scripts.generate_multi_bitmap_transaction import build as generate
 from scripts.generate_page_io import PAGE_SIZE
 from tests.test_page_io import Value, value
+from tests.test_journal import journal_image
 import tests.test_page_write_set as writes
 import tests.test_tree_inventory as tree
 import tests.test_two_level as base
@@ -1244,6 +1245,50 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 self.assertEqual(view["table_count"], 10)
             finally:
                 _invoke(runtime, 18, 2, ws)
+
+    @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
+    def test_interrupted_rooted_catalog_recovers_exact_journal(self):
+        from gubid.database import initialize
+        from gubid.native_catalog import RecoveredNativeCatalog, _invoke
+
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        sqlite = self.root / "rooted-recovery-source.sqlite"
+        initialize(sqlite)
+        common = dict(max_directory_pages=1, max_ranges=1, max_file_pages=25, max_owned_pages=19,
+                      max_value_bytes=100, max_records=1, max_total_bytes=100)
+        with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+            migrate_snapshot_to_rooted_bitmap_catalog(
+                runtime, snapshot, directory_path=str(self.root), private_name="rooted-recovery-private",
+                destination_name="rooted-recovery", bootstrap_temporary_name="rooted-recovery-bootstrap-temp",
+                bootstrap_journal_name="rooted-recovery-bootstrap-journal",
+                import_temporary_name="rooted-recovery-import-temp", import_journal_name="rooted-recovery-import-journal",
+                identity=123, bootstrap_transaction=7701, import_transaction=7702, page_count=25,
+                capacity=23, cache_capacity=1, max_write_set_bytes=200000, max_staged_pages=23, **common)
+        path, journal = self.root / "rooted-recovery", self.root / "rooted-recovery-pending"
+        original = path.read_bytes()
+        corrupted = bytearray(original)
+        corrupted[PAGE_SIZE + 100] ^= 0xFF
+        path.write_bytes(corrupted)
+        image = journal_image(123, 25, 7703, [(1, original[PAGE_SIZE:2 * PAGE_SIZE])])
+        journal.write_bytes(image[:-1])
+        with self.assertRaises(NativeCatalogError):
+            with RecoveredNativeCatalog(runtime, str(path), 1, 123, directory_path=str(self.root),
+                                        database_name=path.name, journal_name=journal.name):
+                self.fail("A truncated journal must not open")
+        self.assertEqual(path.read_bytes(), bytes(corrupted))
+        self.assertEqual(journal.read_bytes(), image[:-1])
+        journal.write_bytes(image)
+        with RecoveredNativeCatalog(runtime, str(path), 1, 123, directory_path=str(self.root),
+                                    database_name=path.name, journal_name=journal.name) as recovered:
+            ws = _invoke(runtime, 18, 1, recovered.cache, 1)
+            try:
+                with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+                    self.assertEqual(verify_rooted_bitmap_catalog_snapshot(runtime, snapshot, ws, **common)
+                                     ["record_count"], 1)
+            finally:
+                _invoke(runtime, 18, 2, ws)
+        self.assertEqual(path.read_bytes(), original)
+        self.assertFalse(journal.exists())
 
     @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
     def test_seeded_rooted_graph_batches_match_sqlite(self):
