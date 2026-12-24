@@ -2494,7 +2494,9 @@ retain and sort at most that many logical rows. The result limit does not
 bound catalog validation.
 Separate CLI pages do not retain a snapshot and may observe concurrent changes.
 `RootedCatalogReadView` validates once and reuses that validated view for
-multiple structured lookups, logical table scans and bounded graph edge pages.
+multiple structured lookups, logical table scans, node inspections and bounded
+graph edge pages. Node inspections still scan all edges within an explicit
+scanned-edge limit.
 Each graph edge page still scans all signed-edge partitions and counts scanned
 edges against its own limit; no persistent adjacency index is used.
 It does not acquire a lock or copy the catalog: the caller must retain

@@ -59,9 +59,9 @@ before every project commit.
   paged reads seek physical keys after full catalog validation, including
   reversed negative-edge IDs; separate CLI pages may differ.
   `RootedCatalogReadView` reuses one catalog validation across multiple
-  lookups, table pages and graph edge pages while the caller maintains an
+  lookups, table pages, node inspections and graph edge pages while the caller maintains an
   exclusive lock and an unchanged file, cache, staged write set and
-  reservations. Graph pages still scan the edge tables for each page. It is
+  reservations. Node inspections and graph pages still scan the edge tables. It is
   not a copied snapshot and must be closed before changing the view.
   `rooted-catalog-query-batch` serves bounded structured lookups and logical
   table pages and bounded graph edge pages under one recovered locked view.

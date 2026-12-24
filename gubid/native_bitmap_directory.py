@@ -1057,6 +1057,12 @@ class RootedCatalogReadView:
             max_total_bytes=self._max_total_bytes, max_scanned_edges=max_scanned_edges)
         return _rooted_graph_edge_page_from_matches(matches, incoming, max_results, cursor)
 
+    def inspect_nodes(self, node_ids, *, max_nodes, max_edges, max_scanned_edges):
+        """Inspect nodes and their immediate edges using this validated view."""
+        self._ensure_open()
+        _validate_rooted_node_inspection(node_ids, max_nodes, max_edges, max_scanned_edges)
+        return _inspect_nodes_in_rooted_view(self, node_ids, max_edges, max_scanned_edges)
+
 
 def _iter_validated_rooted_graph_edges(runtime, write_set, *, table_count, max_value_bytes, max_records,
                                        max_total_bytes, max_scanned_edges):
@@ -1079,11 +1085,20 @@ def inspect_rooted_bitmap_nodes(runtime, write_set, node_ids, *, table_count, ma
                                 max_scanned_edges, other_pages=(), max_directory_pages, max_ranges,
                                 max_file_pages, max_owned_pages, max_value_bytes, max_records, max_total_bytes):
     """Inspect nodes and immediate edges from one stable rooted catalog view."""
-    from copy import deepcopy
     from .migration import encode_catalog_key
-    from .native_catalog import _native_nodes_edges
 
     encode_catalog_key("metadata", 1, table_count=table_count)
+    _validate_rooted_node_inspection(node_ids, max_nodes, max_edges, max_scanned_edges)
+    if not node_ids:
+        return []
+    limits = dict(table_count=table_count, other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                  max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    with RootedCatalogReadView(runtime, write_set, **limits) as view:
+        return _inspect_nodes_in_rooted_view(view, node_ids, max_edges, max_scanned_edges)
+
+
+def _validate_rooted_node_inspection(node_ids, max_nodes, max_edges, max_scanned_edges):
     for limit in (max_nodes, max_edges, max_scanned_edges):
         if type(limit) is not int or not 0 <= limit < 2**63:
             raise ValueError("Invalid rooted node inspection limit")
@@ -1091,31 +1106,33 @@ def inspect_rooted_bitmap_nodes(runtime, write_set, node_ids, *, table_count, ma
         raise ValueError("Rooted node request count exceeds limit")
     if any(type(node_id) is not int or not 1 <= node_id < 2**63 for node_id in node_ids):
         raise ValueError("Node ID must be a positive signed 64-bit integer")
+
+
+def _inspect_nodes_in_rooted_view(view, node_ids, max_edges, max_scanned_edges):
+    from copy import deepcopy
+    from .native_catalog import _native_nodes_edges
+
     if not node_ids:
         return []
     unique = list(dict.fromkeys(node_ids))
     tables = ["raw_nodes", "integer_constants", "text_constants", "public_functions", "library_imports"]
-    if table_count == 10:
+    if view._table_count == 10:
         tables.append("bytes_constants")
     keys = [("metadata", 1)] + [(table, node_id) for node_id in unique for table in tables]
-    limits = dict(table_count=table_count, other_pages=other_pages, max_directory_pages=max_directory_pages,
-                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
-                  max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
-    with RootedCatalogReadView(runtime, write_set, **limits) as view:
-        rows = view.get_rows(keys, max_requests=len(keys))
-        metadata = rows[0]
-        if metadata is None:
-            raise ValueError("Missing metadata row")
-        records_by_node = {}
-        for index, node_id in enumerate(unique):
-            records = dict(zip(tables, rows[1 + index * len(tables):1 + (index + 1) * len(tables)]))
-            if records["raw_nodes"] is None:
-                raise ValueError(f"Node {node_id} does not exist")
-            records_by_node[node_id] = records
-        edge_rows = _iter_validated_rooted_graph_edges(
-            runtime, write_set, table_count=table_count, max_value_bytes=max_value_bytes,
-            max_records=max_records, max_total_bytes=max_total_bytes, max_scanned_edges=max_scanned_edges)
-        edges = _native_nodes_edges(edge_rows, unique, max_edges)
+    rows = view.get_rows(keys, max_requests=len(keys))
+    metadata = rows[0]
+    if metadata is None:
+        raise ValueError("Missing metadata row")
+    records_by_node = {}
+    for index, node_id in enumerate(unique):
+        records = dict(zip(tables, rows[1 + index * len(tables):1 + (index + 1) * len(tables)]))
+        if records["raw_nodes"] is None:
+            raise ValueError(f"Node {node_id} does not exist")
+        records_by_node[node_id] = records
+    edge_rows = _iter_validated_rooted_graph_edges(
+        view._runtime, view._write_set, table_count=view._table_count, max_value_bytes=view._max_value_bytes,
+        max_records=view._max_records, max_total_bytes=view._max_total_bytes, max_scanned_edges=max_scanned_edges)
+    edges = _native_nodes_edges(edge_rows, unique, max_edges)
     results = {}
     for node_id, records in records_by_node.items():
         constants = {}
