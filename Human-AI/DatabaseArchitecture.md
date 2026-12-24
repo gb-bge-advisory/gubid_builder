@@ -2166,6 +2166,7 @@ libraries 9, 18, 25, 26, 60, 61 and 62. It returns int64 values:
 | 1 | write set, sequence, descriptor scratch, vector, verify scratch, page ID, input image, bitmap scratch, target scratch, index batch, image batch | claimed page ID |
 | 2 | write set, sequence, descriptor scratch, vector, verify scratch, input image, bitmap scratch, target scratch, index batch, image batch | lowest claimed free page ID, or zero when full |
 | 3 | write set, sequence, descriptor scratch, vector, verify scratch, page ID, bitmap scratch, target scratch, index batch, image batch | number of newly staged pages (0 or 1) |
+| 4 | private write set, sequence, descriptor scratch, vector, verify scratch, input image, bitmap scratch, target scratch, index batch, image batch, packed page-ID output, staged-page limit | count selected, possibly short if no free pages remain |
 
 Descriptor scratch is 32 bytes; all page and image buffers are exactly 4096
 bytes. Claim operations require a 16-byte index batch and an 8192-byte image
@@ -2181,8 +2182,11 @@ reject every bitmap page, including cross-range owners, and require the target
 to have no staged image. Find-claim fails rather than skipping the lowest free
 page if it has a staged image. A claim atomically stages its bitmap and page
 image together; a release stages only the bitmap. On error, the file, sequence,
-input image and write set are unchanged; scratch buffers, vector and cache
-state may change.
+input image and write set are unchanged for operations 1–3; scratch buffers, vector
+and cache state may change. Operation 4 incrementally claims lowest free pages
+and writes 8-byte little-endian IDs into the output. Its output length specifies
+the requested count. On a short result or any error, discard its private write
+set and output, which may have changed; the file and input remain unchanged.
 
 The caller must prove claimed pages are genuinely free and unreserved, and
 released pages have no live or staged references and are not reserved; this
@@ -3217,9 +3221,9 @@ the root has a fixed number of routing entries. This primitive does not select
 the pivot, insert a value, rebalance, resize, commit, or validate graph
 semantics; the caller can retry an insertion separately in the same write set.
 
-`plan_rooted_bitmap_pages` validates the rooted view and selects a requested
-number of lowest free pages by making temporary claims on a private write-set
-copy. It does not reserve pages in the original set or anticipate reclamation,
+`plan_rooted_bitmap_pages` validates the rooted view in Python and uses library
+64 operation 4 to select lowest free pages through temporary claims on a
+private write-set copy. It does not reserve pages in the original set or anticipate reclamation,
 and requires enough write-set capacity and staged-page and ownership budget
 for those temporary claims. It fails if insufficient free pages exist or a
 candidate already has a staged image. Keep the same exclusive lock, cache

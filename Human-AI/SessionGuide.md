@@ -27,13 +27,16 @@ both staged indexes against packed primary-edge key pairs. Python still
 encodes and sorts rows and coordinates ownership, allocation, staging and
 graph edits.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
+Free-page planning now uses GUBID library 64 for repeated claims on a private
+write set; Python still validates ownership and coordinates actual allocation.
 The pinned Windows launcher
 `Windows-Validation/20261224-gubid-index-parity-batch/validate.ps1` includes
 staged leaf splits, endpoint edits and index parity, together with earlier
 validation and the snapshot-builder fix. Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced
-documents. The snapshot builder now includes those required sources; the new
-native validation is pending. POSIX-only publication and recovery remain
+documents. Native Windows snapshot `a079882` passed 950 tests with 131 skipped,
+including the snapshot fix. Native validation of the newer parity batch is
+pending. POSIX-only publication and recovery remain
 skipped or unsupported on Windows.
 Native Windows snapshot `0176b5c` passed 943 tests with 130 skipped, including
 the fix for six earlier SQLite cleanup failures.

@@ -3447,6 +3447,9 @@ def plan_rooted_bitmap_pages(runtime, write_set, count, *, other_pages=(),
         descriptors, _ = read_bitmap_directory(
             runtime, private, _invoke(runtime, 70, 8, directory),
             max_pages=max_directory_pages, max_ranges=max_ranges)
+        if count > (2**63 - 1) // 8:
+            raise ValueError("Bitmap directory page count is too large")
+        selected = buffer(count * 8)
         sequence, descriptor, verify = buffer(len(descriptors)), buffer(32), buffer(4096)
         image, bitmap, target = buffer(4096), buffer(4096), buffer(4096)
         indexes, images = buffer(16), buffer(8192)
@@ -3454,16 +3457,13 @@ def plan_rooted_bitmap_pages(runtime, write_set, count, *, other_pages=(),
         resources.callback(_invoke, runtime, 7, 10, ids)
         runtime.write_buffer(sequence, descriptors)
         _invoke(runtime, 6, 14, image, 0, 4096, 0)
-        pages = []
-        for _ in range(count):
-            page = _invoke(runtime, 64, 2, private, sequence, descriptor, ids, verify,
-                           image, bitmap, target, indexes, images)
-            if not page:
-                raise ValueError("Bitmap directory has insufficient free pages")
-            if _invoke(runtime, 18, 3, private) > max_staged_pages:
-                raise ValueError("Bitmap directory staged-page limit exceeded")
-            pages.append(page)
-        return tuple(pages)
+        found = _invoke(runtime, 64, 4, private, sequence, descriptor, ids, verify,
+                        image, bitmap, target, indexes, images, selected, max_staged_pages)
+        if found != count:
+            raise ValueError("Bitmap directory has insufficient free pages")
+        data = runtime.read_buffer(selected, count * 8)
+        return tuple(int.from_bytes(data[offset:offset + 8], "little")
+                     for offset in range(0, len(data), 8))
 
 
 def _choose_rooted_bitmap_pivot(runtime, write_set, table, key, new_size):
