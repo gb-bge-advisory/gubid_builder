@@ -3169,9 +3169,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         _, _, metadata = encode_catalog_row(
             "metadata", {"singleton": 1, "entry_function_id": None, "language_version": 22, "library_id": None})
         stage_rooted_bitmap_inline(runtime, ws, 1, 1, metadata, **limits, max_value_bytes=256)
-        bitmap_directory.stage_discoverable_rooted_bitmap_indexes(runtime, ws, **limits, **validation)
         sqlite = self.root / "discovered-index-reference.sqlite"
         initialize(sqlite)
+        snapshot_limits = {key: value for key, value in (limits | validation).items()
+                           if key not in ("max_staged_pages", "table_count")}
+        compare = bitmap_directory.verify_discovered_rooted_bitmap_catalog_snapshot
+        with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, ws, **snapshot_limits)["metadata"]["version"], 2)
+        bitmap_directory.stage_discoverable_rooted_bitmap_indexes(runtime, ws, **limits, **validation)
+        with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, ws, **snapshot_limits)["edges"], 0)
+        different = self.root / "discovered-index-different.sqlite"
+        initialize(different)
         rng = random.Random(217)
         positions = list(range(5))
         rng.shuffle(positions)
@@ -3183,9 +3192,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         read_limits |= {"max_results": 8, "max_scanned_index_keys": 8}
 
         def verify_edges():
+            saved = self.contents(ws, size)
+            with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+                report = compare(runtime, snapshot, ws, **snapshot_limits)
             with closing(sqlite3.connect(sqlite)) as connection:
                 rows = connection.execute(
                     "SELECT id, target_id, kind, position FROM edges WHERE source_id = 0 ORDER BY position, id").fetchall()
+            self.assertEqual(report["edges"], len(rows))
             expected = [dict(zip(("id", "target_id", "kind", "position"), row)) for row in rows]
             actual, cursor = bitmap_directory.discovered_rooted_bitmap_indexed_graph_edges_page(
                 runtime, ws, 0, **read_limits)
@@ -3195,6 +3208,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, ws, row["target_id"], incoming=True, **read_limits)
                 self.assertEqual((incoming, cursor), ([{"id": row["id"], "source_id": 0,
                                                         "kind": row["kind"], "position": row["position"]}], None))
+            self.assertEqual(self.contents(ws, size), saved)
             return rows
 
         for position in positions:
@@ -3212,6 +3226,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(actual["graph"], expected)
             verify_edges()
         edge_ids = [row[0] for row in verify_edges()]
+        before = self.contents(ws, size)
+        with CatalogSnapshot(different, multi_bitmap=True) as snapshot:
+            with self.assertRaises(ValueError):
+                compare(runtime, snapshot, ws, **snapshot_limits)
+        self.assertEqual(self.contents(ws, size), before)
+        with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+            for overrides in ({"max_write_set_bytes": size - 1}, {"max_scanned_edges": 0}):
+                with self.assertRaises(ValueError):
+                    compare(runtime, snapshot, ws, **(snapshot_limits | overrides))
+                self.assertEqual(self.contents(ws, size), before)
+        with self.assertRaisesRegex(ValueError, "pinned"):
+            compare(runtime, None, ws, **snapshot_limits)
+        self.assertEqual(self.contents(ws, size), before)
         rng.shuffle(edge_ids)
         for operation, edge_id in (("update_edge", edge_ids[0]), ("update_edge", edge_ids[1]),
                                    ("remove_edge", edge_ids[2]), ("remove_edge", edge_ids[3])):

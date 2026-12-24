@@ -174,6 +174,8 @@ before every project commit.
   writes, but do not establish power-loss durability.
   A seeded staged-view regression compares indexed graph additions, updates,
   removals and incoming/outgoing edge pages with SQLite.
+  `verify_discovered_rooted_bitmap_catalog_snapshot` compares all records of
+  a stable versioned catalog with a pinned SQLite snapshot after validation.
   `discovered_rooted_bitmap_indexed_graph_edges_page` reads bounded pages
   using discovered indexes, but validates full graph/index parity per call;
   hold the exclusive view stable across pages.

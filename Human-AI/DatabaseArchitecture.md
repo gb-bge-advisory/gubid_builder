@@ -2354,6 +2354,9 @@ before writes and after partial/full graph-page writes, with repeated recovery.
 These process-termination tests do not establish power-loss durability.
 A seeded staged-view regression also compares discovered indexed graph
 additions, updates, removals and incoming/outgoing pages with SQLite.
+`verify_discovered_rooted_bitmap_catalog_snapshot` validates a stable version
+2 or 3 catalog and compares all records against a pinned SQLite snapshot;
+version 3 parity is checked before a private projection is scanned.
 
 `discovered_rooted_bitmap_indexed_graph_edges_page` validates the complete
 catalog and index parity, then seeks a discovered index and resolves primary

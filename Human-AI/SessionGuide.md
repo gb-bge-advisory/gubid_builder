@@ -15,10 +15,10 @@ directory and manifest pointers and validates their page ownership. Separate
 discovered primary/index parity through a private, read-only projection.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
 The pinned Windows launcher
-`Windows-Validation/20261224-discoverable-recovery-batch/validate.ps1` includes
+`Windows-Validation/20261224-discoverable-reference-batch/validate.ps1` includes
 the seeded-test SQLite cleanup fix, new directory codecs, discovery and
 catalog/index parity validation, migration, indexed graph edits and reads,
-their recovered CLI operations and migration CLI.
+their recovered CLI operations, migration CLI and seeded reference checks.
 Its native result is pending; POSIX-only publication and recovery tests are
 skipped on Windows.
 Six earlier snapshots failed on the same unclosed test
@@ -35,7 +35,9 @@ journals these edits; POSIX commit/reopen and simulated rollback were tested.
 POSIX SIGKILL tests also exercise recovery after journal publication and
 partial graph-page writes; they do not establish power-loss durability.
 A seeded staged-view test compares discovered indexed edits and edge pages
-against SQLite; native Windows validation of that test is pending.
+against SQLite. `verify_discovered_rooted_bitmap_catalog_snapshot` also
+compares every catalog record with a pinned snapshot while checking parity.
+Native Windows validation of these tests is pending.
 `discovered_rooted_bitmap_indexed_graph_edges_page` reads bounded pages from
 discovered indexes, validating the whole catalog and parity on each call.
 `DiscoveredRootedIndexedGraphReadView` validates at construction and reuses a
