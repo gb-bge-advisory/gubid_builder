@@ -976,12 +976,10 @@ def _scan_validated_rooted_catalog_rows(runtime, write_set, table, physical, *, 
                 _, row = decode_catalog_record(partition, key, data, table_count=table_count)
                 logical_key = row[key_field]
                 if (lower is None or logical_key >= lower) and (upper is None or logical_key < upper):
+                    if len(rows) == max_results:
+                        raise ValueError("Rooted catalog scan result exceeds limit")
                     rows.append(row)
     rows.sort(key=lambda row: row[key_field])
-    if len(rows) > max_results:
-        if not page:
-            raise ValueError("Rooted catalog scan result exceeds limit")
-        return rows[:max_results], rows[max_results][key_field]
     return rows, None
 
 

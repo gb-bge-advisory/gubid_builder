@@ -135,6 +135,29 @@ class MigrationPreflightTests(unittest.TestCase):
                     lower=None, upper=None, max_value_bytes=100, max_records=2, max_total_bytes=100)
         self.assertEqual(closed, [True])
 
+    def test_rooted_catalog_scan_stops_at_result_limit(self):
+        from gubid.native_bitmap_directory import _scan_validated_rooted_catalog_rows
+
+        seen, closed = [], []
+
+        def records(*args, **kwargs):
+            try:
+                for node_id in range(1, 4):
+                    seen.append(node_id)
+                    _, key, data = encode_catalog_row(
+                        "raw_nodes", {"id": node_id, "kind": int(NodeKind.BLOCK), "intention": "", "activated": 1})
+                    yield key, data
+            finally:
+                closed.append(True)
+
+        with patch("gubid.native_bitmap_directory._iter_validated_rooted_bitmap_values", side_effect=records):
+            with self.assertRaisesRegex(ValueError, "result exceeds limit"):
+                _scan_validated_rooted_catalog_rows(
+                    None, None, "raw_nodes", 2, table_count=9, max_results=1, page=False,
+                    lower=None, upper=None, max_value_bytes=100, max_records=3, max_total_bytes=300)
+        self.assertEqual(seen, [1, 2])
+        self.assertEqual(closed, [True])
+
     def test_native_graph_operation_limit_rejects_before_staging_or_recovery(self):
         document = {"format": "gubid-graph-batch", "version": 1, "operations": [{"op": "node"}]}
         options = dict(directory_path=str(self.path.parent), database_name="db",
