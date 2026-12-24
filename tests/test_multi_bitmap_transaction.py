@@ -1961,8 +1961,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with self.assertRaises((ValueError, NativeCatalogError)):
                 get_rooted_bitmap_value(runtime, ws, table, key, **(read_limits | overrides))
         scan_limits = read_limits | {"max_records": 3, "max_total_bytes": 11}
-        self.assertEqual(scan_rooted_bitmap_values(runtime, ws, 1, **scan_limits),
-                         [(42, b"abcdef"), (43, b""), (44, b"hello")])
+        with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
+                   wraps=validate_rooted_bitmap_directory) as validate:
+            self.assertEqual(scan_rooted_bitmap_values(runtime, ws, 1, **scan_limits),
+                             [(42, b"abcdef"), (43, b""), (44, b"hello")])
+        self.assertEqual(validate.call_count, 1)
         for overrides in ({"max_records": 2}, {"max_total_bytes": 10}, {"max_value_bytes": 5},
                           {"max_records": True}):
             with self.assertRaises(ValueError):

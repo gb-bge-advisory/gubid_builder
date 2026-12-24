@@ -2413,10 +2413,11 @@ performance-qualified.
 `scan_rooted_bitmap_values` returns the complete selected table as ascending
 `(key, bytes)` pairs, including staged values. Explicit record-count,
 per-value and total-value-byte limits are checked before returning any result.
-It inherits the lookup's locking, ownership and graph-semantics limitations,
-repeats full validation for each value and materializes results in Python.
-The byte limits do not bound Python object overhead or all native workspaces;
-this is not an efficient cursor or a performance-qualified catalog reader.
+It inherits the lookup's locking, ownership and graph-semantics limitations.
+The scan validates the directory once, reads values directly from each
+visited leaf, including bounded overflow reads, and materializes results in
+Python. Byte limits do not bound Python object overhead or all native
+workspaces. It is not a streaming cursor or a performance-qualified reader.
 
 `validate_rooted_bitmap_catalog` requires exactly catalog tables 1–9 or 1–10,
 scans their bounded records, checks canonical physical encodings and runs the

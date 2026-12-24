@@ -500,6 +500,32 @@ def inspect_rooted_bitmap_capacity(runtime, write_set, *, other_pages=(), max_di
                 "free_pages": sum(item["free_pages"] for item in ranges), "ranges": ranges}
 
 
+def _read_rooted_bitmap_leaf_value(runtime, write_set, leaf, overflow, key, max_value_bytes):
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        if _invoke(runtime, 13, 2, leaf, key) == -1:
+            return None
+        envelope_size = _invoke(runtime, 13, 3, leaf, key)
+        envelope = buffer(envelope_size)
+        _invoke(runtime, 13, 4, leaf, key, envelope, 0)
+        kind = _invoke(runtime, 23, 3, envelope)
+        length = _invoke(runtime, 23, 4, envelope)
+        if length > max_value_bytes:
+            raise ValueError("Bitmap directory value exceeds limit")
+        output = buffer(length)
+        if kind == 0:
+            _invoke(runtime, 23, 6, envelope, 0, output, 0, length)
+        else:
+            first = _invoke(runtime, 23, 5, envelope)
+            if _invoke(runtime, 21, 5, write_set, first, overflow, output, 0) != length:
+                raise ValueError("Bitmap directory overflow length mismatch")
+        return runtime.read_buffer(output, length)
+
+
 def get_rooted_bitmap_value(runtime, write_set, table, key, *, other_pages=(),
                             max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                             max_value_bytes):
@@ -530,23 +556,7 @@ def get_rooted_bitmap_value(runtime, write_set, table, key, *, other_pages=(),
         _invoke(runtime, 18, 4, write_set, root, root_page)
         leaf_id = _invoke(runtime, 14, 3, root_page, key)
         _invoke(runtime, 18, 4, write_set, leaf_id, leaf)
-        if _invoke(runtime, 13, 2, leaf, key) == -1:
-            return None
-        envelope_size = _invoke(runtime, 13, 3, leaf, key)
-        envelope = buffer(envelope_size)
-        _invoke(runtime, 13, 4, leaf, key, envelope, 0)
-        kind = _invoke(runtime, 23, 3, envelope)
-        length = _invoke(runtime, 23, 4, envelope)
-        if length > max_value_bytes:
-            raise ValueError("Bitmap directory value exceeds limit")
-        output = buffer(length)
-        if kind == 0:
-            _invoke(runtime, 23, 6, envelope, 0, output, 0, length)
-        else:
-            first = _invoke(runtime, 23, 5, envelope)
-            if _invoke(runtime, 21, 5, write_set, first, overflow, output, 0) != length:
-                raise ValueError("Bitmap directory overflow length mismatch")
-        return runtime.read_buffer(output, length)
+        return _read_rooted_bitmap_leaf_value(runtime, write_set, leaf, overflow, key, max_value_bytes)
 
 
 def scan_rooted_bitmap_values(runtime, write_set, table, *, other_pages=(),
@@ -572,7 +582,7 @@ def scan_rooted_bitmap_values(runtime, write_set, table, *, other_pages=(),
             resources.callback(_invoke, runtime, 6, 17, handle)
             return handle
 
-        directory, root_page, leaf = (buffer(4096) for _ in range(3))
+        directory, root_page, leaf, overflow = (buffer(4096) for _ in range(4))
         _invoke(runtime, 18, 4, write_set, 1, directory)
         root = _invoke(runtime, 70, 4, directory, table)
         if not root:
@@ -590,9 +600,8 @@ def scan_rooted_bitmap_values(runtime, write_set, table, *, other_pages=(),
                     break
                 if len(records) >= max_records:
                     raise ValueError("Bitmap directory record limit exceeded")
-                value = get_rooted_bitmap_value(
-                    runtime, write_set, table, key, **limits,
-                    max_value_bytes=min(max_value_bytes, max_total_bytes - total))
+                value = _read_rooted_bitmap_leaf_value(
+                    runtime, write_set, leaf, overflow, key, min(max_value_bytes, max_total_bytes - total))
                 if value is None:
                     raise ValueError("Bitmap directory view changed during scan")
                 total += len(value)
