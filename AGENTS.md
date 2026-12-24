@@ -1,6 +1,6 @@
 # GUBID project guidance
 
-Read `.github/skills/gubid/SKILL.md` and the referenced requirements and
+Read `Human-AI/SessionGuide.md`, `.github/skills/gubid/SKILL.md` and the referenced requirements and
 decision records before changing language semantics.
 
 The user prefers broad, useful standard libraries: when adding or extending a

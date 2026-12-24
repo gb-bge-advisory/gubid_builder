@@ -2382,6 +2382,14 @@ cache state may change; discard it after an unexpected replacement failure.
 It does not run automatically during edits, resize the file, redistribute
 records, or qualify as general balancing. Its limits do not bound all
 validation work or memory.
+`compact_rooted_bitmap_tree_page` adds a positive pair and merge budget and
+an inclusive starting key. It reports examined pairs, released page IDs and
+the next key, or `None` when no pair remains. After a merge the continuation
+can point to the same left leaf so it can merge again; after a non-fitting
+pair it advances. Resume against the same locked, stable staged view; unrelated
+mutations or separate commits between pages can change routing and results.
+Like the nonpaged helper, it stages but does not commit or validate graph
+semantics, and the per-page budgets do not bound all validation work.
 
 `get_rooted_bitmap_value` validates the complete rooted ownership view and
 reads one table/key from staged-or-original pages. It returns `None` for an

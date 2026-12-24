@@ -6,6 +6,7 @@
     {"id": "ai-language-vision", "label": "AI-understandable code, linear authoring and GUBID-specialized database", "status": "requirement", "source": "Human-AI/LanguageVision.md"},
     {"id": "development-incomplete-prototypes", "label": "Development compilation with warnings and runtime failure for missing implementations", "status": "open-question", "source": "Human-AI/LanguageVision.md"},
     {"id": "cross-function-ghost-transfer", "label": "Passing a scoped return ghost across function calls", "status": "open-question", "source": "Human-AI/LanguageVision.md"},
+    {"id": "rooted-compaction-continuation", "label": "Bounded resumable rooted-tree leaf consolidation", "status": "prototype", "source": "Human-AI/DatabaseArchitecture.md"},
     {"id": "code-tables", "label": "Code tables", "status": "requirement", "source": "Requirements/MainRequirement.md#code-tables"},
     {"id": "metadata", "label": "Metadata table", "status": "requirement", "source": "Requirements/MainRequirement.md#meta-data-ct"},
     {"id": "raw-node", "label": "Raw node", "status": "requirement", "source": "Requirements/MainRequirement.md#raw-code-ct"},

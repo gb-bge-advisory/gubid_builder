@@ -1739,6 +1739,29 @@ def compact_rooted_bitmap_tree(runtime, write_set, table, *, max_pairs, max_merg
                                max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                max_write_set_bytes, max_staged_pages):
     """Merge fitting adjacent leaves on a private copy and return released page IDs."""
+    return _compact_rooted_bitmap_tree(
+        runtime, write_set, table, start_key=1, max_pairs=max_pairs, max_merges=max_merges,
+        other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+        max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)["released_pages"]
+
+
+def compact_rooted_bitmap_tree_page(runtime, write_set, table, *, start_key=1, max_pairs, max_merges,
+                                    other_pages=(), max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                    max_write_set_bytes, max_staged_pages):
+    """Consolidate a bounded tree range, returning a continuation for the same stable view."""
+    if any(type(value) is not int or not 1 <= value < 2**63 for value in (start_key, max_pairs, max_merges)):
+        raise ValueError("Invalid bitmap directory compaction page bounds")
+    return _compact_rooted_bitmap_tree(
+        runtime, write_set, table, start_key=start_key, max_pairs=max_pairs, max_merges=max_merges,
+        other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+        max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
+
+
+def _compact_rooted_bitmap_tree(runtime, write_set, table, *, start_key, max_pairs, max_merges, other_pages,
+                                max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                max_write_set_bytes, max_staged_pages):
     for number, name in ((table, "table"), (max_write_set_bytes, "write-set byte limit")):
         if type(number) is not int or not 1 <= number < 2**63:
             raise ValueError(f"Invalid bitmap directory {name}")
@@ -1767,7 +1790,11 @@ def compact_rooted_bitmap_tree(runtime, write_set, table, *, max_pairs, max_merg
         root = _invoke(runtime, 70, 4, directory, table)
         if not root:
             raise ValueError("Bitmap directory table does not exist")
-        index, checked, released = 0, 0, []
+        _invoke(runtime, 18, 4, private, root, root_page)
+        leaf_id = _invoke(runtime, 14, 3, root_page, start_key)
+        count = _invoke(runtime, 14, 2, root_page)
+        index = next(i for i in range(count) if _invoke(runtime, 14, 5, root_page, i) == leaf_id)
+        checked, released = 0, []
         while checked < max_pairs and len(released) < max_merges:
             _invoke(runtime, 18, 4, private, root, root_page)
             count = _invoke(runtime, 14, 2, root_page)
@@ -1791,8 +1818,11 @@ def compact_rooted_bitmap_tree(runtime, write_set, table, *, max_pairs, max_merg
                     max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages))
             else:
                 index += 1
+        _invoke(runtime, 18, 4, private, root, root_page)
+        count = _invoke(runtime, 14, 2, root_page)
+        next_key = (_invoke(runtime, 14, 4, root_page, index - 1) + 1 if index else 1) if index + 1 < count else None
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
-        return tuple(released)
+        return {"released_pages": tuple(released), "examined_pairs": checked, "next_key": next_key}
 
 
 def plan_rooted_bitmap_pages(runtime, write_set, count, *, other_pages=(),

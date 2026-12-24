@@ -1,0 +1,42 @@
+# New-session guide
+
+Start with [LanguageVision.md](LanguageVision.md), `AGENTS.md`, the
+[project skill](../.github/skills/gubid/SKILL.md), and the original
+[requirements](../Requirements/MainRequirement.md). User decisions and
+clarifications supersede earlier proposals. [AutopilotRoadmap.md](AutopilotRoadmap.md)
+sets the work order; [Progress.md](Progress.md) is the human-facing checkpoint
+and native-validation record.
+
+The compiler and coding helper currently use SQLite schema 7 and registry 22.
+GUBID libraries implement substantial experimental storage primitives, while
+Python coordinates native runtimes and catalog operations. The experimental
+rooted multi-bitmap format supports bounded creation, SQLite snapshot
+interchange, graph queries and edits, journaling on supported POSIX systems,
+and bounded leaf consolidation. It is not the authoritative compiler store.
+[DatabaseArchitecture.md](DatabaseArchitecture.md) describes the contracts and
+limitations; [ImplementationPlan.md](ImplementationPlan.md) contains the
+detailed implementation history, whose historical ordering does not override
+the current roadmap.
+
+Open database work includes persistent adjacency indexes, complete allocation,
+resizing and balancing, migration and rollback qualification, interrupted
+recovery, filesystem durability, performance measurement and supported
+platforms. Windows journal publication and recovery remain fail-closed;
+macOS needs native validation. A Windows test pass includes skips and does not
+qualify skipped features. The user must approve a switch from SQLite after
+the roadmap gates.
+
+Language work includes broader types, semantics and libraries. Intentions
+should explain definitions and argument/return nodes to an unfamiliar AI.
+Scoped return and loop ghosts are explicit control-transfer identities.
+Forward definitions must remain independent of creation order. A warning-only
+development build for unimplemented prototypes and transferable return ghosts
+are future design investigations, not implemented promises.
+
+During autopilot, inspect the ignored repository-root `autopilot_piloting/`
+inbox after every task, follow applicable safe directives, and move read files
+into `history/` without overwriting. Before each commit update Progress.
+Every important step gets a committed `Windows-Validation/<step>/validate.ps1`
+and a Progress entry; the launcher tests its own committed snapshot without
+changing the live checkout. Native results can arrive through the inbox.
+Preserve unrelated work and existing build artifacts.

@@ -76,8 +76,9 @@ For an important development step, run its dedicated
 `Windows-Validation/<step>/validate.ps1` after the launcher has been committed.
 It locates the last commit containing that launcher, rejects uncommitted changes
 to the launcher, and exports that exact Git revision into a new directory under
-`build/windows-step-validation/`. It runs the full native validation there,
-isolated from later worktree changes. Git, Python, GCC and `ar` must be on PATH.
+`build/ws/`. The shorter path reduces Windows path-length pressure. It runs
+the full native validation there, isolated from later worktree changes. Git,
+Python, GCC and `ar` must be on PATH.
 The output reports the snapshot revision and the validation report directory;
 `step.json` records the revision. Snapshots and reports remain on disk and may
 be large. A pass applies only to that revision and does not qualify skipped

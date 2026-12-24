@@ -32,9 +32,9 @@ def prepare_snapshot(root, step_script):
     current = git("hash-object", f"--path={path}", str(step_script)).stdout.strip()
     if current != committed:
         raise ValueError("Step launcher differs from its committed version")
-    parent = root / "build" / "windows-step-validation"
+    parent = root / "build" / "ws"
     parent.mkdir(parents=True, exist_ok=True)
-    run = parent / f"{relative.parts[1]}-{uuid.uuid4().hex}"
+    run = parent / uuid.uuid4().hex
     run.mkdir()
     archive = run / "snapshot.zip"
     git("archive", "--format=zip", f"--output={archive}", revision)

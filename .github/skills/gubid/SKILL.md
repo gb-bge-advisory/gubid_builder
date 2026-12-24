@@ -77,6 +77,8 @@ before every project commit.
   not whether a particular graph edit or transaction will fit.
   `compact_rooted_bitmap_tree` can stage bounded greedy adjacent-leaf merges
   to reclaim pages; it is not automatic balancing or a journaled commit.
+  `compact_rooted_bitmap_tree_page` provides a continuation for the same
+  stable staged view, avoiding starvation of later leaf pairs.
 - Compiler-subset type and scope errors identify relevant node and type IDs.
   They report the first encountered failure, not complete semantic validation.
 - Optimize for generated-program performance and for agents understanding and

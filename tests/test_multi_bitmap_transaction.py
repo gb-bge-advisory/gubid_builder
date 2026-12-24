@@ -19,7 +19,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedGra
                                            claim_and_stage_bitmap_directory,
                                            commit_bitmap_directory, commit_rooted_bitmap_catalog,
                                            commit_rooted_bitmap_directory,
-                                           compact_rooted_bitmap_tree,
+                                           compact_rooted_bitmap_tree, compact_rooted_bitmap_tree_page,
                                            create_empty_rooted_bitmap_catalog,
                                            delete_rooted_bitmap_value, export_rooted_bitmap_catalog_sqlite,
                                            get_rooted_bitmap_catalog_rows, get_rooted_bitmap_value,
@@ -2230,15 +2230,33 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(18, 4, clone, 2, page), (0, 1))
         for key, leaf_id in ((20, 5), (30, 4), (35, 10)):
             self.assertEqual(self.call(14, 3, page, key), (0, leaf_id))
+        repeat = self.buffer(size)
+        self.assertEqual(self.call(6, 15, clone, 0, repeat, 0, size), (0, 0))
+        merge_options = split_limits | {"max_owned_pages": 7}
+        for key in (10, 35):
+            self.assertEqual(delete_rooted_bitmap_value(runtime, repeat, 1, key, **merge_options), 1)
+        page_options = compact_options | {"max_owned_pages": 7, "max_pairs": 1, "max_merges": 1}
+        first = compact_rooted_bitmap_tree_page(runtime, repeat, 1, **page_options)
+        self.assertEqual(first, {"released_pages": (4,), "examined_pairs": 1, "next_key": 1})
+        second = compact_rooted_bitmap_tree_page(runtime, repeat, 1, start_key=first["next_key"], **page_options)
+        self.assertEqual(second, {"released_pages": (10,), "examined_pairs": 1, "next_key": None})
+        self.assertEqual(self.call(6, 17, repeat), (0, 0))
         limited = self.buffer(size)
         self.assertEqual(self.call(6, 15, clone, 0, limited, 0, size), (0, 0))
-        self.assertEqual(compact_rooted_bitmap_tree(
-            runtime, limited, 1, **(compact_options | {"max_owned_pages": 7, "max_pairs": 1, "max_merges": 1})),
-            (4,))
-        self.assertEqual(compact_rooted_bitmap_tree(
-            runtime, limited, 1, **(compact_options | {"max_owned_pages": 7})), ())
+        self.assertEqual(stage_rooted_bitmap_inline(runtime, limited, 1, 31, b"c" * 1000,
+                                                    **(inline_limits | {"max_owned_pages": 7})), 1)
+        first = compact_rooted_bitmap_tree_page(runtime, limited, 1, **page_options)
+        self.assertEqual(first, {"released_pages": (), "examined_pairs": 1, "next_key": 21})
+        second = compact_rooted_bitmap_tree_page(runtime, limited, 1, start_key=first["next_key"], **page_options)
+        self.assertEqual(second, {"released_pages": (10,), "examined_pairs": 1, "next_key": None})
+        self.assertEqual(compact_rooted_bitmap_tree(runtime, limited, 1, **page_options), ())
+        unchanged = self.contents(limited, size)
+        for bad in ({"start_key": 0}, {"max_pairs": 0}, {"max_merges": 0}):
+            with self.assertRaises(ValueError):
+                compact_rooted_bitmap_tree_page(runtime, limited, 1, **(page_options | bad))
+        self.assertEqual(self.contents(limited, size), unchanged)
         self.assertEqual(self.call(18, 4, limited, 2, page), (0, 1))
-        for key in (10, 20, 30, 35):
+        for key in (10, 20, 30, 31, 35):
             leaf_id = self.call(14, 3, page, key)[1]
             self.assertEqual(self.call(18, 4, limited, leaf_id, leaf), (0, 1))
             self.assertNotEqual(self.call(13, 2, leaf, key), (0, -1))
