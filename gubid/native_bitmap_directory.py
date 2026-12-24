@@ -730,6 +730,75 @@ def publish_verified_rooted_bitmap_catalog(runtime, snapshot, *, directory_path,
         os.close(directory)
 
 
+def migrate_snapshot_to_rooted_bitmap_catalog(
+        runtime, snapshot, *, directory_path, private_name, destination_name, bootstrap_temporary_name,
+        bootstrap_journal_name, import_temporary_name, import_journal_name, identity, bootstrap_transaction,
+        import_transaction, page_count, capacity, cache_capacity, profile="draft", max_directory_pages,
+        max_ranges, max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages,
+        max_value_bytes, max_records, max_total_bytes):
+    """Create, import and publish a private rooted catalog from one pinned snapshot."""
+    from contextlib import closing
+    from .migration import CatalogSnapshot
+    from .native_catalog import (NativeCatalogJournal, RecoveredNativeCatalog, _cache_arguments,
+                                 _catalog_names, _require_posix_publication)
+
+    if not isinstance(snapshot, CatalogSnapshot):
+        raise ValueError("A pinned catalog snapshot is required")
+    _catalog_names(directory_path, (private_name, destination_name, bootstrap_temporary_name,
+                                    bootstrap_journal_name, import_temporary_name, import_journal_name))
+    _cache_arguments(1, cache_capacity, identity)
+    if any(type(value) is not int or not 1 <= value < 2**63
+           for value in (bootstrap_transaction, import_transaction)) or bootstrap_transaction == import_transaction:
+        raise ValueError("Migration transactions must be distinct positive int64 values")
+    if profile not in ("draft", "executable", "library"):
+        raise ValueError("Invalid native catalog validation profile")
+    for value in (max_value_bytes, max_records, max_total_bytes):
+        if type(value) is not int or not 0 <= value < 2**63:
+            raise ValueError("Invalid rooted catalog record budget")
+    count, total = 0, 0
+    with closing(snapshot.records()) as records:
+        for _, _, data in records:
+            count += 1
+            total += len(data)
+            if count > max_records or len(data) > max_value_bytes or total > max_total_bytes:
+                raise ValueError("Rooted catalog snapshot exceeds record budget")
+    _require_posix_publication()
+    common = dict(max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    create_empty_rooted_bitmap_catalog(
+        runtime, directory_path=directory_path, database_name=private_name,
+        temporary_name=bootstrap_temporary_name, journal_name=bootstrap_journal_name, identity=identity,
+        transaction=bootstrap_transaction, page_count=page_count, capacity=capacity, cache_capacity=cache_capacity,
+        table_count=snapshot.table_count, **common, max_write_set_bytes=max_write_set_bytes,
+        max_staged_pages=max_staged_pages)
+    path = os.path.join(directory_path, private_name)
+    with RecoveredNativeCatalog(runtime, path, cache_capacity, identity, directory_path=directory_path,
+                                database_name=private_name, journal_name=bootstrap_journal_name) as recovered:
+        write_set = _invoke(runtime, 18, 1, recovered.cache, capacity)
+        try:
+            imported = import_snapshot_to_rooted_bitmap_catalog(
+                runtime, snapshot, write_set, profile=profile, **common, max_write_set_bytes=max_write_set_bytes,
+                max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes,
+                max_records=max_records, max_total_bytes=max_total_bytes)
+            with NativeCatalogJournal(runtime, os.path.join(directory_path, import_temporary_name)) as journal:
+                committed = commit_rooted_bitmap_catalog(
+                    runtime, write_set, journal.handle, import_transaction, directory_path=directory_path,
+                    database_name=private_name, temporary_name=import_temporary_name,
+                    journal_name=import_journal_name, table_count=snapshot.table_count, profile=profile,
+                    **common, max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes,
+                    max_records=max_records, max_total_bytes=max_total_bytes)
+        finally:
+            _invoke(runtime, 18, 2, write_set)
+    published = publish_verified_rooted_bitmap_catalog(
+        runtime, snapshot, directory_path=directory_path, private_name=private_name,
+        destination_name=destination_name, journal_name=import_journal_name, identity=identity,
+        capacity=capacity, cache_capacity=cache_capacity, profile=profile, **common,
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    if imported != published or published["record_count"] != count or published["record_bytes"] != total:
+        raise ValueError("Rooted catalog import and publication reports differ")
+    return {**published, "committed_pages": committed}
+
+
 def rooted_bitmap_graph_edges(runtime, write_set, node_id, *, incoming=False, kind=None, table_count,
                               other_pages=(), max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                               max_value_bytes, max_records, max_total_bytes, max_scanned_edges, max_edges):

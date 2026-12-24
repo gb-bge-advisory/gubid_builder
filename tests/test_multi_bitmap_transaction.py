@@ -20,7 +20,8 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, apply_roo
                                            delete_rooted_bitmap_value, export_rooted_bitmap_catalog_sqlite,
                                            get_rooted_bitmap_value,
                                            import_snapshot_to_rooted_bitmap_catalog,
-                                           merge_rooted_bitmap_leaves, plan_rooted_bitmap_pages,
+                                           merge_rooted_bitmap_leaves, migrate_snapshot_to_rooted_bitmap_catalog,
+                                           plan_rooted_bitmap_pages,
                                            publish_verified_rooted_bitmap_catalog,
                                            rooted_bitmap_graph_edges, rooted_bitmap_graph_edges_page,
                                            scan_rooted_bitmap_values,
@@ -1242,6 +1243,48 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 self.assertEqual(view["table_count"], 10)
             finally:
                 _invoke(runtime, 18, 2, ws)
+
+    @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
+    def test_migrate_pinned_snapshot_to_rooted_catalog(self):
+        from gubid.__main__ import main
+        from gubid.database import initialize
+
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        sqlite = self.root / "rooted-migrate-source.sqlite"
+        initialize(sqlite)
+        args = dict(directory_path=str(self.root), private_name="rooted-migrate-private",
+                    destination_name="rooted-migrate-final", bootstrap_temporary_name="rooted-migrate-bootstrap-temp",
+                    bootstrap_journal_name="rooted-migrate-bootstrap-journal",
+                    import_temporary_name="rooted-migrate-import-temp",
+                    import_journal_name="rooted-migrate-import-journal", identity=123,
+                    bootstrap_transaction=7501, import_transaction=7502, page_count=25, capacity=23,
+                    cache_capacity=1, max_directory_pages=1, max_ranges=1, max_file_pages=25,
+                    max_owned_pages=19, max_write_set_bytes=200000, max_staged_pages=23,
+                    max_value_bytes=100, max_records=1, max_total_bytes=100)
+        private, destination = self.root / args["private_name"], self.root / args["destination_name"]
+        with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+            for overrides in ({"max_records": 0}, {"import_transaction": 7501},
+                              {"destination_name": args["private_name"]}):
+                with self.assertRaises(ValueError):
+                    migrate_snapshot_to_rooted_bitmap_catalog(runtime, snapshot, **(args | overrides))
+                self.assertFalse(private.exists())
+            report = migrate_snapshot_to_rooted_bitmap_catalog(runtime, snapshot, **args)
+            self.assertEqual(report["record_count"], 1)
+            self.assertGreater(report["committed_pages"], 0)
+        self.assertFalse(private.exists())
+        self.assertTrue(destination.exists())
+        options = ["rooted-export", str(destination), "--output", str(self.root / "rooted-migrate-copy.sqlite"),
+                   "--identity", "123", "--journal", args["import_journal_name"], "--max-directory-pages", "1",
+                   "--max-ranges", "1", "--max-file-pages", "25", "--max-owned-pages", "19",
+                   "--max-value-bytes", "100", "--max-records", "1", "--max-total-bytes", "100",
+                   "--build-root", str(self.root), "--build-name", "unused"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(options), 0, errors.getvalue())
+        with CatalogSnapshot(sqlite, multi_bitmap=True) as original, \
+             CatalogSnapshot(self.root / "rooted-migrate-copy.sqlite", multi_bitmap=True) as copy:
+            self.assertEqual(list(original.records()), list(copy.records()))
 
     @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
     def test_rooted_import_cli_into_empty_bootstrap(self):

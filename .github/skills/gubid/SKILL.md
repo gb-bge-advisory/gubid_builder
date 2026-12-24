@@ -34,6 +34,8 @@ before every project commit.
   `publish_verified_rooted_bitmap_catalog` checks that comparison before
   no-replace publication in a trusted POSIX directory; failures may leave
   names or require recovery and do not switch the authoritative store.
+  `migrate_snapshot_to_rooted_bitmap_catalog` composes private creation,
+  pinned import and verified publication without automatic resize or retry.
 - `rooted-edges` scans incoming or outgoing edges from a recovered rooted
   catalog, with bounded results and optional inclusive-cursor pages. Each CLI
   call has a separate snapshot and still validates and scans the catalog;

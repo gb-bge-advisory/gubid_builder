@@ -2424,6 +2424,14 @@ support for those operations; it is not a durability proof. Recovery may write,
 and after a failure either or both names may remain, or exact-journal recovery
 may be required. Publishing this experimental file does not switch the
 authoritative SQLite database.
+`migrate_snapshot_to_rooted_bitmap_catalog` composes private fixed-size
+creation, pinned snapshot import, journal commit and snapshot-verified
+no-replace publication. It prechecks record budgets, names and transactions,
+but does not automatically resize or retry. Failures after creation may leave
+private files or journals; after publication begins the destination may exist
+even if the operation reports an error. Inspect state and recover the exact
+journal before retrying. It inherits the platform, memory and durability
+limitations above and does not change the authoritative store.
 `rooted-edges` exposes the rooted graph edge scan with incoming/outgoing
 direction, kind filtering and optional inclusive-cursor pages. Every call
 recovers, locks and validates the whole catalog and scans the edge partitions;
