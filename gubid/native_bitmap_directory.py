@@ -476,6 +476,55 @@ def scan_rooted_bitmap_values(runtime, write_set, table, *, other_pages=(),
         return records
 
 
+def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="draft", other_pages=(),
+                                   max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                   max_value_bytes, max_records, max_total_bytes):
+    """Validate provisional catalog rows and optionally compiler semantics.
+
+    Requires exactly the nine or ten catalog tables. Results are materialized
+    and checked through the existing SQLite-backed catalog validator.
+    """
+    from contextlib import closing
+    import sqlite3
+    from .catalog_interchange import _load_records, decode_catalog_record
+    from .native_catalog import _validate_catalog_semantics
+
+    if type(table_count) is not int or table_count not in (9, 10):
+        raise ValueError("Native catalog requires nine or ten tables")
+    if profile not in ("draft", "executable", "library"):
+        raise ValueError("Invalid native catalog validation profile")
+    for number, name in ((max_value_bytes, "value byte limit"), (max_records, "record limit"),
+                         (max_total_bytes, "total byte limit")):
+        if type(number) is not int or not 0 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    view = validate_rooted_bitmap_directory(runtime, write_set, **limits)
+    with ExitStack() as resources:
+        directory = _invoke(runtime, 6, 10, 4096)
+        resources.callback(_invoke, runtime, 6, 17, directory)
+        _invoke(runtime, 18, 4, write_set, 1, directory)
+        tables = [_invoke(runtime, 70, 5, directory, i) for i in range(view["table_count"])]
+    if tables != list(range(1, table_count + 1)):
+        raise ValueError("Bitmap directory does not contain the required catalog tables")
+    records, total = [], 0
+    for table in tables:
+        rows = scan_rooted_bitmap_values(
+            runtime, write_set, table, **limits, max_value_bytes=max_value_bytes,
+            max_records=max_records - len(records), max_total_bytes=max_total_bytes - total)
+        for key, data in rows:
+            decode_catalog_record(table, key, data, table_count=table_count)
+            records.append((table, key, data))
+            total += len(data)
+    if profile == "draft":
+        with closing(sqlite3.connect(":memory:")) as connection:
+            _load_records(connection, iter(records), table_count=table_count)
+    else:
+        _validate_catalog_semantics((record for record in records), profile, table_count=table_count)
+    return {"table_count": table_count, "record_count": len(records), "record_bytes": total,
+            "profile": profile}
+
+
 def commit_rooted_bitmap_directory(runtime, write_set, journal, transaction, *,
                                    directory_path, database_name, temporary_name, journal_name,
                                    other_pages=(), max_directory_pages, max_ranges, max_file_pages,

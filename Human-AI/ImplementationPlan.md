@@ -218,8 +218,10 @@ They take precedence over the historical ordering of proposed next steps below.
   planner can select currently free pages without reserving them, and an
   overflow staging helpers compose planning, claiming and optional automatic
   leaf splits. Bounded rooted lookup and ordered full-table scan read inline
-  and overflow values after ownership validation. General balancing and
-  resizing remain open.
+  and overflow values after ownership validation. A bounded catalog validator
+  checks the exact nine- or ten-table layout, canonical records and existing
+  SQLite-backed graph/compiler checks; its preflight remains conservative for
+  multi-bitmap capacity. General balancing and resizing remain open.
   Existing
   single-bitmap catalogs remain unchanged; initialization of graph records,
   table/graph validation, integration and migration remain open.

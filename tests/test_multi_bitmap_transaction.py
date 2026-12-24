@@ -19,7 +19,8 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap
                                            stage_rooted_bitmap_overflow, stage_rooted_bitmap_overflow_auto,
                                            stage_rooted_bitmap_overflow_auto_split,
                                            stage_rooted_bitmap_tree, validate_bitmap_directory,
-                                           validate_rooted_bitmap_directory)
+                                           validate_rooted_bitmap_catalog, validate_rooted_bitmap_directory)
+from gubid.migration import encode_catalog_row
 from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
 from gubid.stdlib import import_source
 from scripts.generate_multi_bitmap_transaction import build as generate
@@ -799,6 +800,58 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+
+    def test_validate_rooted_catalog_records_and_semantics(self):
+        ranges = [(2, 23, 2)]
+        path, _, file_id, cache = self.database(25, ranges, releases={2: tuple(range(3, 25))})
+        blank = self.buffer()
+        self.assertEqual(self.call(6, 14, blank, 0, PAGE_SIZE, 0), (0, 0))
+        self.assertEqual(self.call(9, 6, file_id, 1, blank), (0, 0))
+        before = self.read_locked(file_id)
+        self.assertEqual(self.call(11, 4, cache, blank), (0, 0))
+        _, ws = self.call(18, 1, cache, 23)
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        source, _, _ = self.work(ranges)
+        descriptors = self.contents(source, 32)
+        tables = tuple((index, index * 2 + 2, index * 2 + 3) for index in range(1, 10))
+        limits = dict(max_directory_pages=1, max_ranges=1, max_file_pages=25, max_owned_pages=19)
+        edit_limits = limits | {"max_write_set_bytes": self.call(6, 11, ws)[1], "max_staged_pages": 23}
+        self.assertEqual(bootstrap_rooted_bitmap_directory(
+            runtime, ws, descriptors, tables, (3,), **edit_limits), 9)
+        validation = limits | {"table_count": 9, "max_value_bytes": 100,
+                               "max_records": 1, "max_total_bytes": 40}
+        with self.assertRaises(ValueError):
+            validate_rooted_bitmap_catalog(runtime, ws, **validation)
+        _, _, metadata = encode_catalog_row(
+            "metadata", {"singleton": 1, "entry_function_id": None, "language_version": 22, "library_id": None})
+        self.assertEqual(stage_rooted_bitmap_inline(runtime, ws, 1, 1, metadata,
+                                                     **edit_limits, max_value_bytes=100), 1)
+        size = self.call(6, 11, ws)[1]
+        saved = self.contents(ws, size)
+        self.assertEqual(validate_rooted_bitmap_catalog(runtime, ws, **validation),
+                         {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
+        for overrides in ({"table_count": 10}, {"max_records": 0}, {"max_total_bytes": 39},
+                          {"max_value_bytes": 39}, {"profile": "executable"}, {"profile": "invalid"}):
+            with self.assertRaises(ValueError):
+                validate_rooted_bitmap_catalog(runtime, ws, **(validation | overrides))
+        clone = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
+        _, _, dangling = encode_catalog_row(
+            "metadata", {"singleton": 1, "entry_function_id": 123, "language_version": 22, "library_id": None})
+        self.assertEqual(stage_rooted_bitmap_inline(runtime, clone, 1, 1, dangling,
+                                                     **edit_limits, max_value_bytes=100), 0)
+        with self.assertRaises(ValueError):
+            validate_rooted_bitmap_catalog(runtime, clone, **validation)
+        self.assertEqual(stage_rooted_bitmap_inline(runtime, clone, 1, 1, b"x" * 40,
+                                                     **edit_limits, max_value_bytes=100), 0)
+        with self.assertRaises(ValueError):
+            validate_rooted_bitmap_catalog(runtime, clone, **validation)
+        self.assertEqual(self.call(6, 17, clone), (0, 0))
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.read_locked(file_id), before)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
 
     def test_read_rooted_inline_and_overflow_values(self):
         _, before, file_id, cache, ws, runtime, _, _, limits, _ = self.rooted_overflow_fixture()

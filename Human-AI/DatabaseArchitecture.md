@@ -2359,6 +2359,19 @@ repeats full validation for each value and materializes results in Python.
 The byte limits do not bound Python object overhead or all native workspaces;
 this is not an efficient cursor or a performance-qualified catalog reader.
 
+`validate_rooted_bitmap_catalog` requires exactly catalog tables 1–9 or 1–10,
+scans their bounded records, checks canonical physical encodings and runs the
+existing SQLite-backed catalog preflight. The `draft` profile checks its
+record and graph-reference constraints; `executable` or `library` also runs
+the current compiler's semantic validation, but not linking. Record count,
+per-record and total-record-byte limits apply across all tables. The caller
+must keep the exclusive lock, cache, staged view and reservations stable.
+This materializes records and SQLite/compiler state, so limits do not bound
+all memory or time. The reused preflight has conservative single-bitmap
+capacity and routing limits even for this multi-bitmap layout. Validation
+does not commit or make this catalog the authoritative store, and the path
+is not performance-qualified.
+
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put
 bounds error. It returns `(inserted, new_leaf)`, where `new_leaf` is zero if
