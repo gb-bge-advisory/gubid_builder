@@ -2815,12 +2815,21 @@ are not transactional: callers must keep buffers stable and discard a buffer
 after an unexpected write failure. The format is
 not integrated into persistent storage.
 
-`gubid.adjacency_tree.validate_tree` checks a Python-only, explicitly supplied
-two-level routing page and complete child mapping. It rejects missing or extra
-children, empty or wrong-direction leaves, separators unequal to leaf minima
-and overlapping adjacent ranges. It does not validate allocator ownership,
-actual file identities, indexes against primary edges, mutation atomicity or
-recovery; it is not an authoritative catalog validator.
+`gubid.adjacency_tree.validate_tree` checks an explicitly supplied two-level
+routing page and complete Python child mapping. Experimental GUBID source
+library 74 operation 1 validates the corresponding complete view in distinct
+live buffers: the root, packed little-endian child IDs and concatenated leaves
+in root order, one page-sized scratch buffer, three direction-sized key scratch
+buffers and a nonnegative maximum child count. It returns the total key count.
+Both reject missing or extra children, empty or wrong-direction leaves,
+separators unequal to leaf minima and overlapping adjacent ranges. Source
+buffers must remain stable and are unchanged; scratch buffers may change even
+on failure. Repeated quadratic root validation makes the GUBID implementation
+potentially cubic in child count, and it is not performance-qualified. Linux
+compiled tests and Windows cross-compilation passed; native Windows execution
+remains pending. Neither validator checks allocator ownership, actual file
+identities, indexes against primary edges, mutation atomicity or recovery;
+neither is an authoritative catalog validator.
 
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put

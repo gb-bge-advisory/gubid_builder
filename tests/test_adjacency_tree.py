@@ -1,9 +1,23 @@
+import ctypes
+import json
+import os
+from pathlib import Path
+import shutil
+import tempfile
 import unittest
 
 from gubid.adjacency_key import incoming_key, outgoing_key
-from gubid.adjacency_leaf import INCOMING, OUTGOING, empty_leaf, insert_leaf, split_leaf
+from gubid.adjacency_leaf import INCOMING, KEY_SIZES, OUTGOING, PAGE_SIZE, empty_leaf, insert_leaf, split_leaf
 from gubid.adjacency_root import empty_root, insert_root, read_root
 from gubid.adjacency_tree import validate_tree
+from gubid.helper import inspect_function
+from gubid.native_build import _build_catalog_libraries
+from scripts.generate_adjacency_tree import build as generate
+import tests.test_adjacency_leaf as leaf_tests
+
+
+CC, AR = shutil.which("cc"), shutil.which("ar")
+MINGW, MINGW_AR = shutil.which("x86_64-w64-mingw32-gcc"), shutil.which("x86_64-w64-mingw32-ar")
 
 
 class AdjacencyTreeTests(unittest.TestCase):
@@ -51,3 +65,130 @@ class AdjacencyTreeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_tree(root, leaves | {12: bytes(bad)})
             self.assertEqual(read_root(root)[1][1][1], 12)
+
+
+@unittest.skipUnless(CC and AR, "C compiler and archiver required")
+class GubidAdjacencyTreeTests(unittest.TestCase):
+    call = leaf_tests.GubidAdjacencyLeafTests.call
+    write = leaf_tests.GubidAdjacencyLeafTests.write
+    contents = leaf_tests.GubidAdjacencyLeafTests.contents
+    key = AdjacencyTreeTests.key
+    tree = AdjacencyTreeTests.tree
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.temp.name)
+        paths = _build_catalog_libraries(cls.root / "build", "adjacency-tree", (74,), cc=CC, ar=AR)
+        if os.name == "nt":
+            cls.dll_directory = os.add_dll_directory(str((cls.root / "build" / "test-versions").resolve()))
+        cls.libraries = {library: ctypes.CDLL(str(paths[library])) for library in (6, 71, 72, 73, 74)}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.libraries[6].gubid_positioned_file_cleanup()
+        import _ctypes
+        for library in reversed(list(cls.libraries.values())):
+            if os.name == "nt":
+                _ctypes.FreeLibrary(library._handle)
+            else:
+                _ctypes.dlclose(library._handle)
+            library._handle = 0
+        if os.name == "nt":
+            cls.dll_directory.close()
+        cls.temp.cleanup()
+
+    def setUp(self):
+        self.runtimes = {6: self.libraries[6]}
+        self.handles = []
+
+    def tearDown(self):
+        for handle in self.handles:
+            self.call(self.libraries[6], 6, 17, handle)
+
+    def buffer(self, data):
+        error, handle = self.call(self.libraries[6], 6, 10, len(data))
+        self.assertEqual(error, 0)
+        self.handles.append(handle)
+        self.write(handle, data)
+        return handle
+
+    def prepare(self, root, leaves, kind):
+        children = [child for _, child in read_root(root)[1]]
+        ids = b"".join(child.to_bytes(8, "little") for child in children)
+        pages = b"".join(leaves[child] for child in children)
+        return [self.buffer(data) for data in
+                (root, ids, pages, bytes(PAGE_SIZE), bytes(KEY_SIZES[kind]),
+                 bytes(KEY_SIZES[kind]), bytes(KEY_SIZES[kind]))]
+
+    def test_compiled_tree_validation_matches_reference_and_preserves_sources(self):
+        source = Path(__file__).resolve().parents[1] / "gubid/data/stdlib/adjacency-tree.json"
+        document = generate()
+        self.assertEqual(json.loads(source.read_text(encoding="utf-8")), document)
+        function_id = document["public_functions"][0]["node_id"]
+        database = self.root / "build" / "compiled-data" / "adjacency-tree-74.sqlite"
+        function = inspect_function(database, function_id)["functions"][0]
+        self.assertTrue(all(argument["intention"] for argument in function["signature"]["parameters"]))
+        for kind in (OUTGOING, INCOMING):
+            root, leaves = self.tree(kind)
+            handles = self.prepare(root, leaves, kind)
+            self.assertEqual(self.call(self.libraries[74], 74, 1, *handles, 3), (0, 10))
+            self.assertEqual(self.call(self.libraries[74], 74, 1, *handles, 2**63 - 1), (0, 10))
+            self.assertNotEqual(self.call(self.libraries[74], 74, 1, *handles, 2)[0], 0)
+            self.assertNotEqual(self.call(self.libraries[74], 74, 1, *handles, -1)[0], 0)
+            for first in range(7):
+                for second in range(first + 1, 7):
+                    aliased = list(handles)
+                    aliased[second] = aliased[first]
+                    self.assertNotEqual(self.call(self.libraries[74], 74, 1, *aliased, 3)[0], 0)
+            original_ids = b"".join(child.to_bytes(8, "little") for _, child in read_root(root)[1])
+            original_pages = b"".join(leaves[child] for _, child in read_root(root)[1])
+            self.assertEqual(self.contents(handles[0]), root)
+            self.assertEqual(self.contents(handles[1], len(original_ids)), original_ids)
+            self.assertEqual(self.contents(handles[2], len(original_pages)), original_pages)
+            self.assertNotEqual(self.contents(handles[3]), bytes(PAGE_SIZE))
+            for index in range(1, 7):
+                wrong = list(handles)
+                wrong[index] = self.buffer(b"")
+                self.assertNotEqual(self.call(self.libraries[74], 74, 1, *wrong, 3)[0], 0)
+
+            bad_ids = bytearray(original_ids)
+            bad_ids[0] ^= 1
+            high_ids = bytearray(original_ids)
+            high_ids[7] = 128
+            for bad in (bad_ids, high_ids):
+                self.write(handles[1], bad)
+                self.assertNotEqual(self.call(self.libraries[74], 74, 1, *handles, 3)[0], 0)
+                self.assertEqual(self.contents(handles[1], len(bad)), bad)
+            self.write(handles[1], original_ids)
+
+            overlap, _ = insert_leaf(leaves[9], self.key(kind, 5))
+            wrong_minimum, _ = insert_leaf(leaves[12], self.key(kind, 3))
+            other = INCOMING if kind == OUTGOING else OUTGOING
+            wrong_direction, _ = insert_leaf(empty_leaf(other), self.key(other, 4))
+            corrupt = bytearray(leaves[12])
+            corrupt[0] = 0
+            for bad in (overlap + leaves[12] + leaves[15],
+                        leaves[9] + wrong_minimum + leaves[15],
+                        leaves[9] + empty_leaf(kind) + leaves[15],
+                        leaves[9] + wrong_direction + leaves[15],
+                        leaves[9] + bytes(corrupt) + leaves[15]):
+                self.write(handles[2], bad)
+                self.assertNotEqual(self.call(self.libraries[74], 74, 1, *handles, 3)[0], 0)
+                self.assertEqual(self.contents(handles[0]), root)
+                self.assertEqual(self.contents(handles[1], len(original_ids)), original_ids)
+                self.assertEqual(self.contents(handles[2], len(bad)), bad)
+
+            bad_root = bytearray(root)
+            bad_root[0] = 0
+            self.write(handles[0], bad_root)
+            self.assertNotEqual(self.call(self.libraries[74], 74, 1, *handles, 3)[0], 0)
+            self.assertEqual(self.contents(handles[0]), bad_root)
+            empty_handles = self.prepare(empty_root(kind), {}, kind)
+            self.assertEqual(self.call(self.libraries[74], 74, 1, *empty_handles, 0), (0, 0))
+
+    @unittest.skipUnless(MINGW and MINGW_AR, "Windows cross-compiler and archiver required")
+    def test_windows_cross_build(self):
+        paths = _build_catalog_libraries(self.root / "windows-build", "adjacency-tree-win", (74,),
+                                         cc=MINGW, ar=MINGW_AR)
+        self.assertTrue(paths[74].exists())

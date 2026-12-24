@@ -1,0 +1,139 @@
+"""Generate experimental GUBID two-level adjacency tree validation."""
+
+from gubid.spec import NodeKind as K
+from scripts.generate_page_io import Graph, print_document
+
+
+PAGE_SIZE = 4096
+
+
+def build():
+    g = Graph()
+    imports = {}
+    for library, operations in ((71, ((3, 2),)), (72, ((2, 1), (8, 3))),
+                                (73, ((2, 1), (6, 3), (7, 2)))):
+        for operation, count in operations:
+            function = g.node(K.EXTERNAL_FUNCTION, f"Call experimental adjacency library {library}:{operation}.")
+            prototype, arguments = g.prototype(("int64",) * count, "int64")
+            g.edge(function, prototype, 1, 0)
+            g.imports.append({"local_node_id": function, "library_id": library, "external_id": operation,
+                              "source": 0, "bundle_version": None})
+            imports[(library, operation)] = function, arguments
+    copy = g.node(K.EXTERNAL_FUNCTION, "Copy bytes between live byte buffers.")
+    prototype, arguments = g.prototype(("int64",) * 5, "int64")
+    g.edge(copy, prototype, 1, 0)
+    g.imports.append({"local_node_id": copy, "library_id": 6, "external_id": 15,
+                      "source": 1, "bundle_version": 7})
+    g.native[(6, 15)] = copy, arguments
+
+    def c(value):
+        return g.constant(value)
+
+    def a(args, index):
+        return g.argument_value(args[index])
+
+    def v(variable):
+        return g.local_value(variable)
+
+    def op(name, left, right):
+        return g.binary(name, left, right)
+
+    def read(buffer, offset):
+        return g.native_call(6, 12, buffer, offset)
+
+    def call(library, operation, *values):
+        function, definitions = imports[(library, operation)]
+        return g.call(function, definitions, values)
+
+    class Steps:
+        def __init__(self, block):
+            self.block, self.position = block, 0
+
+        def edge(self, expression):
+            g.edge(self.block, expression, 1, self.position)
+            self.position += 1
+
+        def declare(self, expression, intention):
+            variable = g.declare(self.block, self.position, expression, intention)
+            self.position += 1
+            return variable
+
+        def require(self, condition, state, exception="binary_format_exception"):
+            yes, no = g.node(K.BLOCK), g.node(K.BLOCK)
+            g.edge(no, g.assign(state, g.fail(exception)), 1, 0)
+            self.edge(g.branch(condition, yes, no))
+
+        def branch(self, condition):
+            yes, no = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            self.edge(g.branch(condition, yes.block, no.block))
+            return yes, no
+
+        def loop(self, condition):
+            body = Steps(g.node(K.BLOCK))
+            self.edge(g.loop(condition, body.block))
+            return body
+
+    def validate(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the complete supplied view before validating child pages.")
+        for left in range(7):
+            for right in range(left + 1, 7):
+                s.require(op("equal", op("equal", a(args, left), a(args, right)), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("less", a(args, 7), c(0)), c(0)), state, "bounds_exception")
+        count = s.declare(call(73, 2, a(args, 0)), "Validate the routing page and count its children.")
+        s.require(op("equal", op("less", a(args, 7), v(count)), c(0)), state, "bounds_exception")
+        s.require(op("equal", g.native_call(6, 11, a(args, 1)), op("multiply", v(count), c(8))),
+                  state, "bounds_exception")
+        s.require(op("equal", g.native_call(6, 11, a(args, 2)), op("multiply", v(count), c(PAGE_SIZE))),
+                  state, "bounds_exception")
+        s.require(op("equal", g.native_call(6, 11, a(args, 3)), c(PAGE_SIZE)), state, "bounds_exception")
+        key_size = s.declare(c(24), "Key size for the routing page direction.")
+        incoming, _ = s.branch(op("equal", read(a(args, 0), c(8)), c(2)))
+        incoming.edge(g.assign(key_size, c(32)))
+        for index in (4, 5, 6):
+            s.require(op("equal", g.native_call(6, 11, a(args, index)), v(key_size)), state, "bounds_exception")
+        total = s.declare(c(0), "Count the validated keys across all child leaves.")
+        index = s.declare(c(0), "Index of the child currently being checked.")
+        children = s.loop(op("less", v(index), v(count)))
+        expected = children.declare(call(73, 7, a(args, 0), v(index)), "Read the expected child page ID.")
+        offset = children.declare(op("multiply", v(index), c(8)), "Locate its supplied child page ID.")
+        children.require(op("less", read(a(args, 1), op("add", v(offset), c(7))), c(128)), state)
+        supplied = children.declare(c(0), "Decode the supplied little-endian child page ID.")
+        for byte in range(7, -1, -1):
+            children.edge(g.assign(supplied, op("add", op("multiply", v(supplied), c(256)),
+                                                     read(a(args, 1), op("add", v(offset), c(byte))))))
+        children.require(op("equal", v(expected), v(supplied)), state)
+        children.edge(g.native_call(6, 15, a(args, 2), op("multiply", v(index), c(PAGE_SIZE)),
+                                    a(args, 3), c(0), c(PAGE_SIZE)))
+        leaf_count = children.declare(call(72, 2, a(args, 3)), "Validate the child leaf.")
+        children.require(op("less", c(0), v(leaf_count)), state)
+        children.require(op("equal", read(a(args, 0), c(8)), read(a(args, 3), c(8))), state)
+        children.edge(call(73, 6, a(args, 0), v(index), a(args, 4)))
+        children.edge(call(72, 8, a(args, 3), c(0), a(args, 5)))
+        children.require(op("equal", call(71, 3, a(args, 4), a(args, 5)), c(0)), state)
+        has_previous, _ = children.branch(op("less", c(0), v(index)))
+        has_previous.require(op("equal", call(71, 3, a(args, 6), a(args, 5)), c(-1)), state)
+        children.edge(call(72, 8, a(args, 3), op("subtract", v(leaf_count), c(1)), a(args, 6)))
+        children.edge(g.assign(total, op("add", v(total), v(leaf_count))))
+        children.edge(g.assign(index, op("add", v(index), c(1))))
+        return v(total), s.position
+
+    g.function(1, ("int64",) * 8, "int64",
+               "Validate a complete explicit two-level adjacency routing page and its leaf pages.", validate,
+               parameter_intentions=("Live 4096-byte canonical adjacency routing page.",
+                                     "Distinct buffer of child IDs in routing order, as little-endian int64 values.",
+                                     "Distinct buffer of 4096-byte leaf pages in routing order.",
+                                     "Distinct 4096-byte scratch buffer; may change even if validation fails.",
+                                     "Distinct key-sized scratch buffer for a routing separator.",
+                                     "Distinct key-sized scratch buffer for a leaf minimum.",
+                                     "Distinct key-sized scratch buffer for the previous leaf maximum.",
+                                     "Nonnegative maximum allowed child count."),
+               result_intention="Total number of keys across valid leaves; inconsistency raises an error.",
+               return_argument_intention="The validated total key count.")
+    document = g.document()
+    document["metadata"][0]["library_id"] = 74
+    return document
+
+
+if __name__ == "__main__":
+    print_document(build())
