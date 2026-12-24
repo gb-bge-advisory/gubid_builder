@@ -61,18 +61,29 @@ class Graph:
         self.edges.append({"id": len(self.edges) + 1, "source_id": source, "target_id": target,
                            "kind": kind, "position": position})
 
-    def prototype(self, parameters, result):
+    @staticmethod
+    def _prototype_intentions(parameters, result, parameter_intentions, result_intention):
+        if parameter_intentions is None:
+            parameter_intentions = ("",) * len(parameters)
+        if (not isinstance(parameter_intentions, (tuple, list)) or len(parameter_intentions) != len(parameters) or
+                any(not isinstance(value, str) for value in parameter_intentions) or
+                not isinstance(result_intention, str) or (result is None and result_intention)):
+            raise ValueError("Invalid prototype intentions")
+        return parameter_intentions
+
+    def prototype(self, parameters, result, *, parameter_intentions=None, result_intention=""):
+        parameter_intentions = self._prototype_intentions(parameters, result, parameter_intentions, result_intention)
         prototype = self.node(K.FUNCTION_PROTOTYPE)
         returns, arguments = self.node(K.RETURN_DEFINITIONS_LIST), self.node(K.ARGUMENT_DEFINITIONS_LIST)
         self.edge(prototype, returns, 1, 0)
         self.edge(prototype, arguments, 1, 1)
         if result is not None:
-            definition = self.node(K.RETURN_DEFINITION)
+            definition = self.node(K.RETURN_DEFINITION, result_intention)
             self.edge(returns, definition, 1, 0)
             self.edge(definition, BUILTINS[f"{result}_type"], 2, 0)
         definitions = []
         for position, parameter in enumerate(parameters):
-            definition = self.node(K.ARGUMENT_DEFINITION)
+            definition = self.node(K.ARGUMENT_DEFINITION, parameter_intentions[position])
             self.edge(arguments, definition, 1, position)
             self.edge(definition, BUILTINS[f"{parameter}_type"], 2, 0)
             definitions.append(definition)
@@ -158,12 +169,16 @@ class Graph:
                              "while_break_argument", "while_continue_argument")),
                          (condition, body, *ghosts))
 
-    def function(self, external, parameters, result, intention, body):
+    def function(self, external, parameters, result, intention, body, *, parameter_intentions=None,
+                 result_intention="", return_argument_intention=""):
+        self._prototype_intentions(parameters, result, parameter_intentions, result_intention)
+        self._prototype_intentions((result,), None, (return_argument_intention,), "")
         function = self.node(K.FUNCTION_DEFINITION, intention)
-        prototype, arguments = self.prototype(parameters, result)
+        prototype, arguments = self.prototype(parameters, result, parameter_intentions=parameter_intentions,
+                                             result_intention=result_intention)
         block = self.node(K.BLOCK, intention)
         ghost = self.node(K.GHOST_FUNCTION, "Return the completed operation's result.")
-        ghost_proto, ghost_args = self.prototype((result,), None)
+        ghost_proto, ghost_args = self.prototype((result,), None, parameter_intentions=(return_argument_intention,))
         self.edge(function, prototype, 1, 0)
         self.edge(function, block, 1, 1)
         self.edge(function, ghost, 1, 2)
@@ -474,7 +489,13 @@ def build():
     for external, operation, label in ((16, 18, "Read"), (17, 19, "Write")):
         graph.function(external, ("positioned_file_handle", "int64", "byte_buffer_handle"), "int64",
                        f"{label} a complete page using typed file and buffer handles.",
-                       lambda block, args, operation=operation: transfer(block, args, operation, checked=True))
+                       lambda block, args, operation=operation: transfer(block, args, operation, checked=True),
+                       parameter_intentions=(
+                           "Live positioned file handle; writes require a writable file.",
+                           "Zero-based page index, converted to a checked byte offset.",
+                           f"Live page-sized byte buffer {'receiving' if external == 16 else 'supplying'} the page."),
+                       result_intention="Zero after the entire page is transferred; failures raise a checked error.",
+                       return_argument_intention="The completed page transfer result.")
     document = graph.document()
     document["metadata"][0]["language_version"] = 22
     return document
