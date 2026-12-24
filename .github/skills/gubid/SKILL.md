@@ -90,9 +90,9 @@ before every project commit.
   source library 72 initializes, validates, searches, reads, mutates and explicitly
   splits and merges page buffers. Buffer mutation is not transactional. Neither implements a
   persistent index, automatic split planning, allocation or journal integration.
-  `gubid.adjacency_root` is a Python-only reference for a proposed
-  composite-key routing page; it does not validate child pages or integrate
-  with the database.
+  `gubid.adjacency_root` models a proposed composite-key routing page;
+  GUBID source library 73 initializes and validates its bytes, with quadratic
+  duplicate-ID checking. Neither validates child pages or integrates with the database.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

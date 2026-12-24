@@ -37,8 +37,9 @@ current rooted tree has integer keys and does not provide persistent indexes.
 `gubid.adjacency_leaf` models canonical fixed-size leaves; GUBID library 72
 initializes, validates, searches, reads, mutates, splits and merges page buffers.
 Neither provides a tree, allocation, automatic split planning or transactions.
-`gubid.adjacency_root` is a Python-only reference for composite-key routing
-pages; it does not validate real child pages or integrate with the database.
+`gubid.adjacency_root` models composite-key routing pages; GUBID library 73
+initializes and validates them. Neither validates real child pages or integrates
+with the database.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.
