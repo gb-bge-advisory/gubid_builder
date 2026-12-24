@@ -376,6 +376,55 @@ def validate_rooted_bitmap_directory(runtime, write_set, *, other_pages=(),
         return {**result, "table_count": count, "directory_head": head}
 
 
+def get_rooted_bitmap_value(runtime, write_set, table, key, *, other_pages=(),
+                            max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                            max_value_bytes):
+    """Read one bounded value from a validated, exclusively locked rooted view.
+
+    Returns None for an absent key and bytes for a present value, including
+    empty bytes. The caller must keep the cache and staged view stable.
+    """
+    for number, name in ((table, "table"), (key, "key")):
+        if type(number) is not int or not 1 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    if type(max_value_bytes) is not int or not 0 <= max_value_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory value byte limit")
+    validate_rooted_bitmap_directory(
+        runtime, write_set, other_pages=other_pages, max_directory_pages=max_directory_pages,
+        max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        directory, root_page, leaf, overflow = (buffer(4096) for _ in range(4))
+        _invoke(runtime, 18, 4, write_set, 1, directory)
+        root = _invoke(runtime, 70, 4, directory, table)
+        if not root:
+            raise ValueError("Bitmap directory table does not exist")
+        _invoke(runtime, 18, 4, write_set, root, root_page)
+        leaf_id = _invoke(runtime, 14, 3, root_page, key)
+        _invoke(runtime, 18, 4, write_set, leaf_id, leaf)
+        if _invoke(runtime, 13, 2, leaf, key) == -1:
+            return None
+        envelope_size = _invoke(runtime, 13, 3, leaf, key)
+        envelope = buffer(envelope_size)
+        _invoke(runtime, 13, 4, leaf, key, envelope, 0)
+        kind = _invoke(runtime, 23, 3, envelope)
+        length = _invoke(runtime, 23, 4, envelope)
+        if length > max_value_bytes:
+            raise ValueError("Bitmap directory value exceeds limit")
+        output = buffer(length)
+        if kind == 0:
+            _invoke(runtime, 23, 6, envelope, 0, output, 0, length)
+        else:
+            first = _invoke(runtime, 23, 5, envelope)
+            if _invoke(runtime, 21, 5, write_set, first, overflow, output, 0) != length:
+                raise ValueError("Bitmap directory overflow length mismatch")
+        return runtime.read_buffer(output, length)
+
+
 def commit_rooted_bitmap_directory(runtime, write_set, journal, transaction, *,
                                    directory_path, database_name, temporary_name, journal_name,
                                    other_pages=(), max_directory_pages, max_ranges, max_file_pages,

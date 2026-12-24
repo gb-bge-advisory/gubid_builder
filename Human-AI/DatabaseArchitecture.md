@@ -2341,6 +2341,16 @@ must maintain the same lock, cache, view, reservations and limits as for
 write-set byte limit is not a bound on total memory. This is not
 performance-qualified.
 
+`get_rooted_bitmap_value` validates the complete rooted ownership view and
+reads one table/key from staged-or-original pages. It returns `None` for an
+absent key and bytes for a present value, including an empty value. Inline and
+overflow values are supported; a required `max_value_bytes` limit is checked
+before allocating the output. The caller must hold the exclusive lock and keep
+the cache, staged view and other reservations stable. The helper does not
+validate table-record or graph semantics, and it may update cache state. It
+revalidates the full ownership view on each read and is not
+performance-qualified.
+
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put
 bounds error. It returns `(inserted, new_leaf)`, where `new_leaf` is zero if

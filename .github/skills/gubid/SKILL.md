@@ -707,6 +707,8 @@ compacting its leaf on a private copy; it does not split or commit.
 `stage_rooted_bitmap_inline_auto` additionally chooses a size-aware split and
 currently free leaf on a private copy. It does not grow the file, commit or
 validate graph semantics.
+`get_rooted_bitmap_value` reads a bounded inline or overflow value from a
+validated rooted view, returning `None` for absence and bytes for presence.
 `delete_rooted_bitmap_value` stages a key deletion with rooted ownership checks,
 or leaves the write set unchanged if absent. `reclaim_overflow=True` releases
 the deleted chain across bitmap ranges. It does not merge leaves or validate

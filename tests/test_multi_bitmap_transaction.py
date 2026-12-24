@@ -9,7 +9,8 @@ from gubid.build import build_library
 from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap_rooted_bitmap_directory,
                                            claim_and_stage_bitmap_directory,
                                            commit_bitmap_directory, commit_rooted_bitmap_directory,
-                                           delete_rooted_bitmap_value, merge_rooted_bitmap_leaves, plan_rooted_bitmap_pages,
+                                           delete_rooted_bitmap_value, get_rooted_bitmap_value,
+                                           merge_rooted_bitmap_leaves, plan_rooted_bitmap_pages,
                                            read_bitmap_directory, release_bitmap_directory, release_rooted_bitmap_tree,
                                            replace_rooted_bitmap_directory, split_rooted_bitmap_leaf, stage_bitmap_directory,
                                            stage_bitmap_directory_head, stage_rooted_bitmap_inline,
@@ -797,6 +798,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+
+    def test_read_rooted_inline_and_overflow_values(self):
+        _, before, file_id, cache, ws, runtime, _, _, limits, _ = self.rooted_overflow_fixture()
+        read_limits = limits | {"max_value_bytes": 6}
+        size = self.call(6, 11, ws)[1]
+        edit_limits = limits | {"max_write_set_bytes": size, "max_staged_pages": 10, "max_value_bytes": 6}
+        self.assertEqual(stage_rooted_bitmap_inline(runtime, ws, 1, 43, b"", **edit_limits), 1)
+        self.assertEqual(stage_rooted_bitmap_inline(runtime, ws, 1, 44, b"hello", **edit_limits), 1)
+        saved = self.contents(ws, size)
+        for key, expected in ((41, None), (42, b"abcdef"), (43, b""), (44, b"hello")):
+            self.assertEqual(get_rooted_bitmap_value(runtime, ws, 1, key, **read_limits), expected)
+        for table, key, overrides in ((2, 42, {}), (1, 0, {}), (1, 42, {"max_value_bytes": 5}),
+                                      (1, 43, {"max_value_bytes": True}), (True, 42, {})):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                get_rooted_bitmap_value(runtime, ws, table, key, **(read_limits | overrides))
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.read_locked(file_id), before)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
 
     def test_auto_split_overflow_insert(self):
         path, before, file_id, cache, ws, runtime, page, leaf, limits, expected = self.rooted_overflow_fixture()
