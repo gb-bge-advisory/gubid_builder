@@ -2824,8 +2824,9 @@ buffers and a nonnegative maximum child count. It returns the total key count.
 Both reject missing or extra children, empty or wrong-direction leaves,
 separators unequal to leaf minima and overlapping adjacent ranges. Source
 buffers must remain stable and are unchanged; scratch buffers may change even
-on failure. Repeated quadratic root validation makes the GUBID implementation
-potentially cubic in child count, and it is not performance-qualified. Linux
+on failure. The GUBID implementation validates the root once before reading
+its entries directly; duplicate-ID checking still takes quadratic work in
+child count and it is not performance-qualified. Linux
 compiled tests and Windows cross-compilation passed; native Windows execution
 remains pending. Neither validator checks allocator ownership, actual file
 identities, indexes against primary edges, mutation atomicity or recovery;

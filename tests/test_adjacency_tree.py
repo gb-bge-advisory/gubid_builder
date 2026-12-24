@@ -340,6 +340,15 @@ class GubidAdjacencyTreeTests(unittest.TestCase):
             self.assertEqual(self.contents(handles[0]), bad_root)
             empty_handles = self.prepare(empty_root(kind), {}, kind)
             self.assertEqual(self.call(self.libraries[74], 74, 1, *empty_handles, 0), (0, 0))
+            root = empty_root(kind)
+            leaves = {}
+            for value, child in enumerate((2**63 - 1, 257, 2**32, 1, 65536, 65535)):
+                key = self.key(kind, value)
+                page, _ = insert_leaf(empty_leaf(kind), key)
+                root = insert_root(root, key, child)
+                leaves[child] = page
+            varied = self.prepare(root, leaves, kind)
+            self.assertEqual(self.call(self.libraries[74], 74, 1, *varied, 6), (0, 6))
 
     def test_compiled_membership_checks_complete_view_and_preserves_sources(self):
         for kind in (OUTGOING, INCOMING):

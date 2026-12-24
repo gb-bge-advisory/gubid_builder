@@ -97,7 +97,7 @@ before every project commit.
   `gubid.adjacency_tree.validate_tree` and GUBID library 74 check an explicitly
   supplied two-level root/leaf mapping, not allocator ownership or primary-edge
   parity. Library 74 also checks exact membership using mutable scratch
-  buffers and may take cubic work in the number of root children.
+  buffers and may take quadratic work in the number of root children.
   `gubid.adjacency_tree.insert_tree` is a private-copy insertion and midpoint
   split reference with an explicitly supplied child ID, not an allocator or
   persistent transaction. `delete_tree` returns emptied child IDs to the

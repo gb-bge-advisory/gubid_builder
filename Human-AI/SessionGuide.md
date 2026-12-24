@@ -44,7 +44,7 @@ with the database.
 consistency of an explicitly supplied two-level page mapping, but not
 allocation, primary-edge parity or persistence. Library 74 uses caller-owned
 scratch buffers, supports exact membership on a complete view, and can take
-cubic work in the number of root children.
+quadratic work in the number of root children.
 The Python `insert_tree` reference plans a midpoint split and returns a private
 updated view given an explicitly supplied unused child ID; it does not
 allocate pages or persist or atomically publish changes. `delete_tree` returns

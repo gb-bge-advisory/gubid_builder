@@ -11,7 +11,7 @@ def build():
     g = Graph()
     imports = {}
     for library, operations in ((71, ((3, 2),)), (72, ((2, 1), (3, 2), (8, 3))),
-                                (73, ((2, 1), (3, 2), (6, 3), (7, 2)))):
+                                (73, ((2, 1), (3, 2)))):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call experimental adjacency library {library}:{operation}.")
             prototype, arguments = g.prototype(("int64",) * count, "int64")
@@ -73,6 +73,13 @@ def build():
             self.edge(g.loop(condition, body.block))
             return body
 
+    def decode_child(steps, buffer, offset, intention):
+        value = steps.declare(c(0), intention)
+        for byte in range(7, -1, -1):
+            steps.edge(g.assign(value, op("add", op("multiply", v(value), c(256)),
+                                             read(buffer, op("add", offset, c(byte))))))
+        return value
+
     def validate(block, args):
         s = Steps(block)
         state = s.declare(c(0), "Check the complete supplied view before validating child pages.")
@@ -95,20 +102,23 @@ def build():
         total = s.declare(c(0), "Count the validated keys across all child leaves.")
         index = s.declare(c(0), "Index of the child currently being checked.")
         children = s.loop(op("less", v(index), v(count)))
-        expected = children.declare(call(73, 7, a(args, 0), v(index)), "Read the expected child page ID.")
+        root_offset = children.declare(
+            op("add", c(16), op("multiply", v(index), op("add", v(key_size), c(8)))),
+            "Locate the separator in the already validated root.")
+        expected = decode_child(children, a(args, 0), op("add", v(root_offset), v(key_size)),
+                                "Decode the validated root's child page ID.")
         offset = children.declare(op("multiply", v(index), c(8)), "Locate its supplied child page ID.")
         children.require(op("less", read(a(args, 1), op("add", v(offset), c(7))), c(128)), state)
-        supplied = children.declare(c(0), "Decode the supplied little-endian child page ID.")
-        for byte in range(7, -1, -1):
-            children.edge(g.assign(supplied, op("add", op("multiply", v(supplied), c(256)),
-                                                     read(a(args, 1), op("add", v(offset), c(byte))))))
+        supplied = decode_child(children, a(args, 1), v(offset),
+                                "Decode the supplied little-endian child page ID.")
         children.require(op("equal", v(expected), v(supplied)), state)
         children.edge(g.native_call(6, 15, a(args, 2), op("multiply", v(index), c(PAGE_SIZE)),
                                     a(args, 3), c(0), c(PAGE_SIZE)))
         leaf_count = children.declare(call(72, 2, a(args, 3)), "Validate the child leaf.")
         children.require(op("less", c(0), v(leaf_count)), state)
         children.require(op("equal", read(a(args, 0), c(8)), read(a(args, 3), c(8))), state)
-        children.edge(call(73, 6, a(args, 0), v(index), a(args, 4)))
+        children.edge(g.native_call(6, 15, a(args, 0), v(root_offset),
+                                    a(args, 4), c(0), v(key_size)))
         children.edge(call(72, 8, a(args, 3), c(0), a(args, 5)))
         children.require(op("equal", call(71, 3, a(args, 4), a(args, 5)), c(0)), state)
         has_previous, _ = children.branch(op("less", c(0), v(index)))
@@ -143,11 +153,15 @@ def build():
                           "Route the canonical query to its child, or zero for an empty tree.")
         result = s.declare(c(0), "Report whether the selected leaf contains the exact key.")
         present, _ = s.branch(op("less", c(0), v(child)))
-        count = present.declare(call(73, 2, a(args, 0)), "Count the validated child slots.")
+        count = present.declare(op("add", read(a(args, 0), c(10)),
+                                   op("multiply", read(a(args, 0), c(11)), c(256))),
+                                "Count the already validated child slots.")
         index = present.declare(c(0), "Find the routed child in the supplied page sequence.")
         found = present.declare(c(0), "Record when the routed child has been found.")
         loop = present.loop(op("multiply", op("less", v(index), v(count)), op("equal", v(found), c(0))))
-        match, no_match = loop.branch(op("equal", call(73, 7, a(args, 0), v(index)), v(child)))
+        candidate = decode_child(loop, a(args, 1), op("multiply", v(index), c(8)),
+                                 "Decode the already validated supplied child ID.")
+        match, no_match = loop.branch(op("equal", v(candidate), v(child)))
         match.edge(g.assign(found, c(1)))
         no_match.edge(g.assign(index, op("add", v(index), c(1))))
         present.require(op("equal", v(found), c(1)), state)
