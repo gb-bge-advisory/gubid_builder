@@ -2418,6 +2418,18 @@ conservative about reclaimed overflow pages, and repeated scans and private
 copies are not performance-qualified. This is a bounded physical-record
 interface, not the existing graph helper API or an authoritative database.
 
+`stage_rooted_bitmap_graph_batch` applies the existing graph-helper batch
+format to an in-memory SQLite staging copy of a bounded rooted catalog. It
+tracks touched rows, encodes the resulting physical edits, stages those on a
+private rooted write set, and checks the requested final semantics before
+replacement. Explicit operation, touched-row, edit, record, byte and
+workspace limits apply. Failure before replacement leaves the original set
+unchanged; cache state may change. Discard it after an unexpected replacement
+failure. The caller retains the exclusive lock and stable view and commits
+separately. This path repeatedly materializes and validates both databases;
+it is not performance-qualified, does not integrate a persistent adjacency
+index or resizing, and does not change SQLite's authoritative role.
+
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put
 bounds error. It returns `(inserted, new_leaf)`, where `new_leaf` is zero if

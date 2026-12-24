@@ -1540,3 +1540,77 @@ def import_snapshot_to_rooted_bitmap_catalog(runtime, snapshot, write_set, *, pr
             raise ValueError("Rooted catalog does not match the pinned snapshot")
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
         return report
+
+
+def stage_rooted_bitmap_graph_batch(runtime, write_set, document, *, table_count, other_pages=(),
+                                    max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                    max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
+                                    max_total_bytes, max_operations, max_touched_rows, max_edits, max_edit_bytes):
+    """Apply a graph-helper batch to a private rooted catalog write set.
+
+    The exclusive lock, cache, view and reservations must remain stable.
+    Final validation precedes replacement; journal commit remains separate.
+    """
+    from contextlib import closing
+    import sqlite3
+    from .catalog_interchange import _load_records
+    from .helper import _apply_batch_connection, _validate_batch_document
+    from .migration import _preflight
+    from .native_catalog import _graph_touch_limit, _track_native_graph_changes, _tracked_native_graph_edits
+
+    for number, name in ((max_operations, "operation limit"), (max_touched_rows, "touched-row limit"),
+                         (max_edits, "edit limit"), (max_edit_bytes, "edit byte limit")):
+        if type(number) is not int or not 0 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    _validate_batch_document(document, max_operations=max_operations)
+    _graph_touch_limit(max_touched_rows)
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    validate_rooted_bitmap_catalog(
+        runtime, write_set, table_count=table_count, **limits, max_value_bytes=max_value_bytes,
+        max_records=max_records, max_total_bytes=max_total_bytes)
+    records, total = [], 0
+    for table in range(1, table_count + 1):
+        rows = scan_rooted_bitmap_values(
+            runtime, write_set, table, **limits, max_value_bytes=max_value_bytes,
+            max_records=max_records - len(records), max_total_bytes=max_total_bytes - total)
+        for key, data in rows:
+            records.append((table, key, data))
+            total += len(data)
+    with closing(sqlite3.connect(":memory:")) as connection:
+        _load_records(connection, iter(records), table_count=table_count)
+        _track_native_graph_changes(connection, max_touched_rows=max_touched_rows)
+        try:
+            graph = _apply_batch_connection(connection, document)
+        except sqlite3.IntegrityError as error:
+            if str(error) == "Native graph touched-row count exceeds limit":
+                raise ValueError(str(error)) from error
+            raise
+        report = _preflight(connection, table_count=table_count)
+        if report["issues"]:
+            raise ValueError("; ".join(report["issues"]))
+        changes = _tracked_native_graph_edits(connection, max_edits, table_count=table_count)
+    edits = [(item["op"], item["table"], item["key"], item["data"]) if item["op"] == "put"
+             else (item["op"], item["table"], item["key"]) for item in changes]
+    profile = document.get("profile", "draft") if document.get("semantic", False) else "draft"
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    with ExitStack() as resources:
+        private = _invoke(runtime, 6, 10, size)
+        resources.callback(_invoke, runtime, 6, 17, private)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        stage_rooted_bitmap_catalog_edits(
+            runtime, private, edits, table_count=table_count, **limits,
+            max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+            max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
+            max_edits=max_edits, max_edit_bytes=max_edit_bytes)
+        validate_rooted_bitmap_catalog(
+            runtime, private, table_count=table_count, profile=profile, **limits,
+            max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return {"graph": graph, "changes": len(changes),
+                "puts": sum(item["op"] == "put" for item in changes),
+                "deletes": sum(item["op"] == "delete" for item in changes)}

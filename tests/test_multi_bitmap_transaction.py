@@ -8,6 +8,7 @@ import sys
 import unittest
 
 from gubid.build import build_library
+from gubid.helper import apply_batch
 from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap_rooted_bitmap_directory,
                                            claim_and_stage_bitmap_directory,
                                            commit_bitmap_directory, commit_rooted_bitmap_catalog,
@@ -21,7 +22,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap
                                            replace_rooted_bitmap_directory, split_rooted_bitmap_leaf, stage_bitmap_directory,
                                            stage_bitmap_directory_head, stage_rooted_bitmap_inline,
                                            stage_rooted_bitmap_inline_auto, stage_rooted_bitmap_inline_compact,
-                                           stage_rooted_bitmap_catalog_edits,
+                                           stage_rooted_bitmap_catalog_edits, stage_rooted_bitmap_graph_batch,
                                            stage_rooted_bitmap_overflow, stage_rooted_bitmap_overflow_auto,
                                            stage_rooted_bitmap_overflow_auto_split,
                                            stage_rooted_bitmap_tree, validate_bitmap_directory,
@@ -924,10 +925,41 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                              {"table_count": 9, "record_count": 2, "record_bytes": 72, "profile": "draft"})
             self.assertEqual(get_rooted_bitmap_value(runtime, empty_clone, 2, node_id,
                                                      **limits, max_value_bytes=100), node)
+            graph_document = {"format": "gubid-graph-batch", "version": 1,
+                              "operations": [{"op": "node", "as": "new", "kind": int(NodeKind.BLOCK)}]}
+            graph_limits = limits | {"table_count": 9, "max_write_set_bytes": empty_size, "max_staged_pages": 23,
+                                     "max_value_bytes": 100, "max_records": 3, "max_total_bytes": 200,
+                                     "max_operations": 1, "max_touched_rows": 1, "max_edits": 1,
+                                     "max_edit_bytes": 100}
+            before_graph = self.contents(empty_clone, empty_size)
+            for overrides in ({"max_operations": 0}, {"max_touched_rows": 0}, {"max_edits": 0},
+                              {"max_edit_bytes": 0}, {"max_records": 2}):
+                with self.assertRaises((ValueError, sqlite3.IntegrityError)):
+                    stage_rooted_bitmap_graph_batch(runtime, empty_clone, graph_document,
+                                                    **(graph_limits | overrides))
+                self.assertEqual(self.contents(empty_clone, empty_size), before_graph)
+            with self.assertRaises(ValueError):
+                stage_rooted_bitmap_graph_batch(
+                    runtime, empty_clone, graph_document | {"profile": "executable", "semantic": True},
+                    **graph_limits)
+            self.assertEqual(self.contents(empty_clone, empty_size), before_graph)
+            comparison = self.root / "rooted-graph-compare.sqlite"
+            with closing(sqlite3.connect(destination)) as original, closing(sqlite3.connect(comparison)) as copied:
+                original.backup(copied)
+            expected_graph = apply_batch(comparison, graph_document)
+            result = stage_rooted_bitmap_graph_batch(runtime, empty_clone, graph_document, **graph_limits)
+            self.assertEqual(result, {"graph": expected_graph, "changes": 1, "puts": 1, "deletes": 0})
+            new_id = expected_graph["aliases"]["new"]
+            _, _, new_record = encode_catalog_row(
+                "raw_nodes", {"id": new_id, "kind": int(NodeKind.BLOCK), "intention": "", "activated": 1})
+            self.assertEqual(get_rooted_bitmap_value(runtime, empty_clone, 2, new_id,
+                                                     **limits, max_value_bytes=100), new_record)
             imported = self.contents(empty_clone, empty_size)
             with self.assertRaises(ValueError):
                 import_snapshot_to_rooted_bitmap_catalog(runtime, snapshot, empty_clone, **import_limits)
             self.assertEqual(self.contents(empty_clone, empty_size), imported)
+        validation = validation | {"max_records": 3, "max_total_bytes": 200}
+        commit_args = commit_args | {"max_records": 3, "max_total_bytes": 200}
         self.assertEqual(self.call(6, 15, empty_clone, 0, ws, 0, empty_size), (0, 0))
         self.assertEqual(self.call(6, 17, empty_clone), (0, 0))
         if os.name == "nt":
@@ -947,7 +979,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
             _, ws = self.call(18, 1, cache, 1)
             self.assertEqual(validate_rooted_bitmap_catalog(runtime, ws, **validation),
-                             {"table_count": 9, "record_count": 2, "record_bytes": 72, "profile": "draft"})
+                             {"table_count": 9, "record_count": 3, "record_bytes": 104, "profile": "draft"})
             self.assertEqual(get_rooted_bitmap_value(runtime, ws, 2, node_id,
                                                      **limits, max_value_bytes=100), node)
             self.assertEqual(self.call(18, 2, ws), (0, 0))
