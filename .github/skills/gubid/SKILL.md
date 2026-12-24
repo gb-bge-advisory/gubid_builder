@@ -43,6 +43,8 @@ before every project commit.
   catalog, with bounded results and optional inclusive-cursor pages. Each CLI
   call has a separate snapshot and still validates and scans the catalog;
   persistent adjacency indexes remain unimplemented.
+  `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
+  node summaries for repeated pages in one stable rooted view.
 - `rooted-graph-apply` stages and validates a bounded graph batch before
   creating a private journal and committing. Recovery may write first, and
   a commit failure may need exact-journal recovery; Windows remains fail-closed.

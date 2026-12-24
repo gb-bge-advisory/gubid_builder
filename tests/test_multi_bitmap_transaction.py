@@ -12,7 +12,8 @@ from unittest.mock import patch
 
 from gubid.build import build_library
 from gubid.helper import apply_batch
-from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, apply_rooted_bitmap_graph_batch,
+from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedGraphReadSnapshot,
+                                           apply_rooted_bitmap_graph_batch,
                                            bootstrap_rooted_bitmap_directory,
                                            claim_and_stage_bitmap_directory,
                                            commit_bitmap_directory, commit_rooted_bitmap_catalog,
@@ -1019,6 +1020,27 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 {"id": 1, "source_id": node_id, "kind": 1, "position": -1}])
             self.assertEqual(rooted_bitmap_graph_edges(runtime, empty_clone, node_id, kind=1, **query_limits), [
                 {"id": 1, "target_id": new_id, "kind": 1, "position": -1}])
+            snapshot_limits = limits | {"table_count": 9, "max_value_bytes": 100,
+                                        "max_records": 6, "max_total_bytes": 400}
+            with RootedGraphReadSnapshot(runtime, empty_clone, max_nodes=2, max_edges=3,
+                                         include_nodes=True, **snapshot_limits) as rooted_snapshot:
+                first, cursor = rooted_snapshot.edges_page(new_id, incoming=True, max_results=1)
+                second, cursor = rooted_snapshot.edges_page(new_id, incoming=True, max_results=2, cursor=cursor)
+                self.assertIsNone(cursor)
+                self.assertEqual(first + second, rooted_bitmap_graph_edges(
+                    runtime, empty_clone, new_id, incoming=True, **query_limits))
+                nodes, _ = rooted_snapshot.nodes_page(max_results=10)
+                self.assertEqual({row["id"] for row in nodes}, {node_id, new_id})
+            with self.assertRaises(RuntimeError):
+                rooted_snapshot.edges_page(node_id, max_results=1)
+            for overrides in ({"max_nodes": 1}, {"max_edges": 2}, {"max_node_intention_bytes": -1}):
+                with self.assertRaises(ValueError):
+                    RootedGraphReadSnapshot(runtime, empty_clone, **snapshot_limits,
+                                            **({"max_nodes": 2, "max_edges": 3, "include_nodes": True} | overrides))
+            with RootedGraphReadSnapshot(runtime, empty_clone, max_nodes=2, max_edges=3,
+                                         include_edges=False, **snapshot_limits) as nodes_only:
+                with self.assertRaises(ValueError):
+                    nodes_only.edges_page(node_id, max_results=1)
             page_limits = {key: value for key, value in query_limits.items() if key != "max_edges"}
             cursor, pages = None, []
             while True:

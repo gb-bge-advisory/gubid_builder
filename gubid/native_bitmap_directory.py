@@ -5,7 +5,7 @@ import os
 import stat
 from contextlib import ExitStack, contextmanager
 
-from gubid.native_catalog import NativeCatalogError, _Bytes, _invoke, _texts
+from gubid.native_catalog import NativeCatalogError, NativeGraphReadSnapshot, _Bytes, _invoke, _texts
 
 
 OVERFLOW_CAPACITY = 4096 - 32 - 4
@@ -869,6 +869,65 @@ def rooted_bitmap_graph_edges_page(runtime, write_set, node_id, *, incoming=Fals
             return result, edge_page_key(row, incoming)
         result.append(row)
     return result, None
+
+
+class RootedGraphReadSnapshot(NativeGraphReadSnapshot):
+    """Bounded materialized adjacency and optional node summaries for a rooted view."""
+
+    def __init__(self, runtime, write_set, *, table_count, max_nodes, max_edges,
+                 include_nodes=False, include_edges=True, max_node_intention_bytes=None, other_pages=(),
+                 max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                 max_value_bytes, max_records, max_total_bytes):
+        from .catalog_interchange import decode_catalog_record
+        from .edge_page import edge_page_key
+
+        if type(include_nodes) is not bool or type(include_edges) is not bool:
+            raise ValueError("Snapshot inclusion flags must be booleans")
+        for value in (max_nodes, max_edges):
+            if type(value) is not int or not 0 <= value < 2**63:
+                raise ValueError("Invalid rooted graph snapshot count limit")
+        if max_node_intention_bytes is not None and (
+                not include_nodes or type(max_node_intention_bytes) is not int
+                or not 0 <= max_node_intention_bytes < 2**63):
+            raise ValueError("Invalid rooted graph snapshot intention byte limit")
+        limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                      max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+        validate_rooted_bitmap_catalog(
+            runtime, write_set, table_count=table_count, **limits, max_value_bytes=max_value_bytes,
+            max_records=max_records, max_total_bytes=max_total_bytes)
+        nodes, node_rows = set(), {} if include_nodes else None
+        outgoing, incoming = ({}, {}) if include_edges else (None, None)
+        rows = scan_rooted_bitmap_values(
+            runtime, write_set, 2, **limits, max_value_bytes=max_value_bytes,
+            max_records=max_nodes, max_total_bytes=max_total_bytes)
+        intention_bytes = 0
+        for key, data in rows:
+            _, row = decode_catalog_record(2, key, data, table_count=table_count)
+            nodes.add(row["id"])
+            if include_nodes:
+                intention_bytes += len(row["intention"].encode("utf-8"))
+                if max_node_intention_bytes is not None and intention_bytes > max_node_intention_bytes:
+                    raise ValueError("Rooted graph snapshot node intention bytes exceed limit")
+                node_rows[row["id"]] = dict(row)
+        edge_count, edge_bytes = 0, 0
+        for table in (3, 8, 9):
+            rows = scan_rooted_bitmap_values(
+                runtime, write_set, table, **limits, max_value_bytes=max_value_bytes,
+                max_records=max_edges - edge_count, max_total_bytes=max_total_bytes - edge_bytes)
+            for key, data in rows:
+                edge_count += 1
+                edge_bytes += len(data)
+                if include_edges:
+                    _, row = decode_catalog_record(table, key, data, table_count=table_count)
+                    outgoing.setdefault(row["source_id"], []).append((edge_page_key(row, False), row))
+                    incoming.setdefault(row["target_id"], []).append((edge_page_key(row, True), row))
+        if include_edges:
+            for groups in (outgoing, incoming):
+                for edges in groups.values():
+                    edges.sort(key=lambda item: item[0])
+        self._nodes, self._outgoing, self._incoming = nodes, outgoing, incoming
+        self._node_rows = node_rows
+        self._node_ids = sorted(nodes) if include_nodes else None
 
 
 def commit_rooted_bitmap_directory(runtime, write_set, journal, transaction, *,

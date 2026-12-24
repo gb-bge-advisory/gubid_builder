@@ -2446,6 +2446,15 @@ recovers, locks and validates the whole catalog and scans the edge partitions;
 the scanned-edge limit does not bound recovery or validation. Separate CLI
 pages do not retain a snapshot, so concurrent changes can alter results.
 This is not a persistent adjacency index and is not performance-qualified.
+`RootedGraphReadSnapshot` materializes bounded node IDs and, optionally,
+node summaries and incoming/outgoing adjacency maps from a stable locked
+rooted view. Repeated node and edge pages reuse those maps. Node, edge and
+optional intention-byte limits apply while building; disabling adjacency
+still scans and bounds edge records. Validation, scans and Python object
+overhead are not fully bounded by those counts. The caller must keep the
+catalog view stable during construction and close the snapshot when done;
+the in-memory snapshot does not track later writes and is not a persistent
+index.
 `rooted-graph-apply` recovers a locked rooted catalog, stages a bounded graph
 batch and validates its final view before creating the private journal and
 committing. It requires explicit operation, touched-row, edit, page and byte
