@@ -576,6 +576,12 @@ def scan_rooted_bitmap_values(runtime, write_set, table, *, other_pages=(),
     limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
     validate_rooted_bitmap_directory(runtime, write_set, **limits)
+    return _scan_validated_rooted_bitmap_values(runtime, write_set, table, max_value_bytes=max_value_bytes,
+                                                 max_records=max_records, max_total_bytes=max_total_bytes)
+
+
+def _scan_validated_rooted_bitmap_values(runtime, write_set, table, *, max_value_bytes, max_records,
+                                         max_total_bytes):
     with ExitStack() as resources:
         def buffer(length):
             handle = _invoke(runtime, 6, 10, length)
@@ -642,8 +648,8 @@ def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="
         raise ValueError("Bitmap directory does not contain the required catalog tables")
     records, total = [], 0
     for table in tables:
-        rows = scan_rooted_bitmap_values(
-            runtime, write_set, table, **limits, max_value_bytes=max_value_bytes,
+        rows = _scan_validated_rooted_bitmap_values(
+            runtime, write_set, table, max_value_bytes=max_value_bytes,
             max_records=max_records - len(records), max_total_bytes=max_total_bytes - total)
         for key, data in rows:
             decode_catalog_record(table, key, data, table_count=table_count)

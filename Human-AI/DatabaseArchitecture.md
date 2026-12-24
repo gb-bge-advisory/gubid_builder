@@ -2426,6 +2426,8 @@ record and graph-reference constraints; `executable` or `library` also runs
 the current compiler's semantic validation, but not linking. Record count,
 per-record and total-record-byte limits apply across all tables. The caller
 must keep the exclusive lock, cache, staged view and reservations stable.
+Ownership is validated once for the full catalog, then reused for its
+individual table scans within that stable view.
 This materializes records and SQLite/compiler state, so limits do not bound
 all memory or time. Multi-bitmap mode skips the single-bitmap capacity
 check but retains the single-routing-page limit for each tree. Validation

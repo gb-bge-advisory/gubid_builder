@@ -852,8 +852,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                      **edit_limits, max_value_bytes=100), 1)
         size = self.call(6, 11, ws)[1]
         saved = self.contents(ws, size)
-        self.assertEqual(validate_rooted_bitmap_catalog(runtime, ws, **validation),
-                         {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
+        with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
+                   wraps=validate_rooted_bitmap_directory) as validate:
+            self.assertEqual(validate_rooted_bitmap_catalog(runtime, ws, **validation),
+                             {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
+        self.assertEqual(validate.call_count, 1)
         with patch("gubid.migration.BITMAP_CAPACITY", 0):
             self.assertEqual(validate_rooted_bitmap_catalog(runtime, ws, **validation),
                              {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
