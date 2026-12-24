@@ -2555,7 +2555,8 @@ unexpected final replacement failure. It does not initialize table records or
 modify the existing catalog format.
 
 `stage_rooted_bitmap_inline` inserts or replaces a fitting inline tagged value
-in a selected rooted tree, using a private write-set copy. It validates rooted
+in a selected rooted tree, using a private write-set copy and GUBID library 68
+operation 3 for routing, encoding and leaf staging. It validates rooted
 ownership before and after the edit, bounds input and workspaces, and returns
 1 for an inserted key or 0 for a replacement. A full leaf fails rather than
 splitting, and the helper does not allocate overflow pages. By default an
@@ -3380,14 +3381,16 @@ integrates this layout into the existing catalog.
 ## Experimental multi-bitmap transaction validation
 
 Source library 68 combines staged restricted-tree inventory, multi-bitmap
-ownership checking and, optionally, the fixed-size library 18 journal commit.
+ownership checking, the fixed-size library 18 journal commit and a separate
+private inline-value staging primitive.
 Import with `gubid stdlib-source DB 68` and provide the transitive manifests for
-libraries 7, 11, 18, 66 and 67 when building.
+libraries 7, 11, 13, 14, 18, 23, 66 and 67 when building.
 
 | ID | Parameters | Result |
 | --- | --- | --- |
 | 1 | write set, roots, root scratch, leaf scratch, overflow scratch, markers, sequence, descriptor scratch, bitmap IDs, bitmap scratch, tree IDs, other IDs, inventory, owners | number of ordinary pages |
 | 2 | same parameters, journal file, transaction ID, commit page, indexes, images, directory, database name, temporary name, published name | committed staged-page count |
+| 3 | private write set, root page ID, key, value, root scratch, leaf scratch, leaf workspace, envelope scratch | insertion flag, or -1 on leaf bounds failure |
 
 Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
 other reserved ordinary pages. Inventory must have exactly the combined tree
@@ -3398,13 +3401,22 @@ write set and commit buffers, must be pairwise distinct; numeric handles
 belong to a separate registry. Workspace sizes and all locking, cache,
 write-set and journal requirements of libraries 18, 66 and 67 still apply.
 
-Both operations validate the supplied trees and allocation ownership before
+Operations 1 and 2 validate the supplied trees and allocation ownership before
 operation 2 attempts its commit. Validation can change scratch, output
 vectors and cache, even on failure; roots, sequence, other IDs, file and write
 set are unchanged. Discard scratch outputs after an error. Once commit begins,
 the file, cache and write set may change even if it fails; library 18's
 trusted-directory and exact-journal recovery rules and uncertain-outcome
 handling apply. Windows journal publication remains fail-closed.
+
+Operation 3 routes a key, encodes the inline value and stages its leaf. The
+value, root, leaf, work, envelope, write set and cache buffers must be distinct.
+The envelope is exactly 32 bytes longer than the value; root, leaf and work
+buffers are 4096 bytes. A leaf bounds failure returns -1 without staging the
+leaf, preserving the caller's ability to compact or split; other failures raise.
+Scratch may change even on failure. The caller must validate ownership,
+coordinate reclamation of any previous overflow value, and discard the private
+write set on failure. Operation 3 does not check graph semantics or commit.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap

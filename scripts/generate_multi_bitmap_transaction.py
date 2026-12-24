@@ -4,6 +4,7 @@
           bitmap_ids, bitmap_page, tree_ids, other_ids, inventory, owners)
 2: commit(the same 14 arguments, journal, transaction_id, commit_page,
           indexes, images, directory, database_name, temporary_name, published_name)
+3: stage_inline(set, root_id, key, value, root, leaf, work, envelope) -> inserted or -1 on leaf bounds
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -23,7 +24,9 @@ unchanged. Discard scratch outputs after failure. The commit begins only after
 full validation and inherits library 18:7's POSIX trusted-directory, exact
 journal recovery and uncertain-failure requirements; after a commit attempt
 the write set, cache and file may change even on error. Windows publication
-fails closed. No resize, persistent bitmap directory, integrated catalog,
+fails closed. Operation 3 stages an inline value in a caller-owned tree; it
+does not validate ownership or reclaim a previous overflow value. Use a private
+write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
 """
 
@@ -36,7 +39,8 @@ def build():
     g.node(K.BUILTIN_TYPE, node_id=BUILTINS["text_type"])
     imports = {}
     for library, operation, count in ((7, 2, 1), (7, 3, 2), (7, 4, 3),
-                                      (11, 6, 1), (18, 9, 1),
+                                      (11, 6, 1), (13, 5, 6), (14, 3, 2),
+                                      (18, 4, 3), (18, 5, 3), (18, 9, 1), (23, 1, 4),
                                       (66, 2, 7), (67, 1, 6), (67, 2, 7)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
         prototype, definitions = g.prototype(("int64",) * count, "int64")
@@ -200,6 +204,51 @@ def build():
                ),
                result_intention="Number of staged pages committed after successful validation.",
                return_argument_intention="The committed staged-page count.")
+
+    def stage_inline(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable input and distinct buffers before staging.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in (3, 4, 5, 6, 7)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        for index in (4, 5, 6):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(4096)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the inline value.")
+        s.require(le(v(length), c(4064)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 7)), op("add", v(length), c(32))), state)
+        s.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 4)))
+        child = s.declare(call(14, 3, a(args, 4), a(args, 2)), "Route the key in the supplied tree.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 5)))
+        s.edge(call(23, 1, a(args, 3), c(0), v(length), a(args, 7)))
+        attempt, clauses, clause = (g.node(K.TRY_CATCH_FINALLY), g.node(K.CATCH_LIST), g.node(K.CATCH))
+        g.edge(attempt, call(13, 5, a(args, 5), a(args, 2), a(args, 7), c(0),
+                             op("add", v(length), c(32)), a(args, 6)), 1, 0)
+        g.edge(attempt, clauses, 1, 1)
+        g.edge(attempt, c(0), 1, 2)
+        g.edge(clauses, clause, 1, 0)
+        g.edge(clause, BUILTINS["bounds_exception"], 2, 0)
+        g.edge(clause, c(-1), 1, 1)
+        inserted = s.declare(attempt,
+                             "Apply the inline record to the private leaf.")
+        success, failed = g.node(K.BLOCK), g.node(K.BLOCK)
+        g.edge(success, call(18, 5, a(args, 0), v(child), a(args, 5)), 1, 0)
+        s.edge(g.branch(le(c(0), v(inserted)), success, failed))
+        return v(inserted), s.position
+
+    g.function(3, ("int64",) * 8, "int64",
+               "Route and stage an inline value in a caller-owned tree on a private write set. "
+               "Caller proves ownership, keeps the exclusive view stable and reclaims any old overflow "
+               "chain separately. Discard private buffers and set on failure; no split or commit.",
+               stage_inline,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated root page ID.", "Positive record key.",
+                                     "Distinct inline value byte buffer.", "Distinct 4096-byte root scratch.",
+                                     "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte leaf workspace.",
+                                     "Distinct envelope buffer exactly 32 bytes longer than the value."),
+               result_intention="One for insertion, zero for replacement, or minus one on leaf bounds failure.",
+               return_argument_intention="Insertion result or minus one on leaf bounds failure.")
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document

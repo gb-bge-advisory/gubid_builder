@@ -3042,8 +3042,9 @@ def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete,
         elif overflow_pages is None:
             source, envelope = buffer(len(value)), buffer(32 + len(value))
             runtime.write_buffer(source, value)
-            _invoke(runtime, 23, 1, source, 0, len(value), envelope)
-            changed = _invoke(runtime, 13, 5, leaf, key, envelope, 0, 32 + len(value), scratch)
+            changed = _invoke(runtime, 68, 3, private, root, key, source, root_page, leaf, scratch, envelope)
+            if changed == -1:
+                raise NativeCatalogError(13, 5, 16)
         if first or overflow_pages is not None:
             head = _invoke(runtime, 70, 8, directory)
             descriptors, _ = read_bitmap_directory(
@@ -3078,7 +3079,8 @@ def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete,
                             overflow, bitmap, target, indexes, images)
                 _invoke(runtime, 23, 2, len(value), overflow_pages[0], envelope)
                 changed = _invoke(runtime, 13, 5, leaf, key, envelope, 0, 32, scratch)
-        _invoke(runtime, 18, 5, private, leaf_id, leaf)
+        if delete or overflow_pages is not None:
+            _invoke(runtime, 18, 5, private, leaf_id, leaf)
         if _invoke(runtime, 18, 3, private) > max_staged_pages:
             raise ValueError("Bitmap directory staged-page limit exceeded")
         validate_rooted_bitmap_directory(
