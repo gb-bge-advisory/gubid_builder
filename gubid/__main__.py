@@ -224,6 +224,22 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Experimental GUBID database helper")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("stdlib-list", help="List bundled standard libraries")
+    rooted_create = commands.add_parser("rooted-create", help="Create a private empty fixed-size rooted catalog")
+    rooted_create.add_argument("path", help="New private native catalog path")
+    rooted_create.add_argument("--identity", type=int, required=True)
+    rooted_create.add_argument("--transaction", type=int, required=True)
+    rooted_create.add_argument("--temporary", required=True, help="New private journal filename")
+    rooted_create.add_argument("--journal", required=True, help="New published journal filename")
+    rooted_create.add_argument("--page-count", type=int, required=True)
+    rooted_create.add_argument("--table-count", type=int, choices=(9, 10), default=9)
+    rooted_create.add_argument("--capacity", type=int, required=True)
+    rooted_create.add_argument("--cache-capacity", type=int, default=2)
+    for option in ("directory-pages", "ranges", "file-pages", "owned-pages", "write-set-bytes", "staged-pages"):
+        rooted_create.add_argument(f"--max-{option}", type=int, required=True)
+    rooted_create.add_argument("--build-root", required=True)
+    rooted_create.add_argument("--build-name", required=True)
+    rooted_create.add_argument("--cc", default="cc")
+    rooted_create.add_argument("--ar", default="ar")
     for name in ("rooted-validate", "rooted-export", "rooted-edges", "rooted-graph-apply",
                  "rooted-graph-preview", "rooted-import"):
         rooted = commands.add_parser(name, help={"rooted-validate": "Recover and validate an experimental rooted catalog",
@@ -550,6 +566,27 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "rooted-create":
+            from .native_bitmap_directory import create_empty_rooted_bitmap_catalog
+            from .native_catalog import _cache_arguments, _catalog_names, _require_posix_publication
+
+            path = os.path.abspath(args.path)
+            directory, database_name = os.path.split(path)
+            _catalog_names(directory, (database_name, args.temporary, args.journal))
+            _cache_arguments(1, args.cache_capacity, args.identity)
+            _require_posix_publication()
+            runtime = _build_rooted_runtime(args)
+            report = create_empty_rooted_bitmap_catalog(
+                runtime, directory_path=directory, database_name=database_name, temporary_name=args.temporary,
+                journal_name=args.journal, identity=args.identity, transaction=args.transaction,
+                page_count=args.page_count, capacity=args.capacity, cache_capacity=args.cache_capacity,
+                table_count=args.table_count, max_directory_pages=args.max_directory_pages,
+                max_ranges=args.max_ranges, max_file_pages=args.max_file_pages, max_owned_pages=args.max_owned_pages,
+                max_write_set_bytes=args.max_write_set_bytes, max_staged_pages=args.max_staged_pages)
+            print(json.dumps({"format": "gubid-rooted-create-result", "version": 1,
+                              "destination": path, "journal_name": args.journal, **report},
+                             indent=2, ensure_ascii=True))
+            return 0
         if args.command in ("rooted-validate", "rooted-export", "rooted-edges", "rooted-graph-apply",
                             "rooted-graph-preview", "rooted-import"):
             from .native_bitmap_directory import (commit_rooted_bitmap_catalog, export_rooted_bitmap_catalog_sqlite,

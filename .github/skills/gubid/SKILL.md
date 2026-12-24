@@ -43,7 +43,8 @@ before every project commit.
   resize the catalog and inherits the same recovery caveats.
 - `create_empty_rooted_bitmap_catalog` creates an unpublished fixed-size
   multi-bitmap catalog with empty trees. It is not a valid graph until records
-  are imported; failures can leave partial files or journals.
+  are imported; failures can leave partial files or journals. `rooted-create`
+  exposes it through the CLI with a fresh matching runtime build.
 - Compiler-subset type and scope errors identify relevant node and type IDs.
   They report the first encountered failure, not complete semantic validation.
 - Optimize for generated-program performance and for agents understanding and

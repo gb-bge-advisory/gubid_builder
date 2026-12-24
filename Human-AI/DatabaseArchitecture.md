@@ -2326,6 +2326,10 @@ containing directory. Names must be distinct and the directory trusted.
 Failure after creation can leave a partial private file or journal requiring
 inspection and exact-journal recovery; do not blindly remove or reuse them.
 Journal publication remains fail-closed on Windows.
+`rooted-create` exposes this private bootstrap through the CLI, building a
+fresh matching runtime first. Follow it with `rooted-import` before treating
+the file as a valid catalog. Failed builds or creation can leave artifacts;
+the command does not publish an authoritative database.
 
 `stage_rooted_bitmap_tree` adds a new empty restricted tree to an existing
 rooted view. It claims caller-selected free root and leaf pages, updates the

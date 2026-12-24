@@ -1154,6 +1154,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
     def test_create_empty_rooted_catalog_with_multiple_bitmap_ranges(self):
+        from gubid.__main__ import main
         from gubid.database import initialize
         from gubid.native_catalog import RecoveredNativeCatalog, _invoke
 
@@ -1196,7 +1197,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 _invoke(runtime, 18, 2, ws)
         ten_args = args | {"database_name": "created-rooted-ten", "temporary_name": "created-rooted-ten-temp",
                            "journal_name": "created-rooted-ten-journal", "page_count": 25, "table_count": 10}
-        self.assertEqual(create_empty_rooted_bitmap_catalog(runtime, **ten_args)["table_count"], 10)
+        cli = ["rooted-create", str(self.root / ten_args["database_name"]), "--identity", "123",
+               "--transaction", "7502", "--temporary", ten_args["temporary_name"], "--journal",
+               ten_args["journal_name"], "--page-count", "25", "--table-count", "10",
+               "--capacity", "24", "--cache-capacity", "1", "--max-directory-pages", "1",
+               "--max-ranges", "2", "--max-file-pages", str(BITMAP_CAPACITY + 3),
+               "--max-owned-pages", "21", "--max-write-set-bytes", "200000", "--max-staged-pages", "24",
+               "--build-root", str(self.root), "--build-name", "unused"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(cli), 0, errors.getvalue())
+        self.assertEqual(json.loads(output.getvalue())["table_count"], 10)
+        self.assertEqual(json.loads(output.getvalue())["destination"], str(self.root / "created-rooted-ten"))
         with RecoveredNativeCatalog(runtime, str(self.root / "created-rooted-ten"), 1, 123,
                                     directory_path=str(self.root), database_name="created-rooted-ten",
                                     journal_name="created-rooted-ten-journal") as recovered:
@@ -1214,30 +1227,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         from gubid.__main__ import main
         from gubid.database import initialize
 
-        ranges = [(2, 23, 2)]
-        path, _, file_id, cache = self.database(25, ranges, releases={2: tuple(range(3, 25))})
-        blank = self.buffer()
-        self.assertEqual(self.call(6, 14, blank, 0, PAGE_SIZE, 0), (0, 0))
-        self.assertEqual(self.call(9, 6, file_id, 1, blank), (0, 0))
-        self.assertEqual(self.call(11, 4, cache, blank), (0, 0))
-        _, ws = self.call(18, 1, cache, 23)
         runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
-        source, _, _ = self.work(ranges)
-        descriptors = self.contents(source, 32)
-        tables = tuple((index, index * 2 + 2, index * 2 + 3) for index in range(1, 10))
-        limits = dict(max_directory_pages=1, max_ranges=1, max_file_pages=25, max_owned_pages=19)
-        self.assertEqual(bootstrap_rooted_bitmap_directory(
-            runtime, ws, descriptors, tables, (3,), **limits,
-            max_write_set_bytes=self.call(6, 11, ws)[1], max_staged_pages=23), 9)
-        journal = self.open_journal("rooted-import-bootstrap-temp")
-        self.assertGreater(commit_rooted_bitmap_directory(
-            runtime, ws, journal, 7503, directory_path=str(self.root), database_name=path.name,
-            temporary_name="rooted-import-bootstrap-temp", journal_name="rooted-import-bootstrap-journal",
-            max_staged_pages=23, **limits), 0)
-        self.assertEqual(self.call(18, 2, ws), (0, 0))
-        self.assertEqual(self.call(6, 2, journal)[0], 0)
-        self.assertEqual(self.call(11, 2, cache), (0, 0))
-        self.assertEqual(self.call(6, 2, file_id)[0], 0)
+        path = self.root / "rooted-cli-created"
+        create = ["rooted-create", str(path), "--identity", "123", "--transaction", "7503",
+                  "--temporary", "rooted-import-bootstrap-temp", "--journal", "rooted-import-bootstrap-journal",
+                  "--page-count", "25", "--capacity", "23", "--max-directory-pages", "1",
+                  "--max-ranges", "1", "--max-file-pages", "25", "--max-owned-pages", "19",
+                  "--max-write-set-bytes", "200000", "--max-staged-pages", "23",
+                  "--build-root", str(self.root), "--build-name", "unused"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(create), 0, errors.getvalue())
         sqlite = self.root / "rooted-import-source.sqlite"
         initialize(sqlite)
         options = ["rooted-import", str(path), str(sqlite), "--identity", "123", "--journal",
