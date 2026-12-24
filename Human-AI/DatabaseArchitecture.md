@@ -3407,6 +3407,7 @@ when building.
 | 10 | private write set, catalog root page ID, key, record, root scratch, leaf scratch, leaf workspace, envelope scratch, table ID | insertion flag, or -1 on leaf bounds failure |
 | 11 | private write set, sequence, descriptor scratch, bitmap IDs, verify scratch, constant record, packed page IDs, overflow, bitmap, target, indexes, images, table ID | number of overflow pages staged |
 | 12 | table count, table ID, key, record | zero after successful canonical record validation |
+| 13 | private write set, positive/negative/special roots, edge ID, source, target, kind, position, record, root scratch, leaf scratch, leaf workspace, envelope scratch | insertion flag, or -1 on leaf bounds failure |
 
 Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
 other reserved ordinary pages. Inventory must have exactly the combined tree
@@ -3468,6 +3469,13 @@ catalog without modifying the record. It rejects byte constants and byte
 constant nodes in nine-table catalogs, checks signed-edge key mapping, and
 enforces positive present export IDs. Rooted catalog-edit preflight uses it;
 it does not establish ownership, cross-record references or graph semantics.
+Operation 13 encodes the supplied edge fields with library 27, selects the
+positive, negative or special tree and physical key, then stages the inline
+record. All byte handles, including the borrowed cache, must be distinct; the
+record and envelope workspaces are 56 and 88 bytes. The caller supplies the
+correct roots, proves ownership, reclaims any previous overflow value and
+maintains references and both adjacency indexes. Discard the private set
+after a failure; this primitive neither splits nor commits.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap

@@ -37,6 +37,8 @@ directory codecs (75-76), and staged index discovery, tree checks, key paging,
 limited existing-leaf edits, private leaf splits, endpoint transitions and
 primary/index parity checks (77). Python still encodes and sorts the supplied
 primary rows for parity, and coordinates ownership and the stable view.
+Library 68 also provides a direct signed-edge field encoding and inline
+staging primitive; it is not yet a complete graph mutation or index update.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are

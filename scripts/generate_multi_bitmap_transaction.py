@@ -19,6 +19,9 @@
 11: stage_constant_overflow(set, sequence, descriptor, ids, verify, record, page_ids,
                             overflow, bitmap, target, indexes, images, table) -> page count
 12: validate_catalog_record(table_count, table, key, record) -> 0
+13: stage_edge_fields(set, positive_root, negative_root, special_root, edge_id,
+                      source, target, kind, position, record, root, leaf, work, envelope)
+    -> inserted or -1 on leaf bounds
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -44,7 +47,8 @@ retires a caller-supplied old chain. Operations 7 and 8 validate and stage
 inline node and edge records. Operation 9 validates a node before staging its
 overflow pages. Operation 10 validates and stages other inline catalog records;
 operation 11 validates overflow text or byte constants. Operation 12 validates
-the catalog record and physical key without staging. None validates ownership. Use a private
+the catalog record and physical key without staging. Operation 13 encodes
+and stages a signed edge directly from fields. None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
 """
@@ -60,7 +64,7 @@ def build():
     for library, operation, count in ((7, 2, 1), (7, 3, 2), (7, 4, 3), (9, 14, 2),
                                       (11, 6, 1), (13, 5, 6), (13, 6, 2), (14, 3, 2),
                                       (18, 4, 3), (18, 5, 3), (18, 6, 2), (18, 9, 1), (23, 1, 4),
-                                      (27, 3, 1), (27, 7, 1), (27, 8, 1), (27, 13, 1),
+                                      (27, 3, 1), (27, 6, 6), (27, 7, 1), (27, 8, 1), (27, 13, 1),
                                       (20, 1, 5), (20, 3, 1), (64, 1, 11), (64, 3, 10),
                                       (32, 2, 1), (32, 4, 1), (32, 8, 1),
                                       (36, 2, 1), (39, 2, 1), (39, 6, 1),
@@ -592,6 +596,47 @@ def build():
                                      "Live encoded catalog record byte buffer, unchanged by validation."),
                result_intention="Zero after successful record validation; invalid input raises an error.",
                return_argument_intention="Zero after successful validation.")
+
+    def stage_edge_fields(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Reject aliases before encoding the edge scratch buffer.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in range(9, 14)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        root = s.declare(a(args, 1), "Select the edge tree for the signed ID.")
+        key = s.declare(a(args, 4), "Convert the signed ID to a positive physical key.")
+        nonpositive, _ = s.branch(le(a(args, 4), c(0)))
+        nonpositive.edge(g.assign(root, a(args, 2)))
+        minimum, ordinary = nonpositive.branch(eq(a(args, 4), c(-(2**63))))
+        minimum.edge(g.assign(root, a(args, 3)))
+        minimum.edge(g.assign(key, c(1)))
+        zero, negative = ordinary.branch(eq(a(args, 4), c(0)))
+        zero.edge(g.assign(root, a(args, 3)))
+        zero.edge(g.assign(key, c(2)))
+        negative.edge(g.assign(key, op("subtract", c(0), a(args, 4))))
+        s.edge(call(27, 6, *(a(args, i) for i in range(4, 10))))
+        return g.call(inline_function, inline_args,
+                      (a(args, 0), v(root), v(key), *(a(args, i) for i in range(9, 14)))), s.position
+
+    g.function(13, ("int64",) * 14, "int64",
+               "Encode graph edge fields, select the signed-ID tree and stage an inline record on a "
+               "private write set. Caller proves ownership, reclaims any old overflow value, and "
+               "validates references and indexes separately. Discard the private set on failure.",
+               stage_edge_fields,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated positive-edge tree root page ID.",
+                                     "Caller-validated negative-edge tree root page ID.",
+                                     "Caller-validated special-edge tree root page ID.",
+                                     "Signed edge ID.", "Nonnegative source node ID.",
+                                     "Positive target node ID.", "Edge kind, one or two.",
+                                     "Signed edge position.", "Distinct 56-byte edge-record scratch.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                                     "Distinct 4096-byte leaf workspace.",
+                                     "Distinct 88-byte inline envelope scratch."),
+               result_intention="One for insertion, zero for replacement, or minus one on leaf bounds failure.",
+               return_argument_intention="Insertion result or minus one on leaf bounds failure.")
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document
