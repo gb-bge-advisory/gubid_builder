@@ -883,3 +883,70 @@ def split_rooted_bitmap_leaf(runtime, write_set, table, pivot, new_leaf, *, othe
             max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
         return new_leaf
+
+
+def merge_rooted_bitmap_leaves(runtime, write_set, table, left_key, *, other_pages=(),
+                               max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                               max_write_set_bytes, max_staged_pages):
+    """Merge a routed leaf with its right neighbor and release the latter.
+
+    The combined records must fit one leaf. The caller validates table and
+    graph semantics and handles locking, journal recovery and commit.
+    """
+    for number, name in ((table, "table"), (left_key, "left key"),
+                         (max_write_set_bytes, "write-set byte limit")):
+        if type(number) is not int or not 1 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+        raise ValueError("Invalid bitmap directory staged-page limit")
+    _invoke(runtime, 18, 3, write_set)
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory, root_page, left, right, merged = (
+            buffer(length) for length in (size, 4096, 4096, 4096, 4096, 4096))
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        validate_rooted_bitmap_directory(
+            runtime, private, other_pages=other_pages, max_directory_pages=max_directory_pages,
+            max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        root = _invoke(runtime, 70, 4, directory, table)
+        if not root:
+            raise ValueError("Bitmap directory table does not exist")
+        _invoke(runtime, 18, 4, private, root, root_page)
+        left_id = _invoke(runtime, 14, 3, root_page, left_key)
+        count = _invoke(runtime, 14, 2, root_page)
+        index = next(i for i in range(count) if _invoke(runtime, 14, 5, root_page, i) == left_id)
+        if index + 1 == count:
+            raise ValueError("Bitmap directory leaf has no right neighbor")
+        right_id = _invoke(runtime, 14, 5, root_page, index + 1)
+        _invoke(runtime, 18, 4, private, left_id, left)
+        _invoke(runtime, 18, 4, private, right_id, right)
+        _invoke(runtime, 13, 12, left, right, merged)
+        _invoke(runtime, 14, 7, root_page, index)
+        descriptors, _ = read_bitmap_directory(
+            runtime, private, _invoke(runtime, 70, 8, directory),
+            max_pages=max_directory_pages, max_ranges=max_ranges)
+        sequence, descriptor, verify = buffer(len(descriptors)), buffer(32), buffer(4096)
+        bitmap, target, indexes, images = buffer(4096), buffer(4096), buffer(8), buffer(4096)
+        ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
+        resources.callback(_invoke, runtime, 7, 10, ids)
+        runtime.write_buffer(sequence, descriptors)
+        _invoke(runtime, 18, 6, private, right_id)
+        _invoke(runtime, 64, 3, private, sequence, descriptor, ids, verify, right_id,
+                bitmap, target, indexes, images)
+        _invoke(runtime, 18, 5, private, left_id, merged)
+        _invoke(runtime, 18, 5, private, root, root_page)
+        if _invoke(runtime, 18, 3, private) > max_staged_pages:
+            raise ValueError("Bitmap directory staged-page limit exceeded")
+        validate_rooted_bitmap_directory(
+            runtime, private, other_pages=other_pages, max_directory_pages=max_directory_pages,
+            max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return right_id

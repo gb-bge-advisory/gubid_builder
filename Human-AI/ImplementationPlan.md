@@ -208,7 +208,8 @@
   overflow reclamation. Overflow inserts and replacements can use
   caller-selected free or reclaimed pages across ranges. A separate bounded
   leaf split accepts a caller-selected pivot and free page before retrying
-  insertion; automatic pivot/page selection and general balancing remain open.
+  insertion, and a fitting adjacent merge reclaims the right leaf. Automatic
+  pivot/page selection and general balancing remain open.
   Existing
   single-bitmap catalogs remain unchanged; initialization of graph records,
   table/graph validation, integration and migration remain open.

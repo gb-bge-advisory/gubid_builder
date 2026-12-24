@@ -9,7 +9,7 @@ from gubid.build import build_library
 from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap_rooted_bitmap_directory,
                                            claim_and_stage_bitmap_directory,
                                            commit_bitmap_directory, commit_rooted_bitmap_directory,
-                                           delete_rooted_bitmap_value,
+                                           delete_rooted_bitmap_value, merge_rooted_bitmap_leaves,
                                            read_bitmap_directory, release_bitmap_directory, release_rooted_bitmap_tree,
                                            replace_rooted_bitmap_directory, split_rooted_bitmap_leaf, stage_bitmap_directory,
                                            stage_bitmap_directory_head, stage_rooted_bitmap_inline,
@@ -772,6 +772,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(18, 4, clone, 2, page), (0, 1))
         for key, leaf_id in ((20, 5), (30, 4), (35, 10)):
             self.assertEqual(self.call(14, 3, page, key), (0, leaf_id))
+        self.assertEqual(merge_rooted_bitmap_leaves(runtime, clone, 1, 30,
+                                                   **(split_limits | {"max_owned_pages": 7})), 10)
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, clone, **(limits | {"max_owned_pages": 7})),
+                         expected | {"ordinary_pages": 6})
+        self.assertEqual(self.call(18, 4, clone, 3, page), (0, 1))
+        self.assertEqual(self.call(25, 5, page, 10), (0, 1))
         self.assertEqual(self.call(6, 17, clone), (0, 0))
         self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
@@ -797,7 +803,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
         self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
         _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
-        _, ws = self.call(18, 1, cache, 1)
+        _, ws = self.call(18, 1, cache, 4)
         self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits),
                          expected | {"ordinary_pages": 6})
         self.assertEqual(self.call(18, 4, ws, 2, page), (0, 0))
@@ -805,6 +811,45 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(14, 3, page, key), (0, leaf_id))
             self.assertEqual(self.call(18, 4, ws, leaf_id, leaf), (0, 0))
             self.assertNotEqual(self.call(13, 2, leaf, key), (0, -1))
+        merge_limits = limits | {"max_write_set_bytes": self.call(6, 11, ws)[1], "max_staged_pages": 3}
+        saved = self.contents(ws, merge_limits["max_write_set_bytes"])
+        for table, left_key in ((1, 20), (1, 35), (2, 20), (1, 0)):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                merge_rooted_bitmap_leaves(runtime, ws, table, left_key, **merge_limits)
+            self.assertEqual(self.contents(ws, len(saved)), saved)
+        self.assertEqual(delete_rooted_bitmap_value(runtime, ws, 1, 35, **merge_limits), 1)
+        saved = self.contents(ws, len(saved))
+        with self.assertRaises(ValueError):
+            merge_rooted_bitmap_leaves(runtime, ws, 1, 20, **(merge_limits | {"max_staged_pages": 2}))
+        self.assertEqual(self.contents(ws, len(saved)), saved)
+        self.assertEqual(merge_rooted_bitmap_leaves(runtime, ws, 1, 20, **merge_limits), 4)
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits), expected)
+        self.assertEqual(self.call(18, 4, ws, 2, page), (0, 1))
+        self.assertEqual(self.call(14, 3, page, 42), (0, 5))
+        self.assertEqual(self.call(18, 4, ws, 5, leaf), (0, 1))
+        self.assertNotEqual(self.call(13, 2, leaf, 42), (0, -1))
+        self.assertEqual(self.call(13, 2, leaf, 35), (0, -1))
+        self.assertEqual(self.call(18, 4, ws, 7, page), (0, 1))
+        self.assertEqual(self.call(25, 5, page, 4), (0, 1))
+        journal = self.open_journal("merge-leaf-temp")
+        merge_args = commit_args | {"temporary_name": "merge-leaf-temp", "journal_name": "merge-leaf-journal"}
+        self.assertEqual(commit_rooted_bitmap_directory(runtime, ws, journal, 7402, **merge_args), 3)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+        reopened = ctypes.c_int64()
+        self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+            value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+        self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
+        _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
+        _, ws = self.call(18, 1, cache, 1)
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits), expected)
+        self.assertEqual(self.call(18, 4, ws, 5, leaf), (0, 0))
+        self.assertNotEqual(self.call(13, 2, leaf, 42), (0, -1))
+        self.assertEqual(self.call(13, 2, leaf, 35), (0, -1))
+        self.assertEqual(self.call(18, 4, ws, 7, page), (0, 0))
+        self.assertEqual(self.call(25, 5, page, 4), (0, 1))
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, reopened.value)[0], 0)

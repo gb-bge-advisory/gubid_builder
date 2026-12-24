@@ -2354,6 +2354,13 @@ the root has a fixed number of routing entries. This primitive does not select
 the pivot, insert a value, rebalance, resize, commit, or validate graph
 semantics; the caller can retry an insertion separately in the same write set.
 
+`merge_rooted_bitmap_leaves` merges the leaf selected by a caller-supplied key
+with its right neighbor if their records fit, then releases the right page on
+a private write-set copy. Tagged values and overflow references are retained;
+rooted ownership is checked before and after the edit. The caller chooses the
+neighbor, coordinates deletion or other changes, validates graph semantics and
+commits separately. It does not automatically rebalance or resize.
+
 `release_rooted_bitmap_tree` inventories one specified staged tree, removes its
 root-directory entry, and reclaims its root, leaf and overflow pages on a
 private write-set copy. It requires at least one tree to remain, validates the
