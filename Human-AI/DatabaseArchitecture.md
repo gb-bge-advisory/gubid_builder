@@ -2422,12 +2422,17 @@ roots before running operation 12 against the original staged view. The
 caller still proves complete ownership and graph semantics and keeps the view
 stable across the count and validation passes; all discovery and parity
 workspaces must be distinct and discarded after failure.
+Operation 14 constructs a version-two directory from a validated version-three
+directory and stages it on a caller-supplied private write set. The write set,
+borrowed cache and both 4096-byte workspaces must be distinct; discard the
+private set after failure. The projection preserves table roots and bitmap
+head but omits the index manifest and does not publish or migrate a catalog.
 
 `validate_discovered_rooted_bitmap_catalog` additionally validates catalog
 records and, when a manifest is present, primary-edge/index parity in the
 same caller-held stable view. For version 3 it reconstructs a version 2 root
-directory only in a private write-set copy and reserves the manifest for
-catalog validation. Parity is checked against the original version-three
+directory using GUBID operation 14 only in a private write-set copy and reserves
+the manifest for catalog validation. Parity is checked against the original version-three
 view through library 77 operation 13. It never publishes the copy.
 The copy is limited by `max_write_set_bytes` and must have room to stage page
 1 if it was not already staged. No manifest means there is no index parity

@@ -166,7 +166,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     cls.root / "discovered-index-metadata.sqlite", "transaction-discovered-index-metadata-shared",
                     cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
                     libraries=[directory / "verifier-write-set-shared.library.json",
-                               cls.all_manifests["shared"]["page"], manifest,
+                               cls.all_manifests["shared"]["page"], manifest, root_manifest,
                                *(metadata_manifests[library] for library in (71, 72, 73, 75, 76))])
                 cls.loaded[77] = ctypes.CDLL(str(artifact))
 
@@ -2785,6 +2785,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         migrated = migrate(runtime, clone, **build_limits)
         self.assertEqual(migrated, {"outgoing_root": 22, "incoming_root": 23, "manifest_page": 26, "edges": 1})
         migrated_state = self.contents(clone, size)
+        projection, version3, version2, reference = (
+            self.buffer(size), self.buffer(), self.buffer(), self.buffer())
+        self.assertEqual(self.call(6, 15, clone, 0, projection, 0, size), (0, 0))
+        self.assertEqual(self.call(18, 4, projection, 1, version3)[0], 0)
+        count = self.call(76, 2, version3)[1]
+        self.assertEqual(self.call(70, 1, reference, self.call(76, 8, version3)[1]), (0, 0))
+        for index in range(count):
+            self.assertEqual(self.call(70, 3, reference, self.call(76, 5, version3, index)[1],
+                                       self.call(76, 6, version3, index)[1]), (0, 0))
+        self.assertNotEqual(self.call(77, 14, projection, version3, version3)[0], 0)
+        self.assertEqual(self.contents(projection, size), migrated_state)
+        self.assertEqual(self.call(77, 14, projection, version3, version2), (0, count))
+        self.assertEqual(self.contents(version2), self.contents(reference))
+        self.assertEqual(self.call(18, 4, projection, 1, version3)[0], 0)
+        self.assertEqual(self.contents(version3), self.contents(reference))
+        self.assertEqual(self.contents(clone, size), migrated_state)
         discovery_scratch = [self.buffer() for _ in range(4)]
         empty = [self.buffer(0) for _ in range(4)]
         parity_scratch = [self.buffer(), self.buffer(), self.buffer(), self.buffer(32),
@@ -2965,7 +2981,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         invoke = bitmap_directory._invoke
 
         def fail_projection(call, library, operation, *args):
-            if (library, operation) == (70, 3):
+            if (library, operation) == (77, 14):
                 raise RuntimeError("injected projection failure")
             return invoke(call, library, operation, *args)
 

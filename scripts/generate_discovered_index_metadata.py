@@ -7,11 +7,12 @@ from scripts.generate_page_io import Graph, print_document
 def build():
     g = Graph()
     imports = {}
-    for library, operations in ((9, ((14, 2), (15, 3))), (18, ((3, 1), (4, 3), (9, 1), (12, 3))),
-                                (68, ((19, 14),)), (71, ((1, 4), (2, 5), (3, 2))), (72, ((2, 1), (3, 2), (4, 2), (5, 2), (6, 3), (8, 3))),
+    for library, operations in ((9, ((14, 2), (15, 3))), (18, ((3, 1), (4, 3), (5, 3), (9, 1), (12, 3))),
+                                (68, ((19, 14),)), (70, ((1, 2), (3, 3))),
+                                (71, ((1, 4), (2, 5), (3, 2))), (72, ((2, 1), (3, 2), (4, 2), (5, 2), (6, 3), (8, 3))),
                                 (73, ((2, 1), (3, 2), (4, 3), (5, 2))),
                                 (75, ((2, 1), (3, 1), (4, 1))),
-                                (76, ((2, 1), (4, 2), (6, 2), (8, 1), (10, 1)))):
+                                (76, ((2, 1), (4, 2), (5, 2), (6, 2), (8, 1), (10, 1)))):
         for operation, count in operations:
             function = g.node(K.EXTERNAL_FUNCTION, f"Call storage library {library}:{operation}.")
             prototype, arguments = g.prototype(("int64",) * count, "int64")
@@ -909,6 +910,37 @@ def build():
                               "Distinct 32-byte incoming result scratch."),
         result_intention="Number of counted or parity-validated edges; discard workspaces on failure.",
         return_argument_intention="Number of primary edges.")
+
+    def project_legacy_directory(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the private write set and distinct page workspaces.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 2))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        for index in (1, 2):
+            s.require(op("equal", g.native_call(6, 11, a(args, index)), c(4096)), state, "bounds_exception")
+        s.edge(call(18, 4, a(args, 0), c(1), a(args, 1)))
+        count = s.declare(call(76, 2, a(args, 1)), "Validate the version-three directory and count roots.")
+        s.edge(call(70, 1, a(args, 2), call(76, 8, a(args, 1))))
+        index = s.declare(c(0), "Copy each catalog table root to the private projection.")
+        rows = s.loop(op("less", v(index), v(count)))
+        rows.edge(call(70, 3, a(args, 2), call(76, 5, a(args, 1), v(index)),
+                       call(76, 6, a(args, 1), v(index))))
+        rows.edge(g.assign(index, op("add", v(index), c(1))))
+        s.edge(call(18, 5, a(args, 0), c(1), a(args, 2)))
+        return v(count), s.position
+
+    g.function(
+        14, ("int64",) * 3, "int64",
+        "Project a version-three root directory to version two on a private write set.",
+        project_legacy_directory,
+        parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                              "Distinct 4096-byte version-three directory scratch.",
+                              "Distinct 4096-byte version-two projection scratch."),
+        result_intention="Number of projected table roots; discard the private set on failure.",
+        return_argument_intention="Number of copied table roots.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

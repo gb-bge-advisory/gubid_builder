@@ -14,7 +14,7 @@ and buffer-only conversion from `GUBIDD02` are not catalog migration.
 The read-only `inspect_rooted_bitmap_index_metadata` discovers versioned
 directory and manifest pointers and validates their page ownership. Separate
 `validate_discovered_rooted_bitmap_catalog` validates catalog records through
-a private projection and discovered primary/index parity on the original view.
+a GUBID-staged private projection and discovered primary/index parity on the original view.
 GUBID library 77 discovers version 3 directory, manifest and routing-root
 metadata and validates explicitly located staged adjacency trees. The inspector
 still uses Python to collect page images and check ownership. Library 77 also

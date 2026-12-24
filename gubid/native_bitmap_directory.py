@@ -758,13 +758,7 @@ def _stage_legacy_root_projection(runtime, private):
         resources.callback(_invoke, runtime, 6, 17, source)
         directory = _invoke(runtime, 6, 10, 4096)
         resources.callback(_invoke, runtime, 6, 17, directory)
-        _invoke(runtime, 18, 4, private, 1, source)
-        count = _invoke(runtime, 76, 2, source)
-        _invoke(runtime, 70, 1, directory, _invoke(runtime, 76, 8, source))
-        for index in range(count):
-            _invoke(runtime, 70, 3, directory, _invoke(runtime, 76, 5, source, index),
-                    _invoke(runtime, 76, 6, source, index))
-        _invoke(runtime, 18, 5, private, 1, directory)
+        _invoke(runtime, 77, 14, private, source, directory)
 
 
 def validate_discovered_rooted_bitmap_catalog(runtime, write_set, *, table_count, max_children,
