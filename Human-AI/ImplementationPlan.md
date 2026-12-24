@@ -211,13 +211,13 @@ They take precedence over the historical ordering of proposed next steps below.
   without leaf merging; replacements and deletions support optional cross-range
   overflow reclamation. Overflow inserts and replacements can use
   caller-selected free or reclaimed pages across ranges. Inline staging can
-  retry a bounds failure after private-copy leaf compaction, but still does
-  not split a full leaf. A separate bounded
+  retry a bounds failure after private-copy leaf compaction, or select a
+  size-aware split and free page before retrying atomically. A separate bounded
   leaf split accepts a caller-selected pivot and free page before retrying
   insertion, and a fitting adjacent merge reclaims the right leaf. A bounded
   planner can select currently free pages without reserving them, and an
-  overflow staging helper composes planning and claiming. Automatic pivot
-  selection, retry and general balancing remain open.
+  overflow staging helper composes planning and claiming. Automatic overflow
+  splits, general balancing and resizing remain open.
   Existing
   single-bitmap catalogs remain unchanged; initialization of graph records,
   table/graph validation, integration and migration remain open.

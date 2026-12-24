@@ -2341,6 +2341,21 @@ must maintain the same lock, cache, view, reservations and limits as for
 write-set byte limit is not a bound on total memory. This is not
 performance-qualified.
 
+`stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
+split-and-retry on a private write set when compaction still reports a map-put
+bounds error. It returns `(inserted, new_leaf)`, where `new_leaf` is zero if
+no split was needed. It scans the existing leaf and selects a legal pivot
+minimizing the larger projected page, including temporary space needed by a
+growing replacement. It plans the lowest currently free page and then stages
+the split and edit together. The original set is unchanged on failures before
+final replacement; discard it after an unexpected replacement failure.
+The caller must hold the same exclusive lock and keep the cache, view and
+reservations stable, validate table and graph semantics, and commit separately.
+It cannot grow the file, split a full root, or handle values that cannot fit a
+leaf after one split. Planning does not anticipate overflow reclamation and can
+fail conservatively. It repeatedly validates and copies bounded workspaces and
+is not performance-qualified.
+
 `delete_rooted_bitmap_value` deletes a key from a selected rooted tree on a
 private write-set copy, returning 1 when present and 0 without staging changes
 when absent. It validates rooted ownership and explicit workspace budgets.

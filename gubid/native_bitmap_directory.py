@@ -1051,6 +1051,77 @@ def plan_rooted_bitmap_pages(runtime, write_set, count, *, other_pages=(),
         return tuple(pages)
 
 
+def stage_rooted_bitmap_inline_auto(runtime, write_set, table, key, value, *, other_pages=(),
+                                    max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                    max_write_set_bytes, max_staged_pages, max_value_bytes,
+                                    reclaim_overflow=False):
+    """Stage an inline value, compacting or splitting its leaf when needed.
+
+    Returns (inserted, new leaf ID), with zero for the ID when no split was
+    needed. Planning uses currently free pages and does not reserve them.
+    """
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                  max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
+    options = dict(limits, max_value_bytes=max_value_bytes, reclaim_overflow=reclaim_overflow)
+    try:
+        return stage_rooted_bitmap_inline_compact(runtime, write_set, table, key, value, **options), 0
+    except NativeCatalogError as error:
+        if (error.library, error.operation, error.code) != (13, 5, 16):
+            raise
+
+    size = _invoke(runtime, 6, 11, write_set)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory, root_page, leaf = (buffer(length) for length in (size, 4096, 4096, 4096))
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        root = _invoke(runtime, 70, 4, directory, table)
+        _invoke(runtime, 18, 4, private, root, root_page)
+        leaf_id = _invoke(runtime, 14, 3, root_page, key)
+        count = _invoke(runtime, 14, 2, root_page)
+        index = next(i for i in range(count) if _invoke(runtime, 14, 5, root_page, i) == leaf_id)
+        lower = _invoke(runtime, 14, 4, root_page, index - 1) if index else 0
+        upper = _invoke(runtime, 14, 4, root_page, index)
+        _invoke(runtime, 18, 4, private, leaf_id, leaf)
+        entries = []
+        cursor = 0
+        while True:
+            cursor = _invoke(runtime, 13, 7, leaf, cursor)
+            if not cursor:
+                break
+            entries.append((cursor, _invoke(runtime, 13, 3, leaf, cursor)))
+        old_size = next((length for existing, length in entries if existing == key), None)
+        new_size = 32 + len(value)
+        extra = (16 + 8 + new_size if old_size is None else
+                 8 + new_size if new_size > old_size else 0)
+        candidates = {lower + 1, key, *(existing for existing, _ in entries)}
+        choices = []
+        for pivot in candidates:
+            if not lower < pivot < upper:
+                continue
+            left = 32 + sum(16 + 8 + length for existing, length in entries if existing <= pivot)
+            right = 32 + sum(16 + 8 + length for existing, length in entries if existing > pivot)
+            if key <= pivot:
+                left += extra
+            else:
+                right += extra
+            if left <= 4096 and right <= 4096:
+                choices.append((max(left, right), pivot))
+        if not choices:
+            raise ValueError("Bitmap directory has no fitting leaf split")
+        pivot = min(choices)[1]
+        new_leaf, = plan_rooted_bitmap_pages(runtime, private, 1, **limits)
+        split_rooted_bitmap_leaf(runtime, private, table, pivot, new_leaf, **limits)
+        inserted = stage_rooted_bitmap_inline_compact(runtime, private, table, key, value, **options)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return inserted, new_leaf
+
+
 def stage_rooted_bitmap_overflow_auto(runtime, write_set, table, key, value, *, other_pages=(),
                                       max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                       max_write_set_bytes, max_staged_pages, max_value_bytes,
