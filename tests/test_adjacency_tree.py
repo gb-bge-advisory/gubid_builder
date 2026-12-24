@@ -422,6 +422,53 @@ class GubidAdjacencyTreeTests(unittest.TestCase):
             self.assertNotEqual(self.call(self.libraries[74], 74, 3, *handles, 3, query, output)[0], 0)
             self.assertEqual(self.contents(output, size), bytes([42]) * size)
 
+    def test_compiled_page_with_inclusive_continuation(self):
+        for kind in (OUTGOING, INCOMING):
+            root, leaves = self.tree(kind)
+            handles = self.prepare(root, leaves, kind)
+            size = KEY_SIZES[kind]
+            query, output = self.buffer(bytes(size)), self.buffer(bytes([42]) * (11 * size))
+            keys = [self.key(kind, value) for value in range(10)]
+            for limit in (0, 1, 3, 10):
+                for start in (0, 3, 6, 9, 14):
+                    key = self.key(kind, start)
+                    self.write(query, key)
+                    self.write(output, bytes([42]) * (11 * size))
+                    slot = bisect.bisect_left(keys, key)
+                    expected = keys[slot:slot + limit + 1]
+                    self.assertEqual(self.call(self.libraries[74], 74, 4, *handles, 3, query, output, limit),
+                                     (0, len(expected)))
+                    result = self.contents(output, 11 * size)
+                    self.assertEqual(result[:len(expected) * size], b"".join(expected))
+                    self.assertEqual(result[len(expected) * size:], bytes([42]) * ((11 - len(expected)) * size))
+            collected = []
+            self.write(query, keys[0])
+            while True:
+                error, count = self.call(self.libraries[74], 74, 4, *handles, 3, query, output, 3)
+                self.assertEqual(error, 0)
+                result = self.contents(output, 4 * size)
+                collected.extend(result[index * size:(index + 1) * size] for index in range(min(count, 3)))
+                if count <= 3:
+                    break
+                self.write(query, result[3 * size:4 * size])
+            self.assertEqual(collected, keys)
+            self.write(output, bytes([42]) * (11 * size))
+            for limit in (-1, 2**63 - 1, 11):
+                self.assertNotEqual(self.call(self.libraries[74], 74, 4, *handles, 3, query, output, limit)[0], 0)
+            self.assertNotEqual(self.call(self.libraries[74], 74, 4, *handles, 3, query, query, 0)[0], 0)
+            self.assertEqual(self.contents(output, 11 * size), bytes([42]) * (11 * size))
+            self.assertEqual(self.contents(handles[0]), root)
+            pages = b"".join(leaves[child] for _, child in read_root(root)[1])
+            self.assertEqual(self.contents(handles[2], len(pages)), pages)
+            empty_handles = self.prepare(empty_root(kind), {}, kind)
+            self.assertEqual(self.call(self.libraries[74], 74, 4, *empty_handles, 0, query, output, 3), (0, 0))
+            self.write(query, bytes([128]) + bytes(size - 1))
+            self.assertNotEqual(self.call(self.libraries[74], 74, 4, *empty_handles, 0, query, output, 3)[0], 0)
+            self.write(query, keys[0])
+            self.write(handles[2], bytes(PAGE_SIZE) + pages[PAGE_SIZE:])
+            self.assertNotEqual(self.call(self.libraries[74], 74, 4, *handles, 3, query, output, 3)[0], 0)
+            self.assertEqual(self.contents(output, 11 * size), bytes([42]) * (11 * size))
+
     @unittest.skipUnless(MINGW and MINGW_AR, "Windows cross-compiler and archiver required")
     def test_windows_cross_build(self):
         paths = _build_catalog_libraries(self.root / "windows-build", "adjacency-tree-win", (74,),

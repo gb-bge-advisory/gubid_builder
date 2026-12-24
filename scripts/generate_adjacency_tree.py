@@ -231,6 +231,62 @@ def build():
                 "Distinct key-sized output buffer, unchanged when no key is found."),
                result_intention="One if a key was copied, zero if none exists; invalid inputs raise an error.",
                return_argument_intention="Whether the output contains a qualifying key.")
+
+    def page(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the query, output, and requested page capacity.")
+        for index in range(7):
+            for other in (8, 9):
+                s.require(op("equal", op("equal", a(args, other), a(args, index)), c(0)),
+                          state, "bounds_exception")
+        s.require(op("equal", op("equal", a(args, 8), a(args, 9)), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("less", a(args, 10), c(0)), c(0)), state, "bounds_exception")
+        s.require(op("less", a(args, 10), c(2**63 - 1)), state, "bounds_exception")
+        s.edge(g.call(validate_function, validate_args, tuple(a(args, index) for index in range(8))))
+        key_size = s.declare(c(24), "Size of one key for the routing direction.")
+        incoming, _ = s.branch(op("equal", read(a(args, 0), c(8)), c(2)))
+        incoming.edge(g.assign(key_size, c(32)))
+        capacity = s.declare(op("add", a(args, 10), c(1)), "Reserve one extra key as a continuation.")
+        s.require(op("equal", op("less", op("divide", g.native_call(6, 11, a(args, 9)), v(key_size)),
+                                 v(capacity)), c(0)), state, "bounds_exception")
+        child = s.declare(call(73, 3, a(args, 0), a(args, 8)),
+                          "Route the canonical inclusive lower bound.")
+        written = s.declare(c(0), "Count keys copied to the output.")
+        present, _ = s.branch(op("less", c(0), v(child)))
+        count = present.declare(op("add", read(a(args, 0), c(10)),
+                                   op("multiply", read(a(args, 0), c(11)), c(256))),
+                                "Count the already validated child slots.")
+        index = find_child_slot(present, args, child, count, state)
+        present.edge(g.native_call(6, 15, a(args, 2), op("multiply", v(index), c(PAGE_SIZE)),
+                                   a(args, 3), c(0), c(PAGE_SIZE)))
+        slot = present.declare(call(72, 3, a(args, 3), a(args, 8)),
+                               "Find the lower-bound slot in the routed leaf.")
+        leaf_count = present.declare(call(72, 2, a(args, 3)), "Count keys in the selected leaf.")
+        leaves = present.loop(op("multiply", op("less", v(index), v(count)),
+                                 op("less", v(written), v(capacity))))
+        keys = leaves.loop(op("multiply", op("less", v(slot), v(leaf_count)),
+                              op("less", v(written), v(capacity))))
+        keys.edge(g.native_call(6, 15, a(args, 3), op("add", c(16), op("multiply", v(slot), v(key_size))),
+                                a(args, 9), op("multiply", v(written), v(key_size)), v(key_size)))
+        keys.edge(g.assign(slot, op("add", v(slot), c(1))))
+        keys.edge(g.assign(written, op("add", v(written), c(1))))
+        leaves.edge(g.assign(index, op("add", v(index), c(1))))
+        more, _ = leaves.branch(op("multiply", op("less", v(index), v(count)),
+                                   op("less", v(written), v(capacity))))
+        more.edge(g.native_call(6, 15, a(args, 2), op("multiply", v(index), c(PAGE_SIZE)),
+                                a(args, 3), c(0), c(PAGE_SIZE)))
+        more.edge(g.assign(leaf_count, call(72, 2, a(args, 3))))
+        more.edge(g.assign(slot, c(0)))
+        return v(written), s.position
+
+    g.function(4, ("int64",) * 11, "int64",
+               "Copy an inclusive adjacency key page and one optional continuation key.", page,
+               parameter_intentions=common_intentions +
+               ("Distinct live canonical inclusive lower-bound query.",
+                "Distinct output buffer large enough for limit plus one packed keys.",
+                "Nonnegative requested page size, strictly less than the maximum int64."),
+               result_intention="Number of keys copied, at most limit plus one; the extra key continues the scan.",
+               return_argument_intention="Number of packed keys written to the output buffer.")
     document = g.document()
     document["metadata"][0]["library_id"] = 74
     return document

@@ -96,8 +96,9 @@ before every project commit.
   pages or integrates with the database; mutations are not transactional.
   `gubid.adjacency_tree.validate_tree` and GUBID library 74 check an explicitly
   supplied two-level root/leaf mapping, not allocator ownership or primary-edge
-  parity. Library 74 also checks exact membership and lower-bound keys using
-  mutable scratch buffers and may take quadratic work in root child count.
+  parity. Library 74 also checks exact membership, lower-bound keys and
+  bounded inclusive-continuation pages using mutable scratch buffers. It may
+  take quadratic work in root child count and revalidates the full view.
   `gubid.adjacency_tree.insert_tree` is a private-copy insertion and midpoint
   split reference with an explicitly supplied child ID, not an allocator or
   persistent transaction. `delete_tree` returns emptied child IDs to the

@@ -2842,6 +2842,13 @@ key-sized output buffer, including across leaf boundaries; it returns zero
 without changing that buffer when no key qualifies. Inputs must remain stable.
 Unexpected runtime failure during the final output copy can partially modify
 the output buffer; discard it after such a failure.
+Operation 4 copies a bounded inclusive page of packed keys and at most one
+extra key: if the returned count exceeds the requested limit, the extra key
+is the inclusive lower bound for the next page. A zero limit can probe for a
+continuation. The output must hold at least `limit + 1` keys; only the returned
+prefix is written. As with other operations, the caller must keep the entire
+view unchanged between pages, and discard output after an unexpected copy
+failure. Each call validates the complete in-memory view again.
 
 `gubid.adjacency_tree.insert_tree` is a private-copy Python reference for
 insertion into this explicit view. The caller supplies an unused positive child
