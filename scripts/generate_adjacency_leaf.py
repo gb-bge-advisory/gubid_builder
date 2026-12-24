@@ -124,11 +124,59 @@ def build():
                parameter_intentions=("Live 4096-byte destination buffer.", "Direction: 1 outgoing or 2 incoming."),
                result_intention="Zero after initialization; invalid arguments raise an error.",
                return_argument_intention="Zero after the empty page is initialized.")
-    g.function(2, ("int64",), "int64",
-               "Validate a canonical experimental adjacency leaf and return its key count.", validate,
-               parameter_intentions=("Live 4096-byte adjacency leaf buffer.",),
-               result_intention="Number of sorted keys; malformed pages raise a binary format error.",
-               return_argument_intention="The validated key count.")
+    validate_function, validate_args = g.function(
+        2, ("int64",), "int64",
+        "Validate a canonical experimental adjacency leaf and return its key count.", validate,
+        parameter_intentions=("Live 4096-byte adjacency leaf buffer.",),
+        result_intention="Number of sorted keys; malformed pages raise a binary format error.",
+        return_argument_intention="The validated key count.")
+
+    def lower_bound(block, args):
+        s = Steps(block)
+        count = s.declare(g.call(validate_function, validate_args, (a(args, 0),)),
+                          "Validate the page before seeking its ordered keys.")
+        state = s.declare(c(0), "Check the query key before searching.")
+        kind = s.declare(read(a(args, 0), c(8)), "Direction of the stored adjacency keys.")
+        key_size = s.declare(c(24), "Fixed key size for the chosen direction.")
+        incoming, _ = s.branch(op("equal", v(kind), c(2)))
+        incoming.edge(g.assign(key_size, c(32)))
+        s.require(op("equal", g.native_call(6, 11, a(args, 1)), v(key_size)), state, "bounds_exception")
+        s.require(op("less", read(a(args, 1), c(0)), c(128)), state)
+        incoming, _ = s.branch(op("equal", v(kind), c(2)))
+        incoming.require(op("less", read(a(args, 1), c(8)), c(128)), state)
+        target_sum = incoming.declare(c(0), "Require a positive incoming target ID.")
+        for index in range(8):
+            incoming.edge(g.assign(target_sum, op("add", v(target_sum), read(a(args, 1), c(index)))))
+        incoming.require(op("equal", op("equal", v(target_sum), c(0)), c(0)), state)
+        left = s.declare(c(0), "Inclusive lower bound on the first possible matching slot.")
+        right = s.declare(v(count), "Exclusive upper bound on the first possible matching slot.")
+        search = s.loop(op("less", v(left), v(right)))
+        middle = search.declare(op("add", v(left), op("divide", op("subtract", v(right), v(left)), c(2))),
+                                "Select the middle slot without overflowing.")
+        offset = search.declare(op("add", c(HEADER_SIZE), op("multiply", v(middle), v(key_size))),
+                                "Locate the selected page key.")
+        byte = search.declare(c(0), "Index of the next byte to compare.")
+        order = search.declare(c(0), "Ordering of the page key relative to the query.")
+        condition = op("multiply", op("less", v(byte), v(key_size)), op("equal", v(order), c(0)))
+        compare = search.loop(condition)
+        page_byte = compare.declare(read(a(args, 0), op("add", v(offset), v(byte))), "Byte of the page key.")
+        query_byte = compare.declare(read(a(args, 1), v(byte)), "Byte of the query key.")
+        smaller, not_smaller = compare.branch(op("less", v(page_byte), v(query_byte)))
+        smaller.edge(g.assign(order, c(-1)))
+        greater, _ = not_smaller.branch(op("less", v(query_byte), v(page_byte)))
+        greater.edge(g.assign(order, c(1)))
+        compare.edge(g.assign(byte, op("add", v(byte), c(1))))
+        before, at_or_after = search.branch(op("less", v(order), c(0)))
+        before.edge(g.assign(left, op("add", v(middle), c(1))))
+        at_or_after.edge(g.assign(right, v(middle)))
+        return v(left), s.position
+
+    g.function(3, ("int64", "int64"), "int64",
+               "Find the lower-bound slot for a canonical adjacency key in a validated leaf.", lower_bound,
+               parameter_intentions=("Live canonical 4096-byte adjacency leaf buffer.",
+                                     "Live canonical key buffer matching the page direction."),
+               result_intention="The first slot whose key is not less than the query, or the key count.",
+               return_argument_intention="The lower-bound slot.")
     document = g.document()
     document["metadata"][0]["library_id"] = 72
     return document

@@ -170,11 +170,17 @@ class GubidAdjacencyLeafTests(unittest.TestCase):
         runtime = self.runtimes[6]
         page = self.call(runtime, 6, 10, PAGE_SIZE)[1]
         short = self.call(runtime, 6, 10, PAGE_SIZE - 1)[1]
+        out_key = self.call(runtime, 6, 10, 24)[1]
+        in_key = self.call(runtime, 6, 10, 32)[1]
         for kind in (OUTGOING, INCOMING):
+            key_buffer = out_key if kind == OUTGOING else in_key
             self.assertEqual(self.call(self.library, 72, 1, page, kind), (0, 0))
             self.assertEqual(self.contents(page), empty_leaf(kind))
             self.assertEqual(self.call(self.library, 72, 2, page), (0, 0))
             reference = empty_leaf(kind)
+            probe = outgoing_key(0, 0, 0) if kind == OUTGOING else incoming_key(1, 0, 0, 0)
+            self.write(key_buffer, probe)
+            self.assertEqual(self.call(self.library, 72, 3, page, key_buffer), (0, 0))
             capacity = (PAGE_SIZE - HEADER_SIZE) // KEY_SIZES[kind]
             for value in range(capacity):
                 key = (outgoing_key(value % 5, value - 100, -value) if kind == OUTGOING
@@ -184,6 +190,28 @@ class GubidAdjacencyLeafTests(unittest.TestCase):
                     self.write(page, reference)
                     self.assertEqual(self.call(self.library, 72, 2, page), (0, value + 1))
                     self.assertEqual(self.contents(page), reference)
+                    for query in (-101, 0, value // 2, value, value + 1, 300):
+                        probe = (outgoing_key(query % 5, query - 100, -query) if kind == OUTGOING
+                                 else incoming_key(query % 5 + 1, query % 3, query - 100, -query))
+                        self.write(key_buffer, probe)
+                        self.assertEqual(self.call(self.library, 72, 3, page, key_buffer),
+                                         (0, find_leaf(reference, probe)[0]))
+                    self.assertEqual(self.contents(page), reference)
+            rng = random.Random(20261227)
+            extremes = (-(2**63), -1, 0, 1, 2**63 - 1)
+            for _ in range(100):
+                position, edge = rng.choice(extremes), rng.choice(extremes)
+                probe = (outgoing_key(rng.randrange(6), position, edge) if kind == OUTGOING else
+                         incoming_key(rng.randrange(1, 7), rng.randrange(4), position, edge))
+                self.write(key_buffer, probe)
+                self.assertEqual(self.call(self.library, 72, 3, page, key_buffer),
+                                 (0, find_leaf(reference, probe)[0]))
+            self.assertNotEqual(self.call(self.library, 72, 3, page, in_key if kind == OUTGOING else out_key)[0], 0)
+            self.write(key_buffer, bytes(KEY_SIZES[kind]))
+            if kind == INCOMING:
+                self.assertNotEqual(self.call(self.library, 72, 3, page, key_buffer)[0], 0)
+            self.assertEqual(self.call(runtime, 6, 13, key_buffer, 0, 128)[0], 0)
+            self.assertNotEqual(self.call(self.library, 72, 3, page, key_buffer)[0], 0)
             corruptions = []
             for offset, value in ((0, 0), (8, 3), (9, 1), (12, 1), (HEADER_SIZE, 128)):
                 altered = bytearray(reference)
@@ -224,7 +252,7 @@ class GubidAdjacencyLeafTests(unittest.TestCase):
         self.assertEqual(self.contents(page), before)
         self.assertNotEqual(self.call(self.library, 72, 1, short, OUTGOING)[0], 0)
         self.assertNotEqual(self.call(self.library, 72, 2, short)[0], 0)
-        for handle in (page, short):
+        for handle in (page, short, out_key, in_key):
             self.assertEqual(self.call(runtime, 6, 17, handle)[0], 0)
 
     @unittest.skipUnless(MINGW and MINGW_AR, "Windows cross-compiler and archiver required")
@@ -233,4 +261,4 @@ class GubidAdjacencyLeafTests(unittest.TestCase):
                                                    cc=MINGW, ar=MINGW_AR,
                                                    output_root=self.root / "build", linkage="shared")
         self.assertTrue(artifact.exists())
-        self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["exports"], [1, 2])
+        self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["exports"], [1, 2, 3])

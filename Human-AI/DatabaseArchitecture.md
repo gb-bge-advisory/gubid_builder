@@ -2773,8 +2773,10 @@ key node prefixes and ordering and supports lower-bound lookup, private-copy
 insertion and deletion. Full leaves fail without changing their input.
 Experimental GUBID source library 72 initializes and validates the same
 page format, returning the key count on successful validation. It checks
-canonical tails, key node prefixes and strict ordering but does not mutate
-individual keys. Linux tests compare its compiled behavior against the Python
+canonical tails, key node prefixes and strict ordering. Its lower-bound search
+validates the page and query key before binary-searching the sorted entries;
+full-page validation still dominates its work. It does not mutate individual
+keys. Linux tests compare its compiled behavior against the Python
 reference and cross-compile it for Windows; native Windows execution is pending.
 There are no sibling links, splitting, allocator, journaling or transactional
 coupling to edge rows. This is not an integrated or approved on-disk format.
