@@ -222,7 +222,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 16)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 17)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -363,6 +363,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(13, 4, leaf, key, envelope, 0), (0, 88))
             self.assertEqual(self.contents(envelope, 88)[32:], expected)
             self.assertEqual(self.call(68, 13, *args), (0, 0))
+            delete = [private, *roots, edge_id, root, leaf]
+            self.assertNotEqual(self.call(68, 16, private, *roots, edge_id, root, root)[0], 0)
+            self.assertEqual(self.call(68, 16, *delete), (0, 1))
+            after = self.contents(private, size)
+            self.assertEqual(self.call(68, 16, *delete), (0, 0))
+            self.assertEqual(self.contents(private, size), after)
         self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
         args = [private, 2, 0, 0, 1, 0, 2, 2, 0, record, root, leaf, work, envelope]
         self.assertNotEqual(self.call(68, 13, *args)[0], 0)

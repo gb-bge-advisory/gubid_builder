@@ -3410,6 +3410,7 @@ when building.
 | 13 | private write set, positive/negative/special roots, edge ID, source, target, kind, position, record, root scratch, leaf scratch, leaf workspace, envelope scratch | insertion flag, or -1 on leaf bounds failure |
 | 14 | private write set, node root, node ID, kind, activation, intention buffer, offset, length, record, root scratch, leaf scratch, leaf workspace, envelope scratch, table count | insertion flag, or -1 on leaf bounds failure |
 | 15 | private write set, sequence, descriptor scratch, bitmap IDs, verify scratch, kind, activation, intention buffer, offset, length, record, packed page IDs, overflow, bitmap, target, indexes, images, table count | number of overflow pages staged |
+| 16 | private write set, positive/negative/special roots, edge ID, root scratch, leaf scratch | deletion flag |
 
 Use library 67 operation 1 to size the tree IDs vector. Other IDs lists all
 other reserved ordinary pages. Inventory must have exactly the combined tree
@@ -3491,6 +3492,10 @@ overflow chain. Its input, record, cache and byte workspaces must be distinct.
 The caller proves pages free and unreserved, supplies the stable bitmap
 descriptors and separately updates the owning record and validates graph
 references. A failure can leave partial claims in the private set: discard it.
+Operation 16 selects the signed edge's tree and physical key and deletes it
+on the private set. Missing IDs return zero without staging a leaf. The caller
+establishes ownership, reclaims any old overflow value, and updates indexes
+and references separately; discard the private set after failure.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap

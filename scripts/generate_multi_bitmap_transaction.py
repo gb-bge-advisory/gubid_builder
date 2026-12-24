@@ -28,6 +28,7 @@
 15: stage_node_overflow_fields(set, sequence, descriptor, ids, verify, kind, active,
                                intention, offset, length, record, page_ids, overflow,
                                bitmap, target, indexes, images, table_count) -> page count
+16: delete_edge(set, positive_root, negative_root, special_root, edge_id, root, leaf) -> deleted
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -55,7 +56,8 @@ overflow pages. Operation 10 validates and stages other inline catalog records;
 operation 11 validates overflow text or byte constants. Operation 12 validates
 the catalog record and physical key without staging. Operations 13 and 14 encode
 and stage signed edge and inline node fields. Operation 15 stages overflow
-pages encoded from node fields. None validates ownership. Use a private
+pages encoded from node fields. Operation 16 deletes a signed edge by ID.
+None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
 """
@@ -309,7 +311,7 @@ def build():
         s.edge(g.branch(op("less", c(0), v(deleted)), success, missing))
         return v(deleted), s.position
 
-    g.function(4, ("int64",) * 5, "int64",
+    delete_function, delete_args = g.function(4, ("int64",) * 5, "int64",
                "Route and stage deletion in a caller-owned tree on a private write set. Caller proves "
                "ownership, keeps the exclusive view stable and reclaims any old overflow chain separately. "
                "Discard private buffers and set on failure; no commit.",
@@ -605,14 +607,7 @@ def build():
                result_intention="Zero after successful record validation; invalid input raises an error.",
                return_argument_intention="Zero after successful validation.")
 
-    def stage_edge_fields(block, args):
-        s = Steps(block)
-        state = s.declare(c(0), "Reject aliases before encoding the edge scratch buffer.")
-        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
-        handles = (a(args, 0), v(cache), *(a(args, i) for i in range(9, 14)))
-        for index, first in enumerate(handles):
-            for second in handles[index + 1:]:
-                s.require(eq(eq(first, second), c(0)), state)
+    def edge_location(s, args):
         root = s.declare(a(args, 1), "Select the edge tree for the signed ID.")
         key = s.declare(a(args, 4), "Convert the signed ID to a positive physical key.")
         nonpositive, _ = s.branch(le(a(args, 4), c(0)))
@@ -624,6 +619,17 @@ def build():
         zero.edge(g.assign(root, a(args, 3)))
         zero.edge(g.assign(key, c(2)))
         negative.edge(g.assign(key, op("subtract", c(0), a(args, 4))))
+        return root, key
+
+    def stage_edge_fields(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Reject aliases before encoding the edge scratch buffer.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, i) for i in range(9, 14)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        root, key = edge_location(s, args)
         s.edge(call(27, 6, *(a(args, i) for i in range(4, 10))))
         return g.call(inline_function, inline_args,
                       (a(args, 0), v(root), v(key), *(a(args, i) for i in range(9, 14)))), s.position
@@ -718,6 +724,25 @@ def build():
                                      "Catalog table count, either nine or ten."),
                result_intention="Number of encoded and claimed overflow pages; discard private set on failure.",
                return_argument_intention="Number of staged overflow pages.")
+
+    def delete_edge(block, args):
+        s = Steps(block)
+        root, key = edge_location(s, args)
+        return g.call(delete_function, delete_args,
+                      (a(args, 0), v(root), v(key), a(args, 5), a(args, 6))), s.position
+
+    g.function(16, ("int64",) * 7, "int64",
+               "Delete a signed edge ID from the appropriate caller-supplied tree on a private write set. "
+               "Caller proves ownership, reclaims any old overflow value, and updates references and "
+               "indexes separately. Discard the private set on failure; no commit.",
+               delete_edge,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated positive-edge tree root page ID.",
+                                     "Caller-validated negative-edge tree root page ID.",
+                                     "Caller-validated special-edge tree root page ID.", "Signed edge ID.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch."),
+               result_intention="One if the edge was deleted, zero if absent.",
+               return_argument_intention="Whether the edge ID was deleted.")
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document
