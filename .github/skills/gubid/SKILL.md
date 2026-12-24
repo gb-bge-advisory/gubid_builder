@@ -176,6 +176,8 @@ before every project commit.
   `DiscoveredRootedIndexedGraphReadView` validates at construction and reuses
   a private projection for repeated reads; close it and keep the exclusive
   source view and reservations unchanged throughout its lifetime.
+  `rooted-discovered-edges` exposes the one-shot read through POSIX recovery;
+  separate CLI invocations do not share a snapshot.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

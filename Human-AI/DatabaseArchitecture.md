@@ -2359,6 +2359,9 @@ means this read is not performance-qualified.
 projection and validated index pages for repeated reads; close the view to
 release its buffer. The exclusive view and reservations must remain unchanged
 for its entire lifetime. It is not a performance qualification.
+The experimental `rooted-discovered-edges` CLI exposes the one-shot read via
+a recovered POSIX view without requiring root IDs. Separate invocations do
+not share a snapshot, and Windows recovery remains unsupported.
 
 Integration must validate the manifest ID, its allocation, the two distinct
 roots, all children, ownership disjointness and primary/index parity under

@@ -414,7 +414,8 @@ def main(argv=None):
     rooted_migrate.add_argument("--ar", default="ar")
     for name in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-scan", "rooted-nodes-inspect",
                  "rooted-function-inspect", "rooted-intention-graph", "rooted-compile-c",
-                 "rooted-edges", "rooted-indexed-edges", "rooted-graph-query-batch", "rooted-catalog-query-batch",
+                 "rooted-edges", "rooted-indexed-edges", "rooted-discovered-edges",
+                 "rooted-graph-query-batch", "rooted-catalog-query-batch",
                  "rooted-graph-apply", "rooted-indexed-graph-apply", "rooted-indexed-graph-preview",
                  "rooted-edit-apply", "rooted-edit-preview", "rooted-compact-apply",
                  "rooted-compact-preview",
@@ -430,6 +431,7 @@ def main(argv=None):
                                                  "rooted-compile-c": "Compile a rooted catalog through SQLite staging",
                                                  "rooted-edges": "Recover and scan rooted graph edges",
                                                  "rooted-indexed-edges": "Recover and page rooted indexed graph edges",
+                                                 "rooted-discovered-edges": "Recover and page discovered indexed graph edges",
                                                  "rooted-graph-query-batch": "Query nodes and edges in one rooted snapshot",
                                                  "rooted-catalog-query-batch": "Query rooted catalog rows in one view",
                                                  "rooted-graph-apply": "Recover and apply a rooted graph batch",
@@ -475,10 +477,13 @@ def main(argv=None):
             rooted.add_argument("--max-edges", type=int, required=True)
             rooted.add_argument("--page", action="store_true")
             rooted.add_argument("--cursor", nargs="+", type=int, help="Inclusive continuation cursor")
-        if name == "rooted-indexed-edges":
+        if name in ("rooted-indexed-edges", "rooted-discovered-edges"):
             rooted.add_argument("node_id", type=int, help="Node ID (0 for outgoing roots)")
-            rooted.add_argument("--outgoing-root", type=int, required=True)
-            rooted.add_argument("--incoming-root", type=int, required=True)
+            if name == "rooted-indexed-edges":
+                rooted.add_argument("--outgoing-root", type=int, required=True)
+                rooted.add_argument("--incoming-root", type=int, required=True)
+            else:
+                rooted.add_argument("--max-write-set-bytes", type=int, required=True)
             rooted.add_argument("--direction", choices=("outgoing", "incoming"), default="outgoing")
             rooted.add_argument("--kind", type=int, choices=(1, 2))
             rooted.add_argument("--max-children", type=int, required=True)
@@ -906,7 +911,7 @@ def main(argv=None):
             return 0
         if args.command in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-scan",
                             "rooted-nodes-inspect", "rooted-function-inspect", "rooted-intention-graph",
-                            "rooted-compile-c", "rooted-edges", "rooted-indexed-edges",
+                            "rooted-compile-c", "rooted-edges", "rooted-indexed-edges", "rooted-discovered-edges",
                             "rooted-graph-query-batch", "rooted-catalog-query-batch", "rooted-graph-apply",
                             "rooted-indexed-graph-apply", "rooted-indexed-graph-preview",
                             "rooted-edit-apply", "rooted-edit-preview",
@@ -917,6 +922,7 @@ def main(argv=None):
                                                   commit_rooted_bitmap_indexed_catalog,
                                                   compact_rooted_bitmap_tree_page,
                                                   compile_rooted_bitmap_executable, compile_rooted_bitmap_library,
+                                                  discovered_rooted_bitmap_indexed_graph_edges_page,
                                                   export_rooted_bitmap_catalog_sqlite,
                                                   get_rooted_bitmap_catalog_rows, import_snapshot_to_rooted_bitmap_catalog,
                                                   inspect_rooted_bitmap_function, inspect_rooted_bitmap_intention_graph,
@@ -952,14 +958,17 @@ def main(argv=None):
                     raise ValueError("Invalid graph node ID")
                 if not 0 <= args.max_scanned_edges < 2**63 or not 0 <= args.max_edges < 2**63:
                     raise ValueError("Invalid graph edge limit")
-            if args.command == "rooted-indexed-edges":
+            if args.command in ("rooted-indexed-edges", "rooted-discovered-edges"):
                 from .edge_page import validate_edge_page
 
                 incoming = args.direction == "incoming"
                 validate_edge_page(args.node_id, incoming, args.kind, args.max_results, args.cursor)
-                if (not 2 <= args.outgoing_root < 2**63 or not 2 <= args.incoming_root < 2**63 or
-                        args.outgoing_root == args.incoming_root):
+                if (args.command == "rooted-indexed-edges" and
+                        (not 2 <= args.outgoing_root < 2**63 or not 2 <= args.incoming_root < 2**63 or
+                         args.outgoing_root == args.incoming_root)):
                     raise ValueError("Invalid adjacency index root IDs")
+                if args.command == "rooted-discovered-edges" and not 1 <= args.max_write_set_bytes < 2**63:
+                    raise ValueError("Write-set byte limit must be a positive int64")
                 if any(not 0 <= value < 2**63 for value in
                        (args.max_children, args.max_scanned_edges, args.max_scanned_index_keys)):
                     raise ValueError("Invalid indexed graph edge limit")
@@ -1117,6 +1126,12 @@ def main(argv=None):
                             cursor=args.cursor, max_children=args.max_children,
                             max_scanned_edges=args.max_scanned_edges,
                             max_scanned_index_keys=args.max_scanned_index_keys)
+                    elif args.command == "rooted-discovered-edges":
+                        rows, cursor = discovered_rooted_bitmap_indexed_graph_edges_page(
+                            runtime, write_set, args.node_id, **limits, incoming=incoming, kind=args.kind,
+                            max_results=args.max_results, cursor=args.cursor, max_children=args.max_children,
+                            max_scanned_edges=args.max_scanned_edges, max_scanned_index_keys=args.max_scanned_index_keys,
+                            max_write_set_bytes=args.max_write_set_bytes)
                     elif args.command == "rooted-get":
                         rows = get_rooted_bitmap_catalog_rows(runtime, write_set, keys, **limits,
                                                                max_requests=args.max_requests)
@@ -1250,6 +1265,9 @@ def main(argv=None):
                     result["cursor"] = cursor
             elif args.command == "rooted-indexed-edges":
                 result = {"format": "gubid-rooted-indexed-edges", "version": 1, "source": path,
+                          "node_id": args.node_id, "direction": args.direction, "edges": rows, "cursor": cursor}
+            elif args.command == "rooted-discovered-edges":
+                result = {"format": "gubid-rooted-discovered-edges", "version": 1, "source": path,
                           "node_id": args.node_id, "direction": args.direction, "edges": rows, "cursor": cursor}
             elif args.command == "rooted-get":
                 result = {"format": "gubid-rooted-lookup-result", "version": 1, "source": path, "rows": rows}

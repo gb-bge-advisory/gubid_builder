@@ -35,6 +35,8 @@ journals these edits; POSIX commit/reopen and simulated rollback were tested.
 discovered indexes, validating the whole catalog and parity on each call.
 `DiscoveredRootedIndexedGraphReadView` validates at construction and reuses a
 private projection while the caller maintains an unchanged exclusive view.
+`rooted-discovered-edges` exposes the one-shot read through a recovered CLI
+view on POSIX; each invocation is separate and Windows recovery is unsupported.
 Continue integrating and
 testing coordinated indexed mutation under one lock, and ensure unindexed
 mutations fail closed or maintain indexes. More atomic migration,

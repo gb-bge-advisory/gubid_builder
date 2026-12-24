@@ -1255,6 +1255,28 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             finally:
                 _invoke(runtime, 18, 2, recovered_ws)
         after_graph = path.read_bytes()
+        from gubid.__main__ import main
+        cli = ["rooted-discovered-edges", str(path), "0", "--max-children", "1",
+               "--max-scanned-edges", "1", "--max-scanned-index-keys", "1", "--max-results", "1",
+               "--max-write-set-bytes", str(size), "--capacity", "28", "--identity", "123",
+               "--journal", "discoverable-graph-journal", "--max-directory-pages", "1", "--max-ranges", "1",
+               "--max-file-pages", "30", "--max-owned-pages", "27", "--max-value-bytes", "256",
+               "--max-records", "50", "--max-total-bytes", "5000", "--build-root", str(self.root),
+               "--build-name", "unused-discovered-read"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(cli), 0, errors.getvalue())
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["format"], "gubid-rooted-discovered-edges")
+        self.assertEqual([row["position"] for row in report["edges"]], [-2])
+        self.assertIsNone(report["cursor"])
+        bad_cli = list(cli)
+        bad_cli[bad_cli.index("--max-write-set-bytes") + 1] = "0"
+        with patch("gubid.__main__._build_rooted_runtime") as build, redirect_stderr(io.StringIO()):
+            self.assertEqual(main(bad_cli), 2)
+            build.assert_not_called()
+        self.assertEqual(path.read_bytes(), after_graph)
         graph_changed = [page for page in range(1, 30) if before_graph[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
                          != after_graph[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]]
         self.assertGreater(len(graph_changed), 1)
