@@ -2259,6 +2259,29 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 rooted_bitmap_values_page(runtime, ws, 1, **(page_limits | overrides))
         with self.assertRaises(ValueError):
             rooted_bitmap_values_page(runtime, ws, 2, **page_limits)
+        from gubid.native_bitmap_directory import _invoke, _iter_validated_rooted_bitmap_values
+        allocated = set()
+
+        def tracked_invoke(target, library, operation, *arguments):
+            result = _invoke(target, library, operation, *arguments)
+            if (library, operation) == (6, 10):
+                allocated.add(result)
+            elif (library, operation) == (6, 17):
+                allocated.remove(arguments[0])
+            return result
+
+        with patch("gubid.native_bitmap_directory._invoke", side_effect=tracked_invoke):
+            records = _iter_validated_rooted_bitmap_values(
+                runtime, ws, 1, max_records=1, max_value_bytes=6, max_total_bytes=6)
+            self.assertEqual(next(records), (42, b"abcdef"))
+            records.close()
+            self.assertFalse(allocated)
+            records = _iter_validated_rooted_bitmap_values(
+                runtime, ws, 1, max_records=1, max_value_bytes=6, max_total_bytes=6)
+            self.assertEqual(next(records), (42, b"abcdef"))
+            with self.assertRaises(ValueError):
+                next(records)
+            self.assertFalse(allocated)
         page, cursor = rooted_bitmap_values_reverse_page(runtime, ws, 1, **page_limits)
         self.assertEqual((page, cursor), ([(44, b"hello")], 43))
         page, cursor = rooted_bitmap_values_reverse_page(runtime, ws, 1, start_key=cursor, **page_limits)

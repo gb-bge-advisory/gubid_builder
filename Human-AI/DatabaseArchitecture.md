@@ -2532,6 +2532,9 @@ the in-memory snapshot does not track later writes and is not a persistent
 index. Both the edge scan and snapshot construction reuse the catalog's
 validated ownership view for their node and edge reads; this requires the lock,
 staged view and page reservations to remain unchanged throughout the operation.
+Those result reads process physical records incrementally, closing their
+temporary buffers on success or error; the earlier whole-catalog validation
+still materializes its records, and snapshots still retain their selected maps.
 `rooted-graph-query-batch` serves mixed node and edge page requests from one
 such recovered snapshot. It validates request count and requested page sizes,
 plus node, edge and optional intention-byte limits. Node-only batches omit

@@ -3,7 +3,7 @@
 import ctypes
 import os
 import stat
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 
 from gubid.native_catalog import NativeCatalogError, NativeGraphReadSnapshot, _Bytes, _invoke, _texts
 
@@ -665,6 +665,14 @@ def _rooted_bitmap_values_page_validated(runtime, write_set, table, *, start_key
 
 def _scan_validated_rooted_bitmap_values(runtime, write_set, table, *, max_value_bytes, max_records,
                                          max_total_bytes):
+    with closing(_iter_validated_rooted_bitmap_values(
+            runtime, write_set, table, max_value_bytes=max_value_bytes, max_records=max_records,
+            max_total_bytes=max_total_bytes)) as records:
+        return list(records)
+
+
+def _iter_validated_rooted_bitmap_values(runtime, write_set, table, *, max_value_bytes, max_records,
+                                         max_total_bytes):
     with ExitStack() as resources:
         def buffer(length):
             handle = _invoke(runtime, 6, 10, length)
@@ -678,7 +686,7 @@ def _scan_validated_rooted_bitmap_values(runtime, write_set, table, *, max_value
             raise ValueError("Bitmap directory table does not exist")
         _invoke(runtime, 18, 4, write_set, root, root_page)
         count = _invoke(runtime, 14, 2, root_page)
-        records, total = [], 0
+        records, total = 0, 0
         for index in range(count):
             leaf_id = _invoke(runtime, 14, 5, root_page, index)
             _invoke(runtime, 18, 4, write_set, leaf_id, leaf)
@@ -687,15 +695,15 @@ def _scan_validated_rooted_bitmap_values(runtime, write_set, table, *, max_value
                 key = _invoke(runtime, 13, 7, leaf, key)
                 if not key:
                     break
-                if len(records) >= max_records:
+                if records >= max_records:
                     raise ValueError("Bitmap directory record limit exceeded")
                 value = _read_rooted_bitmap_leaf_value(
                     runtime, write_set, leaf, overflow, key, min(max_value_bytes, max_total_bytes - total))
                 if value is None:
                     raise ValueError("Bitmap directory view changed during scan")
                 total += len(value)
-                records.append((key, value))
-        return records
+                records += 1
+                yield key, value
 
 
 def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="draft", other_pages=(),
@@ -1257,19 +1265,20 @@ def rooted_bitmap_graph_edges(runtime, write_set, node_id, *, incoming=False, ki
         raise ValueError(f"Node {node_id} does not exist")
     selected, scanned = [], 0
     for table in (3, 8, 9):
-        rows = _scan_validated_rooted_bitmap_values(
+        rows = _iter_validated_rooted_bitmap_values(
             runtime, write_set, table, max_value_bytes=max_value_bytes,
             max_records=max_scanned_edges - scanned, max_total_bytes=max_total_bytes)
-        scanned += len(rows)
-        for key, data in rows:
-            _, row = decode_catalog_record(table, key, data, table_count=table_count)
-            if row["target_id" if incoming else "source_id"] != node_id:
-                continue
-            if kind is not None and row["kind"] != kind:
-                continue
-            if len(selected) >= max_edges:
-                raise ValueError("Bitmap directory edge result limit exceeded")
-            selected.append(row)
+        with closing(rows):
+            for key, data in rows:
+                scanned += 1
+                _, row = decode_catalog_record(table, key, data, table_count=table_count)
+                if row["target_id" if incoming else "source_id"] != node_id:
+                    continue
+                if kind is not None and row["kind"] != kind:
+                    continue
+                if len(selected) >= max_edges:
+                    raise ValueError("Bitmap directory edge result limit exceeded")
+                selected.append(row)
     if incoming:
         selected.sort(key=lambda row: (row["source_id"], row["position"], row["id"]))
         return [{name: row[name] for name in ("id", "source_id", "kind", "position")} for row in selected]
@@ -1329,30 +1338,32 @@ class RootedGraphReadSnapshot(NativeGraphReadSnapshot):
             max_records=max_records, max_total_bytes=max_total_bytes)
         nodes, node_rows = set(), {} if include_nodes else None
         outgoing, incoming = ({}, {}) if include_edges else (None, None)
-        rows = _scan_validated_rooted_bitmap_values(
+        rows = _iter_validated_rooted_bitmap_values(
             runtime, write_set, 2, max_value_bytes=max_value_bytes,
             max_records=max_nodes, max_total_bytes=max_total_bytes)
         intention_bytes = 0
-        for key, data in rows:
-            _, row = decode_catalog_record(2, key, data, table_count=table_count)
-            nodes.add(row["id"])
-            if include_nodes:
-                intention_bytes += len(row["intention"].encode("utf-8"))
-                if max_node_intention_bytes is not None and intention_bytes > max_node_intention_bytes:
-                    raise ValueError("Rooted graph snapshot node intention bytes exceed limit")
-                node_rows[row["id"]] = dict(row)
+        with closing(rows):
+            for key, data in rows:
+                _, row = decode_catalog_record(2, key, data, table_count=table_count)
+                nodes.add(row["id"])
+                if include_nodes:
+                    intention_bytes += len(row["intention"].encode("utf-8"))
+                    if max_node_intention_bytes is not None and intention_bytes > max_node_intention_bytes:
+                        raise ValueError("Rooted graph snapshot node intention bytes exceed limit")
+                    node_rows[row["id"]] = dict(row)
         edge_count, edge_bytes = 0, 0
         for table in (3, 8, 9):
-            rows = _scan_validated_rooted_bitmap_values(
+            rows = _iter_validated_rooted_bitmap_values(
                 runtime, write_set, table, max_value_bytes=max_value_bytes,
                 max_records=max_edges - edge_count, max_total_bytes=max_total_bytes - edge_bytes)
-            for key, data in rows:
-                edge_count += 1
-                edge_bytes += len(data)
-                if include_edges:
-                    _, row = decode_catalog_record(table, key, data, table_count=table_count)
-                    outgoing.setdefault(row["source_id"], []).append((edge_page_key(row, False), row))
-                    incoming.setdefault(row["target_id"], []).append((edge_page_key(row, True), row))
+            with closing(rows):
+                for key, data in rows:
+                    edge_count += 1
+                    edge_bytes += len(data)
+                    if include_edges:
+                        _, row = decode_catalog_record(table, key, data, table_count=table_count)
+                        outgoing.setdefault(row["source_id"], []).append((edge_page_key(row, False), row))
+                        incoming.setdefault(row["target_id"], []).append((edge_page_key(row, True), row))
         if include_edges:
             for groups in (outgoing, incoming):
                 for edges in groups.values():
