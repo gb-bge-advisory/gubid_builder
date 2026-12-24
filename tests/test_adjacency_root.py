@@ -10,7 +10,7 @@ import unittest
 
 from gubid.adjacency_key import incoming_key, outgoing_key
 from gubid.adjacency_leaf import HEADER_SIZE, INCOMING, KEY_SIZES, OUTGOING, PAGE_SIZE
-from gubid.adjacency_root import delete_root, empty_root, insert_root, read_root, route_root
+from gubid.adjacency_root import delete_root, empty_root, insert_root, read_root, root_entry_at, route_root
 from gubid.build import build_library
 from gubid.helper import inspect_function
 from gubid.stdlib import import_source
@@ -76,6 +76,11 @@ class AdjacencyRootTests(unittest.TestCase):
             self.assertTrue(removed)
             page = insert_root(page, self.key(kind, capacity + 1), capacity + 2)
             self.assertEqual(len(read_root(page)[1]), capacity)
+            for index, entry in enumerate(read_root(page)[1]):
+                self.assertEqual(root_entry_at(page, index), entry)
+            for index in (-1, capacity, True, None):
+                with self.assertRaises(ValueError):
+                    root_entry_at(page, index)
 
     def test_malformed_pages(self):
         for kind in (OUTGOING, INCOMING):
@@ -191,6 +196,18 @@ class GubidAdjacencyRootTests(unittest.TestCase):
                 self.write(key_buffer, probe)
                 self.assertEqual(self.call(self.library, 73, 3, page, key_buffer),
                                  (0, route_root(reference, probe)))
+            for slot in (0, 1, capacity // 2, capacity - 1):
+                expected_key, expected_child = root_entry_at(reference, slot)
+                self.assertEqual(self.call(self.library, 73, 6, page, slot, key_buffer), (0, 0))
+                self.assertEqual(self.contents(key_buffer, KEY_SIZES[kind]), expected_key)
+                self.assertEqual(self.call(self.library, 73, 7, page, slot), (0, expected_child))
+            before_key = self.contents(key_buffer, KEY_SIZES[kind])
+            for slot in (-1, capacity):
+                self.assertNotEqual(self.call(self.library, 73, 6, page, slot, key_buffer)[0], 0)
+                self.assertNotEqual(self.call(self.library, 73, 7, page, slot)[0], 0)
+                self.assertEqual(self.contents(key_buffer, KEY_SIZES[kind]), before_key)
+            wrong_key = in_key if kind == OUTGOING else out_key
+            self.assertNotEqual(self.call(self.library, 73, 6, page, 0, wrong_key)[0], 0)
             self.assertNotEqual(self.call(self.library, 73, 3, page, in_key if kind == OUTGOING else out_key)[0], 0)
             self.write(key_buffer, bytes(KEY_SIZES[kind]))
             if kind == INCOMING:
@@ -325,4 +342,4 @@ class GubidAdjacencyRootTests(unittest.TestCase):
                                                    cc=MINGW, ar=MINGW_AR,
                                                    output_root=self.root / "build", linkage="shared")
         self.assertTrue(artifact.exists())
-        self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["exports"], [1, 2, 3, 4, 5])
+        self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["exports"], [1, 2, 3, 4, 5, 6, 7])

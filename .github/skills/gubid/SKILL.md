@@ -91,7 +91,7 @@ before every project commit.
   splits and merges page buffers. Buffer mutation is not transactional. Neither implements a
   persistent index, automatic split planning, allocation or journal integration.
   `gubid.adjacency_root` models a proposed composite-key routing page;
-  GUBID source library 73 initializes, validates, searches and mutates page
+  GUBID source library 73 initializes, validates, searches, reads and mutates page
   buffers, with quadratic duplicate-ID checking. Neither validates child
   pages or integrates with the database; mutations are not transactional.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional

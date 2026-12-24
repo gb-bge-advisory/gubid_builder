@@ -2809,7 +2809,8 @@ operation validates the complete page and query before binary-searching the
 separators; it returns zero for an empty page or the selected positive child
 ID, without loading or validating that child. It inserts unique separator/child
 pairs and deletes separators in caller-owned page buffers, rejecting duplicate
-keys or child IDs, invalid IDs and full pages before writing. These mutations
+keys or child IDs, invalid IDs and full pages before writing. Checked slot
+reads return a child ID or copy a separator into a key-sized buffer. These mutations
 are not transactional: callers must keep buffers stable and discard a buffer
 after an unexpected write failure. The format is
 not integrated into persistent storage.

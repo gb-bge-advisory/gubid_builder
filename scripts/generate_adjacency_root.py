@@ -331,6 +331,45 @@ def build():
                                      "Live canonical key buffer matching the page direction."),
                result_intention="One if deleted, zero if absent.",
                return_argument_intention="Whether an entry was deleted.")
+
+    def slot_value(block, args, copy_key):
+        s = Steps(block)
+        count = s.declare(g.call(validate_function, validate_args, (a(args, 0),)), "Validate the routing page.")
+        state = s.declare(c(0), "Check the selected slot before reading.")
+        s.require(op("equal", op("less", a(args, 1), c(0)), c(0)), state, "bounds_exception")
+        s.require(op("less", a(args, 1), v(count)), state, "bounds_exception")
+        size = s.declare(c(24), "Key size for the selected direction.")
+        incoming, _ = s.branch(op("equal", read(a(args, 0), c(8)), c(2)))
+        incoming.edge(g.assign(size, c(32)))
+        stride = s.declare(op("add", v(size), c(8)), "Bytes occupied by a routing entry.")
+        offset = s.declare(op("add", c(HEADER_SIZE), op("multiply", a(args, 1), v(stride))),
+                           "Locate the selected entry.")
+        if copy_key:
+            s.require(op("equal", g.native_call(6, 11, a(args, 2)), v(size)), state, "bounds_exception")
+            s.edge(g.native_call(6, 15, a(args, 0), v(offset), a(args, 2), c(0), v(size)))
+            return c(0), s.position
+        child_offset = s.declare(op("add", v(offset), v(size)), "Locate the selected child page ID.")
+        child = s.declare(c(0), "Decode its positive little-endian child page ID.")
+        for byte in range(7, -1, -1):
+            s.edge(g.assign(child, op("add", op("multiply", v(child), c(256)),
+                                          read(a(args, 0), op("add", v(child_offset), c(byte))))))
+        return v(child), s.position
+
+    g.function(6, ("int64", "int64", "int64"), "int64",
+               "Copy a separator from a validated adjacency routing page.",
+               lambda block, args: slot_value(block, args, True),
+               parameter_intentions=("Live canonical 4096-byte routing page buffer.",
+                                     "Zero-based slot containing an entry.",
+                                     "Live key-sized destination buffer."),
+               result_intention="Zero after copying the key; invalid inputs raise an error.",
+               return_argument_intention="Zero after the separator is copied.")
+    g.function(7, ("int64", "int64"), "int64",
+               "Read a child page ID from a validated adjacency routing page.",
+               lambda block, args: slot_value(block, args, False),
+               parameter_intentions=("Live canonical 4096-byte routing page buffer.",
+                                     "Zero-based slot containing an entry."),
+               result_intention="The positive child page ID stored in the selected slot.",
+               return_argument_intention="The selected child page ID.")
     document = g.document()
     document["metadata"][0]["library_id"] = 73
     return document

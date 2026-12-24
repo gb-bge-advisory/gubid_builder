@@ -79,6 +79,14 @@ def route_root(page, key):
     return entries[slot][1]
 
 
+def root_entry_at(page, slot):
+    """Return one separator and child ID from a canonical routing page."""
+    _, entries = read_root(page)
+    if type(slot) is not int or not 0 <= slot < len(entries):
+        raise ValueError("Invalid adjacency routing slot")
+    return entries[slot]
+
+
 def insert_root(page, key, child):
     """Insert a new minimum/child pair into a private routing-page copy."""
     kind, entries = read_root(page)
