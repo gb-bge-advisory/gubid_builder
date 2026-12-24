@@ -13,6 +13,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap
                                            read_bitmap_directory, release_bitmap_directory, release_rooted_bitmap_tree,
                                            replace_rooted_bitmap_directory, stage_bitmap_directory,
                                            stage_bitmap_directory_head, stage_rooted_bitmap_inline,
+                                           stage_rooted_bitmap_overflow,
                                            stage_rooted_bitmap_tree, validate_bitmap_directory,
                                            validate_rooted_bitmap_directory)
 from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
@@ -644,6 +645,85 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         for bitmap_id, freed in ((7, 6), (3, 9)):
             self.assertEqual(self.call(18, 4, ws, bitmap_id, page), (0, 0))
             self.assertEqual(self.call(25, 5, page, freed), (0, 1))
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+
+    def test_stage_overflow_with_reused_and_free_pages(self):
+        path, before, file_id, cache, ws, runtime, page, leaf, limits, expected = self.rooted_overflow_fixture()
+        limits["max_owned_pages"] = 7
+        data = b"x" * 4060 + b"tail"
+        size = self.call(6, 11, ws)[1]
+        saved = self.contents(ws, size)
+        edit_limits = limits | {"max_write_set_bytes": size, "max_staged_pages": 10,
+                                "max_value_bytes": len(data)}
+        for value_data, ids, overrides in (
+            (b"", (), {}), (data, None, {}), (data, (6,), {}), (data, (6, 6), {}),
+            (data, (True, 9), {}), (data, (6, 13), {}), (data, (6, 9), {"max_value_bytes": 1}),
+            (data, (6, 9), {"max_owned_pages": 1}), (data, (6, 9), {"max_staged_pages": 7}),
+            (data, (6, 9), {"reclaim_overflow": 1}),
+        ):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                stage_rooted_bitmap_overflow(runtime, ws, 1, 42, value_data, ids,
+                                             **(edit_limits | {"reclaim_overflow": True} | overrides))
+            self.assertEqual(self.contents(ws, size), saved)
+        for ids in ((6, 9), (4, 10)):
+            with self.assertRaises(NativeCatalogError):
+                stage_rooted_bitmap_overflow(runtime, ws, 1, 42, data, ids, **edit_limits)
+            self.assertEqual(self.contents(ws, size), saved)
+        clone = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
+        self.assertEqual(stage_rooted_bitmap_inline(runtime, clone, 1, 44, b"old", **edit_limits), 1)
+        self.assertEqual(stage_rooted_bitmap_overflow(runtime, clone, 1, 44, b"new", (4,), **edit_limits), 0)
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, clone, **limits),
+                         expected | {"ordinary_pages": 6})
+        self.assertEqual(self.call(6, 17, clone), (0, 0))
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(stage_rooted_bitmap_overflow(runtime, ws, 1, 42, data, (9, 6),
+                                                      **edit_limits, reclaim_overflow=True), 0)
+        self.assertEqual(stage_rooted_bitmap_overflow(runtime, ws, 1, 43, data, (4, 10), **edit_limits), 1)
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits),
+                         expected | {"ordinary_pages": 7})
+        envelope, output = self.buffer(32), self.buffer(len(data))
+        for key, first in ((42, 9), (43, 4)):
+            self.assertEqual(self.call(18, 4, ws, 5, leaf), (0, 1))
+            self.assertEqual(self.call(13, 4, leaf, key, envelope, 0), (0, 32))
+            self.assertEqual(self.call(23, 5, envelope), (0, first))
+            self.assertEqual(self.call(23, 8, envelope, ws, page), (0, len(data)))
+            self.assertEqual(self.call(21, 5, ws, first, page, output, 0), (0, len(data)))
+            self.assertEqual(self.contents(output, len(data)), data)
+        self.assertEqual(self.read_locked(file_id), before)
+        journal = self.open_journal("insert-overflow-temp")
+        commit_args = limits | {"directory_path": str(self.root), "database_name": path.name,
+                                "temporary_name": "insert-overflow-temp",
+                                "journal_name": "insert-overflow-journal", "max_staged_pages": 10}
+        if os.name == "nt":
+            with self.assertRaises(BitmapDirectoryCommitError):
+                commit_rooted_bitmap_directory(runtime, ws, journal, 7301, **commit_args)
+            self.assertEqual(self.call(18, 2, ws), (0, 0))
+            self.assertEqual(self.call(6, 2, journal)[0], 0)
+            self.assertEqual(self.call(11, 2, cache), (0, 0))
+            self.assertEqual(self.call(6, 2, file_id)[0], 0)
+            return
+        self.assertEqual(commit_rooted_bitmap_directory(runtime, ws, journal, 7301, **commit_args), 10)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
+        reopened = ctypes.c_int64()
+        self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+            value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+        self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
+        _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
+        _, ws = self.call(18, 1, cache, 1)
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits),
+                         expected | {"ordinary_pages": 7})
+        self.assertEqual(self.call(18, 4, ws, 5, leaf), (0, 0))
+        for key, first in ((42, 9), (43, 4)):
+            self.assertEqual(self.call(13, 4, leaf, key, envelope, 0), (0, 32))
+            self.assertEqual(self.call(23, 5, envelope), (0, first))
+            self.assertEqual(self.call(21, 5, ws, first, page, output, 0), (0, len(data)))
+            self.assertEqual(self.contents(output, len(data)), data)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, reopened.value)[0], 0)

@@ -6,6 +6,9 @@ from contextlib import ExitStack, contextmanager
 from gubid.native_catalog import NativeCatalogError, _Bytes, _invoke, _texts
 
 
+OVERFLOW_CAPACITY = 4096 - 32 - 4
+
+
 class BitmapDirectoryCommitError(NativeCatalogError):
     """The native commit failed and its exact journal may require recovery."""
 
@@ -652,17 +655,30 @@ def release_rooted_bitmap_tree(runtime, write_set, table, *, other_pages=(),
         return count
 
 
-def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete, reclaim_overflow, other_pages,
+def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete, overflow_pages,
+                               reclaim_overflow, other_pages,
                                max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                max_write_set_bytes, max_staged_pages, max_value_bytes):
-    for number, name in ((table, "table"), (key, "key"), (max_write_set_bytes, "write-set byte limit")):
+    for number, name in ((table, "table"), (key, "key"), (max_write_set_bytes, "write-set byte limit"),
+                         (max_owned_pages, "maximum owned pages")):
         if type(number) is not int or not 1 <= number < 2**63:
             raise ValueError(f"Invalid bitmap directory {name}")
     for number, name in ((max_staged_pages, "staged-page limit"), (max_value_bytes, "value byte limit")):
         if type(number) is not int or not 0 <= number < 2**63:
             raise ValueError(f"Invalid bitmap directory {name}")
-    if not delete and (not isinstance(value, bytes) or len(value) > max_value_bytes or len(value) > 4096 - 32):
+    if not delete and (not isinstance(value, bytes) or len(value) > max_value_bytes):
+        raise ValueError("Bitmap directory value exceeds limit")
+    if not delete and overflow_pages is None and len(value) > 4096 - 32:
         raise ValueError("Bitmap directory inline value exceeds limit")
+    if overflow_pages is not None:
+        if not isinstance(overflow_pages, (tuple, list)) or not value:
+            raise ValueError("Invalid bitmap directory overflow pages")
+        overflow_pages = tuple(overflow_pages)
+        if (len(overflow_pages) != (len(value) + OVERFLOW_CAPACITY - 1) // OVERFLOW_CAPACITY
+                or len(overflow_pages) > max_owned_pages
+                or any(type(page) is not int or not 2 <= page < 2**63 for page in overflow_pages)
+                or len(set(overflow_pages)) != len(overflow_pages)):
+            raise ValueError("Invalid bitmap directory overflow pages")
     _invoke(runtime, 18, 3, write_set)
     size = _invoke(runtime, 6, 11, write_set)
     if size > max_write_set_bytes:
@@ -698,18 +714,18 @@ def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete,
                 if _invoke(runtime, 18, 3, private) > max_staged_pages:
                     raise ValueError("Bitmap directory staged-page limit exceeded")
                 return 0
-        else:
+        elif overflow_pages is None:
             source, envelope = buffer(len(value)), buffer(32 + len(value))
             runtime.write_buffer(source, value)
             _invoke(runtime, 23, 1, source, 0, len(value), envelope)
             changed = _invoke(runtime, 13, 5, leaf, key, envelope, 0, 32 + len(value), scratch)
-        if first:
+        if first or overflow_pages is not None:
             head = _invoke(runtime, 70, 8, directory)
             descriptors, _ = read_bitmap_directory(
                 runtime, private, head, max_pages=max_directory_pages, max_ranges=max_ranges)
             sequence, descriptor, verify = buffer(len(descriptors)), buffer(32), buffer(4096)
-            bitmap, target, indexes, images, overflow = (buffer(length) for length in
-                                                           (4096, 4096, 8, 4096, 4096))
+            bitmap, target, overflow = buffer(4096), buffer(4096), buffer(4096)
+            release_indexes, release_images = buffer(8), buffer(4096)
             ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
             resources.callback(_invoke, runtime, 7, 10, ids)
             runtime.write_buffer(sequence, descriptors)
@@ -722,8 +738,21 @@ def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete,
                 following = _invoke(runtime, 20, 3, overflow)
                 _invoke(runtime, 18, 6, private, first)
                 _invoke(runtime, 64, 3, private, sequence, descriptor, ids, verify, first,
-                        bitmap, target, indexes, images)
+                        bitmap, target, release_indexes, release_images)
                 first = following
+            if overflow_pages is not None:
+                source, envelope = buffer(len(value)), buffer(32)
+                indexes, images = buffer(16), buffer(8192)
+                runtime.write_buffer(source, value)
+                for index, page in enumerate(overflow_pages):
+                    offset = index * OVERFLOW_CAPACITY
+                    length = min(OVERFLOW_CAPACITY, len(value) - offset)
+                    following = overflow_pages[index + 1] if index + 1 < len(overflow_pages) else 0
+                    _invoke(runtime, 20, 1, overflow, following, source, offset, length)
+                    _invoke(runtime, 64, 1, private, sequence, descriptor, ids, verify, page,
+                            overflow, bitmap, target, indexes, images)
+                _invoke(runtime, 23, 2, len(value), overflow_pages[0], envelope)
+                changed = _invoke(runtime, 13, 5, leaf, key, envelope, 0, 32, scratch)
         _invoke(runtime, 18, 5, private, leaf_id, leaf)
         if _invoke(runtime, 18, 3, private) > max_staged_pages:
             raise ValueError("Bitmap directory staged-page limit exceeded")
@@ -747,7 +776,7 @@ def stage_rooted_bitmap_inline(runtime, write_set, table, key, value, *, other_p
     if type(reclaim_overflow) is not bool:
         raise ValueError("Invalid bitmap directory overflow reclamation flag")
     return _stage_rooted_bitmap_value(
-        runtime, write_set, table, key, value, delete=False, reclaim_overflow=reclaim_overflow,
+        runtime, write_set, table, key, value, delete=False, overflow_pages=None, reclaim_overflow=reclaim_overflow,
         other_pages=other_pages,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
@@ -765,8 +794,30 @@ def delete_rooted_bitmap_value(runtime, write_set, table, key, *, other_pages=()
     if type(reclaim_overflow) is not bool:
         raise ValueError("Invalid bitmap directory overflow reclamation flag")
     return _stage_rooted_bitmap_value(
-        runtime, write_set, table, key, None, delete=True, reclaim_overflow=reclaim_overflow,
+        runtime, write_set, table, key, None, delete=True, overflow_pages=None, reclaim_overflow=reclaim_overflow,
         other_pages=other_pages,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
         max_staged_pages=max_staged_pages, max_value_bytes=0)
+
+
+def stage_rooted_bitmap_overflow(runtime, write_set, table, key, value, page_ids, *, other_pages=(),
+                                 max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                 max_write_set_bytes, max_staged_pages, max_value_bytes,
+                                 reclaim_overflow=False):
+    """Stage an overflow value using caller-selected pages on a private copy.
+
+    Page IDs are in chain order and must be free, or belong to the replaced
+    chain when reclamation is enabled. Leaf splitting, table/graph semantics,
+    locking and commit remain the caller's responsibility.
+    """
+    if type(reclaim_overflow) is not bool:
+        raise ValueError("Invalid bitmap directory overflow reclamation flag")
+    if not isinstance(page_ids, (tuple, list)):
+        raise ValueError("Invalid bitmap directory overflow pages")
+    return _stage_rooted_bitmap_value(
+        runtime, write_set, table, key, value, delete=False, overflow_pages=page_ids,
+        reclaim_overflow=reclaim_overflow, other_pages=other_pages,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+        max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes)

@@ -2338,6 +2338,14 @@ copy, including chains spanning bitmap ranges. It does not merge leaves or
 validate table or graph semantics. The same lock, commit and failure rules
 apply as for inline insertion; reservations must be complete and accurate.
 
+`stage_rooted_bitmap_overflow` inserts or replaces a value using a bounded
+caller-selected chain of free pages, in caller-specified order. It may
+optionally reclaim the old overflow chain first, allowing those pages to be
+reused. It validates rooted ownership before and after the private staged
+edit, but does not choose pages, split leaves, resize, commit, or validate
+table and graph semantics. The same lock, reservation, failure and recovery
+rules apply as for the inline helper.
+
 `release_rooted_bitmap_tree` inventories one specified staged tree, removes its
 root-directory entry, and reclaims its root, leaf and overflow pages on a
 private write-set copy. It requires at least one tree to remain, validates the
