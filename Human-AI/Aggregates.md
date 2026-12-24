@@ -109,7 +109,10 @@ requirements apply across library calls.
    The GUBID-authored metadata-record codec (source library 36) now groups each
    nullable field's presence flag and value in an aggregate before validating
    and encoding it. Its public scalar ABI and on-disk format are unchanged.
-   Expand evaluation-order, cleanup and native-platform validation.
+   A Linux executable regression verifies left-to-right constructor and
+   copy-update side effects, skipped fields after an exception, and buffer
+   scope cleanup when a constructor fails. Native-platform validation and
+   broader cleanup coverage remain open.
 3. Implemented for aggregate values: versioned manifests and explicit
    prototype binding with static, shared and transitive library tests,
    mismatches and existing scalar manifests. Automatic aggregate prototype
