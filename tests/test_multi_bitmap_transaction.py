@@ -1074,6 +1074,66 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.contents(ws, len(saved)), saved)
         self.assertEqual(self.read_locked(reopened.value), bytes(content))
 
+    def test_gubid_validates_staged_index_pair_parity(self):
+        _, before, file_id, cache, ws, runtime, _, _, _, _ = self.rooted_overflow_fixture(20)
+        size = self.call(6, 11, ws)[1]
+        image, root, leaf = self.buffer(), self.buffer(), self.buffer()
+
+        def stage(page_id, data):
+            self.write(image, data)
+            self.assertEqual(self.call(18, 5, ws, page_id, image)[0], 0)
+
+        rows = [(-2, 0, 1, 2), (1, 0, 2, -1), (7, 3, 3, 2)]
+        outgoing = [outgoing_key(source, position, edge) for edge, source, target, position in rows]
+        incoming = [incoming_key(target, source, position, edge) for edge, source, target, position in rows]
+        for kind, root_id, leaf_id, keys in ((OUTGOING, 4, 8, outgoing), (INCOMING, 10, 11, incoming)):
+            page = empty_leaf(kind)
+            for key in keys:
+                page, _ = insert_leaf(page, key)
+            stage(leaf_id, page)
+            stage(root_id, insert_root(empty_root(kind), min(keys), leaf_id))
+        pairs_data = b"".join(out_key + in_key for out_key, in_key in zip(outgoing, incoming))
+        pairs = self.buffer(len(pairs_data))
+        self.write(pairs, pairs_data)
+        outgoing_scratch = [self.buffer(24) for _ in range(5)]
+        incoming_scratch = [self.buffer(32) for _ in range(5)]
+        args = [ws, 4, 10, 1, 3, pairs, root, leaf, *outgoing_scratch, *incoming_scratch]
+        saved = self.contents(ws, size)
+        self.assertEqual(self.call(77, 9, *args), (0, 3))
+        self.assertEqual(self.contents(pairs, len(pairs_data)), pairs_data)
+        self.assertEqual(self.contents(ws, size), saved)
+        for index, replacement in ((4, 2), (4, -1), (3, 0), (5, self.buffer(1)),
+                                   (8, self.buffer(23)), (12, cache), (17, pairs)):
+            invalid = list(args)
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 9, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+        mismatch = outgoing[1] + incoming_key(2, 1, -1, 1)
+        missing = outgoing_key(0, -1, 2) + incoming_key(2, 0, -1, 2)
+        duplicate = outgoing_key(4, -1, -2) + incoming_key(2, 4, -1, -2)
+        for middle in (mismatch, missing, duplicate):
+            invalid = outgoing[0] + incoming[0] + middle + outgoing[2] + incoming[2]
+            self.write(pairs, invalid)
+            self.assertNotEqual(self.call(77, 9, *args)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+        self.write(pairs, b"".join(outgoing[i] + incoming[i] for i in (1, 0, 2)))
+        self.assertNotEqual(self.call(77, 9, *args)[0], 0)
+        self.write(pairs, pairs_data)
+        self.assertEqual(self.call(77, 9, *args), (0, 3))
+        swapped = list(args)
+        swapped[1], swapped[2] = swapped[2], swapped[1]
+        self.assertNotEqual(self.call(77, 9, *swapped)[0], 0)
+        self.assertEqual(self.contents(ws, size), saved)
+        stage(4, empty_root(OUTGOING))
+        stage(10, empty_root(INCOMING))
+        empty_saved = self.contents(ws, size)
+        empty = list(args)
+        empty[4], empty[5] = 0, self.buffer(0)
+        self.assertEqual(self.call(77, 9, *empty), (0, 0))
+        self.assertNotEqual(self.call(77, 9, *args)[0], 0)
+        self.assertEqual(self.contents(ws, size), empty_saved)
+        self.assertEqual(self.read_locked(file_id), before)
+
     def test_staged_index_pagination_chunk_and_scan_limits(self):
         keys = [outgoing_key(0, number, number + 1) for number in range(70)]
         keys.append(outgoing_key(1, 0, 100))
@@ -2267,7 +2327,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.write(image, content)
             self.assertEqual(self.call(18, 5, clone, page_id, image)[0], 0)
         mismatched_discovered = self.contents(clone, size)
-        with self.assertRaisesRegex(ValueError, "do not match"):
+        with self.assertRaises(NativeCatalogError):
             discovered(runtime, clone, **discovery_limits)
         self.assertEqual(self.contents(clone, size), mismatched_discovered)
         self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
@@ -2323,7 +2383,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.write(image, content)
             self.assertEqual(self.call(18, 5, ws, page_id, image)[0], 0)
         mismatched = self.contents(ws, size)
-        with self.assertRaisesRegex(ValueError, "do not match"):
+        with self.assertRaises(NativeCatalogError):
             validate_rooted_bitmap_catalog_adjacency(
                 runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)
         self.assertEqual(self.contents(ws, size), mismatched)

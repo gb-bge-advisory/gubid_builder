@@ -2352,8 +2352,8 @@ buffers, then uses library 18's private-copy batch staging for the one or two
 changed pages. It rejects a full leaf or deletion of its last key: allocation,
 splitting and reclamation remain separate. The caller must establish ownership
 and coordinate primary edges, both indexes and journal publication. Rooted
-index helpers use this GUBID path for eligible edits and retain Python paths
-for splits, first-leaf allocation and reclamation. Scratch may change on
+index helpers use this GUBID path for eligible edits; allocation and reclamation
+remain in Python. Scratch may change on
 failure; an unexpected failure during the underlying final copy requires
 discarding the write set.
 
@@ -2370,6 +2370,16 @@ private leaf's sole key and routing entry. Rooted helpers use them before
 Python claims or releases the page and stages the resulting tree. These
 operations do not themselves alter the write set, prove bitmap ownership or
 coordinate graph/index parity; discard private buffers after failure.
+
+Library 77 operation 9 validates both staged trees against packed 56-byte
+outgoing/incoming key pairs in strict signed edge-ID order. It checks matching
+pair fields, directions, counts and membership, using distinct input and scratch
+buffers under the same exclusive stable view. The rooted parity helpers still
+validate ownership in Python and construct and sort the packed pairs from
+bounded primary rows. Operation 9 does not establish graph semantics,
+ownership or durability; scratch may change on failure. Lookup reuses the
+validated tree under the stable-view assumption, but repeated routing and
+leaf validation are not performance-qualified.
 
 `validate_discovered_rooted_bitmap_catalog` additionally validates catalog
 records and, when a manifest is present, primary-edge/index parity in the

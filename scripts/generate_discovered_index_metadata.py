@@ -182,18 +182,21 @@ def build():
         result_intention="Total key count; malformed pages or inconsistent ranges raise an error.",
         return_argument_intention="The total key count of the validated tree.")
 
-    def lower_bound(block, args):
+    def lower_bound(block, args, validated=False):
         s = Steps(block)
         state = s.declare(c(0), "Keep query and output distinct from the staged view and scratch buffers.")
-        for index in (0, 2, 3, 4, 5, 6):
-            for other in (8, 9):
-                s.require(op("equal", op("equal", a(args, index), a(args, other)), c(0)),
-                          state, "bounds_exception")
-        s.require(op("equal", op("equal", a(args, 8), a(args, 9)), c(0)), state, "bounds_exception")
-        cache = s.declare(call(18, 9, a(args, 0)), "Keep query and output separate from the borrowed cache.")
-        for index in (8, 9):
-            s.require(op("equal", op("equal", a(args, index), v(cache)), c(0)), state, "bounds_exception")
-        s.edge(g.call(tree_function, tree_args, tuple(a(args, index) for index in range(8))))
+        if validated:
+            s.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 2)))
+        else:
+            for index in (0, 2, 3, 4, 5, 6):
+                for other in (8, 9):
+                    s.require(op("equal", op("equal", a(args, index), a(args, other)), c(0)),
+                              state, "bounds_exception")
+            s.require(op("equal", op("equal", a(args, 8), a(args, 9)), c(0)), state, "bounds_exception")
+            cache = s.declare(call(18, 9, a(args, 0)), "Keep query and output separate from the borrowed cache.")
+            for index in (8, 9):
+                s.require(op("equal", op("equal", a(args, index), v(cache)), c(0)), state, "bounds_exception")
+            s.edge(g.call(tree_function, tree_args, tuple(a(args, index) for index in range(8))))
         child = s.declare(call(73, 3, a(args, 2), a(args, 8)),
                           "Validate and route the query in the validated root.")
         size = s.declare(g.native_call(6, 11, a(args, 8)), "Read the validated query key size.")
@@ -255,6 +258,17 @@ def build():
                               "Distinct canonical query key matching the routing direction.",
                               "Distinct key-sized output buffer, unchanged if no key is found."),
         result_intention="One if a key was copied, zero when exhausted; invalid input raises an error.",
+        return_argument_intention="Whether a lower-bound key was copied.")
+    lower_function, lower_args = g.function(
+        None, ("int64",) * 10, "int64",
+        "Find a lower-bound key after complete staged-tree validation in the same stable view.",
+        lambda block, args: lower_bound(block, args, True),
+        parameter_intentions=("Active write-set buffer.", "Previously validated root page ID.",
+                              "Distinct root page scratch buffer.", "Distinct leaf page scratch buffer.",
+                              "Distinct separator scratch buffer.", "Distinct minimum scratch buffer.",
+                              "Distinct maximum scratch buffer.", "Previously checked child limit.",
+                              "Distinct canonical query key.", "Distinct key-sized output buffer."),
+        result_intention="One if a key was copied, otherwise zero.",
         return_argument_intention="Whether a lower-bound key was copied.")
 
     def page(block, args):
@@ -577,6 +591,95 @@ def build():
                               "Existing routed child page ID, at least two."),
         result_intention="One after removing the key and routing entry; invalid inputs raise an error.",
         return_argument_intention="One after removing the private leaf's sole key.")
+
+    def validate_index_pairs(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the encoded edge sequence and all scratch aliases.")
+        buffers = (0, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+        for index, left in enumerate(buffers):
+            for right in buffers[index + 1:]:
+                s.require(op("equal", op("equal", a(args, left), a(args, right)), c(0)),
+                          state, "bounds_exception")
+        cache = s.declare(call(18, 9, a(args, 0)), "Keep the encoded input and scratch separate from the cache.")
+        for index in buffers[1:]:
+            s.require(op("equal", op("equal", a(args, index), v(cache)), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("less", a(args, 4), c(0)), c(0)), state, "bounds_exception")
+        length = s.declare(g.native_call(6, 11, a(args, 5)), "Measure the packed primary edge key pairs.")
+        s.require(op("equal", op("remainder", v(length), c(56)), c(0)), state, "bounds_exception")
+        count = s.declare(op("divide", v(length), c(56)), "Count the encoded primary edges.")
+        s.require(op("equal", op("less", a(args, 4), v(count)), c(0)), state, "bounds_exception")
+        for index in (8, 9, 10, 11, 12):
+            s.require(op("equal", g.native_call(6, 11, a(args, index)), c(24)), state, "bounds_exception")
+        for index in (13, 14, 15, 16, 17):
+            s.require(op("equal", g.native_call(6, 11, a(args, index)), c(32)), state, "bounds_exception")
+        outgoing = s.declare(g.call(tree_function, tree_args, tuple(
+            a(args, index) for index in (0, 1, 6, 7, 8, 9, 10, 3))),
+            "Validate the outgoing staged tree and count its keys.")
+        s.require(op("equal", g.native_call(6, 12, a(args, 6), c(8)), c(1)), state)
+        incoming = s.declare(g.call(tree_function, tree_args, tuple(
+            a(args, index) for index in (0, 2, 6, 7, 13, 14, 15, 3))),
+            "Validate the incoming staged tree and count its keys.")
+        s.require(op("equal", g.native_call(6, 12, a(args, 6), c(8)), c(2)), state)
+        s.require(op("equal", v(outgoing), v(count)), state)
+        s.require(op("equal", v(incoming), v(count)), state)
+        index = s.declare(c(0), "Visit encoded edge pairs in increasing signed edge-ID order.")
+        records = s.loop(op("less", v(index), v(count)))
+        offset = records.declare(op("multiply", v(index), c(56)), "Locate this encoded edge pair.")
+        for byte in range(24):
+            records.require(op("equal", g.native_call(6, 12, a(args, 5), op("add", v(offset), c(byte))),
+                               g.native_call(6, 12, a(args, 5), op("add", v(offset), c(32 + byte)))), state)
+        previous, _ = records.branch(op("less", c(0), v(index)))
+        previous_offset = previous.declare(op("subtract", v(offset), c(56)), "Locate the previous edge ID.")
+        order = previous.declare(c(0), "Determine whether the previous encoded edge ID sorts first.")
+        for byte in range(8):
+            undecided, _ = previous.branch(op("equal", v(order), c(0)))
+            before = undecided.declare(
+                g.native_call(6, 12, a(args, 5), op("add", v(previous_offset), c(16 + byte))),
+                "Read a byte of the previous signed edge ID.")
+            current = undecided.declare(
+                g.native_call(6, 12, a(args, 5), op("add", v(offset), c(16 + byte))),
+                "Read the corresponding current edge-ID byte.")
+            less, not_less = undecided.branch(op("less", v(before), v(current)))
+            less.edge(g.assign(order, c(-1)))
+            greater, _ = not_less.branch(op("less", v(current), v(before)))
+            greater.edge(g.assign(order, c(1)))
+        previous.require(op("equal", v(order), c(-1)), state)
+        records.edge(g.native_call(6, 15, a(args, 5), v(offset), a(args, 11), c(0), c(24)))
+        records.edge(g.native_call(6, 15, a(args, 5), op("add", v(offset), c(24)),
+                                   a(args, 16), c(0), c(32)))
+        for root, scratch, query, output in (
+                (1, (8, 9, 10), 11, 12), (2, (13, 14, 15), 16, 17)):
+            found = records.declare(g.call(lower_function, lower_args, tuple(
+                a(args, item) for item in (0, root, 6, 7, *scratch, 3, query, output))),
+                "Find the encoded edge in the corresponding validated staged tree.")
+            records.require(op("equal", v(found), c(1)), state)
+            records.require(op("equal", call(71, 3, a(args, query), a(args, output)), c(0)), state)
+        records.edge(g.assign(index, op("add", v(index), c(1))))
+        return v(count), s.position
+
+    g.function(
+        9, ("int64",) * 18, "int64",
+        "Compare two staged adjacency indexes against ordered encoded primary edge pairs.", validate_index_pairs,
+        parameter_intentions=("Active write-set buffer bound to a stable exclusively locked cache.",
+                              "Outgoing adjacency root page ID.",
+                              "Incoming adjacency root page ID.",
+                              "Nonnegative maximum allowed child count for either tree.",
+                              "Nonnegative maximum number of supplied primary edges.",
+                              "Distinct packed 56-byte outgoing/incoming key pairs in strict signed edge-ID order.",
+                              "Distinct 4096-byte scratch buffer for a routing page.",
+                              "Distinct 4096-byte scratch buffer for a leaf.",
+                              "Distinct 24-byte outgoing separator scratch buffer.",
+                              "Distinct 24-byte outgoing minimum scratch buffer.",
+                              "Distinct 24-byte outgoing maximum scratch buffer.",
+                              "Distinct 24-byte outgoing query scratch buffer.",
+                              "Distinct 24-byte outgoing result scratch buffer.",
+                              "Distinct 32-byte incoming separator scratch buffer.",
+                              "Distinct 32-byte incoming minimum scratch buffer.",
+                              "Distinct 32-byte incoming maximum scratch buffer.",
+                              "Distinct 32-byte incoming query scratch buffer.",
+                              "Distinct 32-byte incoming result scratch buffer."),
+        result_intention="Number of matching primary edge pairs; inconsistency raises an error.",
+        return_argument_intention="The number of validated primary edge pairs.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document
