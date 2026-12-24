@@ -223,6 +223,9 @@ They take precedence over the historical ordering of proposed next steps below.
   SQLite-backed graph/compiler checks; its preflight remains conservative for
   multi-bitmap capacity. A wrapper validates the chosen profile before the
   existing fixed-size journal commit; lower-level commits can bypass it.
+  A bounded physical-record batch stages ordered puts and deletes on a private
+  copy and validates the initial and final catalog views; it is not yet a
+  graph helper or the authoritative coding database.
   General balancing and resizing remain open.
   Existing
   single-bitmap catalogs remain unchanged; initialization of graph records,

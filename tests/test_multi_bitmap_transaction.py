@@ -17,11 +17,13 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap
                                            replace_rooted_bitmap_directory, split_rooted_bitmap_leaf, stage_bitmap_directory,
                                            stage_bitmap_directory_head, stage_rooted_bitmap_inline,
                                            stage_rooted_bitmap_inline_auto, stage_rooted_bitmap_inline_compact,
+                                           stage_rooted_bitmap_catalog_edits,
                                            stage_rooted_bitmap_overflow, stage_rooted_bitmap_overflow_auto,
                                            stage_rooted_bitmap_overflow_auto_split,
                                            stage_rooted_bitmap_tree, validate_bitmap_directory,
                                            validate_rooted_bitmap_catalog, validate_rooted_bitmap_directory)
 from gubid.migration import encode_catalog_row
+from gubid.spec import NodeKind
 from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
 from gubid.stdlib import import_source
 from scripts.generate_multi_bitmap_transaction import build as generate
@@ -847,6 +849,32 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                      **edit_limits, max_value_bytes=100), 0)
         with self.assertRaises(ValueError):
             validate_rooted_bitmap_catalog(runtime, clone, **validation)
+        self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
+        node_id = 1000001
+        _, _, node = encode_catalog_row(
+            "raw_nodes", {"id": node_id, "kind": int(NodeKind.BLOCK), "intention": "", "activated": 1})
+        _, _, entry = encode_catalog_row(
+            "metadata", {"singleton": 1, "entry_function_id": node_id, "language_version": 22, "library_id": None})
+        batch_limits = limits | {"table_count": 9, "max_write_set_bytes": size, "max_staged_pages": 23,
+                                 "max_value_bytes": 100, "max_records": 2, "max_total_bytes": 100,
+                                 "max_edits": 2, "max_edit_bytes": 100}
+        edits = [("put", 1, 1, entry), ("put", 2, node_id, node)]
+        self.assertEqual(stage_rooted_bitmap_catalog_edits(runtime, clone, edits, **batch_limits), [0, 1])
+        staged = self.contents(clone, size)
+        for invalid, overrides in (([("delete", 2, node_id)], {}),
+                                   (edits, {"max_edits": 1}),
+                                   (edits, {"max_edit_bytes": 1}),
+                                   ([("put", 1, 1, b"bad")], {}),
+                                   ([("delete", 9, 3)], {})):
+            with self.assertRaises(ValueError):
+                stage_rooted_bitmap_catalog_edits(runtime, clone, invalid, **(batch_limits | overrides))
+            self.assertEqual(self.contents(clone, size), staged)
+        self.assertEqual(stage_rooted_bitmap_catalog_edits(
+            runtime, clone, [("put", 1, 1, metadata), ("delete", 2, node_id)], **batch_limits), [0, 1])
+        self.assertEqual(validate_rooted_bitmap_catalog(runtime, clone, **validation),
+                         {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
+        self.assertEqual(stage_rooted_bitmap_inline(runtime, clone, 1, 1, b"x" * 40,
+                                                     **edit_limits, max_value_bytes=100), 0)
         journal = self.open_journal("rooted-catalog-temp")
         commit_args = validation | {"directory_path": str(self.root), "database_name": path.name,
                                     "temporary_name": "rooted-catalog-temp", "journal_name": "rooted-catalog-journal",
@@ -860,6 +888,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(6, 17, clone), (0, 0))
         self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
+        self.assertEqual(stage_rooted_bitmap_catalog_edits(runtime, ws, edits, **batch_limits), [0, 1])
+        validation = validation | {"max_records": 2, "max_total_bytes": 100}
+        commit_args = commit_args | {"max_records": 2, "max_total_bytes": 100}
         if os.name == "nt":
             with self.assertRaises(BitmapDirectoryCommitError):
                 commit_rooted_bitmap_catalog(runtime, ws, journal, 7404, **commit_args)
@@ -877,7 +908,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
             _, ws = self.call(18, 1, cache, 1)
             self.assertEqual(validate_rooted_bitmap_catalog(runtime, ws, **validation),
-                             {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
+                             {"table_count": 9, "record_count": 2, "record_bytes": 72, "profile": "draft"})
+            self.assertEqual(get_rooted_bitmap_value(runtime, ws, 2, node_id,
+                                                     **limits, max_value_bytes=100), node)
             self.assertEqual(self.call(18, 2, ws), (0, 0))
             self.assertEqual(self.call(11, 2, cache), (0, 0))
             self.assertEqual(self.call(6, 2, reopened.value)[0], 0)

@@ -2381,6 +2381,21 @@ wrapper can be bypassed by lower-level commits, inherits the preflight's
 conservative limits, and does not establish production durability. Windows
 journal publication remains fail-closed.
 
+`stage_rooted_bitmap_catalog_edits` applies an ordered batch of
+`('put', table, key, canonical_record_bytes)` and `('delete', table, key)`
+edits to a private write set. The original and final views must pass the
+selected catalog profile, but intermediate edits may temporarily violate
+references. It returns one insertion/replacement or presence result per
+edit, automatically stages inline or overflow values and reclaims replaced
+or deleted overflow chains. Explicit edit-count, edit-byte, record, value,
+workspace and ownership limits apply. Failure before final replacement leaves
+the original set unchanged; cache state may change. Discard the set after an
+unexpected replacement failure. The caller holds the lock and keeps the view
+and reservations stable; commit is separate. Free-page planning remains
+conservative about reclaimed overflow pages, and repeated scans and private
+copies are not performance-qualified. This is a bounded physical-record
+interface, not the existing graph helper API or an authoritative database.
+
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put
 bounds error. It returns `(inserted, new_leaf)`, where `new_leaf` is zero if

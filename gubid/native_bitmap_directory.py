@@ -1355,3 +1355,78 @@ def stage_rooted_bitmap_overflow_auto_split(runtime, write_set, table, key, valu
         inserted = stage_rooted_bitmap_overflow(runtime, private, table, key, value, pages, **options)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
         return inserted, tuple(pages), new_leaf
+
+
+def stage_rooted_bitmap_catalog_edits(runtime, write_set, edits, *, table_count, profile="draft",
+                                      other_pages=(), max_directory_pages, max_ranges, max_file_pages,
+                                      max_owned_pages, max_write_set_bytes, max_staged_pages,
+                                      max_value_bytes, max_records, max_total_bytes, max_edits, max_edit_bytes):
+    """Atomically stage ordered catalog puts and deletes on a private copy.
+
+    Edits are ('put', table, key, record bytes) or ('delete', table, key).
+    Both the original and final views must pass the selected catalog profile.
+    """
+    from .catalog_interchange import decode_catalog_record
+    from .migration import MAX_INLINE
+
+    for number, name in ((max_edits, "edit limit"), (max_edit_bytes, "edit byte limit")):
+        if type(number) is not int or not 0 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    if not isinstance(edits, (list, tuple)) or len(edits) > max_edits:
+        raise ValueError("Bitmap directory edit limit exceeded")
+    total = 0
+    for edit in edits:
+        if not isinstance(edit, (list, tuple)) or not edit:
+            raise ValueError("Invalid bitmap directory catalog edit")
+        if edit[0] == "put" and len(edit) == 4:
+            _, table, key, data = edit
+            decode_catalog_record(table, key, data, table_count=table_count)
+            total += len(data)
+            if total > max_edit_bytes:
+                raise ValueError("Bitmap directory edit byte limit exceeded")
+        elif edit[0] == "delete" and len(edit) == 3:
+            _, table, key = edit
+            if (type(table_count) is not int or table_count not in (9, 10)
+                    or type(table) is not int or not 1 <= table <= table_count
+                    or type(key) is not int or not 1 <= key < 2**63
+                    or (table == 9 and key not in (1, 2))):
+                raise ValueError("Invalid bitmap directory catalog delete")
+        else:
+            raise ValueError("Invalid bitmap directory catalog edit")
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+        raise ValueError("Invalid bitmap directory staged-page limit")
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    validation = dict(limits, table_count=table_count, profile=profile, max_value_bytes=max_value_bytes,
+                      max_records=max_records, max_total_bytes=max_total_bytes)
+    validate_rooted_bitmap_catalog(runtime, write_set, **validation)
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    if _invoke(runtime, 18, 3, write_set) > max_staged_pages:
+        raise ValueError("Bitmap directory staged-page limit exceeded")
+    options = dict(limits, max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
+    with ExitStack() as resources:
+        private = _invoke(runtime, 6, 10, size)
+        resources.callback(_invoke, runtime, 6, 17, private)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        results = []
+        for edit in edits:
+            if edit[0] == "delete":
+                results.append(delete_rooted_bitmap_value(
+                    runtime, private, edit[1], edit[2], **options, reclaim_overflow=True))
+            elif len(edit[3]) <= MAX_INLINE:
+                inserted, _ = stage_rooted_bitmap_inline_auto(
+                    runtime, private, edit[1], edit[2], edit[3], **options,
+                    max_value_bytes=max_value_bytes, reclaim_overflow=True)
+                results.append(inserted)
+            else:
+                inserted, _, _ = stage_rooted_bitmap_overflow_auto_split(
+                    runtime, private, edit[1], edit[2], edit[3], **options,
+                    max_value_bytes=max_value_bytes, reclaim_overflow=True)
+                results.append(inserted)
+        validate_rooted_bitmap_catalog(runtime, private, **validation)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return results
