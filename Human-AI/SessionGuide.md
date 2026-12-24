@@ -26,8 +26,11 @@ connection, not an established storage failure; see Progress for exact runs.
 and rebuilt indexes in a private copy, with final parity validation.
 `commit_discoverable_rooted_bitmap_catalog` validates and journals the staged
 view; POSIX commit/reopen and a simulated interrupted rollback were tested.
-Continue with coordinated indexed mutation under one lock, and ensure
-unindexed mutations fail closed or maintain indexes. More atomic migration,
+`stage_discoverable_rooted_bitmap_graph_batch` stages graph edits and both
+discovered indexes together in a private view, with parity validation before
+copying it back; publication remains separate. Continue integrating and
+testing coordinated indexed mutation under one lock, and ensure unindexed
+mutations fail closed or maintain indexes. More atomic migration,
 recovery and failure-injection tests must cover all updated pages. Current
 catalog operations use library 70 and reject `GUBIDD03`; do not simply
 change the magic or permit mutations without index coordination.

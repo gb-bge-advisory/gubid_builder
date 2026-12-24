@@ -1351,6 +1351,49 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with self.assertRaises(NativeCatalogError):
             migrate(runtime, clone, **build_limits)
         self.assertEqual(self.contents(clone, size), migrated_state)
+        discovered_stage = bitmap_directory.stage_discoverable_rooted_bitmap_graph_batch
+        graph_limits = build_limits | {"max_operations": 2, "max_touched_rows": 3,
+                                       "max_edits": 3, "max_edit_bytes": 1000}
+        update = {"format": "gubid-graph-batch", "version": 1,
+                  "operations": [{"op": "update_edge", "id": edge["id"], "position": 5}]}
+        legacy_graph_limits = {key: value for key, value in graph_limits.items()
+                               if key not in ("max_children", "max_scanned_edges")}
+        with self.assertRaises(NativeCatalogError):
+            stage_rooted_bitmap_graph_batch(runtime, clone, update, **legacy_graph_limits)
+        self.assertEqual(self.contents(clone, size), migrated_state)
+        with patch.object(bitmap_directory, "insert_rooted_bitmap_adjacency_key",
+                          side_effect=RuntimeError("injected discovered index failure")):
+            with self.assertRaisesRegex(RuntimeError, "injected discovered"):
+                discovered_stage(runtime, clone, update, **graph_limits)
+        self.assertEqual(self.contents(clone, size), migrated_state)
+        with patch.object(bitmap_directory, "validate_discovered_rooted_bitmap_catalog",
+                          wraps=discovered) as checks:
+            def fail_final(*args, **kwargs):
+                if checks.call_count == 2:
+                    raise RuntimeError("injected discovered final validation")
+                return discovered(*args, **kwargs)
+
+            checks.side_effect = fail_final
+            with self.assertRaisesRegex(RuntimeError, "injected discovered final"):
+                discovered_stage(runtime, clone, update, **graph_limits)
+        self.assertEqual(self.contents(clone, size), migrated_state)
+        with self.assertRaises(ValueError):
+            discovered_stage(runtime, clone, update, **(graph_limits | {"max_scanned_edges": 0}))
+        self.assertEqual(self.contents(clone, size), migrated_state)
+        updated = discovered_stage(runtime, clone, update, **graph_limits)
+        self.assertEqual((updated["outgoing_changes"], updated["incoming_changes"]), (2, 2))
+        result = discovered(runtime, clone, **discovery_limits)
+        self.assertEqual((result["metadata"]["manifest_page"], result["edges"]), (26, 1))
+        remove = {"format": "gubid-graph-batch", "version": 1,
+                  "operations": [{"op": "remove_edge", "id": edge["id"]}]}
+        removed = discovered_stage(runtime, clone, remove, **graph_limits)
+        self.assertEqual((removed["outgoing_changes"], removed["incoming_changes"]), (1, 1))
+        self.assertEqual(discovered(runtime, clone, **discovery_limits)["edges"], 0)
+        add = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "edge", "source": 0, "target": edge["target_id"], "kind": 1, "position": 4}]}
+        added = discovered_stage(runtime, clone, add, **graph_limits)
+        self.assertEqual((added["outgoing_changes"], added["incoming_changes"]), (1, 1))
+        self.assertEqual(discovered(runtime, clone, **discovery_limits)["edges"], 1)
         self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
         built = build_rooted_bitmap_adjacency_indexes(runtime, clone, **build_limits)
         self.assertEqual(built, {"outgoing_root": 22, "incoming_root": 23, "edges": 1})

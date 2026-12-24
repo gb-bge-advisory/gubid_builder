@@ -163,6 +163,10 @@ before every project commit.
   actual version 3 staged view under the same lock. POSIX commit/reopen and
   simulated interrupted rollback have been tested; Windows publication and
   ordinary version 3 mutation remain unsupported.
+  `stage_discoverable_rooted_bitmap_graph_batch` stages coordinated graph
+  and discovered-index edits using a private projection, restores version 3
+  metadata and validates parity before copying back. Publication is separate;
+  discard the original after an unexpected final-copy failure.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

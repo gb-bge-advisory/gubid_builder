@@ -2336,6 +2336,14 @@ rules apply. POSIX commit/reopen and simulated rollback of a partially applied
 migration have been tested. Windows journal publication remains unsupported,
 and ordinary legacy commit and mutation paths remain fail-closed.
 
+`stage_discoverable_rooted_bitmap_graph_batch` validates a version 3 indexed
+catalog, privately projects its root to version 2, reserves the manifest,
+and applies the existing coordinated graph/index batch. It restores the
+version 3 root and checks final ownership and parity before copying back.
+It stages only; the exclusive lock and all external reservations must remain
+stable, and an unexpected final-copy failure requires discarding the original
+write set. Other version 3 mutation paths remain fail-closed.
+
 Integration must validate the manifest ID, its allocation, the two distinct
 roots, all children, ownership disjointness and primary/index parity under
 one stable lock. All supported graph edits must update both indexes; ordinary

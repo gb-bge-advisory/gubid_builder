@@ -652,6 +652,21 @@ def validate_rooted_bitmap_catalog_adjacency(runtime, write_set, outgoing_root_p
     return {"catalog": catalog, "edges": count}
 
 
+def _stage_legacy_root_projection(runtime, private):
+    with ExitStack() as resources:
+        source = _invoke(runtime, 6, 10, 4096)
+        resources.callback(_invoke, runtime, 6, 17, source)
+        directory = _invoke(runtime, 6, 10, 4096)
+        resources.callback(_invoke, runtime, 6, 17, directory)
+        _invoke(runtime, 18, 4, private, 1, source)
+        count = _invoke(runtime, 76, 2, source)
+        _invoke(runtime, 70, 1, directory, _invoke(runtime, 76, 8, source))
+        for index in range(count):
+            _invoke(runtime, 70, 3, directory, _invoke(runtime, 76, 5, source, index),
+                    _invoke(runtime, 76, 6, source, index))
+        _invoke(runtime, 18, 5, private, 1, directory)
+
+
 def validate_discovered_rooted_bitmap_catalog(runtime, write_set, *, table_count, max_children,
                                               max_scanned_edges, max_write_set_bytes, profile="draft",
                                               other_pages=(), max_directory_pages, max_ranges, max_file_pages,
@@ -679,18 +694,8 @@ def validate_discovered_rooted_bitmap_catalog(runtime, write_set, *, table_count
         if metadata["version"] == 3:
             private = _invoke(runtime, 6, 10, size)
             resources.callback(_invoke, runtime, 6, 17, private)
-            source = _invoke(runtime, 6, 10, 4096)
-            resources.callback(_invoke, runtime, 6, 17, source)
-            directory = _invoke(runtime, 6, 10, 4096)
-            resources.callback(_invoke, runtime, 6, 17, directory)
             _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
-            _invoke(runtime, 18, 4, private, 1, source)
-            count = _invoke(runtime, 76, 2, source)
-            _invoke(runtime, 70, 1, directory, _invoke(runtime, 76, 8, source))
-            for index in range(count):
-                _invoke(runtime, 70, 3, directory, _invoke(runtime, 76, 5, source, index),
-                        _invoke(runtime, 76, 6, source, index))
-            _invoke(runtime, 18, 5, private, 1, directory)
+            _stage_legacy_root_projection(runtime, private)
             projected = private
         manifest = metadata["manifest_page"]
         if manifest is None:
@@ -3563,6 +3568,50 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
     return {**graph, "outgoing_changes": len(before_out ^ after_out),
             "incoming_changes": len(before_in ^ after_in)}
+
+
+def stage_discoverable_rooted_bitmap_graph_batch(runtime, write_set, document, *, table_count, max_children,
+                                                 max_scanned_edges, other_pages=(), max_directory_pages, max_ranges,
+                                                 max_file_pages, max_owned_pages, max_write_set_bytes,
+                                                 max_staged_pages, max_value_bytes, max_records, max_total_bytes,
+                                                 max_operations, max_touched_rows, max_edits, max_edit_bytes):
+    """Stage version 3 graph edits and discovered indexes together privately.
+
+    Requires a stable exclusive view and complete external reservations.
+    Publication is separate; discard the original after an unexpected final
+    copy failure.
+    """
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    validation = dict(table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
+                      max_write_set_bytes=max_write_set_bytes, max_value_bytes=max_value_bytes,
+                      max_records=max_records, max_total_bytes=max_total_bytes)
+    metadata = validate_discovered_rooted_bitmap_catalog(runtime, write_set, **limits, **validation)["metadata"]
+    if metadata["version"] != 3 or metadata["manifest_page"] is None:
+        raise ValueError("A version 3 indexed catalog is required")
+    size = _invoke(runtime, 6, 11, write_set)
+    with ExitStack() as resources:
+        private = _invoke(runtime, 6, 10, size)
+        resources.callback(_invoke, runtime, 6, 17, private)
+        source = _invoke(runtime, 6, 10, 4096)
+        resources.callback(_invoke, runtime, 6, 17, source)
+        directory = _invoke(runtime, 6, 10, 4096)
+        resources.callback(_invoke, runtime, 6, 17, directory)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        _stage_legacy_root_projection(runtime, private)
+        graph = stage_rooted_bitmap_indexed_graph_batch(
+            runtime, private, metadata["outgoing_root"], metadata["incoming_root"], document,
+            **(limits | {"other_pages": (*other_pages, metadata["manifest_page"])}), **validation,
+            max_staged_pages=max_staged_pages, max_operations=max_operations, max_touched_rows=max_touched_rows,
+            max_edits=max_edits, max_edit_bytes=max_edit_bytes)
+        _invoke(runtime, 18, 4, private, 1, source)
+        _invoke(runtime, 76, 12, source, directory)
+        _invoke(runtime, 76, 11, directory, metadata["manifest_page"])
+        _invoke(runtime, 18, 5, private, 1, directory)
+        profile = document.get("profile", "draft") if document.get("semantic", False) else "draft"
+        validate_discovered_rooted_bitmap_catalog(runtime, private, profile=profile, **limits, **validation)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return graph
 
 
 def apply_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_page, incoming_root_page,
