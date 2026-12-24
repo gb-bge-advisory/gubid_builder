@@ -7,7 +7,7 @@ import sqlite3
 
 
 SCHEMA_VERSION = 7
-DEFAULT_LANGUAGE_VERSION = 20
+DEFAULT_LANGUAGE_VERSION = 21
 CONTAINMENT = 1
 REFERENCE = 2
 PROFILES = ("draft", "executable", "library")

@@ -31,7 +31,7 @@
     {"id": "inferred-calls", "label": "Prototype-derived ordered graph call arguments", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},
     {"id": "aggregate-values", "label": "Nominal fixed aggregate values with indexed get and copy-set", "status": "prototype", "source": "Human-AI/Aggregates.md"},
     {"id": "typed-buffer-handles", "label": "Distinct checked numeric and byte buffer handles, aggregate fields and immutable-bytes copies", "status": "prototype", "source": "Human-AI/MemoryArchitecture.md#typed-checked-buffer-calls"},
-    {"id": "typed-file-handles", "label": "Checked positioned-file handles, buffered I/O and selected journal operations", "status": "prototype", "source": "Human-AI/FileIO.md#checked-positioned-file-handles"},
+    {"id": "typed-file-handles", "label": "Checked positioned-file handles, optional discovery, buffered I/O and journal operations", "status": "prototype", "source": "Human-AI/FileIO.md#checked-positioned-file-handles"},
     {"id": "scoped-buffer-builder", "label": "Graph builder for scoped checked buffer acquisition and release", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},
     {"id": "scoped-file-builder", "label": "Graph builder for scoped checked file open and close", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},
     {"id": "edge-query", "label": "Ordered and bounded incoming and outgoing graph queries", "status": "prototype", "source": "Human-AI/Architecture.md#machine-oriented-coding-helper"},

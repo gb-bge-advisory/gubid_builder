@@ -37,7 +37,7 @@ ARITHMETIC = {
     "absolute": ("absolute_value_argument",),
 }
 HANDLE_TYPES = {BUILTINS["numeric_buffer_handle_type"], BUILTINS["byte_buffer_handle_type"],
-                BUILTINS["positioned_file_handle_type"]}
+                BUILTINS["positioned_file_handle_type"], BUILTINS["optional_positioned_file_handle_type"]}
 CHECKED_BUFFER_OPERATIONS = {
     (5, 1): ("numeric_buffer_handle_type", (), True, 1),
     (5, 2): ("numeric_buffer_handle_type", (0,), False, 1),
@@ -73,6 +73,7 @@ CHECKED_FILE_OPERATIONS = {
     22: (("positioned_file_handle", "positioned_file_handle", "text", "text", "text", "text"), "int64"),
     23: (("positioned_file_handle", "positioned_file_handle", "text", "text", "text"), "int64"),
     24: (("positioned_file_handle", "positioned_file_handle", "text", "text", "text"), "int64"),
+    25: (("positioned_file_handle", "text", "text", "text"), "optional_positioned_file_handle"),
 }
 ARITHMETIC_HELPERS = {
     "subtract": """
@@ -222,9 +223,10 @@ class _Compiler:
             BUILTINS["numeric_buffer_handle_type"]: K.BUILTIN_TYPE,
             BUILTINS["byte_buffer_handle_type"]: K.BUILTIN_TYPE,
             BUILTINS["positioned_file_handle_type"]: K.BUILTIN_TYPE,
+            BUILTINS["optional_positioned_file_handle_type"]: K.BUILTIN_TYPE,
         }
         for name in ("if_then_else", "while_loop", "for_loop", "scoped_cleanup", "try_statement",
-                     "aggregate_get", "aggregate_set",
+                     "aggregate_get", "aggregate_set", "optional_file_present", "optional_file_get",
                      *(f"{name}_int64" for name in COMPARISONS),
                      *(f"{name}_int64" for name in BOOLEAN),
                      *(f"{name}_int64" for name in BITWISE),
@@ -241,6 +243,7 @@ class _Compiler:
                      "aggregate_get_value_argument", "aggregate_get_index_argument",
                      "aggregate_set_value_argument", "aggregate_set_index_argument",
                      "aggregate_set_field_argument",
+                     "optional_file_present_value_argument", "optional_file_get_value_argument",
                      *(argument for arguments in ARITHMETIC.values() for argument in arguments),
                      *(argument for arguments in BOOLEAN.values() for argument in arguments),
                      *(argument for _, arguments in BITWISE.values() for argument in arguments),
@@ -301,6 +304,12 @@ class _Compiler:
                 "aggregate_set_field_argument")
         }:
             raise CompileError("Aggregates require language registry version 14")
+        if self.language_version < 21 and node_id in {
+            BUILTINS[name] for name in ("optional_positioned_file_handle_type", "optional_file_present",
+                                       "optional_file_present_value_argument", "optional_file_get",
+                                       "optional_file_get_value_argument")
+        }:
+            raise CompileError("Optional file handles require language registry version 21")
         if self.language_version < 19 and node_id == BUILTINS["positioned_file_handle_type"]:
             raise CompileError("Checked positioned files require language registry version 19")
         if self.language_version < 16 and node_id in HANDLE_TYPES:
@@ -513,6 +522,25 @@ class _Compiler:
             return f'((gubid_bytes){{(const unsigned char *)"{encoded}", {len(data)}}})', BUILTINS["bytes_type"]
         self.node(node_id, K.FUNCTION_CALL)
         function_id, argument_list = self.children(node_id, (REFERENCE, CONTAINMENT))
+        if function_id in (BUILTINS["optional_file_present"], BUILTINS["optional_file_get"]):
+            self.leaf(function_id, K.BUILTIN_FUNCTION)
+            name = "optional_file_present" if function_id == BUILTINS["optional_file_present"] else "optional_file_get"
+            operand, = self.control_arguments(argument_list, (f"{name}_value_argument",))
+            value, actual_type = self.expression(operand, depth + 1)
+            expected_type = BUILTINS["optional_positioned_file_handle_type"]
+            if actual_type != expected_type:
+                raise CompileError(f"Call {node_id} has an incompatible optional file type: "
+                                   f"expression {operand}, expected type {expected_type}, got {actual_type}")
+            temporary = f"v{self.next_temp}"
+            self.next_temp += 1
+            if name == "optional_file_present":
+                self.lines.append(f"    int64_t {temporary} = ({value} != 0);")
+                return temporary, BUILTINS["int64_type"]
+            self.value_type(BUILTINS["positioned_file_handle_type"])
+            self.lines.append(f"    if (!{value}) {{ gubid_error = INT64_C({BUILTINS['bounds_exception']}); "
+                              f"goto {self.error_label}; }}")
+            self.lines.append(f"    int64_t {temporary} = {value};")
+            return temporary, BUILTINS["positioned_file_handle_type"]
         if function_id in (BUILTINS["aggregate_get"], BUILTINS["aggregate_set"]):
             self.leaf(function_id, K.BUILTIN_FUNCTION)
             is_set = function_id == BUILTINS["aggregate_set"]
@@ -803,6 +831,8 @@ class _Compiler:
                 raise CompileError("Checked positioned files require language registry version 19")
             if external_id in (22, 23, 24) and self.language_version < 20:
                 raise CompileError("Checked journal operations require language registry version 20")
+            if external_id == 25 and self.language_version < 21:
+                raise CompileError("Optional file handles require language registry version 21")
             typed_names, result_name = file_rule
             expected = [BUILTINS[f"{name}_type"] for name in typed_names]
             result_type = BUILTINS[f"{result_name}_type"]

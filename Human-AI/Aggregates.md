@@ -12,8 +12,8 @@ replacement for either of the future pointer and allocation families.
 - An aggregate type has an ordered, fixed sequence of field types. A field
   index is zero-based in that sequence, not a graph node ID or edge position.
   Graph edge positions order fields and may have gaps; tied positions are
-  invalid. Fields can be int64, text, bytes, checked buffer or positioned-file
-  handles, or another aggregate. Recursive
+  invalid. Fields can be int64, text, bytes, checked buffer, positioned-file
+  or optional positioned-file handles, or another aggregate. Recursive
   by-value types are rejected; aggregate nesting is limited to 100 levels and
   100,000 expanded field slots per type. A nested occurrence counts its own
   slot and all its descendants, including repeated uses of the same type.

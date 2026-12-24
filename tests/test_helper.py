@@ -1502,6 +1502,125 @@ class HelperTests(unittest.TestCase):
             apply_batch(self.path, self.batch([{"op": "remove_export", "node": result["aliases"][alias]}]))
 
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_optional_file_discovery_handles_absence_and_stale_copies(self):
+        from gubid.compiler import compile_c
+        from gubid.library import bind_function
+        ids = {}
+        for index, (name, external) in enumerate((
+                ("open", 1), ("close", 2), ("size", 5), ("lock", 8), ("lock_mode", 21), ("discover", 25))):
+            ids[name] = self.base + 10000 + index * 100
+            bind_function(self.path, ids[name], 6, external, standard=True)
+        (self.root / "journal").write_bytes(b"")
+        file_type = BUILTINS["positioned_file_handle_type"]
+        optional_type = BUILTINS["optional_positioned_file_handle_type"]
+        operations = [
+            {"op": "ensure_builtins", "ids": [file_type, optional_type, BUILTINS["optional_file_present"],
+                                               BUILTINS["optional_file_get"], BUILTINS["try_statement"],
+                                               BUILTINS["bounds_exception"]]},
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            *({"op": "node", "as": name, "kind": int(K.TEXT_CONSTANT), "value": value}
+              for name, value in (("directory", str(self.root)), ("path", str(self.root / "database")),
+                                  ("database_name", "database"), ("missing_name", "missing"),
+                                  ("journal_name", "journal"))),
+            *({"op": "node", "as": name, "kind": int(K.INTEGER_CONSTANT), "value": value}
+              for name, value in (("zero", 0), ("one", 1), ("two", 2))),
+        ]
+        position = 0
+
+        def call(name, alias, args, statement=False):
+            nonlocal position
+            operation = {"op": "checked_call", "as": alias, "function": ids[name],
+                         "arguments": [{"value": value} for value in args]}
+            if statement:
+                operation.update(block="body", position=position)
+                position += 1
+            operations.append(operation)
+
+        def local(name, type_id, initial):
+            nonlocal position
+            operations.append({"op": "local", "as": name, "value_as": name + "_ref", "type": type_id,
+                               "initial": initial, "block": "body", "position": position})
+            position += 1
+
+        call("open", "opened", ("path", "two"))
+        local("database", file_type, "opened")
+        call("lock", "locked", ("database_ref", "two"), True)
+        call("discover", "empty_discovery", ("database_ref", "directory", "database_name", "missing_name"))
+        local("empty", optional_type, "empty_discovery")
+        operations.append({"op": "optional_file_present", "as": "empty_present", "value": "empty_ref"})
+        local("empty_count", BUILTINS["int64_type"], "empty_present")
+        local("caught", BUILTINS["int64_type"], "zero")
+        operations.extend([
+            {"op": "try_statement", "as": "empty_guard", "body": "empty_body",
+             "catches": [{"type": BUILTINS["bounds_exception"], "block": "empty_handler"}],
+             "finally": "empty_final", "block": "body", "position": position},
+            {"op": "optional_file_get", "as": "empty_unwrap", "value": "empty_ref"},
+            {"op": "local", "as": "unreachable", "value_as": "unreachable_ref",
+             "type": file_type, "initial": "empty_unwrap",
+             "block": "empty_body", "position": 0},
+            {"op": "assign", "as": "empty_caught", "variable": "caught", "value": "one",
+             "block": "empty_handler", "position": 0},
+            *({"op": "node", "as": name, "kind": int(K.BLOCK)}
+              for name in ("empty_body", "empty_handler", "empty_final")),
+        ])
+        position += 1
+        terms = ["empty_count_ref", "caught_ref"]
+        if os.name != "nt":
+            call("discover", "found_discovery", ("database_ref", "directory", "database_name", "journal_name"))
+            local("found", optional_type, "found_discovery")
+            operations.append({"op": "optional_file_present", "as": "found_present", "value": "found_ref"})
+            local("present_count", BUILTINS["int64_type"], "found_present")
+            operations.append({"op": "optional_file_get", "as": "found_unwrap", "value": "found_ref"})
+            local("journal", file_type, "found_unwrap")
+            call("lock_mode", "journal_mode", ("journal_ref",))
+            local("lock_value", BUILTINS["int64_type"], "journal_mode")
+            call("close", "journal_closed", ("journal_ref",), True)
+            operations.append({"op": "optional_file_present", "as": "still_present", "value": "found_ref"})
+            local("still_count", BUILTINS["int64_type"], "still_present")
+            operations.append({"op": "optional_file_get", "as": "stale_unwrap", "value": "found_ref"})
+            call("size", "stale_size", ("stale_unwrap",))
+            operations.append({"op": "try", "as": "stale_checked", "body": "stale_size",
+                               "catches": [{"type": BUILTINS["bounds_exception"], "value": "one"}],
+                               "finally": "zero"})
+            local("stale_count", BUILTINS["int64_type"], "stale_checked")
+            terms.extend(("present_count_ref", "lock_value_ref", "still_count_ref", "stale_count_ref"))
+        call("close", "database_closed", ("database_ref",), True)
+        total = terms[0]
+        for index, term in enumerate(terms[1:]):
+            name = f"sum_{index}"
+            operations.append({"op": "binary", "as": name, "operator": "add", "left": total, "right": term})
+            total = name
+        operations.extend([
+            {"op": "return", "as": "done", "ghost": "ghost", "definition": "result", "value": total,
+             "block": "body", "position": position},
+            {"op": "entry", "node": "main"},
+        ])
+        before = export_json(self.path)
+        for alias, field, value in (("empty_present", "value", "database_ref"),
+                                    ("database_closed", "arguments", [{"value": "empty_ref"}])):
+            invalid = [dict(operation) for operation in operations]
+            index = next(i for i, operation in enumerate(invalid) if operation.get("as") == alias)
+            invalid[index] = {**invalid[index], field: value}
+            with self.subTest(alias=alias), self.assertRaisesRegex(ValueError, "incompatible"):
+                apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+            self.assertEqual(export_json(self.path), before)
+        apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        _, executable = build(self.path, "optional-file-discovery", cc=CC, ar=AR, output_root=self.root / "build")
+        expected = "1\n" if os.name == "nt" else "6\n"
+        self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
+                                        check=True).stdout, expected)
+        mingw, mingw_ar = shutil.which("x86_64-w64-mingw32-gcc"), shutil.which("x86_64-w64-mingw32-ar")
+        if mingw and mingw_ar:
+            _, windows = build(self.path, "optional-file-discovery-windows", cc=mingw, ar=mingw_ar,
+                               windows=True, output_root=self.root / "build")
+            self.assertEqual(windows.read_bytes()[:2], b"MZ")
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 20")
+        with self.assertRaisesRegex(ValueError, "registry version 21"):
+            compile_c(self.path)
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
     def test_checked_journal_calls_keep_typed_handles_and_platform_behavior(self):
         from gubid.compiler import compile_c
         from gubid.library import bind_function
@@ -1967,7 +2086,7 @@ class HelperTests(unittest.TestCase):
             apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
         self.assertEqual(export_json(self.path), before_old)
         with closing(sqlite3.connect(self.path)) as connection, connection:
-            connection.execute("UPDATE metadata SET language_version = 20")
+            connection.execute("UPDATE metadata SET language_version = 21")
         invalid = [dict(operation) for operation in operations]
         invalid[15] = {**invalid[15], "function": "external"}
         invalid.extend([

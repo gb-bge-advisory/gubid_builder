@@ -74,11 +74,19 @@ released on normal exit or an uncaught GUBID exception.
 
 Checked calls cover operations 1-9, buffered operations 18-19 and lock-mode
 operation 21. Registry 20 adds journal publication, checking and removal
-operations 22-24. Buffered operations require a file handle and a distinct
+operations 22-24, and registry 21 adds discovery operation 25. Buffered
+operations require a file handle and a distinct
 checked byte-buffer handle at their respective positions; journal operations
-require two file handles. Journal discovery operation 25 remains untyped: its
-result is either zero or a handle, and optional-handle semantics are not yet
-implemented. The checked subset does not provide implicit file ownership. File
+22-24 require two file handles, while discovery requires the database handle.
+Discovery returns a distinct optional file handle: `optional_file_present`
+returns int64 0 or 1, and `optional_file_get` unwraps a present value or raises
+bounds exception 16 if absent. Presence is not a liveness test: after closing a
+copied handle, the optional remains present and unwrap succeeds, but subsequent
+file operations reject the stale handle. There is no general optional type or
+integer-to-optional conversion. These values have the same aggregate and
+library-boundary restrictions as other handles.
+
+The checked subset does not provide implicit file ownership. File
 handles can be copied or used in aggregates, with alias invalidation on close;
 they cannot appear in imported or exported library signatures, including nested
 aggregate fields. Existing integer APIs remain available, so this is not static

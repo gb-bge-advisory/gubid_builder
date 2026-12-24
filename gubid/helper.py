@@ -24,7 +24,7 @@ def _builtin_kind(node_id):
     if name is None:
         raise ValueError(f"Unknown reserved node ID {node_id}")
     if name in ("int64_type", "text_type", "bytes_type", "numeric_buffer_handle_type",
-                "byte_buffer_handle_type", "positioned_file_handle_type"):
+                "byte_buffer_handle_type", "positioned_file_handle_type", "optional_positioned_file_handle_type"):
         return K.BUILTIN_TYPE
     if name in REGISTRY["exception_parents"]:
         return K.EXCEPTION_TYPE
@@ -44,6 +44,8 @@ _CONTROL_BUILTIN_ARGUMENTS = {
     "aggregate_get": ("aggregate_get_value_argument", "aggregate_get_index_argument"),
     "aggregate_set": ("aggregate_set_value_argument", "aggregate_set_index_argument",
                       "aggregate_set_field_argument"),
+    "optional_file_present": ("optional_file_present_value_argument",),
+    "optional_file_get": ("optional_file_get_value_argument",),
 }
 _CONTROL_ARGUMENTS = {name for arguments in _CONTROL_BUILTIN_ARGUMENTS.values() for name in arguments}
 
@@ -235,6 +237,17 @@ def _validate_batch_document(document, *, max_operations=None):
                              "kind": REFERENCE if is_type else CONTAINMENT,
                              "position": index if is_type else index + 1}
                             for index, item in enumerate(items))
+            continue
+        if isinstance(operation, dict) and operation.get("op") in ("optional_file_present", "optional_file_get"):
+            _fields(operation, ("op", "as", "value"), ("intention", "arguments_as"))
+            name = operation["op"]
+            call = {"op": "call", "as": operation["as"], "function": BUILTINS[name],
+                    "arguments": [{"definition": BUILTINS[f"{name}_value_argument"],
+                                   "value": operation["value"]}]}
+            for field in ("intention", "arguments_as"):
+                if field in operation:
+                    call[field] = operation[field]
+            expanded.append(call)
             continue
         if isinstance(operation, dict) and operation.get("op") in ("aggregate_get", "aggregate_set"):
             is_set = operation["op"] == "aggregate_set"
