@@ -3,6 +3,7 @@ from contextlib import closing, redirect_stderr, redirect_stdout
 import io
 import json
 import os
+import random
 import sqlite3
 import subprocess
 import sys
@@ -1241,6 +1242,70 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, ws, **{key: limits[key] for key in
                                     ("max_directory_pages", "max_ranges", "max_file_pages", "max_owned_pages")})
                 self.assertEqual(view["table_count"], 10)
+            finally:
+                _invoke(runtime, 18, 2, ws)
+
+    @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
+    def test_seeded_rooted_graph_batches_match_sqlite(self):
+        from gubid.database import initialize
+        from gubid.native_catalog import RecoveredNativeCatalog, _invoke
+
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        sqlite = self.root / "rooted-random-reference.sqlite"
+        initialize(sqlite)
+        common = dict(max_directory_pages=1, max_ranges=1, max_file_pages=80, max_owned_pages=60,
+                      max_value_bytes=256, max_records=50, max_total_bytes=5000)
+        with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+            migrate_snapshot_to_rooted_bitmap_catalog(
+                runtime, snapshot, directory_path=str(self.root), private_name="rooted-random-private",
+                destination_name="rooted-random", bootstrap_temporary_name="rooted-random-bootstrap-temp",
+                bootstrap_journal_name="rooted-random-bootstrap-journal",
+                import_temporary_name="rooted-random-import-temp", import_journal_name="rooted-random-import-journal",
+                identity=123, bootstrap_transaction=7601, import_transaction=7602, page_count=80,
+                capacity=48, cache_capacity=2, max_write_set_bytes=200000, max_staged_pages=48, **common)
+        path = self.root / "rooted-random"
+        with RecoveredNativeCatalog(runtime, str(path), 2, 123, directory_path=str(self.root),
+                                    database_name=path.name, journal_name="rooted-random-import-journal") as recovered:
+            ws = _invoke(runtime, 18, 1, recovered.cache, 48)
+            try:
+                size = _invoke(runtime, 6, 11, ws)
+                options = dict(common, table_count=9, max_write_set_bytes=size, max_staged_pages=48,
+                               max_operations=2, max_touched_rows=3, max_edits=3, max_edit_bytes=1000)
+                randomizer = random.Random(217)
+                positions = list(range(5))
+                randomizer.shuffle(positions)
+                for index, position in enumerate(positions, 1):
+                    document = {"format": "gubid-graph-batch", "version": 1, "operations": [
+                        {"op": "node", "as": "n", "kind": int(NodeKind.INTEGER_CONSTANT),
+                         "value": randomizer.randrange(-1000, 1000), "intention": f"case {position}"},
+                        {"op": "edge", "source": 0, "target": "n", "kind": 1, "position": position}]}
+                    before = self.contents(ws, size)
+                    with self.assertRaises(ValueError):
+                        stage_rooted_bitmap_graph_batch(runtime, ws, document, **(options | {"max_operations": 1}))
+                    self.assertEqual(self.contents(ws, size), before)
+                    expected = apply_batch(sqlite, document)
+                    actual = stage_rooted_bitmap_graph_batch(runtime, ws, document, **options)
+                    self.assertEqual(actual["graph"], expected)
+                    with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+                        self.assertEqual(verify_rooted_bitmap_catalog_snapshot(
+                            runtime, snapshot, ws, **common)["record_count"], 1 + 3 * index)
+                journal = self.open_journal("rooted-random-update-temp")
+                try:
+                    self.assertGreater(commit_rooted_bitmap_catalog(
+                        runtime, ws, journal, 7603, directory_path=str(self.root), database_name=path.name,
+                        temporary_name="rooted-random-update-temp", journal_name="rooted-random-update-journal",
+                        table_count=9, max_staged_pages=48, **common), 0)
+                finally:
+                    self.assertEqual(self.call(6, 2, journal)[0], 0)
+            finally:
+                _invoke(runtime, 18, 2, ws)
+        with RecoveredNativeCatalog(runtime, str(path), 2, 123, directory_path=str(self.root),
+                                    database_name=path.name, journal_name="rooted-random-update-journal") as recovered:
+            ws = _invoke(runtime, 18, 1, recovered.cache, 1)
+            try:
+                with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+                    self.assertEqual(verify_rooted_bitmap_catalog_snapshot(runtime, snapshot, ws, **common)
+                                     ["record_count"], 16)
             finally:
                 _invoke(runtime, 18, 2, ws)
 
