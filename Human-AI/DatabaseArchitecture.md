@@ -2312,12 +2312,22 @@ keep the cache and staged view unchanged. GUBID library 77 reads a version 3
 directory, optional manifest and both direction-checked roots using four
 distinct 4096-byte scratch buffers; it rejects aliases, excessive child counts
 and selected root conflicts. Scratch contents may change on failure, but the
-write set is not modified. The inspector still performs its Python tree and
-ownership checks and then consumes library 77's discovered IDs. Library 77
+write set is not modified. The inspector still performs page collection and
+ownership checks and then consumes library 77's discovered IDs. Operation 1
 alone does not validate leaf pages, complete ownership or index parity. The
 rooted runtime bundle includes it. This inspection does not validate catalog
 records, graph semantics or primary/index parity, and it cannot authorize a
 mutation or commit. Ordinary catalog paths still reject `GUBIDD03`.
+
+Library 77 operation 2 validates an explicitly supplied root in the stable
+staged view, reads its referenced leaves directly, and checks canonical pages,
+directions, nonempty leaves, separator minima, nonoverlapping ranges and the
+child limit. It uses two page-sized and three direction-sized, distinct scratch
+buffers and returns the total key count. The write set is not modified;
+scratch buffers may change on failure. Rooted adjacency reads use this GUBID
+validation, while Python still gathers page images and verifies bitmap
+ownership. This operation alone does not establish ownership, cross-tree
+disjointness, graph semantics or primary/index parity.
 
 `validate_discovered_rooted_bitmap_catalog` additionally validates catalog
 records and, when a manifest is present, primary-edge/index parity in the

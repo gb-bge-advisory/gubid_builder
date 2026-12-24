@@ -29,8 +29,9 @@ engine is written entirely in Python.
 
 Examples of GUBID-authored storage pieces are the page cache and write set
 (libraries 11 and 18), multi-bitmap validation and commit (68), adjacency
-keys, leaves, routing and tree checks (71-74), and manifest and versioned
-directory codecs (75-76). The library registry is in
+keys, leaves, routing and tree checks (71-74), manifest and versioned
+directory codecs (75-76), and staged index discovery and tree checks (77).
+The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are
 experimental components, not yet a complete independent database engine.

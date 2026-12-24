@@ -151,8 +151,11 @@ before every project commit.
   and does not permit catalog mutations. GUBID library 77 additionally reads
   the version 3 directory, manifest and routing roots with bounded child
   counts and basic root conflict checks. The inspector still performs Python
-  tree and ownership checks before using that result. Library 77 alone does
-  not validate leaves, bitmap ownership or parity. The rooted runtime bundle
+  ownership checks before using that result. Library 77 operation 2 validates
+  an explicitly located two-level tree by reading leaves directly from the
+  staged view; rooted tree reads use it for leaf/range consistency. Python
+  still collects pages and validates ownership; neither operation validates
+  catalog semantics or primary/index parity. The rooted runtime bundle
   includes it; ordinary catalog paths still reject version 3.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2

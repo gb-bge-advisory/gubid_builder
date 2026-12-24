@@ -66,3 +66,5 @@ reported results from the directive inbox. Never call a cross-build or skipped
 Windows-only operation native Windows validation.
 For future Windows validation snapshots, copy only the files needed to run the
 batch; do not copy `AGENTS.md` into the validation snapshot.
+Preparing a Windows batch or leaving a request for the user is not a stopping
+point: continue implementation in autopilot until the user explicitly stops it.

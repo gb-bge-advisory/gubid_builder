@@ -7,7 +7,8 @@ from scripts.generate_page_io import Graph, print_document
 def build():
     g = Graph()
     imports = {}
-    for library, operations in ((18, ((4, 3),)), (73, ((2, 1),)),
+    for library, operations in ((18, ((4, 3),)), (71, ((3, 2),)), (72, ((2, 1), (8, 3))),
+                                (73, ((2, 1),)),
                                 (75, ((2, 1), (3, 1), (4, 1))),
                                 (76, ((2, 1), (6, 2), (8, 1), (10, 1)))):
         for operation, count in operations:
@@ -17,6 +18,12 @@ def build():
             g.imports.append({"local_node_id": function, "library_id": library, "external_id": operation,
                               "source": 0, "bundle_version": None})
             imports[library, operation] = function, arguments
+    copy = g.node(K.EXTERNAL_FUNCTION, "Copy bytes between live byte buffers.")
+    prototype, arguments = g.prototype(("int64",) * 5, "int64")
+    g.edge(copy, prototype, 1, 0)
+    g.imports.append({"local_node_id": copy, "library_id": 6, "external_id": 15,
+                      "source": 1, "bundle_version": 7})
+    g.native[6, 15] = copy, arguments
     def c(value):
         return g.constant(value)
 
@@ -108,6 +115,68 @@ def build():
                               "Nonnegative maximum number of children allowed in either routing page."),
         result_intention="Manifest page ID, or zero when absent; invalid pages and conflicts raise an error.",
         return_argument_intention="The validated manifest page ID, or zero when no manifest is stored.")
+
+    def validate_tree(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Reject aliases and invalid resource limits before reading the staged view.")
+        buffers = (0, 2, 3, 4, 5, 6)
+        for index, left in enumerate(buffers):
+            for right in buffers[index + 1:]:
+                s.require(op("equal", op("equal", a(args, left), a(args, right)), c(0)),
+                          state, "bounds_exception")
+        s.require(op("less", c(1), a(args, 1)), state, "bounds_exception")
+        s.require(op("equal", op("less", a(args, 7), c(0)), c(0)), state, "bounds_exception")
+        for index in (2, 3):
+            s.require(op("equal", g.native_call(6, 11, a(args, index)), c(4096)),
+                      state, "bounds_exception")
+        s.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 2)))
+        count = s.declare(call(73, 2, a(args, 2)), "Validate the routing page and count its children.")
+        s.require(op("equal", op("less", a(args, 7), v(count)), c(0)), state, "bounds_exception")
+        size = s.declare(c(24), "Select the fixed key size for the routing direction.")
+        incoming, _ = s.branch(op("equal", g.native_call(6, 12, a(args, 2), c(8)), c(2)))
+        incoming.edge(g.assign(size, c(32)))
+        for index in (4, 5, 6):
+            s.require(op("equal", g.native_call(6, 11, a(args, index)), v(size)),
+                      state, "bounds_exception")
+        total = s.declare(c(0), "Count all keys across the validated child leaves.")
+        slot = s.declare(c(0), "Visit each routing entry in key order.")
+        entries = s.loop(op("less", v(slot), v(count)))
+        offset = entries.declare(op("add", c(16), op("multiply", v(slot), op("add", v(size), c(8)))),
+                                 "Locate the already validated separator and child ID.")
+        child = entries.declare(c(0), "Decode the routing entry's little-endian child page ID.")
+        for byte in range(7, -1, -1):
+            entries.edge(g.assign(child, op("add", op("multiply", v(child), c(256)),
+                g.native_call(6, 12, a(args, 2), op("add", op("add", v(offset), v(size)), c(byte))))))
+        entries.require(op("less", c(1), v(child)), state)
+        entries.require(op("equal", op("equal", v(child), a(args, 1)), c(0)), state)
+        entries.edge(call(18, 4, a(args, 0), v(child), a(args, 3)))
+        leaf_count = entries.declare(call(72, 2, a(args, 3)), "Validate the staged child leaf.")
+        entries.require(op("less", c(0), v(leaf_count)), state)
+        entries.require(op("equal", g.native_call(6, 12, a(args, 2), c(8)),
+                           g.native_call(6, 12, a(args, 3), c(8))), state)
+        entries.edge(g.native_call(6, 15, a(args, 2), v(offset), a(args, 4), c(0), v(size)))
+        entries.edge(call(72, 8, a(args, 3), c(0), a(args, 5)))
+        entries.require(op("equal", call(71, 3, a(args, 4), a(args, 5)), c(0)), state)
+        previous, _ = entries.branch(op("less", c(0), v(slot)))
+        previous.require(op("equal", call(71, 3, a(args, 6), a(args, 5)), c(-1)), state)
+        entries.edge(call(72, 8, a(args, 3), op("subtract", v(leaf_count), c(1)), a(args, 6)))
+        entries.edge(g.assign(total, op("add", v(total), v(leaf_count))))
+        entries.edge(g.assign(slot, op("add", v(slot), c(1))))
+        return v(total), s.position
+
+    g.function(
+        2, ("int64",) * 8, "int64",
+        "Validate a staged two-level adjacency tree by reading each referenced leaf.", validate_tree,
+        parameter_intentions=("Active write-set buffer bound to a stable exclusively locked cache.",
+                              "Root page ID in the staged view, at least two.",
+                              "Distinct 4096-byte scratch buffer receiving the root.",
+                              "Distinct 4096-byte scratch buffer receiving each leaf.",
+                              "Distinct key-sized scratch buffer receiving each separator.",
+                              "Distinct key-sized scratch buffer receiving each leaf minimum.",
+                              "Distinct key-sized scratch buffer receiving the preceding leaf maximum.",
+                              "Nonnegative maximum allowed child count."),
+        result_intention="Total key count; malformed pages or inconsistent ranges raise an error.",
+        return_argument_intention="The total key count of the validated tree.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

@@ -548,8 +548,8 @@ def inspect_rooted_bitmap_index_metadata(runtime, write_set, *, max_children, ot
 
 
 def _read_rooted_bitmap_adjacency_tree_pages(runtime, write_set, root_page, *, max_children, max_file_pages):
+    from .adjacency_leaf import KEY_SIZES
     from .adjacency_root import read_root
-    from .adjacency_tree import validate_tree
 
     if type(root_page) is not int or not 2 <= root_page < 2**63:
         raise ValueError("Invalid adjacency root page ID")
@@ -566,17 +566,24 @@ def _read_rooted_bitmap_adjacency_tree_pages(runtime, write_set, root_page, *, m
         resources.callback(_invoke, runtime, 6, 17, page)
         _invoke(runtime, 18, 4, write_set, root_page, page)
         root = runtime.read_buffer(page, 4096)
-        _, entries = read_root(root)
+        direction, entries = read_root(root)
         if len(entries) > max_children:
             raise ValueError("Adjacency child limit exceeded")
         children = tuple(child for _, child in entries)
         if any(child < 2 or child >= pages or child == root_page for child in children):
             raise ValueError("Invalid adjacency child page ID")
+        leaf_scratch = _invoke(runtime, 6, 10, 4096)
+        resources.callback(_invoke, runtime, 6, 17, leaf_scratch)
+        key_scratch = []
+        for _ in range(3):
+            handle = _invoke(runtime, 6, 10, KEY_SIZES[direction])
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            key_scratch.append(handle)
+        _invoke(runtime, 77, 2, write_set, root_page, page, leaf_scratch, *key_scratch, max_children)
         leaves = {}
         for child in children:
             _invoke(runtime, 18, 4, write_set, child, page)
             leaves[child] = runtime.read_buffer(page, 4096)
-    validate_tree(root, leaves)
     return root, leaves
 
 

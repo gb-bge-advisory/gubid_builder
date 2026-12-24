@@ -98,6 +98,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         import_source(68, cls.root / "transaction.sqlite")
         import_source(69, cls.root / "bitmap-directory-page.sqlite")
         import_source(70, cls.root / "bitmap-root-directory.sqlite")
+        import_source(71, cls.root / "adjacency-keys.sqlite")
+        import_source(72, cls.root / "adjacency-leaf.sqlite")
         import_source(73, cls.root / "adjacency-root.sqlite")
         import_source(75, cls.root / "adjacency-manifest.sqlite")
         import_source(76, cls.root / "indexed-root-directory.sqlite")
@@ -130,6 +132,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 cls.loaded[70] = ctypes.CDLL(str(artifact))
                 metadata_manifests = {}
                 for library, source, dependencies in (
+                    (71, "adjacency-keys", []),
+                    (72, "adjacency-leaf", []),
                     (73, "adjacency-root", []),
                     (75, "adjacency-manifest", [cls.all_manifests["shared"]["page"]]),
                     (76, "indexed-root-directory", [cls.all_manifests["shared"]["page"], root_manifest]),
@@ -143,7 +147,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     cls.root / "discovered-index-metadata.sqlite", "transaction-discovered-index-metadata-shared",
                     cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
                     libraries=[directory / "verifier-write-set-shared.library.json",
-                               *(metadata_manifests[library] for library in (73, 75, 76))])
+                               *(metadata_manifests[library] for library in (71, 72, 73, 75, 76))])
                 cls.loaded[77] = ctypes.CDLL(str(artifact))
 
     @classmethod
@@ -722,6 +726,70 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(ws, size), bad_manifest)
         self.assertEqual(self.read_locked(file_id), before)
 
+    def test_gubid_validates_staged_adjacency_tree(self):
+        _, before, file_id, _, ws, _, _, _, _, _ = self.rooted_overflow_fixture(20)
+        size = self.call(6, 11, ws)[1]
+        image, root_page, leaf_page = (self.buffer() for _ in range(3))
+
+        def stage(page_id, data):
+            self.write(image, data)
+            self.assertEqual(self.call(18, 5, ws, page_id, image)[0], 0)
+
+        for kind in (OUTGOING, INCOMING):
+            key = (lambda n: outgoing_key(n, -n, n)) if kind == OUTGOING else \
+                  (lambda n: incoming_key(n, 1, -n, n))
+            keys = [key(n) for n in (1, 2, 3, 4)]
+            first, _ = insert_leaf(empty_leaf(kind), keys[0])
+            first, _ = insert_leaf(first, keys[1])
+            second, _ = insert_leaf(empty_leaf(kind), keys[2])
+            second, _ = insert_leaf(second, keys[3])
+            root = insert_root(insert_root(empty_root(kind), keys[0], 4), keys[2], 8)
+            scratch = [self.buffer(len(keys[0])) for _ in range(3)]
+            args = [ws, 10, root_page, leaf_page, *scratch, 2]
+            stage(10, empty_root(kind))
+            self.assertEqual(self.call(77, 2, *args[:-1], 0), (0, 0))
+            stage(10, root)
+            stage(4, first)
+            stage(8, second)
+            saved = self.contents(ws, size)
+            self.assertEqual(self.call(77, 2, *args), (0, 4))
+            self.assertEqual(self.contents(ws, size), saved)
+            for limit in (-1, 1):
+                self.assertNotEqual(self.call(77, 2, *args[:-1], limit)[0], 0)
+            for left in (0, 2, 3, 4, 5, 6):
+                for right in (i for i in (0, 2, 3, 4, 5, 6) if i > left):
+                    alias = list(args)
+                    alias[right] = alias[left]
+                    self.assertNotEqual(self.call(77, 2, *alias)[0], 0)
+            for index in (2, 3, 4, 5, 6):
+                invalid = list(args)
+                invalid[index] = self.buffer(1)
+                self.assertNotEqual(self.call(77, 2, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+            other = INCOMING if kind == OUTGOING else OUTGOING
+            other_key = incoming_key(1, 1, 0, 1) if other == INCOMING else outgoing_key(1, 0, 1)
+            wrong_direction, _ = insert_leaf(empty_leaf(other), other_key)
+            wrong_minimum, _ = insert_leaf(empty_leaf(kind), keys[3])
+            overlap, _ = insert_leaf(first, keys[3])
+            corrupt = bytearray(second)
+            corrupt[0] = 0
+            for page_id, data in ((4, overlap), (8, empty_leaf(kind)), (8, wrong_direction),
+                                  (8, wrong_minimum), (8, bytes(corrupt))):
+                stage(page_id, data)
+                invalid = self.contents(ws, size)
+                self.assertNotEqual(self.call(77, 2, *args)[0], 0)
+                self.assertEqual(self.contents(ws, size), invalid)
+                stage(page_id, first if page_id == 4 else second)
+            for child in (1, 10, 13):
+                invalid_root = insert_root(empty_root(kind), keys[0], child)
+                stage(10, invalid_root)
+                invalid = self.contents(ws, size)
+                self.assertNotEqual(self.call(77, 2, *args)[0], 0)
+                self.assertEqual(self.contents(ws, size), invalid)
+            stage(10, root)
+            self.assertEqual(self.call(77, 2, *args), (0, 4))
+        self.assertEqual(self.read_locked(file_id), before)
+
     def test_reclaim_deleted_overflow_across_bitmap_ranges(self):
         path, before, file_id, cache, ws, runtime, page, leaf, limits, expected = self.rooted_overflow_fixture()
         size = self.call(6, 11, ws)[1]
@@ -1036,10 +1104,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(64, 1, ws, sequence, descriptor, ids, verify, 8,
                                    image, bitmap, target, indexes, images), (0, 8))
         saved = self.contents(ws, self.call(6, 11, ws)[1])
-        found_root, found_leaves, ownership = read_rooted_bitmap_adjacency_tree(
-            runtime, ws, 4, max_children=1, **limits)
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as invoke:
+            found_root, found_leaves, ownership = read_rooted_bitmap_adjacency_tree(
+                runtime, ws, 4, max_children=1, **limits)
+        self.assertTrue(any(call.args[1:3] == (77, 2) for call in invoke.call_args_list))
         self.assertEqual((found_root, found_leaves), (root, {8: leaf}))
         self.assertEqual(ownership, expected | {"ordinary_pages": 7})
+        bad_leaf = bytearray(leaf)
+        bad_leaf[0] = 0
+        self.write(image, bytes(bad_leaf))
+        self.assertEqual(self.call(18, 5, ws, 8, image)[0], 0)
+        invalid = self.contents(ws, len(saved))
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            read_rooted_bitmap_adjacency_tree(runtime, ws, 4, max_children=1, **limits)
+        self.assertEqual(self.contents(ws, len(saved)), invalid)
+        self.write(image, leaf)
+        self.assertEqual(self.call(18, 5, ws, 8, image)[0], 0)
+        self.assertEqual(self.contents(ws, len(saved)), saved)
         for root_id, child_limit, other in ((4, 0, ()), (13, 1, ()), (4, 1, (8,))):
             with self.assertRaises((ValueError, NativeCatalogError)):
                 read_rooted_bitmap_adjacency_tree(runtime, ws, root_id, max_children=child_limit,
