@@ -137,7 +137,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             cls.transaction_manifests[linkage] = manifest
             if linkage == "shared":
                 cls.loaded[68] = ctypes.CDLL(str(artifact))
-                _, _, artifact, _ = build_library(
+                _, _, artifact, directory_manifest = build_library(
                     cls.root / "bitmap-directory-page.sqlite", "transaction-directory-shared",
                     cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
                     libraries=[directory / f"sequence-{name}-shared.library.json"
@@ -166,7 +166,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     cls.root / "discovered-index-metadata.sqlite", "transaction-discovered-index-metadata-shared",
                     cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
                     libraries=[directory / "verifier-write-set-shared.library.json",
-                               cls.all_manifests["shared"]["page"], manifest, root_manifest,
+                               directory / "sequence-sequence-shared.library.json",
+                               cls.all_manifests["shared"]["page"], manifest, directory_manifest, root_manifest,
                                *(metadata_manifests[library] for library in (71, 72, 73, 75, 76))])
                 cls.loaded[77] = ctypes.CDLL(str(artifact))
 
@@ -961,6 +962,42 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(ws, len(before_stage)), before_stage)
         self.assertEqual(claim_and_stage_bitmap_directory(
             runtime, ws, descriptors, (6, 11), max_write_set_bytes=len(before_stage), **stage_limits), 2)
+        size = self.call(6, 11, ws)[1]
+        saved = self.contents(ws, size)
+        summary, page_ids, sequence = self.buffer(16), self.buffer(0), self.buffer(0)
+        scratch, markers, descriptor = self.buffer(), self.buffer(13), self.buffer(32)
+        count_args = [ws, 6, 2, 2, 0, summary, page_ids, sequence, scratch, markers, descriptor, self.vector([])]
+        self.assertEqual(self.call(77, 17, *count_args), (0, 2))
+        self.assertEqual(self.contents(summary, 16), (2).to_bytes(8, "little") * 2)
+        collect = count_args.copy()
+        collect[4], collect[6], collect[7], collect[11] = 1, self.buffer(16), self.buffer(64), self.vector([0, 0])
+        self.assertEqual(self.call(77, 17, *collect), (0, 2))
+        self.assertEqual(self.contents(collect[6], 16), (6).to_bytes(8, "little") + (11).to_bytes(8, "little"))
+        self.assertEqual(self.contents(collect[7], 64), descriptors)
+        self.assertEqual(bitmap_directory.read_bitmap_directory_gubid(runtime, ws, 6, max_pages=2, max_ranges=2),
+                         (descriptors, (6, 11)))
+        for index, replacement in ((1, 13), (2, 1), (3, 1), (4, 2), (6, self.buffer(8)),
+                                   (7, self.buffer(32)), (8, collect[9]), (11, self.vector([0]))):
+            invalid = collect.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 17, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+        cycle_page, cycle_sequence, cycle_descriptor = self.buffer(), self.buffer(32), self.buffer(32)
+        self.write(cycle_sequence, descriptors[32:])
+        self.assertEqual(self.call(69, 1, cycle_page, cycle_sequence, cycle_descriptor, self.vector([0]), 6), (0, 1))
+        self.assertEqual(self.call(18, 5, ws, 11, cycle_page)[0], 0)
+        cycle = self.contents(ws, size)
+        self.assertNotEqual(self.call(77, 17, *collect)[0], 0)
+        with self.assertRaises(ValueError):
+            bitmap_directory.read_bitmap_directory_gubid(runtime, ws, 6, max_pages=2, max_ranges=2)
+        self.assertEqual(self.contents(ws, size), cycle)
+        self.write(cycle_sequence, descriptors[:32])
+        self.assertEqual(self.call(69, 1, cycle_page, cycle_sequence, cycle_descriptor, self.vector([0]), 0), (0, 1))
+        self.assertEqual(self.call(18, 5, ws, 11, cycle_page)[0], 0)
+        self.assertEqual(self.call(77, 17, *count_args), (0, 2))
+        self.assertNotEqual(self.call(77, 17, *collect)[0], 0)
+        self.assertEqual(stage_bitmap_directory(runtime, ws, descriptors, (6, 11), **stage_limits), 0)
+        self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(stage_bitmap_directory(runtime, ws, descriptors, (6, 11), **stage_limits), 0)
         self.assertEqual(release_bitmap_directory(runtime, ws, 6, max_pages=2, max_ranges=2,
                                                   max_write_set_bytes=len(before_stage)), 2)

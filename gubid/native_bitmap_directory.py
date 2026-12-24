@@ -278,6 +278,51 @@ def read_bitmap_directory(runtime, write_set, first_page, *, max_pages, max_rang
         return result, tuple(ordered)
 
 
+def read_bitmap_directory_gubid(runtime, write_set, first_page, *, max_pages, max_ranges):
+    """Collect and sequence-check a bounded directory using GUBID library 77.
+
+    The exclusive view must remain stable through both passes. This does not
+    establish coverage, page ownership, allocation or graph semantics.
+    """
+    for value, name in ((write_set, "write set"), (first_page, "first page"),
+                        (max_pages, "maximum pages"), (max_ranges, "maximum ranges")):
+        if type(value) is not int or not 1 <= value < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    cache = _invoke(runtime, 18, 9, write_set)
+    pages = _invoke(runtime, 11, 6, cache)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        def vector(length):
+            handle = _invoke(runtime, 7, 1, length)
+            resources.callback(_invoke, runtime, 7, 10, handle)
+            return handle
+
+        summary, empty_pages, empty_ranges = buffer(16), buffer(0), buffer(0)
+        page, markers, descriptor = buffer(4096), buffer(pages), buffer(32)
+        empty_ids = vector(0)
+        args = (write_set, first_page, max_pages, max_ranges)
+        count = _invoke(runtime, 77, 17, *args, 0, summary, empty_pages, empty_ranges,
+                        page, markers, descriptor, empty_ids)
+        counts = runtime.read_buffer(summary, 16)
+        page_count = int.from_bytes(counts[:8], "little")
+        range_count = int.from_bytes(counts[8:], "little")
+        if count != page_count:
+            raise ValueError("Bitmap directory changed during inspection")
+        packed_pages, sequence, bitmap_ids = buffer(page_count * 8), buffer(range_count * 32), vector(range_count)
+        actual = _invoke(runtime, 77, 17, *args, 1, summary, packed_pages, sequence,
+                         page, markers, descriptor, bitmap_ids)
+        if actual != page_count or runtime.read_buffer(summary, 16) != counts:
+            raise ValueError("Bitmap directory changed during inspection")
+        packed = runtime.read_buffer(packed_pages, page_count * 8)
+        return (runtime.read_buffer(sequence, range_count * 32),
+                tuple(int.from_bytes(packed[index:index + 8], "little")
+                      for index in range(0, len(packed), 8)))
+
+
 def release_bitmap_directory(runtime, write_set, first_page, *, max_pages, max_ranges,
                              max_write_set_bytes):
     """Release every page of a caller-retired chain on a private write-set copy.
@@ -318,7 +363,8 @@ def release_bitmap_directory(runtime, write_set, first_page, *, max_pages, max_r
 
 @contextmanager
 def _directory_workspace(runtime, write_set, roots, first_page, *, other_pages,
-                         max_directory_pages, max_ranges, max_file_pages, max_owned_pages):
+                         max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                         directory_reader=read_bitmap_directory):
     for value, name in ((roots, "roots"), (max_file_pages, "maximum file pages"),
                         (max_owned_pages, "maximum owned pages")):
         if type(value) is not int or not 1 <= value < 2**63:
@@ -331,7 +377,7 @@ def _directory_workspace(runtime, write_set, roots, first_page, *, other_pages,
     pages = _invoke(runtime, 11, 6, cache)
     if pages > max_file_pages:
         raise ValueError("Bitmap directory file page limit exceeded")
-    sequence_bytes, directory_pages = read_bitmap_directory(
+    sequence_bytes, directory_pages = directory_reader(
         runtime, write_set, first_page, max_pages=max_directory_pages, max_ranges=max_ranges)
     reservations = (*directory_pages, *other_pages)
     if len(reservations) > max_owned_pages:
@@ -377,10 +423,20 @@ def validate_bitmap_directory(runtime, write_set, roots, first_page, *, other_pa
     validate graph references independently, and keep the locked view stable.
     No commit is performed and validation does not reserve anything.
     """
-    with _directory_workspace(
+    return _validate_bitmap_directory(
         runtime, write_set, roots, first_page, other_pages=other_pages,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges,
         max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+        directory_reader=read_bitmap_directory)
+
+
+def _validate_bitmap_directory(runtime, write_set, roots, first_page, *, other_pages,
+                               max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                               directory_reader):
+    with _directory_workspace(
+        runtime, write_set, roots, first_page, other_pages=other_pages,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, directory_reader=directory_reader,
     ) as (args, range_count, directory_pages):
         count = _invoke(runtime, 68, 1, *args)
         return {"ordinary_pages": count, "bitmap_ranges": range_count,
@@ -548,10 +604,11 @@ def inspect_rooted_bitmap_index_metadata(runtime, write_set, *, max_children, ot
                 manifest = reservations[len(other_pages)]
                 outgoing = _invoke(runtime, 75, 3, scratch[0])
                 incoming = _invoke(runtime, 75, 4, scratch[0])
-        ownership = validate_bitmap_directory(
+        ownership = _validate_bitmap_directory(
             runtime, write_set, roots, head, other_pages=reservations,
             max_directory_pages=max_directory_pages, max_ranges=max_ranges,
-            max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+            max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+            directory_reader=read_bitmap_directory_gubid)
         return {"version": 2 if library == 70 else 3, "manifest_page": manifest or None,
                 "outgoing_root": outgoing, "incoming_root": incoming,
                 "ownership": {**ownership, "table_count": count, "directory_head": head}}

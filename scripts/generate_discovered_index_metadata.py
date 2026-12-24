@@ -7,8 +7,10 @@ from scripts.generate_page_io import Graph, print_document
 def build():
     g = Graph()
     imports = {}
-    for library, operations in ((9, ((14, 2), (15, 3))), (18, ((3, 1), (4, 3), (5, 3), (9, 1), (12, 3))),
-                                (68, ((19, 14),)), (70, ((1, 2), (2, 1), (3, 3), (6, 2))),
+    for library, operations in ((7, ((2, 1),)), (9, ((14, 2), (15, 3))), (11, ((6, 1),)),
+                                (18, ((3, 1), (4, 3), (5, 3), (9, 1), (12, 3))),
+                                (61, ((1, 3),)), (68, ((19, 14),)), (69, ((3, 1),)),
+                                (70, ((1, 2), (2, 1), (3, 3), (6, 2))),
                                 (71, ((1, 4), (2, 5), (3, 2))), (72, ((2, 1), (3, 2), (4, 2), (5, 2), (6, 3), (8, 3))),
                                 (73, ((2, 1), (3, 2), (4, 3), (5, 2), (7, 2))),
                                 (75, ((2, 1), (3, 1), (4, 1))),
@@ -1055,6 +1057,79 @@ def build():
                               "Distinct 32-byte incoming maximum scratch."),
         result_intention="Number of discovered page IDs, zero when no manifest; discard output on failure.",
         return_argument_intention="Number of discovered index reservation IDs.")
+
+    def collect_directory_chain(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct byte workspaces.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(5, 11)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        for index in (2, 3):
+            s.require(op("less", c(0), a(args, index)), state, "bounds_exception")
+        s.require(op("less", c(1), a(args, 1)), state, "bounds_exception")
+        mode = op("add", op("equal", a(args, 4), c(0)), op("equal", a(args, 4), c(1)))
+        s.require(op("equal", mode, c(1)), state, "bounds_exception")
+        pages = s.declare(call(11, 6, v(cache)), "Measure the fixed-size file.")
+        s.require(op("equal", g.native_call(6, 11, a(args, 5)), c(16)), state, "bounds_exception")
+        s.require(op("equal", g.native_call(6, 11, a(args, 8)), c(4096)), state, "bounds_exception")
+        s.require(op("equal", g.native_call(6, 11, a(args, 9)), v(pages)), state, "bounds_exception")
+        s.require(op("equal", g.native_call(6, 11, a(args, 10)), c(32)), state, "bounds_exception")
+        counting, _ = s.branch(op("equal", a(args, 4), c(0)))
+        for index in (6, 7):
+            counting.require(op("equal", g.native_call(6, 11, a(args, index)), c(0)),
+                             state, "bounds_exception")
+        counting.require(op("equal", call(7, 2, a(args, 11)), c(0)), state, "bounds_exception")
+        s.edge(g.native_call(6, 14, a(args, 9), c(0), v(pages), c(0)))
+        current = s.declare(a(args, 1), "Follow the directory chain in source order.")
+        total_pages = s.declare(c(0), "Count visited directory pages.")
+        total_ranges = s.declare(c(0), "Count all descriptor records.")
+        loop = s.loop(op("less", c(0), v(current)))
+        loop.require(op("less", v(current), v(pages)), state, "bounds_exception")
+        loop.require(op("less", v(total_pages), a(args, 2)), state, "bounds_exception")
+        loop.require(op("equal", g.native_call(6, 12, a(args, 9), v(current)), c(0)),
+                     state, "binary_format_exception")
+        loop.edge(g.native_call(6, 13, a(args, 9), v(current), c(1)))
+        loop.edge(call(18, 4, a(args, 0), v(current), a(args, 8)))
+        count = loop.declare(call(69, 3, a(args, 8)), "Validate the page envelope and count descriptors.")
+        loop.require(op("equal", op("less", op("subtract", a(args, 3), v(total_ranges)), v(count)), c(0)),
+                     state, "bounds_exception")
+        collecting, _ = loop.branch(op("equal", a(args, 4), c(1)))
+        collecting.edge(call(9, 15, a(args, 6), op("multiply", v(total_pages), c(8)), v(current)))
+        collecting.edge(g.native_call(6, 15, a(args, 8), c(32), a(args, 7),
+                                     op("multiply", v(total_ranges), c(32)), op("multiply", v(count), c(32))))
+        loop.edge(g.assign(total_pages, op("add", v(total_pages), c(1))))
+        loop.edge(g.assign(total_ranges, op("add", v(total_ranges), v(count))))
+        loop.edge(g.assign(current, call(9, 14, a(args, 8), c(16))))
+        collecting, _ = s.branch(op("equal", a(args, 4), c(1)))
+        collecting.require(op("equal", g.native_call(6, 11, a(args, 6)), op("multiply", v(total_pages), c(8))),
+                           state, "bounds_exception")
+        collecting.require(op("equal", g.native_call(6, 11, a(args, 7)), op("multiply", v(total_ranges), c(32))),
+                           state, "bounds_exception")
+        collecting.edge(call(61, 1, a(args, 7), a(args, 10), a(args, 11)))
+        s.edge(call(9, 15, a(args, 5), c(0), v(total_pages)))
+        s.edge(call(9, 15, a(args, 5), c(8), v(total_ranges)))
+        return v(total_pages), s.position
+
+    g.function(
+        17, ("int64",) * 12, "int64",
+        "Count page envelopes or collect and validate a bounded staged bitmap-directory chain.",
+        collect_directory_chain,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "First directory page ID, at least two.",
+                              "Positive maximum number of directory pages.",
+                              "Positive maximum number of range descriptors.",
+                              "Zero to count envelopes, one to collect and validate.",
+                              "Distinct 16-byte output receiving page and descriptor counts.",
+                              "Distinct empty count-mode buffer or exact eight-byte-per-page output.",
+                              "Distinct empty count-mode buffer or exact 32-byte-per-descriptor output.",
+                              "Distinct 4096-byte page scratch.",
+                              "Distinct one-byte-per-file-page cycle marker scratch.",
+                              "Distinct 32-byte descriptor scratch.",
+                              "Distinct numeric vector, empty for count or one slot per descriptor for collection."),
+        result_intention="Directory page count; discard all outputs and scratch on failure.",
+        return_argument_intention="Number of visited directory pages.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

@@ -2345,6 +2345,17 @@ two passes and performs the complete bitmap ownership check, including
 caller-supplied reservations. Collection alone does not establish ownership,
 cross-tree disjointness or index parity.
 
+Library 77 operation 17 follows a bounded bitmap-directory chain in the staged
+view, checking page envelopes, file bounds and cycles. Its first pass counts
+pages and descriptors; its second collects page IDs and descriptor bytes and
+validates the complete descriptor sequence. It needs a stable exclusive view,
+distinct byte workspaces, a byte per file page for cycle markers and a numeric
+vector per collected descriptor. Output and scratch must be discarded on
+failure; the write set is not modified. The discovered-index ownership
+inspector uses this traversal; the general directory reader remains available
+without library 77. Neither traversal establishes coverage, allocation or
+ownership by itself.
+
 Library 77 operation 2 validates an explicitly supplied root in the stable
 staged view, reads its referenced leaves directly, and checks canonical pages,
 directions, nonempty leaves, separator minima, nonoverlapping ranges and the
