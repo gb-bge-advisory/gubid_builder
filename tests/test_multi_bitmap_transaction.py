@@ -15,7 +15,7 @@ from unittest.mock import patch
 from gubid.adjacency_key import incoming_key, outgoing_key
 from gubid.adjacency_leaf import INCOMING, OUTGOING, empty_leaf, insert_leaf, split_leaf
 from gubid.adjacency_root import empty_root, insert_root
-from gubid.adjacency_tree import validate_tree
+from gubid.adjacency_tree import delete_tree, insert_tree, validate_tree
 import gubid.native_bitmap_directory as bitmap_directory
 from gubid.build import build_library
 from gubid.helper import apply_batch, inspect_function
@@ -147,6 +147,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     cls.root / "discovered-index-metadata.sqlite", "transaction-discovered-index-metadata-shared",
                     cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
                     libraries=[directory / "verifier-write-set-shared.library.json",
+                               cls.all_manifests["shared"]["page"],
                                *(metadata_manifests[library] for library in (71, 72, 73, 75, 76))])
                 cls.loaded[77] = ctypes.CDLL(str(artifact))
 
@@ -727,7 +728,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.read_locked(file_id), before)
 
     def test_gubid_validates_staged_adjacency_tree(self):
-        _, before, file_id, _, ws, _, _, _, _, _ = self.rooted_overflow_fixture(20)
+        _, before, file_id, cache, ws, runtime, _, _, _, _ = self.rooted_overflow_fixture(20)
         size = self.call(6, 11, ws)[1]
         image, root_page, leaf_page = (self.buffer() for _ in range(3))
 
@@ -786,6 +787,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 self.assertEqual(self.contents(output, len(keys[0])),
                                  expected if expected is not None else b"\xff" * len(keys[0]))
             page_output = self.buffer(5 * len(keys[0]))
+            cache_size = self.call(6, 11, cache)[1]
+            cache_before = runtime.read_buffer(cache, cache_size)
+            self.assertNotEqual(self.call(77, 4, *args, query, cache, 0)[0], 0)
+            self.assertEqual(runtime.read_buffer(cache, cache_size), cache_before)
             for sought, limit, expected in ((keys[0], 0, keys[:1]), (keys[0], 2, keys[:3]),
                                             (keys[1], 3, keys[1:]), (between, 2, keys[2:]),
                                             (key(5), 4, [])):
@@ -873,6 +878,114 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(gathered, ordered)
             self.assertEqual(self.contents(ws, size), large_saved)
         self.assertEqual(self.read_locked(file_id), before)
+
+    def test_gubid_atomically_edits_existing_adjacency_leaf(self):
+        _, before, file_id, cache, ws, _, _, _, _, _ = self.rooted_overflow_fixture(20)
+        size = self.call(6, 11, ws)[1]
+        image, root_scratch, leaf_scratch = (self.buffer() for _ in range(3))
+
+        def stage(page_id, data):
+            self.write(image, data)
+            self.assertEqual(self.call(18, 5, ws, page_id, image)[0], 0)
+
+        def read(page_id):
+            self.assertEqual(self.call(18, 4, ws, page_id, image)[0], 0)
+            return self.contents(image)
+
+        for kind in (OUTGOING, INCOMING):
+            key = (lambda n: outgoing_key(n, -n, n)) if kind == OUTGOING else \
+                  (lambda n: incoming_key(n, 1, -n, n))
+            for root_id, child_id in ((10, 4), (4, 8)):
+                leaf = empty_leaf(kind)
+                for n in (2, 3):
+                    leaf, _ = insert_leaf(leaf, key(n))
+                root = insert_root(empty_root(kind), key(2), child_id)
+                stage(root_id, root)
+                stage(child_id, leaf)
+                scratch = [self.buffer(len(key(1))) for _ in range(3)]
+                query = self.buffer(len(key(1)))
+                indexes, images = self.buffer(16), self.buffer(8192)
+                args = [ws, root_id, root_scratch, leaf_scratch, *scratch, 1, query, indexes, images, 1, 20,
+                        self.buffer(8), self.buffer()]
+                leaves = {child_id: leaf}
+                for operation, number in ((1, 1), (1, 4), (1, 4), (0, 1), (0, 3), (0, 3)):
+                    self.write(query, key(number))
+                    args[11] = operation
+                    if operation:
+                        expected_root, expected_leaves, changed, _ = insert_tree(root, leaves, key(number))
+                    else:
+                        expected_root, expected_leaves, changed, _ = delete_tree(root, leaves, key(number))
+                    self.assertEqual(self.call(77, 5, *args), (0, int(changed)))
+                    root, leaves = expected_root, expected_leaves
+                    self.assertEqual(read(root_id), root)
+                    self.assertEqual(read(child_id), leaves[child_id])
+                single, _ = insert_leaf(empty_leaf(kind), key(2))
+                stage(root_id, insert_root(empty_root(kind), key(2), child_id))
+                stage(child_id, single)
+                self.write(query, key(2))
+                args[11] = 0
+                saved = self.contents(ws, size)
+                self.assertNotEqual(self.call(77, 5, *args)[0], 0)
+                self.assertEqual(self.contents(ws, size), saved)
+                args[11] = 1
+                args[12] = self.call(18, 3, ws)[1] - 1
+                self.write(query, key(5))
+                self.assertNotEqual(self.call(77, 5, *args)[0], 0)
+                self.assertEqual(self.contents(ws, size), saved)
+                args[12] = 20
+                for index in (2, 3, 4, 5, 6, 8, 9, 10, 13, 14):
+                    alias = list(args)
+                    alias[index] = cache
+                    self.assertNotEqual(self.call(77, 5, *alias)[0], 0)
+                    self.assertEqual(self.contents(ws, size), saved)
+                full = empty_leaf(kind)
+                capacity = (PAGE_SIZE - 16) // len(key(1))
+                for number in range(1, capacity + 1):
+                    full, _ = insert_leaf(full, key(number))
+                stage(root_id, insert_root(empty_root(kind), key(1), child_id))
+                stage(child_id, full)
+                self.write(query, key(capacity + 1))
+                saved = self.contents(ws, size)
+                self.assertNotEqual(self.call(77, 5, *args)[0], 0)
+                self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.read_locked(file_id), before)
+
+    def test_gubid_adjacency_edit_respects_capacity_before_publication(self):
+        path, before, file_id, cache = self.database(13, [(2, 5, 7), (7, 6, 3)])
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
+        first, second = outgoing_key(1, 0, 1), outgoing_key(2, 0, 2)
+        leaf, _ = insert_leaf(empty_leaf(OUTGOING), first)
+        leaf, _ = insert_leaf(leaf, second)
+        root = insert_root(empty_root(OUTGOING), first, 8)
+        content = bytearray(before)
+        content[4 * PAGE_SIZE:5 * PAGE_SIZE] = root
+        content[8 * PAGE_SIZE:9 * PAGE_SIZE] = leaf
+        path.write_bytes(content)
+        open_file = self.runtimes[6].gubid_lib_6_fn_1
+        open_file.argtypes = [Value, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64)]
+        open_file.restype = ctypes.c_int64
+        reopened = ctypes.c_int64()
+        self.assertEqual(open_file(value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+        self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
+        _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
+        _, ws = self.call(18, 1, cache, 1)
+        root_scratch, leaf_scratch = self.buffer(), self.buffer()
+        scratch = [self.buffer(24) for _ in range(3)]
+        query = self.buffer(24)
+        args = [ws, 4, root_scratch, leaf_scratch, *scratch, 1, query,
+                self.buffer(16), self.buffer(8192), 1, 1, self.buffer(8), self.buffer()]
+        self.write(query, outgoing_key(3, 0, 3))
+        self.assertEqual(self.call(77, 5, *args), (0, 1))
+        self.assertEqual(self.call(18, 3, ws), (0, 1))
+        self.assertEqual(self.call(18, 4, ws, 4, root_scratch), (0, 0))
+        saved = self.contents(ws, self.call(6, 11, ws)[1])
+        self.write(query, outgoing_key(0, 0, 0))
+        for limit in (1, 2):
+            args[12] = limit
+            self.assertNotEqual(self.call(77, 5, *args)[0], 0)
+            self.assertEqual(self.contents(ws, len(saved)), saved)
+        self.assertEqual(self.read_locked(reopened.value), bytes(content))
 
     def test_staged_index_pagination_chunk_and_scan_limits(self):
         keys = [outgoing_key(0, number, number + 1) for number in range(70)]
@@ -1360,9 +1473,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(read_rooted_bitmap_adjacency_tree(runtime, ws, 4, max_children=2, **limits)[:2],
                          (merged_root, {10: updated_leaf}))
         extra = outgoing_key(0, 3, 3)
-        self.assertEqual(insert_rooted_bitmap_adjacency_key(runtime, ws, 4, extra, **split_limits), (True, None))
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(insert_rooted_bitmap_adjacency_key(runtime, ws, 4, extra, **split_limits), (True, None))
+        self.assertTrue(any(call.args[1:3] == (77, 5) for call in native.call_args_list))
         self.assertEqual(insert_rooted_bitmap_adjacency_key(runtime, ws, 4, extra, **split_limits), (False, None))
-        self.assertEqual(delete_rooted_bitmap_adjacency_key(runtime, ws, 4, extra, **split_limits), (True, None))
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(delete_rooted_bitmap_adjacency_key(runtime, ws, 4, extra, **split_limits), (True, None))
+        self.assertTrue(any(call.args[1:3] == (77, 5) for call in native.call_args_list))
         self.assertEqual(delete_rooted_bitmap_adjacency_key(runtime, ws, 4, extra, **split_limits), (False, None))
         self.assertEqual(delete_rooted_bitmap_adjacency_key(runtime, ws, 4, smaller, **split_limits), (True, None))
         self.assertEqual(delete_rooted_bitmap_adjacency_key(runtime, ws, 4, key, **split_limits), (True, 10))

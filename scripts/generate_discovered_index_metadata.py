@@ -7,8 +7,9 @@ from scripts.generate_page_io import Graph, print_document
 def build():
     g = Graph()
     imports = {}
-    for library, operations in ((18, ((4, 3),)), (71, ((3, 2),)), (72, ((2, 1), (3, 2), (8, 3))),
-                                (73, ((2, 1), (3, 2))),
+    for library, operations in ((9, ((15, 3),)), (18, ((3, 1), (4, 3), (9, 1), (12, 3))),
+                                (71, ((3, 2),)), (72, ((2, 1), (3, 2), (4, 2), (5, 2), (8, 3))),
+                                (73, ((2, 1), (3, 2), (4, 3), (5, 2))),
                                 (75, ((2, 1), (3, 1), (4, 1))),
                                 (76, ((2, 1), (6, 2), (8, 1), (10, 1)))):
         for operation, count in operations:
@@ -124,6 +125,9 @@ def build():
             for right in buffers[index + 1:]:
                 s.require(op("equal", op("equal", a(args, left), a(args, right)), c(0)),
                           state, "bounds_exception")
+        cache = s.declare(call(18, 9, a(args, 0)), "Keep mutable scratch separate from the borrowed cache.")
+        for index in buffers[1:]:
+            s.require(op("equal", op("equal", a(args, index), v(cache)), c(0)), state, "bounds_exception")
         s.require(op("less", c(1), a(args, 1)), state, "bounds_exception")
         s.require(op("equal", op("less", a(args, 7), c(0)), c(0)), state, "bounds_exception")
         for index in (2, 3):
@@ -186,6 +190,9 @@ def build():
                 s.require(op("equal", op("equal", a(args, index), a(args, other)), c(0)),
                           state, "bounds_exception")
         s.require(op("equal", op("equal", a(args, 8), a(args, 9)), c(0)), state, "bounds_exception")
+        cache = s.declare(call(18, 9, a(args, 0)), "Keep query and output separate from the borrowed cache.")
+        for index in (8, 9):
+            s.require(op("equal", op("equal", a(args, index), v(cache)), c(0)), state, "bounds_exception")
         s.edge(g.call(tree_function, tree_args, tuple(a(args, index) for index in range(8))))
         child = s.declare(call(73, 3, a(args, 2), a(args, 8)),
                           "Validate and route the query in the validated root.")
@@ -258,6 +265,9 @@ def build():
                 s.require(op("equal", op("equal", a(args, index), a(args, other)), c(0)),
                           state, "bounds_exception")
         s.require(op("equal", op("equal", a(args, 8), a(args, 9)), c(0)), state, "bounds_exception")
+        cache = s.declare(call(18, 9, a(args, 0)), "Keep query and output separate from the borrowed cache.")
+        for index in (8, 9):
+            s.require(op("equal", op("equal", a(args, index), v(cache)), c(0)), state, "bounds_exception")
         s.require(op("equal", op("less", a(args, 10), c(0)), c(0)), state, "bounds_exception")
         s.require(op("less", a(args, 10), c(2**63 - 1)), state, "bounds_exception")
         s.edge(g.call(tree_function, tree_args, tuple(a(args, index) for index in range(8))))
@@ -330,6 +340,91 @@ def build():
                               "Nonnegative requested page size, strictly less than maximum int64."),
         result_intention="Number of keys copied, at most limit plus one; the extra key continues the scan.",
         return_argument_intention="The number of packed keys written to the output buffer.")
+
+    def edit_existing_leaf(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check editing buffers, operation and staged-page budget.")
+        buffers = (0, 2, 3, 4, 5, 6, 8, 9, 10, 13, 14)
+        for index, left in enumerate(buffers):
+            for right in buffers[index + 1:]:
+                s.require(op("equal", op("equal", a(args, left), a(args, right)), c(0)),
+                          state, "bounds_exception")
+        cache = s.declare(call(18, 9, a(args, 0)), "Keep edit buffers separate from the borrowed cache.")
+        for index in buffers[1:]:
+            s.require(op("equal", op("equal", a(args, index), v(cache)), c(0)), state, "bounds_exception")
+        valid_operation = op("add", op("equal", a(args, 11), c(0)), op("equal", a(args, 11), c(1)))
+        s.require(op("equal", valid_operation, c(1)), state, "bounds_exception")
+        s.require(op("equal", op("less", a(args, 12), c(0)), c(0)), state, "bounds_exception")
+        s.require(op("equal", g.native_call(6, 11, a(args, 9)), c(16)), state, "bounds_exception")
+        s.require(op("equal", g.native_call(6, 11, a(args, 10)), c(8192)), state, "bounds_exception")
+        s.require(op("equal", g.native_call(6, 11, a(args, 13)), c(8)), state, "bounds_exception")
+        s.require(op("equal", g.native_call(6, 11, a(args, 14)), c(4096)), state, "bounds_exception")
+        s.edge(g.call(tree_function, tree_args, tuple(a(args, index) for index in range(8))))
+        child = s.declare(call(73, 3, a(args, 2), a(args, 8)),
+                          "Route the canonical query to an existing leaf.")
+        s.require(op("less", c(0), v(child)), state, "bounds_exception")
+        root_staged = s.declare(call(18, 4, a(args, 0), a(args, 1), a(args, 2)),
+                                "Determine whether the root already occupies a staged slot.")
+        child_staged = s.declare(call(18, 4, a(args, 0), v(child), a(args, 3)),
+                                 "Read the child and determine whether it is already staged.")
+        current = s.declare(call(18, 3, a(args, 0)), "Count already staged pages.")
+        s.require(op("equal", op("less", a(args, 12), v(current)), c(0)), state, "bounds_exception")
+        s.edge(call(72, 8, a(args, 3), c(0), a(args, 4)))
+        slot = s.declare(call(72, 3, a(args, 3), a(args, 8)), "Find the key's lower-bound slot.")
+        count = s.declare(call(72, 2, a(args, 3)), "Count the existing child keys.")
+        deleting, _ = s.branch(op("equal", a(args, 11), c(0)))
+        at_slot, _ = deleting.branch(op("less", v(slot), v(count)))
+        at_slot.edge(call(72, 8, a(args, 3), v(slot), a(args, 5)))
+        found, _ = at_slot.branch(op("equal", call(71, 3, a(args, 5), a(args, 8)), c(0)))
+        found.require(op("less", c(1), v(count)), state, "bounds_exception")
+        result = s.declare(c(0), "Report whether the existing leaf changed.")
+        inserting, removing = s.branch(op("equal", a(args, 11), c(1)))
+        inserting.edge(g.assign(result, call(72, 4, a(args, 3), a(args, 8))))
+        removing.edge(g.assign(result, call(72, 5, a(args, 3), a(args, 8))))
+        changed, _ = s.branch(op("equal", v(result), c(1)))
+        changed.edge(call(72, 8, a(args, 3), c(0), a(args, 5)))
+        new_minimum, unchanged_minimum = changed.branch(
+            op("equal", op("equal", call(71, 3, a(args, 4), a(args, 5)), c(0)), c(0)))
+        needed = op("subtract", op("add", v(current), c(2)), op("add", v(root_staged), v(child_staged)))
+        new_minimum.require(op("equal", op("less", a(args, 12), needed), c(0)), state, "bounds_exception")
+        new_minimum.edge(call(73, 5, a(args, 2), a(args, 4)))
+        new_minimum.edge(call(73, 4, a(args, 2), a(args, 5), v(child)))
+        first_root, first_child = new_minimum.branch(op("less", a(args, 1), v(child)))
+        for part, first_id, second_id, first_page, second_page in (
+                (first_root, a(args, 1), v(child), a(args, 2), a(args, 3)),
+                (first_child, v(child), a(args, 1), a(args, 3), a(args, 2))):
+            part.edge(call(9, 15, a(args, 9), c(0), first_id))
+            part.edge(call(9, 15, a(args, 9), c(8), second_id))
+            part.edge(g.native_call(6, 15, first_page, c(0), a(args, 10), c(0), c(4096)))
+            part.edge(g.native_call(6, 15, second_page, c(0), a(args, 10), c(4096), c(4096)))
+        new_minimum.edge(call(18, 12, a(args, 0), a(args, 9), a(args, 10)))
+        needed = op("subtract", op("add", v(current), c(1)), v(child_staged))
+        unchanged_minimum.require(op("equal", op("less", a(args, 12), needed), c(0)), state, "bounds_exception")
+        unchanged_minimum.edge(call(9, 15, a(args, 13), c(0), v(child)))
+        unchanged_minimum.edge(g.native_call(6, 15, a(args, 3), c(0), a(args, 14), c(0), c(4096)))
+        unchanged_minimum.edge(call(18, 12, a(args, 0), a(args, 13), a(args, 14)))
+        return v(result), s.position
+
+    g.function(
+        5, ("int64",) * 15, "int64",
+        "Atomically stage a key edit within an existing nonempty adjacency leaf.", edit_existing_leaf,
+        parameter_intentions=("Active write-set buffer bound to a stable exclusively locked cache.",
+                              "Already-owned root page ID in the staged view.",
+                              "Distinct 4096-byte scratch buffer receiving and editing the root.",
+                              "Distinct 4096-byte scratch buffer receiving and editing the routed leaf.",
+                              "Distinct key-sized scratch buffer receiving the old minimum.",
+                              "Distinct key-sized scratch buffer receiving keys and the new minimum.",
+                              "Distinct key-sized scratch buffer receiving the preceding leaf maximum.",
+                              "Nonnegative maximum allowed child count.",
+                              "Distinct canonical key to insert or delete.",
+                              "Distinct 16-byte scratch buffer for ordered staged page IDs.",
+                              "Distinct 8192-byte scratch buffer for the staged page images.",
+                              "One to insert or zero to delete.",
+                              "Nonnegative maximum staged-page count after the edit.",
+                              "Distinct 8-byte scratch buffer for a single staged page ID.",
+                              "Distinct 4096-byte scratch buffer for a single staged page image."),
+        result_intention="One if changed, zero if already present or absent; unsupported edits raise an error.",
+        return_argument_intention="Whether a key was inserted or deleted.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

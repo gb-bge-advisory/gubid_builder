@@ -1056,6 +1056,31 @@ def stage_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, root, leav
     return {"claimed": tuple(added), "released": tuple(removed), "updated": len(changed)}
 
 
+def _stage_owned_adjacency_leaf_edit(runtime, write_set, root_page, key, *, max_children,
+                                     max_write_set_bytes, max_staged_pages, insert):
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+        raise ValueError("Invalid bitmap directory staged-page limit")
+    if _invoke(runtime, 6, 11, write_set) > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    if _invoke(runtime, 18, 3, write_set) > max_staged_pages:
+        raise ValueError("Bitmap directory staged-page limit exceeded")
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        root, leaf = buffer(4096), buffer(4096)
+        keys = [buffer(len(key)) for _ in range(3)]
+        query = buffer(len(key))
+        runtime.write_buffer(query, key)
+        indexes, images, one_index, one_image = buffer(16), buffer(8192), buffer(8), buffer(4096)
+        return _invoke(runtime, 77, 5, write_set, root_page, root, leaf, *keys, max_children, query,
+                       indexes, images, int(insert), max_staged_pages, one_index, one_image)
+
+
 def insert_rooted_bitmap_adjacency_key(runtime, write_set, root_page, key, *, max_children, other_pages=(),
                                        max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                        max_write_set_bytes, max_staged_pages):
@@ -1077,6 +1102,11 @@ def insert_rooted_bitmap_adjacency_key(runtime, write_set, root_page, key, *, ma
     if child is not None:
         _, present = find_leaf(leaves[child], key)
         needs_child = not present and len(read_leaf(leaves[child])[1]) == (PAGE_SIZE - HEADER_SIZE) // KEY_SIZES[kind]
+        if not needs_child:
+            inserted = _stage_owned_adjacency_leaf_edit(
+                runtime, write_set, root_page, key, max_children=max_children,
+                max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages, insert=True)
+            return bool(inserted), None
     new_child = None
     if needs_child:
         new_child, = plan_rooted_bitmap_pages(
@@ -1095,11 +1125,21 @@ def delete_rooted_bitmap_adjacency_key(runtime, write_set, root_page, key, *, ma
                                        max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                        max_write_set_bytes, max_staged_pages):
     """Stage a key deletion and release an emptied leaf; do not merge others."""
+    from .adjacency_leaf import find_leaf, read_leaf
+    from .adjacency_root import route_root
     from .adjacency_tree import delete_tree
 
     limits = dict(max_children=max_children, other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
     root, leaves, _ = read_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, **limits)
+    child = route_root(root, key)
+    if child is not None:
+        _, present = find_leaf(leaves[child], key)
+        if not present or len(read_leaf(leaves[child])[1]) > 1:
+            deleted = _stage_owned_adjacency_leaf_edit(
+                runtime, write_set, root_page, key, max_children=max_children,
+                max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages, insert=False)
+            return bool(deleted), None
     root, leaves, deleted, released = delete_tree(root, leaves, key)
     stage_rooted_bitmap_adjacency_tree(
         runtime, write_set, root_page, root, leaves, **limits,

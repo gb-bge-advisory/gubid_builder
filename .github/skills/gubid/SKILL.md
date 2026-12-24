@@ -163,6 +163,11 @@ before every project commit.
   pages with one continuation key. One-shot indexed graph reads use it after
   catalog/parity validation; cached read views still use Python page copies.
   Neither path is performance-qualified.
+  Operation 5 atomically stages insertion or deletion in an existing nonempty
+  owned leaf, updating its routing minimum as needed. Rooted index helpers use
+  it for edits that need neither a split nor leaf reclamation. It does not
+  claim pages, update primary edges or commit; Python still validates ownership
+  and coordinates the larger graph transaction.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,

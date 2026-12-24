@@ -2345,6 +2345,18 @@ bounded chunks, with Python still fetching and filtering catalog records and
 enforcing the scanned-key limit. Reusable indexed read views retain their
 Python-cached page path. Neither is performance-qualified.
 
+Library 77 operation 5 stages an insertion or deletion in an existing nonempty
+adjacency leaf, updating its routing separator when the minimum changes. It
+checks the complete staged tree, a staged-page budget and distinct scratch
+buffers, then uses library 18's private-copy batch staging for the one or two
+changed pages. It rejects a full leaf or deletion of its last key: allocation,
+splitting and reclamation remain separate. The caller must establish ownership
+and coordinate primary edges, both indexes and journal publication. Rooted
+index helpers use this GUBID path for eligible edits and retain Python paths
+for splits, first-leaf allocation and reclamation. Scratch may change on
+failure; an unexpected failure during the underlying final copy requires
+discarding the write set.
+
 `validate_discovered_rooted_bitmap_catalog` additionally validates catalog
 records and, when a manifest is present, primary-edge/index parity in the
 same caller-held stable view. For version 3 it reconstructs a version 2 root

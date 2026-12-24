@@ -20,6 +20,8 @@ metadata and validates explicitly located staged adjacency trees. The inspector
 still uses Python to collect page images and check ownership. Library 77 also
 supports staged-tree lower-bound and bounded key-page operations; one-shot
 indexed graph reads now use the latter, while cached views retain Python pages.
+Eligible inserts and deletes in existing nonempty index leaves now use GUBID
+batch staging; Python still coordinates ownership, splits and graph edits.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
 The pinned Windows launcher
 `Windows-Validation/20261224-gubid-metadata-batch/validate.ps1` includes the
