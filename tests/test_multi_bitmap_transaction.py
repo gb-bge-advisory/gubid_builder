@@ -30,6 +30,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedGra
                                            merge_rooted_bitmap_leaves, migrate_snapshot_to_rooted_bitmap_catalog,
                                            plan_rooted_bitmap_pages,
                                            publish_verified_rooted_bitmap_catalog,
+                                           rooted_bitmap_values_page,
                                            rooted_bitmap_graph_edges, rooted_bitmap_graph_edges_page,
                                            scan_rooted_bitmap_catalog_rows, scan_rooted_bitmap_values,
                                            read_bitmap_directory, release_bitmap_directory, release_rooted_bitmap_tree,
@@ -2187,6 +2188,25 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                           {"max_records": True}):
             with self.assertRaises(ValueError):
                 scan_rooted_bitmap_values(runtime, ws, 1, **(scan_limits | overrides))
+        page_limits = read_limits | {"max_results": 1, "max_total_bytes": 6}
+        with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
+                   wraps=validate_rooted_bitmap_directory) as validate:
+            page, cursor = rooted_bitmap_values_page(runtime, ws, 1, **page_limits)
+        self.assertEqual(validate.call_count, 1)
+        self.assertEqual((page, cursor), ([(42, b"abcdef")], 43))
+        page, cursor = rooted_bitmap_values_page(runtime, ws, 1, start_key=cursor, **page_limits)
+        self.assertEqual((page, cursor), ([(43, b"")], 44))
+        page, cursor = rooted_bitmap_values_page(runtime, ws, 1, start_key=cursor, **page_limits)
+        self.assertEqual((page, cursor), ([(44, b"hello")], None))
+        self.assertEqual(rooted_bitmap_values_page(runtime, ws, 1, start_key=45, **page_limits), ([], None))
+        self.assertEqual(rooted_bitmap_values_page(runtime, ws, 1, start_key=2**63 - 1, **page_limits),
+                         ([], None))
+        for overrides in ({"max_results": 0}, {"start_key": 0}, {"max_total_bytes": 5},
+                          {"max_value_bytes": 5}, {"max_results": True}):
+            with self.assertRaises(ValueError):
+                rooted_bitmap_values_page(runtime, ws, 1, **(page_limits | overrides))
+        with self.assertRaises(ValueError):
+            rooted_bitmap_values_page(runtime, ws, 2, **page_limits)
         self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
@@ -2335,6 +2355,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                              max_records=8, max_total_bytes=7006)
         self.assertEqual(scanned, [(key, b"abcdef" if key == 42 else bytes([key]) * 1000)
                                    for key in (10, 20, 30, 40, 42, 50, 60, 70)])
+        paged, cursor = [], 1
+        while cursor is not None:
+            page_rows, cursor = rooted_bitmap_values_page(
+                runtime, ws, 1, start_key=cursor, max_results=3, max_value_bytes=1000,
+                max_total_bytes=3000, **limits)
+            paged.extend(page_rows)
+        self.assertEqual(paged, scanned)
+        page_rows, cursor = rooted_bitmap_values_page(
+            runtime, ws, 1, start_key=41, max_results=2, max_value_bytes=1000,
+            max_total_bytes=1006, **limits)
+        self.assertEqual(page_rows, scanned[4:6])
+        self.assertEqual(cursor, 60)
         self.assertEqual(self.read_locked(file_id), before)
         self.assertEqual(self.call(18, 4, ws, 2, page), (0, 1))
         envelope, output = self.buffer(1032), self.buffer(1000)

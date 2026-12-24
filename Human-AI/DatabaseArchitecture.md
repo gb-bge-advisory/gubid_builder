@@ -2419,6 +2419,17 @@ visited leaf, including bounded overflow reads, and materializes results in
 Python. Byte limits do not bound Python object overhead or all native
 workspaces. It is not a streaming cursor or a performance-qualified reader.
 
+`rooted_bitmap_values_page` reads a bounded page in ascending physical-key
+order starting at an inclusive key. It seeks the routed leaf, returns at most
+`max_results` pairs and the first unread key as an inclusive continuation, and
+checks per-value and per-page total byte limits before returning. Empty values
+are distinct from missing keys. To avoid duplicates or omissions, callers must
+hold the same exclusive lock and keep the cache, staged view and reservations
+unchanged across pages. Each call validates the complete ownership view; the
+result limits do not bound that validation, Python object overhead or all
+native workspace costs. This is a physical-table API, not a persistent graph
+index, a logical signed-edge cursor or a performance qualification.
+
 `validate_rooted_bitmap_catalog` requires exactly catalog tables 1–9 or 1–10,
 scans their bounded records, checks canonical physical encodings and runs the
 existing SQLite-backed catalog preflight. The `draft` profile checks its

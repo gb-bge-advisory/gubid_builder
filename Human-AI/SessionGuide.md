@@ -12,7 +12,8 @@ GUBID libraries implement substantial experimental storage primitives, while
 Python coordinates native runtimes and catalog operations. The experimental
 rooted multi-bitmap format supports bounded creation, SQLite snapshot
 interchange, graph queries and edits, journaling on supported POSIX systems,
-and bounded leaf consolidation. It is not the authoritative compiler store.
+bounded leaf consolidation and physical-key page reads under a stable lock. It
+is not the authoritative compiler store.
 [DatabaseArchitecture.md](DatabaseArchitecture.md) describes the contracts and
 limitations; [ImplementationPlan.md](ImplementationPlan.md) contains the
 detailed implementation history, whose historical ordering does not override

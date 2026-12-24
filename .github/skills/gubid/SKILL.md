@@ -52,6 +52,8 @@ before every project commit.
   `rooted-scan` pages logical table rows with inclusive continuation keys;
   physical table scans validate ownership once and materialize their results;
   separate CLI pages may differ.
+  `rooted_bitmap_values_page` seeks and pages physical keys under one stable
+  caller-held lock; ownership validation still covers the full view.
   `rooted-nodes-inspect` returns node details, constants, bindings and
   immediate edges in request order with explicit count limits.
 - `rooted-edges` scans incoming or outgoing edges from a recovered rooted
