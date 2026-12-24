@@ -1,6 +1,6 @@
 """Generate a provisional codec for the singleton code metadata row."""
 
-from gubid.spec import NodeKind as K
+from gubid.spec import BUILTINS, NodeKind as K
 from scripts.generate_page_io import Graph, print_document
 
 
@@ -10,6 +10,12 @@ SIZE = 40
 
 def build():
     g = Graph()
+    g.node(K.BUILTIN_FUNCTION, "Read an indexed aggregate field.", BUILTINS["aggregate_get"])
+    for name in ("aggregate_get_value_argument", "aggregate_get_index_argument"):
+        g.node(K.ARGUMENT_DEFINITION, node_id=BUILTINS[name])
+    descriptor_type = g.node(K.AGGREGATE_TYPE, "One nullable metadata field and its presence flag.")
+    for index in range(2):
+        g.edge(descriptor_type, BUILTINS["int64_type"], 2, index)
     imports = {}
     for operation, count in ((14, 2), (15, 3)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call page-library operation {operation}.")
@@ -41,6 +47,18 @@ def build():
         function, definitions = imports[operation]
         return g.call(function, definitions, values)
 
+    def descriptor(flag, number):
+        value = g.node(K.AGGREGATE_VALUE)
+        g.edge(value, descriptor_type, 2, 0)
+        g.edge(value, flag, 1, 1)
+        g.edge(value, number, 1, 2)
+        return value
+
+    def field(variable, index):
+        return g.call(BUILTINS["aggregate_get"],
+                      (BUILTINS["aggregate_get_value_argument"], BUILTINS["aggregate_get_index_argument"]),
+                      (v(variable), c(index)))
+
     class Steps:
         def __init__(self, block):
             self.block, self.position = block, 0
@@ -53,6 +71,15 @@ def build():
             result = g.declare(self.block, self.position, expression, intention)
             self.position += 1
             return result
+
+        def declare_descriptor(self, expression):
+            variable = g.node(K.VARIABLE, "Nullable metadata field descriptor.")
+            declaration = g.node(K.VARIABLE_DEFINITION)
+            g.edge(variable, descriptor_type, 2, 0)
+            g.edge(declaration, variable, 1, 0)
+            g.edge(declaration, expression, 1, 1)
+            self.edge(declaration)
+            return variable
 
         def require(self, condition, state, exception):
             yes, no = g.node(K.BLOCK), g.node(K.BLOCK)
@@ -68,8 +95,10 @@ def build():
         s = Steps(block)
         state = s.declare(c(0), "Check flags and canonical absent fields before writing.")
         s.require(eq(g.native_call(6, 11, a(args, 6)), c(SIZE)), state, "bounds_exception")
+        descriptors = [s.declare_descriptor(descriptor(a(args, 2 * i), a(args, 2 * i + 1)))
+                       for i in range(3)]
         for i in range(3):
-            flag, number = a(args, 2 * i), a(args, 2 * i + 1)
+            flag, number = field(descriptors[i], 0), field(descriptors[i], 1)
             s.require(le(c(0), flag), state, "numeric_range_exception")
             s.require(le(flag, c(1)), state, "numeric_range_exception")
             absent, present = s.branch(eq(flag, c(0)))
@@ -80,7 +109,7 @@ def build():
         for index, byte in enumerate(MAGIC):
             s.edge(g.native_call(6, 13, a(args, 6), c(index), c(byte)))
         for i in range(3):
-            flag, number = a(args, 2 * i), a(args, 2 * i + 1)
+            flag, number = field(descriptors[i], 0), field(descriptors[i], 1)
             s.edge(g.native_call(6, 13, a(args, 6), c(8 + i), flag))
             magnitude = s.declare(number, "Encode the signed value.")
             negative, _ = s.branch(op("less", number, c(0)))
@@ -136,6 +165,7 @@ def build():
                    lambda block, args, index=index: read_value(block, args, index))
     document = g.document()
     document["metadata"][0]["library_id"] = 36
+    document["metadata"][0]["language_version"] = 14
     return document
 
 

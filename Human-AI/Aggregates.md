@@ -80,8 +80,10 @@ aggregate library signatures explicitly instead of producing an unchecked ABI.
 2. In progress: the initial scalar-field subset implements type checking,
    construction, indexed get/set and C lowering. Tests exercise calls, locals,
    copy updates, empty values, invalid types and indices, and caught errors.
-   Apply the feature to an existing GUBID storage component and expand
-   evaluation-order, cleanup and platform validation.
+   The GUBID-authored metadata-record codec (source library 36) now groups each
+   nullable field's presence flag and value in an aggregate before validating
+   and encoding it. Its public scalar ABI and on-disk format are unchanged.
+   Expand evaluation-order, cleanup and native-platform validation.
 3. Implement and validate the cross-library manifest and binding ABI; test
    separate compilation, round trips, mismatches and old manifests.
 4. Add nested types and relevant handle fields only with explicit cycle,

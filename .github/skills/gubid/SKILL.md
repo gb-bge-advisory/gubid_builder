@@ -251,6 +251,8 @@ before every project commit.
   build them; `ensure_builtins` creates the get/set definitions. Nested
   aggregates and aggregate library signatures are not supported. See
   `Human-AI/Aggregates.md` for representation and remaining work.
+  Source library 36 uses aggregate values internally for nullable metadata
+  descriptors while preserving its existing scalar exports and record format.
 - Constants are to be stored in type-specific tables keyed by raw node ID.
   Schema 7 stores byte literals as blobs; registry 8 compiles them and JSON
   and graph batches use even-length hex. The default nine-table native layout
