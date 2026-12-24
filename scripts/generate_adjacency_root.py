@@ -144,11 +144,71 @@ def build():
                parameter_intentions=("Live 4096-byte destination buffer.", "Direction: 1 outgoing or 2 incoming."),
                result_intention="Zero after initialization; invalid arguments raise an error.",
                return_argument_intention="Zero after the empty page is initialized.")
-    g.function(2, ("int64",), "int64",
-               "Validate a canonical experimental adjacency routing page and return its entry count.", validate,
-               parameter_intentions=("Live 4096-byte adjacency routing buffer.",),
-               result_intention="Number of ordered children; malformed pages raise a binary format error.",
-               return_argument_intention="The validated entry count.")
+    validate_function, validate_args = g.function(
+        2, ("int64",), "int64",
+        "Validate a canonical experimental adjacency routing page and return its entry count.", validate,
+        parameter_intentions=("Live 4096-byte adjacency routing buffer.",),
+        result_intention="Number of ordered children; malformed pages raise a binary format error.",
+        return_argument_intention="The validated entry count.")
+
+    def route(block, args):
+        s = Steps(block)
+        count = s.declare(g.call(validate_function, validate_args, (a(args, 0),)),
+                          "Validate the routing page before finding a child.")
+        state = s.declare(c(0), "Check the query key before searching.")
+        kind = s.declare(read(a(args, 0), c(8)), "Direction of the stored adjacency keys.")
+        size = s.declare(c(24), "Fixed key size for the chosen direction.")
+        incoming, _ = s.branch(op("equal", v(kind), c(2)))
+        incoming.edge(g.assign(size, c(32)))
+        s.require(op("equal", g.native_call(6, 11, a(args, 1)), v(size)), state, "bounds_exception")
+        s.require(op("less", read(a(args, 1), c(0)), c(128)), state)
+        incoming, _ = s.branch(op("equal", v(kind), c(2)))
+        incoming.require(op("less", read(a(args, 1), c(8)), c(128)), state)
+        target_sum = incoming.declare(c(0), "Require a positive incoming target ID.")
+        for index in range(8):
+            incoming.edge(g.assign(target_sum, op("add", v(target_sum), read(a(args, 1), c(index)))))
+        incoming.require(op("equal", op("equal", v(target_sum), c(0)), c(0)), state)
+        stride = s.declare(op("add", v(size), c(8)), "Bytes occupied by each routing entry.")
+        left = s.declare(c(0), "Inclusive lower bound on the first separator greater than the query.")
+        right = s.declare(v(count), "Exclusive upper bound on the first separator greater than the query.")
+        search = s.loop(op("less", v(left), v(right)))
+        middle = search.declare(op("add", v(left), op("divide", op("subtract", v(right), v(left)), c(2))),
+                                "Select the middle routing entry.")
+        offset = search.declare(op("add", c(HEADER_SIZE), op("multiply", v(middle), v(stride))),
+                                "Locate its separator.")
+        byte = search.declare(c(0), "Index of the next byte to compare.")
+        order = search.declare(c(0), "Ordering of the separator relative to the query.")
+        condition = op("multiply", op("less", v(byte), v(size)), op("equal", v(order), c(0)))
+        compare = search.loop(condition)
+        page_byte = compare.declare(read(a(args, 0), op("add", v(offset), v(byte))), "Byte of the separator.")
+        query_byte = compare.declare(read(a(args, 1), v(byte)), "Byte of the query key.")
+        smaller, not_smaller = compare.branch(op("less", v(page_byte), v(query_byte)))
+        smaller.edge(g.assign(order, c(-1)))
+        greater, _ = not_smaller.branch(op("less", v(query_byte), v(page_byte)))
+        greater.edge(g.assign(order, c(1)))
+        compare.edge(g.assign(byte, op("add", v(byte), c(1))))
+        greater, at_or_before = search.branch(op("less", c(0), v(order)))
+        greater.edge(g.assign(right, v(middle)))
+        at_or_before.edge(g.assign(left, op("add", v(middle), c(1))))
+        child = s.declare(c(0), "Return zero when the routing page has no children.")
+        nonempty, _ = s.branch(op("less", c(0), v(count)))
+        slot = nonempty.declare(c(0), "Choose the first child when the query precedes all separators.")
+        later, _ = nonempty.branch(op("less", c(0), v(left)))
+        later.edge(g.assign(slot, op("subtract", v(left), c(1))))
+        child_offset = nonempty.declare(
+            op("add", op("add", c(HEADER_SIZE), op("multiply", v(slot), v(stride))), v(size)),
+            "Locate the selected little-endian child page ID.")
+        for index in range(7, -1, -1):
+            nonempty.edge(g.assign(child, op("add", op("multiply", v(child), c(256)),
+                                                   read(a(args, 0), op("add", v(child_offset), c(index))))))
+        return v(child), s.position
+
+    g.function(3, ("int64", "int64"), "int64",
+               "Route a canonical adjacency key to a child of a validated routing page.", route,
+               parameter_intentions=("Live canonical 4096-byte adjacency routing page.",
+                                     "Live canonical key buffer matching the page direction."),
+               result_intention="The selected positive child page ID, or zero when the page is empty.",
+               return_argument_intention="The selected child page ID or zero.")
     document = g.document()
     document["metadata"][0]["library_id"] = 73
     return document

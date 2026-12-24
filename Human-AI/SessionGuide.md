@@ -38,7 +38,7 @@ current rooted tree has integer keys and does not provide persistent indexes.
 initializes, validates, searches, reads, mutates, splits and merges page buffers.
 Neither provides a tree, allocation, automatic split planning or transactions.
 `gubid.adjacency_root` models composite-key routing pages; GUBID library 73
-initializes and validates them. Neither validates real child pages or integrates
+initializes, validates and searches them. Neither validates real child pages or integrates
 with the database.
 
 Language work includes broader types, semantics and libraries. Intentions

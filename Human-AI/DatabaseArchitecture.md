@@ -2804,7 +2804,10 @@ return private copies. Child identity and separators are not checked against
 actual pages, so callers must maintain them atomically with allocation and
 leaf mutations. Experimental GUBID source library 73 initializes and validates
 the same page format, including duplicate child IDs; its duplicate-ID check
-is quadratic in entry count and is not performance-qualified. The format is
+is quadratic in entry count and is not performance-qualified. Its route
+operation validates the complete page and query before binary-searching the
+separators; it returns zero for an empty page or the selected positive child
+ID, without loading or validating that child. The format is
 not integrated into persistent storage.
 
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
