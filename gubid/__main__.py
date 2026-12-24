@@ -417,6 +417,7 @@ def main(argv=None):
                  "rooted-edges", "rooted-indexed-edges", "rooted-discovered-edges",
                  "rooted-graph-query-batch", "rooted-catalog-query-batch",
                  "rooted-graph-apply", "rooted-indexed-graph-apply", "rooted-indexed-graph-preview",
+                 "rooted-discovered-graph-apply", "rooted-discovered-graph-preview",
                  "rooted-edit-apply", "rooted-edit-preview", "rooted-compact-apply",
                  "rooted-compact-preview",
                  "rooted-graph-preview", "rooted-import"):
@@ -438,6 +439,8 @@ def main(argv=None):
                                                  "rooted-graph-preview": "Stage a rooted graph batch without committing",
                                                  "rooted-indexed-graph-apply": "Apply a rooted graph batch with explicit indexes",
                                                  "rooted-indexed-graph-preview": "Preview a rooted graph batch with explicit indexes",
+                                                 "rooted-discovered-graph-apply": "Apply a graph batch with discovered indexes",
+                                                 "rooted-discovered-graph-preview": "Preview a graph batch with discovered indexes",
                                                  "rooted-edit-apply": "Apply structured rooted catalog edits",
                                                  "rooted-edit-preview": "Stage rooted catalog edits without committing",
                                                  "rooted-compact-apply": "Journal rooted leaf consolidation",
@@ -491,9 +494,11 @@ def main(argv=None):
             rooted.add_argument("--max-scanned-index-keys", type=int, required=True)
             rooted.add_argument("--max-results", type=int, required=True)
             rooted.add_argument("--cursor", nargs="+", type=int, help="Inclusive continuation cursor")
-        if name in ("rooted-indexed-graph-apply", "rooted-indexed-graph-preview"):
-            rooted.add_argument("--outgoing-root", type=int, required=True)
-            rooted.add_argument("--incoming-root", type=int, required=True)
+        if name in ("rooted-indexed-graph-apply", "rooted-indexed-graph-preview",
+                    "rooted-discovered-graph-apply", "rooted-discovered-graph-preview"):
+            if name.startswith("rooted-indexed-"):
+                rooted.add_argument("--outgoing-root", type=int, required=True)
+                rooted.add_argument("--incoming-root", type=int, required=True)
             rooted.add_argument("--max-children", type=int, required=True)
             rooted.add_argument("--max-scanned-edges", type=int, required=True)
         if name == "rooted-graph-query-batch":
@@ -507,12 +512,14 @@ def main(argv=None):
                 rooted.add_argument(f"--max-{option}", type=int, required=True)
             rooted.add_argument("--max-total-scanned-edges", type=int)
         if name in ("rooted-graph-apply", "rooted-graph-preview", "rooted-indexed-graph-apply",
-                    "rooted-indexed-graph-preview", "rooted-edit-apply", "rooted-edit-preview"):
+                    "rooted-indexed-graph-preview", "rooted-discovered-graph-apply",
+                    "rooted-discovered-graph-preview", "rooted-edit-apply", "rooted-edit-preview"):
             rooted.add_argument("batch", help="Edit batch JSON path, or - for standard input")
             for option in ("edits", "edit-bytes"):
                 rooted.add_argument(f"--max-{option}", type=int, required=True)
             if name in ("rooted-graph-apply", "rooted-graph-preview", "rooted-indexed-graph-apply",
-                        "rooted-indexed-graph-preview"):
+                        "rooted-indexed-graph-preview", "rooted-discovered-graph-apply",
+                        "rooted-discovered-graph-preview"):
                 for option in ("operations", "touched-rows"):
                     rooted.add_argument(f"--max-{option}", type=int, required=True)
         if name == "rooted-import":
@@ -523,11 +530,13 @@ def main(argv=None):
             rooted.add_argument("--max-pairs", type=int, required=True)
             rooted.add_argument("--max-merges", type=int, required=True)
         if name in ("rooted-graph-apply", "rooted-graph-preview", "rooted-indexed-graph-apply",
-                    "rooted-indexed-graph-preview", "rooted-edit-apply", "rooted-edit-preview",
+                    "rooted-indexed-graph-preview", "rooted-discovered-graph-apply",
+                    "rooted-discovered-graph-preview", "rooted-edit-apply", "rooted-edit-preview",
                     "rooted-compact-apply", "rooted-compact-preview", "rooted-import"):
             for option in ("write-set-bytes", "staged-pages"):
                 rooted.add_argument(f"--max-{option}", type=int, required=True)
-        if name in ("rooted-graph-apply", "rooted-indexed-graph-apply", "rooted-edit-apply",
+        if name in ("rooted-graph-apply", "rooted-indexed-graph-apply", "rooted-discovered-graph-apply",
+                    "rooted-edit-apply",
                     "rooted-compact-apply", "rooted-import"):
             rooted.add_argument("--temporary", required=True, help="New private journal filename")
             rooted.add_argument("--commit-journal", required=True, help="New published journal filename")
@@ -914,12 +923,14 @@ def main(argv=None):
                             "rooted-compile-c", "rooted-edges", "rooted-indexed-edges", "rooted-discovered-edges",
                             "rooted-graph-query-batch", "rooted-catalog-query-batch", "rooted-graph-apply",
                             "rooted-indexed-graph-apply", "rooted-indexed-graph-preview",
+                            "rooted-discovered-graph-apply", "rooted-discovered-graph-preview",
                             "rooted-edit-apply", "rooted-edit-preview",
                             "rooted-compact-apply", "rooted-compact-preview",
                             "rooted-graph-preview", "rooted-import"):
             from .native_bitmap_directory import (RootedCatalogReadView, RootedGraphReadSnapshot,
                                                   commit_rooted_bitmap_catalog,
                                                   commit_rooted_bitmap_indexed_catalog,
+                                                  commit_discoverable_rooted_bitmap_catalog,
                                                   compact_rooted_bitmap_tree_page,
                                                   compile_rooted_bitmap_executable, compile_rooted_bitmap_library,
                                                   discovered_rooted_bitmap_indexed_graph_edges_page,
@@ -933,6 +944,7 @@ def main(argv=None):
                                                   scan_rooted_bitmap_catalog_rows, stage_rooted_bitmap_catalog_edits,
                                                   stage_rooted_bitmap_graph_batch,
                                                   stage_rooted_bitmap_indexed_graph_batch,
+                                                  stage_discoverable_rooted_bitmap_graph_batch,
                                                   validate_rooted_bitmap_catalog,
                                                   verify_rooted_bitmap_catalog_snapshot)
             from .native_catalog import (NativeCatalogJournal, RecoveredNativeCatalog, _cache_arguments, _catalog_names,
@@ -972,9 +984,11 @@ def main(argv=None):
                 if any(not 0 <= value < 2**63 for value in
                        (args.max_children, args.max_scanned_edges, args.max_scanned_index_keys)):
                     raise ValueError("Invalid indexed graph edge limit")
-            if args.command in ("rooted-indexed-graph-apply", "rooted-indexed-graph-preview"):
-                if (not 2 <= args.outgoing_root < 2**63 or not 2 <= args.incoming_root < 2**63 or
-                        args.outgoing_root == args.incoming_root):
+            if args.command in ("rooted-indexed-graph-apply", "rooted-indexed-graph-preview",
+                                "rooted-discovered-graph-apply", "rooted-discovered-graph-preview"):
+                if (args.command.startswith("rooted-indexed-") and
+                        (not 2 <= args.outgoing_root < 2**63 or not 2 <= args.incoming_root < 2**63 or
+                         args.outgoing_root == args.incoming_root)):
                     raise ValueError("Invalid adjacency index root IDs")
                 if any(not 0 <= value < 2**63 for value in (args.max_children, args.max_scanned_edges)):
                     raise ValueError("Invalid indexed graph limit")
@@ -1027,14 +1041,16 @@ def main(argv=None):
                     query_document, args.table_count, args.max_requests, args.max_total_results,
                     args.max_total_scanned_edges)
             if args.command in ("rooted-graph-apply", "rooted-graph-preview", "rooted-indexed-graph-apply",
-                                "rooted-indexed-graph-preview", "rooted-edit-apply",
+                                "rooted-indexed-graph-preview", "rooted-discovered-graph-apply",
+                                "rooted-discovered-graph-preview", "rooted-edit-apply",
                                 "rooted-edit-preview", "rooted-compact-apply", "rooted-compact-preview",
                                 "rooted-import"):
                 if not 1 <= args.max_write_set_bytes < 2**63:
                     raise ValueError("Write-set byte limit must be a positive int64")
                 if not 0 <= args.max_staged_pages < 2**63:
                     raise ValueError("Invalid staged-page limit")
-            if args.command in ("rooted-graph-apply", "rooted-indexed-graph-apply", "rooted-edit-apply",
+            if args.command in ("rooted-graph-apply", "rooted-indexed-graph-apply",
+                                "rooted-discovered-graph-apply", "rooted-edit-apply",
                                 "rooted-compact-apply", "rooted-import"):
                 _catalog_names(directory, (database_name, args.journal, args.temporary))
                 _catalog_names(directory, (database_name, args.temporary, args.commit_journal))
@@ -1054,7 +1070,8 @@ def main(argv=None):
                         for name in forbidden_names):
                     raise ValueError("SQLite source must differ from the catalog and journal files")
             if args.command in ("rooted-graph-apply", "rooted-graph-preview", "rooted-indexed-graph-apply",
-                                "rooted-indexed-graph-preview"):
+                                "rooted-indexed-graph-preview", "rooted-discovered-graph-apply",
+                                "rooted-discovered-graph-preview"):
                 from .helper import _validate_batch_document
 
                 for value in (args.max_operations, args.max_touched_rows, args.max_edits, args.max_edit_bytes):
@@ -1170,12 +1187,15 @@ def main(argv=None):
                         with RootedCatalogReadView(runtime, write_set, **limits) as view:
                             pages = _rooted_catalog_queries(view, requests)
                     elif args.command in ("rooted-graph-apply", "rooted-graph-preview",
-                                          "rooted-indexed-graph-apply", "rooted-indexed-graph-preview"):
-                        indexed = args.command.startswith("rooted-indexed-")
-                        index_args = ((args.outgoing_root, args.incoming_root) if indexed else ())
+                                          "rooted-indexed-graph-apply", "rooted-indexed-graph-preview",
+                                          "rooted-discovered-graph-apply", "rooted-discovered-graph-preview"):
+                        discovered = args.command.startswith("rooted-discovered-")
+                        indexed = args.command.startswith("rooted-indexed-") or discovered
+                        index_args = ((args.outgoing_root, args.incoming_root) if indexed and not discovered else ())
                         index_limits = (dict(max_children=args.max_children, max_scanned_edges=args.max_scanned_edges)
                                         if indexed else {})
-                        stager = stage_rooted_bitmap_indexed_graph_batch if indexed else stage_rooted_bitmap_graph_batch
+                        stager = (stage_discoverable_rooted_bitmap_graph_batch if discovered else
+                                  stage_rooted_bitmap_indexed_graph_batch if indexed else stage_rooted_bitmap_graph_batch)
                         report = stager(
                             runtime, write_set, *index_args, document, **limits, **index_limits,
                             max_write_set_bytes=args.max_write_set_bytes,
@@ -1187,14 +1207,16 @@ def main(argv=None):
                         else:
                             profile = document.get("profile", "draft") if document.get("semantic", False) else "draft"
                             with NativeCatalogJournal(runtime, os.path.join(directory, args.temporary)) as journal:
-                                committer = (commit_rooted_bitmap_indexed_catalog if indexed
+                                committer = (commit_discoverable_rooted_bitmap_catalog if discovered else
+                                             commit_rooted_bitmap_indexed_catalog if indexed
                                              else commit_rooted_bitmap_catalog)
+                                commit_limits = ({"max_write_set_bytes": args.max_write_set_bytes} if discovered else {})
                                 report["committed_pages"] = committer(
                                     runtime, write_set, *index_args, journal.handle, args.transaction,
                                     **limits, **index_limits, profile=profile,
                                     directory_path=directory, database_name=database_name,
                                     temporary_name=args.temporary, journal_name=args.commit_journal,
-                                    max_staged_pages=args.max_staged_pages)
+                                    max_staged_pages=args.max_staged_pages, **commit_limits)
                     elif args.command in ("rooted-edit-apply", "rooted-edit-preview"):
                         changes = stage_rooted_bitmap_catalog_edits(
                             runtime, write_set, edits, **limits, profile=args.profile,
@@ -1289,9 +1311,11 @@ def main(argv=None):
                           "source": path, "journal_name": args.commit_journal, **report}
             elif args.command == "rooted-graph-preview":
                 result = {"format": "gubid-rooted-graph-preview", "version": 1, "source": path, **report}
-            elif args.command in ("rooted-indexed-graph-apply", "rooted-indexed-graph-preview"):
-                result = {"format": ("gubid-rooted-indexed-graph-batch-result"
-                                     if args.command.endswith("-apply") else "gubid-rooted-indexed-graph-preview"),
+            elif args.command in ("rooted-indexed-graph-apply", "rooted-indexed-graph-preview",
+                                  "rooted-discovered-graph-apply", "rooted-discovered-graph-preview"):
+                prefix = "gubid-rooted-discovered" if args.command.startswith("rooted-discovered-") else "gubid-rooted-indexed"
+                result = {"format": (f"{prefix}-graph-batch-result"
+                                     if args.command.endswith("-apply") else f"{prefix}-graph-preview"),
                           "version": 1, "source": path, **report}
                 if args.command.endswith("-apply"):
                     result["journal_name"] = args.commit_journal

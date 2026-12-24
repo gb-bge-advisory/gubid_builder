@@ -1277,6 +1277,39 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(main(bad_cli), 2)
             build.assert_not_called()
         self.assertEqual(path.read_bytes(), after_graph)
+        edit_path = self.root / "discoverable-cli-edit.json"
+        edit_path.write_text(json.dumps({"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "update_edge", "id": report["edges"][0]["id"], "position": 6}]}), encoding="utf-8")
+        edit_cli = ["rooted-discovered-graph-preview", str(path), str(edit_path), "--max-children", "1",
+                    "--max-scanned-edges", "1", "--max-operations", "1", "--max-touched-rows", "2",
+                    "--max-edits", "2", "--max-edit-bytes", "1000", "--max-write-set-bytes", str(size),
+                    "--max-staged-pages", "28", "--capacity", "28", "--identity", "123",
+                    "--journal", "discoverable-graph-journal", "--max-directory-pages", "1", "--max-ranges", "1",
+                    "--max-file-pages", "30", "--max-owned-pages", "27", "--max-value-bytes", "256",
+                    "--max-records", "50", "--max-total-bytes", "5000", "--build-root", str(self.root),
+                    "--build-name", "unused-discovered-edit"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(edit_cli), 0, errors.getvalue())
+        self.assertEqual(json.loads(output.getvalue())["format"], "gubid-rooted-discovered-graph-preview")
+        self.assertEqual(path.read_bytes(), after_graph)
+        apply_cli = list(edit_cli)
+        apply_cli[0] = "rooted-discovered-graph-apply"
+        apply_cli += ["--temporary", "discoverable-cli-temp", "--commit-journal", "discoverable-cli-journal",
+                      "--transaction", "7507"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(apply_cli), 0, errors.getvalue())
+        self.assertEqual(json.loads(output.getvalue())["format"], "gubid-rooted-discovered-graph-batch-result")
+        cli[cli.index("--journal") + 1] = "discoverable-cli-journal"
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(cli), 0, errors.getvalue())
+        self.assertEqual([row["position"] for row in json.loads(output.getvalue())["edges"]], [6])
+        after_graph = path.read_bytes()
         graph_changed = [page for page in range(1, 30) if before_graph[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
                          != after_graph[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]]
         self.assertGreater(len(graph_changed), 1)

@@ -15,9 +15,10 @@ directory and manifest pointers and validates their page ownership. Separate
 discovered primary/index parity through a private, read-only projection.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
 The pinned Windows launcher
-`Windows-Validation/20261224-discoverable-reads-batch/validate.ps1` includes
+`Windows-Validation/20261224-discoverable-cli-batch/validate.ps1` includes
 the seeded-test SQLite cleanup fix, new directory codecs, discovery and
-catalog/index parity validation, migration, indexed graph edits and reads.
+catalog/index parity validation, migration, indexed graph edits and reads,
+and their recovered CLI operations.
 Its native result is pending; POSIX-only publication and recovery tests are
 skipped on Windows.
 Six earlier snapshots failed on the same unclosed test
@@ -35,8 +36,9 @@ journals these edits; POSIX commit/reopen and simulated rollback were tested.
 discovered indexes, validating the whole catalog and parity on each call.
 `DiscoveredRootedIndexedGraphReadView` validates at construction and reuses a
 private projection while the caller maintains an unchanged exclusive view.
-`rooted-discovered-edges` exposes the one-shot read through a recovered CLI
-view on POSIX; each invocation is separate and Windows recovery is unsupported.
+`rooted-discovered-edges` and `rooted-discovered-graph-preview`/`-apply`
+expose discovered reads and edits through recovered CLI views on POSIX; each
+invocation is separate and Windows recovery is unsupported.
 Continue integrating and
 testing coordinated indexed mutation under one lock, and ensure unindexed
 mutations fail closed or maintain indexes. More atomic migration,
