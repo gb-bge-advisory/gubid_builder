@@ -82,6 +82,8 @@ unindexed.
 `commit_rooted_bitmap_indexed_catalog` checks catalog/index parity before
 journaling a write set; POSIX commit/reopen was tested, but Windows publication
 remains unsupported.
+`apply_rooted_bitmap_indexed_graph_batch` composes indexed staging and
+validated journal commit; commit failures can require exact-journal recovery.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.

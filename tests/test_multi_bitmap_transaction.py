@@ -20,6 +20,7 @@ from gubid.build import build_library
 from gubid.helper import apply_batch, inspect_function
 from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedCatalogReadView, RootedGraphReadSnapshot,
                                            apply_rooted_bitmap_graph_batch,
+                                           apply_rooted_bitmap_indexed_graph_batch,
                                            bootstrap_rooted_bitmap_directory,
                                            claim_and_stage_bitmap_directory,
                                            commit_bitmap_directory, commit_rooted_bitmap_catalog,
@@ -1178,6 +1179,25 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(validate_rooted_bitmap_catalog_adjacency(
             runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)["edges"], 1)
         self.assertEqual(self.read_locked(file_id), before)
+        with closing(bitmap_directory._iter_validated_rooted_graph_edges(
+                runtime, ws, table_count=9, max_value_bytes=256, max_records=50,
+                max_total_bytes=5000, max_scanned_edges=1)) as rows:
+            current, = rows
+        final_update = {"format": "gubid-graph-batch", "version": 1,
+                        "operations": [{"op": "update_edge", "id": current["id"], "position": 6}]}
+        apply_limits = indexed_limits | {"directory_path": str(self.root), "database_name": path.name,
+                                         "temporary_name": "indexed-graph-temp",
+                                         "journal_name": "indexed-graph-journal"}
+        before_apply = self.contents(ws, size)
+        with self.assertRaises(ValueError):
+            apply_rooted_bitmap_indexed_graph_batch(runtime, ws, 22, 23, final_update, 0, 0, **apply_limits)
+        with self.assertRaises(ValueError):
+            apply_rooted_bitmap_indexed_graph_batch(
+                runtime, ws, 22, 23, final_update, 0, 7605, **(apply_limits | {"journal_name": path.name}))
+        with patch("gubid.native_catalog._require_posix_publication", side_effect=ValueError("unsupported")):
+            with self.assertRaisesRegex(ValueError, "unsupported"):
+                apply_rooted_bitmap_indexed_graph_batch(runtime, ws, 22, 23, final_update, 0, 7605, **apply_limits)
+        self.assertEqual(self.contents(ws, size), before_apply)
         if os.name != "nt":
             journal = self.open_journal("indexed-graph-temp")
             commit_limits = validation | {"max_children": 1, "max_scanned_edges": 1, "max_staged_pages": 28,
@@ -1190,8 +1210,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, ws, 22, 23, journal, 7605, **(commit_limits | {"max_scanned_edges": 0}))
             self.assertEqual(self.contents(ws, size), before_commit)
             self.assertFalse((self.root / "indexed-graph-journal").exists())
-            self.assertGreater(commit_rooted_bitmap_indexed_catalog(
-                runtime, ws, 22, 23, journal, 7605, **commit_limits), 0)
+            applied = apply_rooted_bitmap_indexed_graph_batch(
+                runtime, ws, 22, 23, final_update, journal, 7605, **apply_limits)
+            self.assertGreater(applied["committed_pages"], 0)
+            self.assertEqual((applied["outgoing_changes"], applied["incoming_changes"]), (2, 2))
             self.assertEqual(self.call(6, 2, journal)[0], 0)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))
@@ -1205,6 +1227,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             _, ws = self.call(18, 1, cache, 28)
             self.assertEqual(validate_rooted_bitmap_catalog_adjacency(
                 runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)["edges"], 1)
+            with closing(bitmap_directory._iter_validated_rooted_graph_edges(
+                    runtime, ws, table_count=9, max_value_bytes=256, max_records=50,
+                    max_total_bytes=5000, max_scanned_edges=1)) as rows:
+                reopened_edge, = rows
+            self.assertEqual(reopened_edge["position"], 6)
             self.assertEqual(self.call(18, 2, ws), (0, 0))
             self.assertEqual(self.call(11, 2, cache), (0, 0))
             self.assertEqual(self.call(6, 2, reopened.value)[0], 0)

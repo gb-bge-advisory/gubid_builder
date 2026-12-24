@@ -2911,6 +2911,12 @@ reservations to the existing journal commit. A POSIX test verified rejection
 before journal publication and successful commit/reopen; commit errors still
 have the existing exact-journal recovery and uncertain-outcome rules. Native
 Windows publication remains unsupported, and index roots are caller-supplied.
+`apply_rooted_bitmap_indexed_graph_batch` composes indexed staging and
+validated journal commit, checking transaction, names and platform support
+before staging. Stage failures before replacement preserve the original
+write set; later commit failures can leave a staged or partially published
+outcome and require exact-journal recovery. It does not publish or discover
+index roots, and it does not change the ordinary graph-batch path.
 `replace_rooted_bitmap_adjacency_tree` validates the currently owned tree and
 stages changed same-direction root/leaf images with exactly the same child IDs
 on a private write set. It checks staged-page and write-set budgets, validates
