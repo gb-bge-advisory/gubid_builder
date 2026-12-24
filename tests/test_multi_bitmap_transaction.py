@@ -1721,52 +1721,60 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 capacity=23, cache_capacity=1, max_write_set_bytes=200000, max_staged_pages=23, **common)
         path = self.root / "rooted-partial"
         original = path.read_bytes()
-        temporary, published = "rooted-partial-temp", "rooted-partial-journal"
-        child = os.fork()
-        if child == 0:
-            try:
-                with RecoveredNativeCatalog(
-                        runtime, str(path), 1, 123, directory_path=str(self.root),
-                        database_name=path.name, journal_name="rooted-partial-import-journal") as recovered:
-                    scratch, indexes, replacement = self.buffer(), self.buffer(16), self.buffer(PAGE_SIZE)
-                    self.write(indexes, (1).to_bytes(8, "little") + (2).to_bytes(8, "little"))
-                    self.write(replacement, b"x" * PAGE_SIZE)
-                    with NativeCatalogJournal(runtime, str(self.root / temporary)) as journal:
-                        _invoke(runtime, 11, 7, recovered.cache)
-                        publish = runtime.libraries[10].gubid_lib_10_fn_9
-                        publish.argtypes = [ctypes.c_int64] * 6 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
-                        publish.restype = ctypes.c_int64
-                        result = ctypes.c_int64()
-                        self.assertEqual(publish(recovered.database, journal.handle, scratch, 123, 7803, indexes,
-                                                 value(str(self.root).encode()), value(path.name.encode()),
-                                                 value(temporary.encode()), value(published.encode()),
-                                                 ctypes.byref(result)), 0)
-                        self.assertEqual(self.call(6, 19, recovered.database, PAGE_SIZE, replacement, 0, PAGE_SIZE),
-                                         (0, 0))
-                        self.assertEqual(self.call(6, 19, recovered.database, 2 * PAGE_SIZE, replacement, 0, 17),
-                                         (0, 0))
-                        os.kill(os.getpid(), signal.SIGKILL)
-            except BaseException:
-                import traceback
-                traceback.print_exc()
-                os._exit(1)
-            os._exit(1)
-        _, status = os.waitpid(child, 0)
-        self.assertTrue(os.WIFSIGNALED(status))
-        self.assertEqual(os.WTERMSIG(status), signal.SIGKILL)
-        self.assertTrue((self.root / published).exists())
-        self.assertNotEqual(path.read_bytes(), original)
-        with RecoveredNativeCatalog(runtime, str(path), 1, 123, directory_path=str(self.root),
-                                    database_name=path.name, journal_name=published) as recovered:
-            ws = _invoke(runtime, 18, 1, recovered.cache, 1)
-            try:
-                with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
-                    self.assertEqual(verify_rooted_bitmap_catalog_snapshot(runtime, snapshot, ws, **common)
-                                     ["record_count"], 1)
-            finally:
-                _invoke(runtime, 18, 2, ws)
-        self.assertEqual(path.read_bytes(), original)
-        self.assertFalse((self.root / published).exists())
+        scenarios = ((), ((1, 17),), ((1, PAGE_SIZE), (2, 17)),
+                     ((1, PAGE_SIZE), (2, PAGE_SIZE)))
+        for scenario, writes in enumerate(scenarios):
+            with self.subTest(writes=writes):
+                temporary = f"rooted-partial-temp-{scenario}"
+                published = f"rooted-partial-journal-{scenario}"
+                child = os.fork()
+                if child == 0:
+                    try:
+                        with RecoveredNativeCatalog(
+                                runtime, str(path), 1, 123, directory_path=str(self.root),
+                                database_name=path.name, journal_name="rooted-partial-import-journal") as recovered:
+                            scratch, indexes, replacement = self.buffer(), self.buffer(16), self.buffer(PAGE_SIZE)
+                            self.write(indexes, (1).to_bytes(8, "little") + (2).to_bytes(8, "little"))
+                            self.write(replacement, b"x" * PAGE_SIZE)
+                            with NativeCatalogJournal(runtime, str(self.root / temporary)) as journal:
+                                _invoke(runtime, 11, 7, recovered.cache)
+                                publish = runtime.libraries[10].gubid_lib_10_fn_9
+                                publish.argtypes = [ctypes.c_int64] * 6 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+                                publish.restype = ctypes.c_int64
+                                result = ctypes.c_int64()
+                                self.assertEqual(publish(recovered.database, journal.handle, scratch, 123, 7803,
+                                                         indexes, value(str(self.root).encode()),
+                                                         value(path.name.encode()), value(temporary.encode()),
+                                                         value(published.encode()), ctypes.byref(result)), 0)
+                                for page, length in writes:
+                                    self.assertEqual(self.call(6, 19, recovered.database, page * PAGE_SIZE,
+                                                               replacement, 0, length), (0, 0))
+                                os.kill(os.getpid(), signal.SIGKILL)
+                    except BaseException:
+                        import traceback
+                        traceback.print_exc()
+                        os._exit(1)
+                    os._exit(1)
+                _, status = os.waitpid(child, 0)
+                self.assertTrue(os.WIFSIGNALED(status))
+                self.assertEqual(os.WTERMSIG(status), signal.SIGKILL)
+                self.assertTrue((self.root / published).exists())
+                expected = bytearray(original)
+                for page, length in writes:
+                    expected[page * PAGE_SIZE:page * PAGE_SIZE + length] = b"x" * length
+                self.assertEqual(path.read_bytes(), bytes(expected))
+                for _ in range(2):
+                    with RecoveredNativeCatalog(runtime, str(path), 1, 123, directory_path=str(self.root),
+                                                database_name=path.name, journal_name=published) as recovered:
+                        ws = _invoke(runtime, 18, 1, recovered.cache, 1)
+                        try:
+                            with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+                                self.assertEqual(verify_rooted_bitmap_catalog_snapshot(runtime, snapshot, ws, **common)
+                                                 ["record_count"], 1)
+                        finally:
+                            _invoke(runtime, 18, 2, ws)
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertFalse((self.root / published).exists())
 
     @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
     def test_rooted_function_inspection_cli_matches_sqlite(self):
