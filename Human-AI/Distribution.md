@@ -79,9 +79,10 @@ to the launcher, and exports that exact Git revision into a new directory under
 `build/ws/`. The shorter path reduces Windows path-length pressure. It runs
 the full native validation there, isolated from later worktree changes. Git,
 Python, GCC and `ar` must be on PATH.
-New snapshots include the runtime, scripts, tests, language graph and package
-metadata needed for validation, not the entire project; `AGENTS.md` files are
-excluded. Launchers use the snapshot-preparation code in the live checkout.
+New snapshots include the runtime, scripts, tests, language graph, its
+referenced source files and package metadata needed for validation, not the
+entire project; `AGENTS.md` files are excluded. Launchers use the
+snapshot-preparation code in the live checkout.
 The `20261224-batched-validation` launcher also accepts `-ToolchainBin` pointing
 to the directory containing the C compiler and `ar`, for example
 `.\Windows-Validation\20261224-batched-validation\validate.ps1 -ToolchainBin 'C:\path\to\compiler\bin'`.

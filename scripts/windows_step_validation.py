@@ -3,7 +3,7 @@
 import argparse
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import subprocess
 import sys
 import uuid
@@ -37,9 +37,19 @@ def prepare_snapshot(root, step_script):
     run = parent / uuid.uuid4().hex
     run.mkdir()
     archive = run / "snapshot.zip"
+    graph = json.loads(git("show", f"{revision}:knowledge/language-graph.json").stdout)
+    graph_sources = set()
+    for node in graph["nodes"]:
+        source = node["source"].split("#", 1)[0]
+        parts = source.split("/")
+        if (not source or "\\" in source or any(part in ("", ".", "..") for part in parts) or
+                PurePosixPath(source).is_absolute() or any(part.casefold() == "agents.md" for part in parts)):
+            raise ValueError(f"Invalid knowledge graph source for validation: {source!r}")
+        if parts[0] not in ("gubid", "scripts", "tests"):
+            graph_sources.add(f":(literal){source}")
     git("archive", "--format=zip", f"--output={archive}", revision, "--",
         "gubid", "scripts", "tests", "knowledge/language-graph.json", "pyproject.toml",
-        ":(exclude,glob)**/AGENTS.md")
+        *sorted(graph_sources), ":(exclude,glob)**/AGENTS.md")
     snapshot = run / "s"
     snapshot.mkdir()
     with zipfile.ZipFile(archive) as source:

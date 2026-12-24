@@ -24,8 +24,11 @@ Neither helper enables ordinary catalog operations on `GUBIDD03`.
 The pinned Windows launcher
 `Windows-Validation/20261224-gubid-metadata-batch/validate.ps1` includes the
 later versioned SQLite interchange and GUBID metadata-discovery work as well as
-earlier discoverable index work. Its native result is pending; POSIX-only
-publication and recovery tests are skipped on Windows.
+earlier discoverable index work. Native Windows snapshot `3957eb5` failed one
+knowledge-graph source-file check because the minimal snapshot omitted referenced
+documents. The snapshot builder now includes those required sources; a new
+native validation is needed. POSIX-only publication and recovery remain
+skipped or unsupported on Windows.
 Native Windows snapshot `0176b5c` passed 943 tests with 130 skipped, including
 the fix for six earlier SQLite cleanup failures.
 

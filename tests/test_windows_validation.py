@@ -79,11 +79,14 @@ class ValidationHarnessTests(unittest.TestCase):
             launcher = root / "Windows-Validation" / "step-one" / "validate.ps1"
             launcher.parent.mkdir(parents=True)
             launcher.write_bytes(b"first\nsecond\n")
-            for folder in ("gubid", "scripts", "tests", "knowledge"):
+            for folder in ("gubid", "scripts", "tests", "knowledge", "Human-AI"):
                 (root / folder).mkdir()
             for path in ("scripts/windows_validation.py", "tests/test_sample.py",
-                         "knowledge/language-graph.json", "pyproject.toml"):
+                         "Human-AI/needed.md", "pyproject.toml"):
                 (root / path).write_text("required", encoding="utf-8")
+            (root / "knowledge/language-graph.json").write_text(json.dumps({
+                "nodes": [{"source": "Human-AI/needed.md#section"},
+                          {"source": "gubid/tracked.txt"}]}), encoding="utf-8")
             for path in ("AGENTS.md", "gubid/AGENTS.md", "unrelated.txt"):
                 (root / path).write_text("excluded", encoding="utf-8")
             tracked = root / "gubid" / "tracked.txt"
@@ -99,7 +102,7 @@ class ValidationHarnessTests(unittest.TestCase):
             self.assertEqual(revision, expected)
             self.assertEqual((snapshot / "gubid/tracked.txt").read_text(encoding="utf-8"), "original")
             for path in ("scripts/windows_validation.py", "tests/test_sample.py",
-                         "knowledge/language-graph.json", "pyproject.toml"):
+                         "Human-AI/needed.md", "pyproject.toml"):
                 self.assertEqual((snapshot / path).read_text(encoding="utf-8"), "required")
             for path in ("AGENTS.md", "gubid/AGENTS.md", "unrelated.txt"):
                 self.assertFalse((snapshot / path).exists())
@@ -109,6 +112,12 @@ class ValidationHarnessTests(unittest.TestCase):
                 prepare_snapshot(root, launcher)
             with self.assertRaisesRegex(ValueError, "inside"):
                 prepare_snapshot(root, root.parent / "outside" / "validate.ps1")
+            (root / "knowledge/language-graph.json").write_text(
+                json.dumps({"nodes": [{"source": "AGENTS.md"}]}), encoding="utf-8")
+            git("add", "knowledge/language-graph.json", "Windows-Validation/step-one/validate.ps1")
+            git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "bad source")
+            with self.assertRaisesRegex(ValueError, "Invalid knowledge graph source"):
+                prepare_snapshot(root, launcher)
 
     def test_missing_tools_write_a_failed_report(self):
         with tempfile.TemporaryDirectory(prefix=".validation-test-", dir=ROOT) as directory:
