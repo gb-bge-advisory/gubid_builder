@@ -79,6 +79,59 @@ def _native_lookup_keys(document, table_count, max_requests):
     return keys
 
 
+def _rooted_catalog_query_requests(document, table_count, max_requests, max_total_results):
+    from .migration import encode_catalog_key
+    from .native_bitmap_directory import _validate_rooted_catalog_scan
+
+    if (not isinstance(document, dict) or set(document) != {"format", "version", "requests"} or
+            document["format"] != "gubid-rooted-catalog-query-requests" or
+            type(document["version"]) is not int or document["version"] != 1 or
+            not isinstance(document["requests"], list)):
+        raise ValueError("Invalid rooted catalog query document")
+    if any(type(limit) is not int or not 0 <= limit < 2**63 for limit in (max_requests, max_total_results)):
+        raise ValueError("Invalid rooted catalog query limit")
+    if len(document["requests"]) > max_requests:
+        raise ValueError("Rooted catalog query count exceeds limit")
+    result, total = [], 0
+    for request in document["requests"]:
+        if not isinstance(request, dict):
+            raise ValueError("Invalid rooted catalog query")
+        kind = request.get("type")
+        if kind == "get" and set(request) == {"type", "table", "key"}:
+            encode_catalog_key(request["table"], request["key"], table_count=table_count)
+            total += 1
+            result.append(dict(request))
+        elif (kind == "scan" and {"type", "table", "max_results"} <= set(request) and
+              not set(request) - {"type", "table", "max_results", "lower", "upper"}):
+            lower, upper = request.get("lower"), request.get("upper")
+            _validate_rooted_catalog_scan(request["table"], table_count, request["max_results"], True, lower, upper)
+            total += request["max_results"]
+            result.append({**request, "lower": lower, "upper": upper})
+        else:
+            raise ValueError("Invalid rooted catalog query fields")
+        if total > max_total_results:
+            raise ValueError("Rooted catalog total requested results exceeds limit")
+    return result
+
+
+def _rooted_catalog_queries(view, requests):
+    results = []
+    for request in requests:
+        if request["type"] == "get":
+            row = view.get_rows([(request["table"], request["key"])], max_requests=1)[0]
+            rows, next_lower = [row], None
+        else:
+            rows, next_lower = view.scan_rows(
+                request["table"], max_results=request["max_results"], page=True,
+                lower=request["lower"], upper=request["upper"])
+        if request["table"] == "bytes_constants":
+            for row in rows:
+                if row is not None:
+                    row["value"] = row["value"].hex()
+        results.append({**request, "rows": rows, **({"next_lower": next_lower} if request["type"] == "scan" else {})})
+    return results
+
+
 def _edge_page_requests(document, max_requests, max_total_results):
     from .edge_page import validate_edge_page, validate_edge_scan_limit
 
@@ -273,7 +326,7 @@ def main(argv=None):
     rooted_migrate.add_argument("--ar", default="ar")
     for name in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-scan", "rooted-nodes-inspect",
                  "rooted-function-inspect", "rooted-intention-graph", "rooted-compile-c",
-                 "rooted-edges", "rooted-graph-query-batch",
+                 "rooted-edges", "rooted-graph-query-batch", "rooted-catalog-query-batch",
                  "rooted-graph-apply", "rooted-edit-apply", "rooted-edit-preview", "rooted-compact-apply",
                  "rooted-compact-preview",
                  "rooted-graph-preview", "rooted-import"):
@@ -288,6 +341,7 @@ def main(argv=None):
                                                  "rooted-compile-c": "Compile a rooted catalog through SQLite staging",
                                                  "rooted-edges": "Recover and scan rooted graph edges",
                                                  "rooted-graph-query-batch": "Query nodes and edges in one rooted snapshot",
+                                                 "rooted-catalog-query-batch": "Query rooted catalog rows in one view",
                                                  "rooted-graph-apply": "Recover and apply a rooted graph batch",
                                                  "rooted-graph-preview": "Stage a rooted graph batch without committing",
                                                  "rooted-edit-apply": "Apply structured rooted catalog edits",
@@ -334,6 +388,10 @@ def main(argv=None):
             for option in ("requests", "total-results", "nodes", "edges"):
                 rooted.add_argument(f"--max-{option}", type=int, required=True)
             rooted.add_argument("--max-node-intention-bytes", type=int)
+        if name == "rooted-catalog-query-batch":
+            rooted.add_argument("batch", help="Catalog-query JSON path, or - for standard input")
+            for option in ("requests", "total-results"):
+                rooted.add_argument(f"--max-{option}", type=int, required=True)
         if name in ("rooted-graph-apply", "rooted-graph-preview", "rooted-edit-apply", "rooted-edit-preview"):
             rooted.add_argument("batch", help="Edit batch JSON path, or - for standard input")
             for option in ("edits", "edit-bytes"):
@@ -736,10 +794,12 @@ def main(argv=None):
         if args.command in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-scan",
                             "rooted-nodes-inspect", "rooted-function-inspect", "rooted-intention-graph",
                             "rooted-compile-c", "rooted-edges",
-                            "rooted-graph-query-batch", "rooted-graph-apply", "rooted-edit-apply", "rooted-edit-preview",
+                            "rooted-graph-query-batch", "rooted-catalog-query-batch", "rooted-graph-apply",
+                            "rooted-edit-apply", "rooted-edit-preview",
                             "rooted-compact-apply", "rooted-compact-preview",
                             "rooted-graph-preview", "rooted-import"):
-            from .native_bitmap_directory import (RootedGraphReadSnapshot, commit_rooted_bitmap_catalog,
+            from .native_bitmap_directory import (RootedCatalogReadView, RootedGraphReadSnapshot,
+                                                  commit_rooted_bitmap_catalog,
                                                   compact_rooted_bitmap_tree_page,
                                                   compile_rooted_bitmap_executable, compile_rooted_bitmap_library,
                                                   export_rooted_bitmap_catalog_sqlite,
@@ -814,6 +874,14 @@ def main(argv=None):
                     with open(args.batch, encoding="utf-8") as source:
                         query_document = json.load(source)
                 requests = _graph_query_requests(query_document, args.max_requests, args.max_total_results)
+            if args.command == "rooted-catalog-query-batch":
+                if args.batch == "-":
+                    query_document = json.load(sys.stdin)
+                else:
+                    with open(args.batch, encoding="utf-8") as source:
+                        query_document = json.load(source)
+                requests = _rooted_catalog_query_requests(
+                    query_document, args.table_count, args.max_requests, args.max_total_results)
             if args.command in ("rooted-graph-apply", "rooted-graph-preview", "rooted-edit-apply",
                                 "rooted-edit-preview", "rooted-compact-apply", "rooted-compact-preview",
                                 "rooted-import"):
@@ -938,6 +1006,9 @@ def main(argv=None):
                                 include_nodes=True, include_edges=any(item["type"] == "edges" for item in requests),
                                 max_node_intention_bytes=args.max_node_intention_bytes) as snapshot:
                             pages = _graph_queries(snapshot, requests)
+                    elif args.command == "rooted-catalog-query-batch":
+                        with RootedCatalogReadView(runtime, write_set, **limits) as view:
+                            pages = _rooted_catalog_queries(view, requests)
                     elif args.command in ("rooted-graph-apply", "rooted-graph-preview"):
                         report = stage_rooted_bitmap_graph_batch(
                             runtime, write_set, document, **limits, max_write_set_bytes=args.max_write_set_bytes,
@@ -1034,6 +1105,9 @@ def main(argv=None):
                 result = report
             elif args.command == "rooted-graph-query-batch":
                 result = {"format": "gubid-rooted-graph-query-results", "version": 1, "source": path, "pages": pages}
+            elif args.command == "rooted-catalog-query-batch":
+                result = {"format": "gubid-rooted-catalog-query-results", "version": 1,
+                          "source": path, "results": pages}
             elif args.command == "rooted-graph-apply":
                 result = {"format": "gubid-rooted-graph-batch-result", "version": 1,
                           "source": path, "journal_name": args.commit_journal, **report}

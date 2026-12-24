@@ -12,7 +12,8 @@ import unittest
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
-from gubid.__main__ import _bounded_native_scan, _native_edits, _native_lookup_keys, _native_scan_page, main
+from gubid.__main__ import (_bounded_native_scan, _native_edits, _native_lookup_keys, _native_scan_page,
+                            _rooted_catalog_queries, _rooted_catalog_query_requests, main)
 from gubid.compiler import compile_c
 from gubid.native_build import (NATIVE_CATALOG_LIBRARIES, ROOTED_CATALOG_LIBRARIES, _source_order,
                                 build_native_catalog_libraries, build_rooted_catalog_libraries)
@@ -1329,6 +1330,34 @@ finally:
                 _native_lookup_keys(bad, 9, None)
         with self.assertRaises(ValueError):
             _native_lookup_keys(document([edge]), 9, 0)
+
+    def test_rooted_catalog_query_document_and_results(self):
+        def document(requests):
+            return {"format": "gubid-rooted-catalog-query-requests", "version": 1, "requests": requests}
+
+        get = {"type": "get", "table": "bytes_constants", "key": 1}
+        scan = {"type": "scan", "table": "edges", "lower": -(2**63), "max_results": 2}
+        requests = _rooted_catalog_query_requests(document([get, scan]), 10, 2, 3)
+
+        class View:
+            def get_rows(self, keys, *, max_requests):
+                return [{"id": 1, "value": b"\x00\xff"}]
+
+            def scan_rows(self, table, **kwargs):
+                return ([{"id": -1}, {"id": 0}], 1)
+
+        results = _rooted_catalog_queries(View(), requests)
+        self.assertEqual(results[0]["rows"], [{"id": 1, "value": "00ff"}])
+        self.assertEqual(results[1]["next_lower"], 1)
+        self.assertEqual([row["id"] for row in results[1]["rows"]], [-1, 0])
+        for bad in (document([get | {"extra": 0}]), document([get | {"key": True}]),
+                    document([scan | {"max_results": 0}]), document([scan | {"upper": 2**63}]),
+                    document([{"type": "unknown"}]), document([get]) | {"version": True}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                _rooted_catalog_query_requests(bad, 10, 2, 3)
+        for table_count, max_requests, max_results in ((9, 2, 3), (10, 1, 3), (10, 2, 2)):
+            with self.assertRaises(ValueError):
+                _rooted_catalog_query_requests(document([get, scan]), table_count, max_requests, max_results)
 
     def test_native_get_rejects_invalid_input_before_building(self):
         with tempfile.TemporaryDirectory() as directory:

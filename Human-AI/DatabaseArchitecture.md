@@ -2498,6 +2498,19 @@ manager and do not read from it after closing. A violated stability contract
 can invalidate results; there is no automatic detection. Initial validation
 still materializes the whole catalog, and neither this view nor its individual
 scans are performance-qualified.
+`rooted-catalog-query-batch` uses this view for a JSON batch of structured
+lookups and logical table pages after recovery under one exclusive lock. Its
+input has `format: "gubid-rooted-catalog-query-requests"`, `version: 1` and
+`requests`: each is either `{"type":"get","table":"raw_nodes","key":1}` or
+`{"type":"scan","table":"edges","max_results":10}` with optional inclusive
+`lower` and exclusive `upper` bounds. The command requires `--max-requests`
+and `--max-total-results`: each lookup counts as one requested result and each
+scan contributes its requested page size, even if fewer rows exist. Results
+preserve request order; lookup rows contain one value or null, and scans return
+`rows` and the inclusive `next_lower` or null. Byte constants are hex.
+Requests in a batch cannot refer to earlier results; separate invocations
+recover and lock separately and may see changes. Input/output bytes and full
+catalog validation work are not bounded by the request/result limits.
 `inspect_rooted_bitmap_nodes` and `rooted-nodes-inspect` return ordered node
 inspections with constants, bindings and immediate incoming/outgoing edges.
 Duplicate requests produce independent results; missing nodes fail the batch.

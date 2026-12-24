@@ -1618,6 +1618,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(main(scan), 0, errors.getvalue())
         self.assertEqual(json.loads(output.getvalue())["rows"], [{"node_id": node_id, "value": "00ff80"}])
         self.assertIsNone(json.loads(output.getvalue())["next_lower"])
+        batch = {"format": "gubid-rooted-catalog-query-requests", "version": 1, "requests": [
+            {"type": "get", "table": "bytes_constants", "key": node_id},
+            {"type": "scan", "table": "bytes_constants", "max_results": 1}]}
+        query = ["rooted-catalog-query-batch", str(self.root / "rooted-bytes"), "-",
+                 *options[3:9], *options[11:], "--max-requests", "2", "--max-total-results", "2"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             patch("sys.stdin", io.StringIO(json.dumps(batch))), redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(query), 0, errors.getvalue())
+        results = json.loads(output.getvalue())["results"]
+        self.assertEqual(results[0]["rows"], [{"node_id": node_id, "value": "00ff80"}])
+        self.assertEqual(results[1]["rows"], results[0]["rows"])
+        self.assertIsNone(results[1]["next_lower"])
         inspect = ["rooted-nodes-inspect", str(self.root / "rooted-bytes"), str(node_id), *options[3:9],
                    *options[11:], "--max-nodes", "1", "--max-edges", "0", "--max-scanned-edges", "0"]
         output, errors = io.StringIO(), io.StringIO()
@@ -1938,6 +1951,35 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(rows[1]["id"], edge_id)
         self.assertIsNone(rows[2])
         self.assertEqual(rows[0], rows[3])
+        catalog_query_path = self.root / "rooted-random-catalog-query.json"
+        catalog_query_path.write_text(json.dumps({
+            "format": "gubid-rooted-catalog-query-requests", "version": 1, "requests": [
+                {"type": "get", "table": "raw_nodes", "key": node_id},
+                {"type": "get", "table": "edges", "key": 999999},
+                {"type": "scan", "table": "raw_nodes", "max_results": 2},
+                {"type": "scan", "table": "edges", "lower": edge_id, "max_results": 1}]}), encoding="utf-8")
+        catalog_options = ["rooted-catalog-query-batch", str(path), str(catalog_query_path),
+                           "--identity", "123", "--journal", "rooted-random-update-journal",
+                           "--max-requests", "4", "--max-total-results", "5",
+                           *lookup_options[lookup_options.index("--max-directory-pages"):]]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             patch("gubid.native_bitmap_directory.validate_rooted_bitmap_catalog",
+                   wraps=validate_rooted_bitmap_catalog) as validate, \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(catalog_options), 0, errors.getvalue())
+        self.assertEqual(validate.call_count, 1)
+        catalog_result = json.loads(output.getvalue())
+        self.assertEqual(catalog_result["format"], "gubid-rooted-catalog-query-results")
+        self.assertEqual(catalog_result["results"][0]["rows"], [rows[0]])
+        self.assertEqual(catalog_result["results"][1]["rows"], [None])
+        self.assertEqual(len(catalog_result["results"][2]["rows"]), 2)
+        self.assertIsNotNone(catalog_result["results"][2]["next_lower"])
+        self.assertEqual(catalog_result["results"][3]["rows"][0]["id"], edge_id)
+        with patch("gubid.__main__._build_rooted_runtime") as build, \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(main([*catalog_options, "--max-total-results", "4"]), 2)
+            build.assert_not_called()
         inspect_options = ["rooted-nodes-inspect", str(path), str(node_id), str(node_id), "--identity", "123",
                            "--journal", "rooted-random-update-journal", "--max-nodes", "2", "--max-edges", "2",
                            "--max-scanned-edges", "5", "--max-directory-pages", "1", "--max-ranges", "1",
