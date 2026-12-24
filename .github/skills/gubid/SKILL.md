@@ -729,6 +729,8 @@ record puts/deletes, validating the initial and final catalog profiles.
 an in-memory SQLite view and private rooted write set; commit remains separate.
 `apply_rooted_bitmap_graph_batch` stages and commits the validated batch in one
 call; journal errors can require exact-journal recovery.
+`rooted_bitmap_graph_edges` reads bounded incoming or outgoing edges in graph
+order by scanning all signed-edge partitions; it is not an adjacency index.
 `delete_rooted_bitmap_value` stages a key deletion with rooted ownership checks,
 or leaves the write set unchanged if absent. `reclaim_overflow=True` releases
 the deleted chain across bitmap ranges. It does not merge leaves or validate

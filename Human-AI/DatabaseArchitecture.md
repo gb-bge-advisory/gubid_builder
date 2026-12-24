@@ -2443,6 +2443,15 @@ the journal's trusted-directory and uncertain-outcome rules. This does not
 implement automatic resize or production durability; Windows publication
 remains fail-closed.
 
+`rooted_bitmap_graph_edges` returns a node's incoming or outgoing edges from
+the staged rooted catalog, optionally filtered by kind. It validates the
+catalog and node, scans all three signed-edge partitions under explicit
+scanned/result and catalog limits, and uses the existing graph ordering:
+outgoing by `(position, id)` and incoming by `(source, position, id)`.
+Source zero is permitted for outgoing queries. The caller must retain the
+exclusive lock and a stable view. This repeatedly scans and validates; it is
+not a persistent adjacency index, cursor or performance-qualified query.
+
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put
 bounds error. It returns `(inserted, new_leaf)`, where `new_leaf` is zero if

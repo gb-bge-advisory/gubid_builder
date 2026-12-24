@@ -554,6 +554,52 @@ def export_rooted_bitmap_catalog_sqlite(runtime, write_set, path, *, table_count
     return report
 
 
+def rooted_bitmap_graph_edges(runtime, write_set, node_id, *, incoming=False, kind=None, table_count,
+                              other_pages=(), max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                              max_value_bytes, max_records, max_total_bytes, max_scanned_edges, max_edges):
+    """Return bounded incoming or outgoing graph edges from a stable rooted view.
+
+    This scans the physical edge tables; it is not a persistent index.
+    """
+    from .catalog_interchange import decode_catalog_record
+
+    if (type(incoming) is not bool or type(node_id) is not int
+            or not (1 if incoming else 0) <= node_id < 2**63
+            or (kind is not None and (type(kind) is not int or kind not in (1, 2)))):
+        raise ValueError("Invalid bitmap directory graph edge query")
+    for number, name in ((max_scanned_edges, "scanned edge limit"), (max_edges, "edge result limit")):
+        if type(number) is not int or not 0 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    validate_rooted_bitmap_catalog(
+        runtime, write_set, table_count=table_count, **limits, max_value_bytes=max_value_bytes,
+        max_records=max_records, max_total_bytes=max_total_bytes)
+    if node_id and get_rooted_bitmap_value(
+            runtime, write_set, 2, node_id, **limits, max_value_bytes=max_value_bytes) is None:
+        raise ValueError(f"Node {node_id} does not exist")
+    selected, scanned = [], 0
+    for table in (3, 8, 9):
+        rows = scan_rooted_bitmap_values(
+            runtime, write_set, table, **limits, max_value_bytes=max_value_bytes,
+            max_records=max_scanned_edges - scanned, max_total_bytes=max_total_bytes)
+        scanned += len(rows)
+        for key, data in rows:
+            _, row = decode_catalog_record(table, key, data, table_count=table_count)
+            if row["target_id" if incoming else "source_id"] != node_id:
+                continue
+            if kind is not None and row["kind"] != kind:
+                continue
+            if len(selected) >= max_edges:
+                raise ValueError("Bitmap directory edge result limit exceeded")
+            selected.append(row)
+    if incoming:
+        selected.sort(key=lambda row: (row["source_id"], row["position"], row["id"]))
+        return [{name: row[name] for name in ("id", "source_id", "kind", "position")} for row in selected]
+    selected.sort(key=lambda row: (row["position"], row["id"]))
+    return [{name: row[name] for name in ("id", "target_id", "kind", "position")} for row in selected]
+
+
 def commit_rooted_bitmap_directory(runtime, write_set, journal, transaction, *,
                                    directory_path, database_name, temporary_name, journal_name,
                                    other_pages=(), max_directory_pages, max_ranges, max_file_pages,

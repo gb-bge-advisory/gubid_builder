@@ -19,7 +19,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, apply_roo
                                            get_rooted_bitmap_value,
                                            import_snapshot_to_rooted_bitmap_catalog,
                                            merge_rooted_bitmap_leaves, plan_rooted_bitmap_pages,
-                                           scan_rooted_bitmap_values,
+                                           rooted_bitmap_graph_edges, scan_rooted_bitmap_values,
                                            read_bitmap_directory, release_bitmap_directory, release_rooted_bitmap_tree,
                                            replace_rooted_bitmap_directory, split_rooted_bitmap_leaf, stage_bitmap_directory,
                                            stage_bitmap_directory_head, stage_rooted_bitmap_inline,
@@ -969,6 +969,39 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 "raw_nodes", {"id": new_id, "kind": int(NodeKind.BLOCK), "intention": "", "activated": 1})
             self.assertEqual(get_rooted_bitmap_value(runtime, empty_clone, 2, new_id,
                                                      **limits, max_value_bytes=100), new_record)
+            edge_rows = [
+                {"id": 0, "source_id": 0, "target_id": new_id, "kind": 1, "position": 0},
+                {"id": -1, "source_id": node_id, "target_id": new_id, "kind": 2, "position": -1},
+                {"id": 1, "source_id": node_id, "target_id": new_id, "kind": 1, "position": -1},
+            ]
+            encoded = [encode_catalog_row("edges", row) for row in edge_rows]
+            edge_edits = [("put", table, key, data) for table, key, data in encoded]
+            edge_limits = limits | {"table_count": 9, "max_write_set_bytes": empty_size, "max_staged_pages": 23,
+                                    "max_value_bytes": 100, "max_records": 6, "max_total_bytes": 400,
+                                    "max_edits": 3, "max_edit_bytes": 168}
+            self.assertEqual(stage_rooted_bitmap_catalog_edits(runtime, empty_clone, edge_edits, **edge_limits),
+                             [1, 1, 1])
+            query_limits = limits | {"table_count": 9, "max_value_bytes": 100, "max_records": 6,
+                                     "max_total_bytes": 400, "max_scanned_edges": 3, "max_edges": 3}
+            self.assertEqual(rooted_bitmap_graph_edges(runtime, empty_clone, node_id, **query_limits), [
+                {"id": -1, "target_id": new_id, "kind": 2, "position": -1},
+                {"id": 1, "target_id": new_id, "kind": 1, "position": -1}])
+            self.assertEqual(rooted_bitmap_graph_edges(runtime, empty_clone, new_id, incoming=True, **query_limits), [
+                {"id": 0, "source_id": 0, "kind": 1, "position": 0},
+                {"id": -1, "source_id": node_id, "kind": 2, "position": -1},
+                {"id": 1, "source_id": node_id, "kind": 1, "position": -1}])
+            self.assertEqual(rooted_bitmap_graph_edges(runtime, empty_clone, node_id, kind=1, **query_limits), [
+                {"id": 1, "target_id": new_id, "kind": 1, "position": -1}])
+            edge_state = self.contents(empty_clone, empty_size)
+            for overrides in ({"max_scanned_edges": 2}, {"max_edges": 1}, {"kind": 3}):
+                with self.assertRaises(ValueError):
+                    rooted_bitmap_graph_edges(runtime, empty_clone, node_id, **(query_limits | overrides))
+            with self.assertRaises(ValueError):
+                rooted_bitmap_graph_edges(runtime, empty_clone, 999999, **query_limits)
+            self.assertEqual(self.contents(empty_clone, empty_size), edge_state)
+            self.assertEqual(stage_rooted_bitmap_catalog_edits(
+                runtime, empty_clone, [("delete", table, key) for table, key, _ in encoded], **edge_limits),
+                [1, 1, 1])
             imported = self.contents(empty_clone, empty_size)
             with self.assertRaises(ValueError):
                 import_snapshot_to_rooted_bitmap_catalog(runtime, snapshot, empty_clone, **import_limits)
