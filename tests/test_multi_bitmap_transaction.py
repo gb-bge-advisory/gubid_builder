@@ -1332,6 +1332,58 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertFalse(journal.exists())
 
     @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
+    def test_published_rooted_journal_recovers_partial_page_writes(self):
+        from gubid.database import initialize
+        from gubid.native_catalog import NativeCatalogJournal, RecoveredNativeCatalog, _invoke
+
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        sqlite = self.root / "rooted-partial-source.sqlite"
+        initialize(sqlite)
+        common = dict(max_directory_pages=1, max_ranges=1, max_file_pages=25, max_owned_pages=19,
+                      max_value_bytes=100, max_records=1, max_total_bytes=100)
+        with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+            migrate_snapshot_to_rooted_bitmap_catalog(
+                runtime, snapshot, directory_path=str(self.root), private_name="rooted-partial-private",
+                destination_name="rooted-partial", bootstrap_temporary_name="rooted-partial-bootstrap-temp",
+                bootstrap_journal_name="rooted-partial-bootstrap-journal",
+                import_temporary_name="rooted-partial-import-temp", import_journal_name="rooted-partial-import-journal",
+                identity=123, bootstrap_transaction=7801, import_transaction=7802, page_count=25,
+                capacity=23, cache_capacity=1, max_write_set_bytes=200000, max_staged_pages=23, **common)
+        path = self.root / "rooted-partial"
+        original = path.read_bytes()
+        temporary, published = "rooted-partial-temp", "rooted-partial-journal"
+        with RecoveredNativeCatalog(runtime, str(path), 1, 123, directory_path=str(self.root),
+                                    database_name=path.name, journal_name="rooted-partial-import-journal") as recovered:
+            scratch, indexes, replacement = self.buffer(), self.buffer(16), self.buffer(PAGE_SIZE)
+            self.write(indexes, (1).to_bytes(8, "little") + (2).to_bytes(8, "little"))
+            self.write(replacement, b"x" * PAGE_SIZE)
+            with NativeCatalogJournal(runtime, str(self.root / temporary)) as journal:
+                _invoke(runtime, 11, 7, recovered.cache)
+                publish = runtime.libraries[10].gubid_lib_10_fn_9
+                publish.argtypes = [ctypes.c_int64] * 6 + [Value] * 4 + [ctypes.POINTER(ctypes.c_int64)]
+                publish.restype = ctypes.c_int64
+                result = ctypes.c_int64()
+                self.assertEqual(publish(recovered.database, journal.handle, scratch, 123, 7803, indexes,
+                                         value(str(self.root).encode()), value(path.name.encode()),
+                                         value(temporary.encode()), value(published.encode()),
+                                         ctypes.byref(result)), 0)
+                self.assertEqual(self.call(6, 19, recovered.database, PAGE_SIZE, replacement, 0, PAGE_SIZE), (0, 0))
+                self.assertEqual(self.call(6, 19, recovered.database, 2 * PAGE_SIZE, replacement, 0, 17), (0, 0))
+        self.assertTrue((self.root / published).exists())
+        self.assertNotEqual(path.read_bytes(), original)
+        with RecoveredNativeCatalog(runtime, str(path), 1, 123, directory_path=str(self.root),
+                                    database_name=path.name, journal_name=published) as recovered:
+            ws = _invoke(runtime, 18, 1, recovered.cache, 1)
+            try:
+                with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
+                    self.assertEqual(verify_rooted_bitmap_catalog_snapshot(runtime, snapshot, ws, **common)
+                                     ["record_count"], 1)
+            finally:
+                _invoke(runtime, 18, 2, ws)
+        self.assertEqual(path.read_bytes(), original)
+        self.assertFalse((self.root / published).exists())
+
+    @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
     def test_seeded_rooted_graph_batches_match_sqlite(self):
         from gubid.__main__ import main
         from gubid.database import initialize
