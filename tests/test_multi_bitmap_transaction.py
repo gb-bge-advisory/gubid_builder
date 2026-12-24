@@ -3215,6 +3215,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         compare = bitmap_directory.verify_discovered_rooted_bitmap_catalog_snapshot
         with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, ws, **snapshot_limits)["metadata"]["version"], 2)
+        legacy_export = self.root / "discovered-legacy-export.sqlite"
+        exporter = bitmap_directory.export_discovered_rooted_bitmap_catalog_sqlite
+        self.assertEqual(exporter(runtime, ws, legacy_export, table_count=9,
+                                  **snapshot_limits)["metadata"]["version"], 2)
+        with CatalogSnapshot(legacy_export, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, ws, **snapshot_limits)["catalog"]["record_count"], 1)
         bitmap_directory.stage_discoverable_rooted_bitmap_indexes(runtime, ws, **limits, **validation)
         with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, ws, **snapshot_limits)["edges"], 0)
@@ -3289,6 +3295,36 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             actual = bitmap_directory.stage_discoverable_rooted_bitmap_graph_batch(runtime, ws, document, **graph_limits)
             self.assertEqual(actual["graph"], expected)
             verify_edges()
+        destination = self.root / "discovered-index-export.sqlite"
+        exporter = bitmap_directory.export_discovered_rooted_bitmap_catalog_sqlite
+        export_limits = snapshot_limits | {"table_count": 9}
+        before = self.contents(ws, size)
+        records = bitmap_directory._iter_validated_rooted_catalog_records
+        closed = []
+
+        def failing_records(*args, **kwargs):
+            with closing(records(*args, **kwargs)) as stream:
+                try:
+                    yield next(stream)
+                    raise ValueError("injected export failure")
+                finally:
+                    closed.append(True)
+
+        with patch.object(bitmap_directory, "_iter_validated_rooted_catalog_records", side_effect=failing_records):
+            with self.assertRaisesRegex(ValueError, "injected export"):
+                exporter(runtime, ws, destination, **export_limits)
+        self.assertEqual(closed, [True])
+        self.assertFalse(destination.exists())
+        self.assertEqual(self.contents(ws, size), before)
+        report = exporter(runtime, ws, destination, **export_limits)
+        self.assertEqual(report["metadata"]["version"], 3)
+        with CatalogSnapshot(destination, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, ws, **snapshot_limits)["edges"], 3)
+        exported = destination.read_bytes()
+        with self.assertRaises(FileExistsError):
+            exporter(runtime, ws, destination, **export_limits)
+        self.assertEqual(destination.read_bytes(), exported)
+        self.assertEqual(self.contents(ws, size), before)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, file_id)[0], 0)

@@ -64,13 +64,21 @@ remaining language features not needed by the database stay in phase 3.
 
 ## 2. Finish the database and qualify the switch
 
+The user confirmed this is a first build: compatibility with experimental
+formats is optional, not a goal in itself. Prioritize moving database
+coordination and graph operations from Python/SQLite into GUBID-authored
+libraries; [PythonAndGubid.md](PythonAndGubid.md) distinguishes current
+components from the intended runtime.
+
 1. Integrate the selected native format, allocation and rooted trees with the
    catalog and structured graph operations. Resolve the relationship between
    the existing single-bitmap catalog and the experimental multi-bitmap format;
    do not assume that the latter is already integrated.
 2. Complete atomic graph-wide mutations, ownership and reference/semantic
    validation, persistent adjacency indexes, large values and necessary
-   allocator, routing, balancing and resizing behavior.
+   allocator, routing, balancing and resizing behavior in GUBID. Replace the
+   Python-coordinated, SQLite-backed graph staging path rather than treating it
+   as the finished engine.
 3. Complete recovery and journal publication on supported platforms, including
    the Windows handle-sharing, identity and durability design. Preserve
    fail-closed behavior until a platform implementation is verified.

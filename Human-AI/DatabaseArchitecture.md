@@ -2357,6 +2357,9 @@ additions, updates, removals and incoming/outgoing pages with SQLite.
 `verify_discovered_rooted_bitmap_catalog_snapshot` validates a stable version
 2 or 3 catalog and compares all records against a pinned SQLite snapshot;
 version 3 parity is checked before a private projection is scanned.
+`export_discovered_rooted_bitmap_catalog_sqlite` similarly validates and
+exports to a new SQLite file without replacement. Both are currently Python
+interchange orchestration, not GUBID-authored database operations.
 
 `discovered_rooted_bitmap_indexed_graph_edges_page` validates the complete
 catalog and index parity, then seeks a discovered index and resolves primary

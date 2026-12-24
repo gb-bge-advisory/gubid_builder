@@ -1,0 +1,81 @@
+# Why Python is still present
+
+## Short answer
+
+The intended database is **implemented in GUBID**, not a Python database.
+That goal is not yet achieved. The current experimental database combines
+GUBID-authored native storage libraries with substantial Python coordination,
+and several important graph operations still depend on Python and SQLite at
+runtime. It would be inaccurate to call it an independently usable GUBID
+database today.
+
+Python was used to bootstrap the language, construct graph-form GUBID programs,
+test storage components and reuse the existing graph helper while the native
+engine was incomplete. During the recent index integration, too much logic
+remained in Python. Those steps are useful prototypes and tests, but they are
+not the final implementation requested.
+
+## What actually runs in GUBID
+
+GUBID programs are structured graphs, not human-written text files.
+Python scripts such as
+[`generate_multi_bitmap_transaction.py`](../scripts/generate_multi_bitmap_transaction.py)
+construct those graphs; the generated graph is GUBID code, not Python code
+executed as the database algorithm. The current Python compiler and build
+tools compile GUBID graphs to C and native libraries; see
+[`gubid/build.py`](../gubid/build.py). Generated C and platform runtime
+primitives are implementation outputs and dependencies, not a claim that the
+engine is written entirely in Python.
+
+Examples of GUBID-authored storage pieces are the page cache and write set
+(libraries 11 and 18), multi-bitmap validation and commit (68), adjacency
+keys, leaves, routing and tree checks (71-74), and manifest and versioned
+directory codecs (75-76). The library registry is in
+[`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
+are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are
+experimental components, not yet a complete independent database engine.
+
+## What still runs in Python or SQLite
+
+- The compiler, graph-authoring helper, test harness, build orchestration,
+  native-library loading and CLI are currently Python.
+- [`gubid/native_bitmap_directory.py`](../gubid/native_bitmap_directory.py)
+  coordinates important database behavior in Python, including versioned
+  discovery, index rebuild, graph/index staging, indexed reads, migration
+  orchestration and snapshot interchange. Calling GUBID libraries from Python
+  does not make that coordinating logic GUBID.
+- In particular, `stage_rooted_bitmap_graph_batch` loads catalog data into
+  an **in-memory SQLite database**, runs the existing Python graph helper,
+  and translates changes back into native pages. The discovered-index graph
+  batch currently builds on that path. Catalog validation and compilation
+  paths also use SQLite staging where documented. These are not direct-native
+  GUBID graph operations.
+- Python reference implementations and SQLite comparisons are useful as
+  independent test oracles. They can remain development tools, but a working
+  GUBID database must not require them for normal graph storage and edits.
+
+The current authoritative code database is still SQLite, accessed by the
+Python compiler and helper. The experimental native database has not passed
+the qualification and platform gates, and no switch has been approved.
+Windows journal publication/recovery is still unsupported; native Windows
+tests that skip those paths do not establish otherwise.
+
+## Direction from here
+
+1. Move versioned directory/manifest discovery, page ownership and indexed
+   graph operations into GUBID-authored library interfaces. Python may call
+   them temporarily for testing, but should not coordinate their core logic.
+2. Replace the SQLite-backed graph-batch staging path with direct GUBID
+   catalog and index operations, including reference validation, bounded
+   resource handling and atomic failure behavior.
+3. Keep Python/SQLite as build tools and reference tests while comparing
+   results, then demonstrate ordinary creation, reads, edits and recovery
+   through a native GUBID interface without Python or SQLite in the data path.
+4. Qualify migration, interrupted recovery, platform durability, performance
+   and interoperability; only then request explicit approval to switch the
+   authoritative compiler database.
+
+This is a first build: compatibility with earlier experimental formats is not
+a user requirement. Keep compatibility only where it materially helps
+development, verification or migration; it must not displace the GUBID
+implementation goal.

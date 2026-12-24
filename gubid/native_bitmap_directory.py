@@ -1416,6 +1416,34 @@ def export_rooted_bitmap_catalog_sqlite(runtime, write_set, path, *, table_count
     return report
 
 
+def export_discovered_rooted_bitmap_catalog_sqlite(
+        runtime, write_set, path, *, table_count, max_children, max_scanned_edges, max_write_set_bytes,
+        profile="draft", other_pages=(), max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+        max_value_bytes, max_records, max_total_bytes):
+    """Export a stable validated versioned catalog to a new SQLite file."""
+    from .catalog_interchange import write_catalog_sqlite
+
+    result = validate_discovered_rooted_bitmap_catalog(
+        runtime, write_set, table_count=table_count, profile=profile, other_pages=other_pages,
+        max_children=max_children, max_scanned_edges=max_scanned_edges, max_write_set_bytes=max_write_set_bytes,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes)
+    with ExitStack() as resources:
+        projected = write_set
+        if result["metadata"]["version"] == 3:
+            size = _invoke(runtime, 6, 11, write_set)
+            projected = _invoke(runtime, 6, 10, size)
+            resources.callback(_invoke, runtime, 6, 17, projected)
+            _invoke(runtime, 6, 15, write_set, 0, projected, 0, size)
+            _stage_legacy_root_projection(runtime, projected)
+        with closing(_iter_validated_rooted_catalog_records(
+                runtime, projected, range(1, table_count + 1), max_value_bytes=max_value_bytes,
+                max_records=max_records, max_total_bytes=max_total_bytes)) as records:
+            write_catalog_sqlite(records, path, table_count=table_count, multi_bitmap=True)
+    return result
+
+
 def verify_rooted_bitmap_catalog_snapshot(runtime, snapshot, write_set, *, profile="draft", other_pages=(),
                                           max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                           max_value_bytes, max_records, max_total_bytes):

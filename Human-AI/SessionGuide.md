@@ -6,6 +6,8 @@ Start with [LanguageVision.md](LanguageVision.md), `AGENTS.md`, the
 clarifications supersede earlier proposals. [AutopilotRoadmap.md](AutopilotRoadmap.md)
 sets the work order; [Progress.md](Progress.md) is the human-facing checkpoint
 and native-validation record.
+See [PythonAndGubid.md](PythonAndGubid.md) for the current Python/SQLite
+dependencies and the required transition to GUBID-authored database operations.
 
 Development has resumed at the user's request. The `GUBIDD03` page codec
 and buffer-only conversion from `GUBIDD02` are not catalog migration.
@@ -21,8 +23,8 @@ catalog/index parity validation, migration, indexed graph edits and reads,
 their recovered CLI operations, migration CLI and seeded reference checks.
 Its native result is pending; POSIX-only publication and recovery tests are
 skipped on Windows.
-Six earlier snapshots failed on the same unclosed test
-connection, not an established storage failure; see Progress for exact runs.
+Native Windows snapshot `0176b5c` passed 943 tests with 130 skipped, including
+the fix for six earlier SQLite cleanup failures.
 
 `stage_discoverable_rooted_bitmap_indexes` stages the conversion, manifest
 and rebuilt indexes in a private copy, with final parity validation.
@@ -49,7 +51,9 @@ invocation is separate and Windows recovery is unsupported.
 version 3 conversion through the same POSIX recovery and journal workflow.
 `rooted-discovered-compare` compares either version with a SQLite snapshot.
 Continue integrating and
-testing coordinated indexed mutation under one lock, and ensure unindexed
+moving core discovery, validation and indexed graph mutation into GUBID
+without requiring Python or SQLite in the database runtime. Test coordinated
+mutation under one lock, and ensure unindexed
 mutations fail closed or maintain indexes. More atomic migration,
 recovery and failure-injection tests must cover all updated pages. Current
 catalog operations use library 70 and reject `GUBIDD03`; do not simply

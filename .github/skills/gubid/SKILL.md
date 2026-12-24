@@ -176,6 +176,8 @@ before every project commit.
   removals and incoming/outgoing edge pages with SQLite.
   `verify_discovered_rooted_bitmap_catalog_snapshot` compares all records of
   a stable versioned catalog with a pinned SQLite snapshot after validation.
+  `export_discovered_rooted_bitmap_catalog_sqlite` validates and exports a
+  versioned catalog without replacing an existing SQLite destination.
   `discovered_rooted_bitmap_indexed_graph_edges_page` reads bounded pages
   using discovered indexes, but validates full graph/index parity per call;
   hold the exclusive view stable across pages.
@@ -189,6 +191,9 @@ before every project commit.
   from version 2 to indexed version 3 through the POSIX recovery workflow.
   `rooted-discovered-compare` compares a recovered versioned catalog with a
   pinned SQLite snapshot and validates any discovered indexes.
+  The current graph/index orchestration still depends on Python and SQLite;
+  it is not the finished GUBID database. Prioritize direct GUBID-authored
+  discovery and graph operations as explained in `Human-AI/PythonAndGubid.md`.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such
