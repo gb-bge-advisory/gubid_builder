@@ -42,6 +42,11 @@ def build():
             self.edge(g.branch(condition, yes.block, no.block))
             return yes, no
 
+        def loop(self, condition):
+            body = Steps(g.node(K.BLOCK))
+            self.edge(g.loop(condition, body.block))
+            return body
+
     def encode(block, args, incoming):
         steps = Steps(block)
         state = steps.declare(c(0), "Check the destination and node IDs before writing.")
@@ -83,6 +88,35 @@ def build():
                                      "Live 32-byte destination buffer."),
                result_intention="Zero after writing the complete key; invalid input raises an error.",
                return_argument_intention="Zero after successful encoding.")
+
+    def compare(block, args):
+        steps = Steps(block)
+        state = steps.declare(c(0), "Check both key buffers before comparing.")
+        size = steps.declare(g.native_call(6, 11, a(args, 0)), "Measure the fixed-size key.")
+        steps.require(op("equal", g.native_call(6, 11, a(args, 1)), g.local_value(size)), state)
+        valid = op("add", op("equal", g.local_value(size), c(24)),
+                   op("equal", g.local_value(size), c(32)))
+        steps.require(op("equal", valid, c(1)), state)
+        cursor = steps.declare(c(0), "Index of the next byte to compare.")
+        order = steps.declare(c(0), "Zero until the first differing byte determines the order.")
+        condition = op("multiply", op("less", g.local_value(cursor), g.local_value(size)),
+                       op("equal", g.local_value(order), c(0)))
+        loop = steps.loop(condition)
+        left = loop.declare(g.native_call(6, 12, a(args, 0), g.local_value(cursor)), "Byte from the first key.")
+        right = loop.declare(g.native_call(6, 12, a(args, 1), g.local_value(cursor)), "Byte from the second key.")
+        smaller, not_smaller = loop.branch(op("less", g.local_value(left), g.local_value(right)))
+        smaller.edge(g.assign(order, c(-1)))
+        greater, _ = not_smaller.branch(op("less", g.local_value(right), g.local_value(left)))
+        greater.edge(g.assign(order, c(1)))
+        loop.edge(g.assign(cursor, op("add", g.local_value(cursor), c(1))))
+        return g.local_value(order), steps.position
+
+    g.function(3, ("int64",) * 2, "int64",
+               "Compare two equal-size encoded adjacency keys in unsigned byte order.", compare,
+               parameter_intentions=("Live 24- or 32-byte first key buffer.",
+                                     "Live second key buffer of the same size."),
+               result_intention="Negative one, zero or one in unsigned lexicographic byte order.",
+               return_argument_intention="The ordering of the first key relative to the second.")
     document = g.document()
     document["metadata"][0]["library_id"] = 71
     return document

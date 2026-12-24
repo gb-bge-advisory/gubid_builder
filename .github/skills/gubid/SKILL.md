@@ -82,7 +82,8 @@ before every project commit.
   call has a separate snapshot and still validates and scans the catalog;
   persistent adjacency indexes remain unimplemented.
   `gubid.adjacency_key` and experimental GUBID source library 71 encode
-  bytewise-ordered adjacency keys but are not integrated into a persistent
+  bytewise-ordered adjacency keys; library 71 also compares key buffers.
+  These are not integrated into a persistent
   tree or database format.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.

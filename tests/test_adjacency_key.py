@@ -131,6 +131,8 @@ class GubidAdjacencyKeyTests(unittest.TestCase):
         runtime = self.runtimes[6]
         out = self.call(runtime, 6, 10, 24)[1]
         inc = self.call(runtime, 6, 10, 32)[1]
+        out2 = self.call(runtime, 6, 10, 24)[1]
+        inc2 = self.call(runtime, 6, 10, 32)[1]
         short = self.call(runtime, 6, 10, 23)[1]
         rng = random.Random(20261225)
         cases = [(source, target, position, edge)
@@ -146,6 +148,20 @@ class GubidAdjacencyKeyTests(unittest.TestCase):
             actual_inc = bytes(self.call(runtime, 6, 12, inc, index)[1] for index in range(32))
             self.assertEqual(actual_out, outgoing_key(source_id, position, edge_id))
             self.assertEqual(actual_inc, incoming_key(target_id, source_id, position, edge_id))
+        for first, second in zip(cases, reversed(cases)):
+            source1, target1, position1, edge1 = first
+            source2, target2, position2, edge2 = second
+            self.assertEqual(self.call(self.library, 71, 1, source1, position1, edge1, out), (0, 0))
+            self.assertEqual(self.call(self.library, 71, 1, source2, position2, edge2, out2), (0, 0))
+            self.assertEqual(self.call(self.library, 71, 2, target1, source1, position1, edge1, inc), (0, 0))
+            self.assertEqual(self.call(self.library, 71, 2, target2, source2, position2, edge2, inc2), (0, 0))
+            for left, right, left_key, right_key in (
+                    (out, out2, outgoing_key(source1, position1, edge1), outgoing_key(source2, position2, edge2)),
+                    (inc, inc2, incoming_key(target1, source1, position1, edge1),
+                     incoming_key(target2, source2, position2, edge2))):
+                self.assertEqual(self.call(self.library, 71, 3, left, right),
+                                 (0, (left_key > right_key) - (left_key < right_key)))
+                self.assertEqual(self.call(self.library, 71, 3, left, left), (0, 0))
         before_out = bytes(self.call(runtime, 6, 12, out, index)[1] for index in range(24))
         before_inc = bytes(self.call(runtime, 6, 12, inc, index)[1] for index in range(32))
         before_short = bytes(self.call(runtime, 6, 12, short, index)[1] for index in range(23))
@@ -153,10 +169,12 @@ class GubidAdjacencyKeyTests(unittest.TestCase):
             self.assertNotEqual(self.call(self.library, 71, 1, *args)[0], 0)
         for args in ((0, 0, 0, 0, inc), (1, -1, 0, 0, inc), (1, 0, 0, 0, short)):
             self.assertNotEqual(self.call(self.library, 71, 2, *args)[0], 0)
+        self.assertNotEqual(self.call(self.library, 71, 3, out, inc)[0], 0)
+        self.assertNotEqual(self.call(self.library, 71, 3, short, short)[0], 0)
         self.assertEqual(bytes(self.call(runtime, 6, 12, out, index)[1] for index in range(24)), before_out)
         self.assertEqual(bytes(self.call(runtime, 6, 12, inc, index)[1] for index in range(32)), before_inc)
         self.assertEqual(bytes(self.call(runtime, 6, 12, short, index)[1] for index in range(23)), before_short)
-        for handle in (out, inc, short):
+        for handle in (out, inc, out2, inc2, short):
             self.assertEqual(self.call(runtime, 6, 17, handle)[0], 0)
 
     @unittest.skipUnless(MINGW and MINGW_AR, "Windows cross-compiler and archiver required")
@@ -165,4 +183,4 @@ class GubidAdjacencyKeyTests(unittest.TestCase):
                                                    cc=MINGW, ar=MINGW_AR,
                                                    output_root=self.root / "build", linkage="shared")
         self.assertTrue(artifact.exists())
-        self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["exports"], [1, 2])
+        self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["exports"], [1, 2, 3])
