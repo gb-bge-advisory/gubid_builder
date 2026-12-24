@@ -1465,7 +1465,10 @@ class HelperTests(unittest.TestCase):
             {"op": "remove_edge", "id": self.right_edge()},
             {"op": "edge", "source": self.base + 17, "target": "answer", "kind": 1, "position": 1},
             {"op": "while", "as": "loop", "condition": "initial_value", "body": "loop_body",
-             "break_as": "stop", "continue_as": "again", "block": self.base + 25, "position": 1},
+             "break_as": "stop", "continue_as": "again", "block": self.base + 25, "position": 1,
+             "arguments_as": "loop_args", "condition_argument_as": "loop_condition",
+             "body_argument_as": "loop_body_argument", "break_argument_as": "loop_break",
+             "continue_argument_as": "loop_continue"},
             {"op": "if", "as": "branch", "condition": "initial_value", "then": "then", "else": "else",
              "block": self.base + 25, "position": 2},
             {"op": "call", "as": "break_call", "function": "stop", "arguments": [],
@@ -1485,9 +1488,12 @@ class HelperTests(unittest.TestCase):
             *({"op": "node", "as": name, "kind": int(K.BLOCK)}
               for name in ("loop_body", "then", "else", "stop_body", "again_body", "inner_body", "finally_body")),
             {"op": "cleanup", "as": "scope", "body": "inner_body", "finally": "finally_body",
-             "block": "loop_body", "position": 0},
+             "block": "loop_body", "position": 0, "arguments_as": "scope_args",
+             "body_argument_as": "scope_body", "finally_argument_as": "scope_finally"},
             {"op": "if", "as": "loop_branch", "condition": "zero", "then": "stop_body", "else": "again_body",
-             "block": "inner_body", "position": 0},
+             "block": "inner_body", "position": 0, "arguments_as": "branch_args",
+             "condition_argument_as": "branch_condition", "then_argument_as": "branch_then",
+             "else_argument_as": "branch_else"},
             {"op": "call", "as": "continue_call", "function": "again", "arguments": [],
              "block": "again_body", "position": 0},
             *({"op": "node", "id": BUILTINS[name], "kind": int(K.BUILTIN_FUNCTION)}
@@ -1498,6 +1504,11 @@ class HelperTests(unittest.TestCase):
         before = export_json(self.path)
         invalid = [dict(operation) for operation in operations]
         invalid[3]["continue_as"] = "stop"
+        with self.assertRaisesRegex(ValueError, "aliases"):
+            apply_batch(self.path, self.batch(invalid))
+        self.assertEqual(export_json(self.path), before)
+        invalid = [dict(operation) for operation in operations]
+        invalid[3]["break_argument_as"] = "again"
         with self.assertRaisesRegex(ValueError, "aliases"):
             apply_batch(self.path, self.batch(invalid))
         self.assertEqual(export_json(self.path), before)
@@ -1538,11 +1549,16 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True, timeout=10).stdout, "100\n")
         with closing(sqlite3.connect(self.path)) as connection:
-            branch_argument = connection.execute(
-                "SELECT arg.target_id FROM edges AS call "
-                "JOIN edges AS arg ON arg.source_id = call.target_id "
-                "WHERE call.source_id = ? AND call.kind = 1 AND arg.position = 0",
-                (result["aliases"]["loop_branch"],)).fetchone()[0]
+            for arguments, aliases in (
+                ("loop_args", ("loop_condition", "loop_body_argument", "loop_break", "loop_continue")),
+                ("scope_args", ("scope_body", "scope_finally")),
+                ("branch_args", ("branch_condition", "branch_then", "branch_else")),
+            ):
+                ids = connection.execute(
+                    "SELECT target_id FROM edges WHERE source_id = ? AND kind = 1 ORDER BY position",
+                    (result["aliases"][arguments],)).fetchall()
+                self.assertEqual([row[0] for row in ids], [result["aliases"][alias] for alias in aliases])
+            branch_argument = result["aliases"]["branch_condition"]
             old_edge = connection.execute(
                 "SELECT id FROM edges WHERE source_id = ? AND kind = 1", (branch_argument,)).fetchone()[0]
         apply_batch(self.path, self.batch([
@@ -1562,7 +1578,10 @@ class HelperTests(unittest.TestCase):
             {"op": "shift_edges", "source": self.base + 25, "start": 0, "delta": 1},
             {"op": "for", "as": "loop", "before": "before", "after": "after",
              "condition": "zero", "body": "body", "break_as": "stop", "continue_as": "again",
-             "block": self.base + 25, "position": 0},
+             "block": self.base + 25, "position": 0, "arguments_as": "args",
+             "before_argument_as": "before_arg", "after_argument_as": "after_arg",
+             "condition_argument_as": "condition_arg", "body_argument_as": "body_arg",
+             "break_argument_as": "break_arg", "continue_argument_as": "continue_arg"},
             {"op": "call", "as": "break_call", "function": "stop", "arguments": [],
              "block": "body", "position": 0},
             *({"op": "node", "as": name, "kind": int(K.BLOCK)} for name in ("before", "after", "body")),
@@ -1593,6 +1612,13 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(export_json(self.path), before)
         result = apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
         self.assertNotEqual(result["aliases"]["stop"], result["aliases"]["again"])
+        with closing(sqlite3.connect(self.path)) as connection:
+            ids = connection.execute(
+                "SELECT target_id FROM edges WHERE source_id = ? AND kind = 1 ORDER BY position",
+                (result["aliases"]["args"],)).fetchall()
+        self.assertEqual([row[0] for row in ids],
+                         [result["aliases"][alias] for alias in
+                          ("before_arg", "after_arg", "condition_arg", "body_arg", "break_arg", "continue_arg")])
         _, executable = build(self.path, "for-builder", cc=CC, output_root=self.root / "build")
         self.assertEqual(subprocess.run([str(executable)], capture_output=True, text=True,
                                         check=True, timeout=10).stdout, "42\n")

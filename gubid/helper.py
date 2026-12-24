@@ -362,10 +362,22 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                                 "continue_as", "block", "position"),
                         "cleanup": ("op", "as", "body", "finally", "block", "position"),
                     }[name]
-                    _fields(operation, required, ("intention",))
+                    argument_alias_fields = {
+                        "if": ("condition_argument_as", "then_argument_as", "else_argument_as"),
+                        "while": ("condition_argument_as", "body_argument_as",
+                                  "break_argument_as", "continue_argument_as"),
+                        "for": ("before_argument_as", "after_argument_as", "condition_argument_as",
+                                "body_argument_as", "break_argument_as", "continue_argument_as"),
+                        "cleanup": ("body_argument_as", "finally_argument_as"),
+                    }[name]
+                    _fields(operation, required, ("intention", "arguments_as", *argument_alias_fields))
                     names = [operation["as"]]
                     if name in ("while", "for"):
                         names.extend((operation["break_as"], operation["continue_as"]))
+                    ghosts_names = names[1:]
+                    if "arguments_as" in operation:
+                        names.append(operation["arguments_as"])
+                    names.extend(operation[field] for field in argument_alias_fields if field in operation)
                     if (any(not isinstance(alias, str) or not alias or alias in aliases for alias in names)
                             or len(set(names)) != len(names)):
                         raise ValueError("Node aliases must be unique nonempty strings")
@@ -378,7 +390,7 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                              *((node, K.ARGUMENT, "") for node in argument_nodes)]
                     ghosts = []
                     if name in ("while", "for"):
-                        for alias in names[1:]:
+                        for alias in ghosts_names:
                             ghost, prototype, returns, arguments = (allocate() for _ in range(4))
                             aliases[alias] = ghost
                             ghosts.append((ghost, prototype, returns, arguments))
@@ -388,6 +400,11 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     connection.executemany(
                         "INSERT INTO raw_nodes (id, kind, intention) VALUES (?, ?, ?)", nodes)
                     aliases[names[0]] = call
+                    if "arguments_as" in operation:
+                        aliases[operation["arguments_as"]] = argument_list
+                    for field, argument in zip(argument_alias_fields, argument_nodes):
+                        if field in operation:
+                            aliases[operation[field]] = argument
                     created.extend(node[0] for node in nodes)
                     controls[call] = (argument_list, argument_nodes, ghosts)
                     continue

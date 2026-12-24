@@ -556,6 +556,12 @@ exist; these builders do not create them. Optional `intention` describes the
 generated call. Aliases may be forward references. Request semantic checking
 to validate condition types, ghost scope and the supported compiler grammar;
 the builders do not add new control-flow semantics.
+The optional `arguments_as` exposes the argument-list node. Argument nodes can
+also be aliased with `condition_argument_as`, `then_argument_as` and
+`else_argument_as` for `if`; `condition_argument_as`, `body_argument_as`,
+`break_argument_as` and `continue_argument_as` for `while`; and
+`before_argument_as`, `after_argument_as`, `condition_argument_as`,
+`body_argument_as`, `break_argument_as` and `continue_argument_as` for `for`.
 
 `cleanup` constructs the existing scoped-cleanup statement:
 
@@ -563,6 +569,8 @@ the builders do not add new control-flow semantics.
 {"op":"cleanup", "as":"scope", "body":"work_block", "finally":"cleanup_block",
  "block":"body", "position":3}
 ```
+`cleanup` also accepts `arguments_as`, `body_argument_as` and
+`finally_argument_as`.
 
 The scoped-cleanup built-in and its two argument-definition nodes must exist.
 All three block references accept forward aliases. The supported compiler
