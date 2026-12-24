@@ -201,7 +201,8 @@
   head for validation and journal commit and can stage a head update or
   copy-on-write directory replacement. A bounded helper stages empty trees
   and a directory into an unpublished, preformatted fixed-size file; another
-  adds an empty tree to an existing rooted view. Existing
+  adds an empty tree to an existing rooted view, and a bounded helper
+  reclaims a retired tree and its overflow pages. Existing
   single-bitmap catalogs remain unchanged; initialization of graph records,
   table/graph validation, integration and migration remain open.
 - Experimental source library 26 atomically stages a bitmap claim with its

@@ -2316,6 +2316,15 @@ original set unchanged, though cache may change; discard it after an
 unexpected final replacement failure. It does not initialize table records or
 modify the existing catalog format.
 
+`release_rooted_bitmap_tree` inventories one specified staged tree, removes its
+root-directory entry, and reclaims its root, leaf and overflow pages on a
+private write-set copy. It requires at least one tree to remain, validates the
+resulting rooted ownership and uses explicit page, owner and write-set
+budgets. The caller must retire all references and validate table and graph
+semantics before committing. A pre-replacement failure leaves the original set
+unchanged, though cache may change; discard it after an unexpected replacement
+failure. This does not provide general tree editing or graph-aware deletion.
+
 Source library 69 encodes a provisional, checksummed page of bitmap range
 descriptors. Import with `gubid stdlib-source DB 69` and provide library 61
 and its transitive dependencies when building. The 4096-byte page contains

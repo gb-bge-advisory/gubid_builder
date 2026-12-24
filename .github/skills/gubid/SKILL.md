@@ -640,6 +640,9 @@ catalog; commit and semantic validation are separate.
 `stage_rooted_bitmap_tree` claims pages and adds an empty tree and root entry
 using a private write-set copy; record initialization, graph semantics and
 commit remain separate.
+`release_rooted_bitmap_tree` reclaims a specified tree's root, leaf and
+overflow pages on a private copy, retaining at least one tree. Callers retire
+references and validate graph semantics before commit.
 Library 26 can stage bitmap claims with page images and stage releases in a
 write set; the caller must coordinate reference changes, ownership and commit.
 Library 27 encodes provisional graph node and edge records, including full

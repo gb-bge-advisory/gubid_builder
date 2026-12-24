@@ -576,3 +576,77 @@ def stage_rooted_bitmap_tree(runtime, write_set, table, root, leaf, *, other_pag
             max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
         return root
+
+
+def release_rooted_bitmap_tree(runtime, write_set, table, *, other_pages=(),
+                               max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                               max_write_set_bytes, max_staged_pages):
+    """Retire a rooted tree and release its pages on a private write-set copy.
+
+    The caller must retire all references and validate table and graph
+    semantics before commit. At least one tree must remain.
+    """
+    for value, name in ((table, "table"), (max_file_pages, "maximum file pages"),
+                        (max_owned_pages, "maximum owned pages"),
+                        (max_write_set_bytes, "write-set byte limit")):
+        if type(value) is not int or not 1 <= value < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+        raise ValueError("Invalid bitmap directory staged-page limit")
+    _invoke(runtime, 18, 3, write_set)
+    cache = _invoke(runtime, 18, 9, write_set)
+    pages = _invoke(runtime, 11, 6, cache)
+    if pages > max_file_pages:
+        raise ValueError("Bitmap directory file page limit exceeded")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        def vector(length):
+            handle = _invoke(runtime, 7, 1, length)
+            resources.callback(_invoke, runtime, 7, 10, handle)
+            return handle
+
+        private, directory = buffer(size), buffer(4096)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        table_count = _invoke(runtime, 70, 2, directory)
+        if table_count <= 1:
+            raise ValueError("Bitmap directory must retain at least one tree")
+        root = _invoke(runtime, 70, 4, directory, table)
+        if not root:
+            raise ValueError("Bitmap directory table does not exist")
+        head = _invoke(runtime, 70, 8, directory)
+        descriptors, _ = read_bitmap_directory(runtime, private, head,
+                                               max_pages=max_directory_pages, max_ranges=max_ranges)
+        root_list, root_page, leaf, overflow, markers = buffer(8), buffer(4096), buffer(4096), buffer(4096), buffer(pages)
+        runtime.write_buffer(root_list, root.to_bytes(8, "little"))
+        tree_args = (private, root_list, root_page, leaf, overflow, markers)
+        count = _invoke(runtime, 67, 1, *tree_args)
+        if count > max_owned_pages:
+            raise ValueError("Bitmap directory ownership limit exceeded")
+        tree_ids = vector(count)
+        _invoke(runtime, 67, 2, *tree_args, tree_ids)
+        sequence, descriptor, verify = buffer(len(descriptors)), buffer(32), buffer(4096)
+        bitmap, target, indexes, images = buffer(4096), buffer(4096), buffer(8), buffer(4096)
+        ids = vector(len(descriptors) // 32)
+        runtime.write_buffer(sequence, descriptors)
+        _invoke(runtime, 70, 7, directory, table)
+        _invoke(runtime, 18, 5, private, 1, directory)
+        for index in range(count):
+            page_id = _invoke(runtime, 7, 3, tree_ids, index)
+            _invoke(runtime, 18, 6, private, page_id)
+            _invoke(runtime, 64, 3, private, sequence, descriptor, ids, verify, page_id,
+                    bitmap, target, indexes, images)
+        if _invoke(runtime, 18, 3, private) > max_staged_pages:
+            raise ValueError("Bitmap directory staged-page limit exceeded")
+        validate_rooted_bitmap_directory(
+            runtime, private, other_pages=other_pages, max_directory_pages=max_directory_pages,
+            max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return count
