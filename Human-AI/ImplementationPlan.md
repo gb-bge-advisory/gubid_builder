@@ -226,8 +226,8 @@ They take precedence over the historical ordering of proposed next steps below.
   A bounded physical-record batch stages ordered puts and deletes on a private
   copy and validates the initial and final catalog views. A bounded adapter
   also stages graph-helper batches through an in-memory SQLite view, with a
-  validated journal-commit wrapper. Bounded incoming/outgoing queries scan
-  the signed-edge partitions but do not provide persistent indexes. This is
+  validated journal-commit wrapper. Bounded incoming/outgoing queries and
+  paged reads scan the signed-edge partitions but do not provide persistent indexes. This is
   not yet the authoritative coding database. A validated rooted
   view can be exported to a new SQLite file without replacement; a pinned
   SQLite snapshot can be staged into empty preformatted rooted trees and

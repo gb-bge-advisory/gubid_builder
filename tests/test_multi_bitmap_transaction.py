@@ -19,7 +19,8 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, apply_roo
                                            get_rooted_bitmap_value,
                                            import_snapshot_to_rooted_bitmap_catalog,
                                            merge_rooted_bitmap_leaves, plan_rooted_bitmap_pages,
-                                           rooted_bitmap_graph_edges, scan_rooted_bitmap_values,
+                                           rooted_bitmap_graph_edges, rooted_bitmap_graph_edges_page,
+                                           scan_rooted_bitmap_values,
                                            read_bitmap_directory, release_bitmap_directory, release_rooted_bitmap_tree,
                                            replace_rooted_bitmap_directory, split_rooted_bitmap_leaf, stage_bitmap_directory,
                                            stage_bitmap_directory_head, stage_rooted_bitmap_inline,
@@ -992,6 +993,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 {"id": 1, "source_id": node_id, "kind": 1, "position": -1}])
             self.assertEqual(rooted_bitmap_graph_edges(runtime, empty_clone, node_id, kind=1, **query_limits), [
                 {"id": 1, "target_id": new_id, "kind": 1, "position": -1}])
+            page_limits = {key: value for key, value in query_limits.items() if key != "max_edges"}
+            cursor, pages = None, []
+            while True:
+                page_rows, cursor = rooted_bitmap_graph_edges_page(
+                    runtime, empty_clone, new_id, incoming=True, max_results=1, cursor=cursor, **page_limits)
+                pages.extend(page_rows)
+                if cursor is None:
+                    break
+            self.assertEqual(pages, rooted_bitmap_graph_edges(runtime, empty_clone, new_id,
+                                                              incoming=True, **query_limits))
+            with self.assertRaises(ValueError):
+                rooted_bitmap_graph_edges_page(runtime, empty_clone, new_id, incoming=True,
+                                               max_results=1, cursor=(0, 0), **page_limits)
             edge_state = self.contents(empty_clone, empty_size)
             for overrides in ({"max_scanned_edges": 2}, {"max_edges": 1}, {"kind": 3}):
                 with self.assertRaises(ValueError):

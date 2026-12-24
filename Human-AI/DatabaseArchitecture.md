@@ -2452,6 +2452,12 @@ Source zero is permitted for outgoing queries. The caller must retain the
 exclusive lock and a stable view. This repeatedly scans and validates; it is
 not a persistent adjacency index, cursor or performance-qualified query.
 
+`rooted_bitmap_graph_edges_page` provides the same ordered results with a
+bounded page size and inclusive continuation cursor, using the existing graph
+cursor format. Keep the same exclusively locked view stable across pages.
+Each page still scans and materializes all matching edges up to the scanned
+limit; it is not an efficient persistent cursor or index.
+
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put
 bounds error. It returns `(inserted, new_leaf)`, where `new_leaf` is zero if

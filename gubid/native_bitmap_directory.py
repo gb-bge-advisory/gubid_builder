@@ -600,6 +600,32 @@ def rooted_bitmap_graph_edges(runtime, write_set, node_id, *, incoming=False, ki
     return [{name: row[name] for name in ("id", "target_id", "kind", "position")} for row in selected]
 
 
+def rooted_bitmap_graph_edges_page(runtime, write_set, node_id, *, incoming=False, kind=None,
+                                   max_results, cursor=None, table_count, other_pages=(),
+                                   max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                   max_value_bytes, max_records, max_total_bytes, max_scanned_edges):
+    """Return one ordered edge page and an inclusive continuation cursor.
+
+    The caller must keep the same locked catalog view stable across pages.
+    """
+    from .edge_page import edge_page_key, validate_edge_page
+
+    cursor = validate_edge_page(node_id, incoming, kind, max_results, cursor)
+    rows = rooted_bitmap_graph_edges(
+        runtime, write_set, node_id, incoming=incoming, kind=kind, table_count=table_count,
+        other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes,
+        max_records=max_records, max_total_bytes=max_total_bytes, max_scanned_edges=max_scanned_edges,
+        max_edges=max_scanned_edges)
+    eligible = (row for row in rows if cursor is None or edge_page_key(row, incoming) >= cursor)
+    result = []
+    for row in eligible:
+        if len(result) == max_results:
+            return result, edge_page_key(row, incoming)
+        result.append(row)
+    return result, None
+
+
 def commit_rooted_bitmap_directory(runtime, write_set, journal, transaction, *,
                                    directory_path, database_name, temporary_name, journal_name,
                                    other_pages=(), max_directory_pages, max_ranges, max_file_pages,
