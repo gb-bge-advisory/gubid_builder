@@ -9,7 +9,7 @@ from gubid.build import build_library
 from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap_rooted_bitmap_directory,
                                            claim_and_stage_bitmap_directory,
                                            commit_bitmap_directory, commit_rooted_bitmap_directory,
-                                           delete_rooted_bitmap_value, merge_rooted_bitmap_leaves,
+                                           delete_rooted_bitmap_value, merge_rooted_bitmap_leaves, plan_rooted_bitmap_pages,
                                            read_bitmap_directory, release_bitmap_directory, release_rooted_bitmap_tree,
                                            replace_rooted_bitmap_directory, split_rooted_bitmap_leaf, stage_bitmap_directory,
                                            stage_bitmap_directory_head, stage_rooted_bitmap_inline,
@@ -724,6 +724,62 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(23, 5, envelope), (0, first))
             self.assertEqual(self.call(21, 5, ws, first, page, output, 0), (0, len(data)))
             self.assertEqual(self.contents(output, len(data)), data)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+
+    def test_plan_free_rooted_pages_without_reserving(self):
+        path, before, file_id, cache, ws, runtime, page, leaf, limits, expected = self.rooted_overflow_fixture()
+        limits["max_owned_pages"] = 9
+        size = self.call(6, 11, ws)[1]
+        plan_limits = limits | {"max_write_set_bytes": size, "max_staged_pages": 10}
+        saved = self.contents(ws, size)
+        for count, overrides in ((-1, {}), (True, {}), (1, {"max_owned_pages": 5}),
+                                 (0, {"max_staged_pages": 5}), (2, {"max_staged_pages": 9}),
+                                 (1, {"max_write_set_bytes": size - 1})):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                plan_rooted_bitmap_pages(runtime, ws, count, **(plan_limits | overrides))
+            self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(plan_rooted_bitmap_pages(runtime, ws, 0, **plan_limits), ())
+        pages = plan_rooted_bitmap_pages(runtime, ws, 2, **plan_limits)
+        self.assertEqual(pages, (4, 8))
+        self.assertEqual(plan_rooted_bitmap_pages(runtime, ws, 2, **plan_limits), pages)
+        self.assertEqual(self.contents(ws, size), saved)
+        data = b"x" * 4061
+        self.assertEqual(stage_rooted_bitmap_overflow(
+            runtime, ws, 1, 43, data, pages, **plan_limits, max_value_bytes=len(data)), 1)
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits),
+                         expected | {"ordinary_pages": 7})
+        self.assertEqual(self.read_locked(file_id), before)
+        journal = self.open_journal("plan-pages-temp")
+        commit_args = limits | {"directory_path": str(self.root), "database_name": path.name,
+                                "temporary_name": "plan-pages-temp", "journal_name": "plan-pages-journal",
+                                "max_staged_pages": 10}
+        if os.name == "nt":
+            with self.assertRaises(BitmapDirectoryCommitError):
+                commit_rooted_bitmap_directory(runtime, ws, journal, 7501, **commit_args)
+            self.assertEqual(self.call(18, 2, ws), (0, 0))
+            self.assertEqual(self.call(6, 2, journal)[0], 0)
+            self.assertEqual(self.call(11, 2, cache), (0, 0))
+            self.assertEqual(self.call(6, 2, file_id)[0], 0)
+            return
+        self.assertEqual(commit_rooted_bitmap_directory(runtime, ws, journal, 7501, **commit_args), 10)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
+        reopened = ctypes.c_int64()
+        self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(
+            value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+        self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
+        _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
+        _, ws = self.call(18, 1, cache, 8)
+        plan_limits |= {"max_write_set_bytes": self.call(6, 11, ws)[1], "max_owned_pages": 10}
+        saved = self.contents(ws, plan_limits["max_write_set_bytes"])
+        self.assertEqual(plan_rooted_bitmap_pages(runtime, ws, 2, **plan_limits), (10, 11))
+        with self.assertRaisesRegex(ValueError, "insufficient free pages"):
+            plan_rooted_bitmap_pages(runtime, ws, 3, **plan_limits)
+        self.assertEqual(self.contents(ws, len(saved)), saved)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, reopened.value)[0], 0)

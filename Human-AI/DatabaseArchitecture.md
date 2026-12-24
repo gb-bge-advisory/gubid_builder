@@ -2354,6 +2354,15 @@ the root has a fixed number of routing entries. This primitive does not select
 the pivot, insert a value, rebalance, resize, commit, or validate graph
 semantics; the caller can retry an insertion separately in the same write set.
 
+`plan_rooted_bitmap_pages` validates the rooted view and selects a requested
+number of lowest free pages by making temporary claims on a private write-set
+copy. It does not reserve pages in the original set or anticipate reclamation,
+and requires enough write-set capacity and staged-page and ownership budget
+for those temporary claims. It fails if insufficient free pages exist or a
+candidate already has a staged image. Keep the same exclusive lock, cache
+and write set stable between planning and actual claims; otherwise the result
+is stale.
+
 `merge_rooted_bitmap_leaves` merges the leaf selected by a caller-supplied key
 with its right neighbor if their records fit, then releases the right page on
 a private write-set copy. Tagged values and overflow references are retained;

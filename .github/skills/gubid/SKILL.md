@@ -657,6 +657,8 @@ explicitly reclaimed pages with rooted ownership checks. It does not select
 pages, split leaves, resize, commit or validate table and graph semantics.
 `split_rooted_bitmap_leaf` stages a caller-planned pivot and free-page split;
 insert retries, pivot selection, balancing and graph validation are separate.
+`plan_rooted_bitmap_pages` selects lowest free pages on a private copy without
+reserving them; retain the stable lock and view until claiming those pages.
 `merge_rooted_bitmap_leaves` merges a selected leaf with its fitting right
 neighbor and reclaims that page; graph validation and commit remain separate.
 Library 26 can stage bitmap claims with page images and stage releases in a

@@ -950,3 +950,61 @@ def merge_rooted_bitmap_leaves(runtime, write_set, table, left_key, *, other_pag
             max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
         return right_id
+
+
+def plan_rooted_bitmap_pages(runtime, write_set, count, *, other_pages=(),
+                             max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                             max_write_set_bytes, max_staged_pages):
+    """Return lowest free page IDs without reserving them in the write set.
+
+    The exclusive lock, cache and write set must remain stable until the
+    caller claims these pages. Planning does not consider pages to be reclaimed.
+    """
+    if type(count) is not int or not 0 <= count < 2**63:
+        raise ValueError("Invalid bitmap directory page count")
+    if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+        raise ValueError("Invalid bitmap directory staged-page limit")
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    _invoke(runtime, 18, 3, write_set)
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory = buffer(size), buffer(4096)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        view = validate_rooted_bitmap_directory(
+            runtime, private, other_pages=other_pages, max_directory_pages=max_directory_pages,
+            max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+        if count > max_owned_pages - view["ordinary_pages"]:
+            raise ValueError("Bitmap directory ownership limit exceeded")
+        if _invoke(runtime, 18, 3, private) > max_staged_pages:
+            raise ValueError("Bitmap directory staged-page limit exceeded")
+        if not count:
+            return ()
+        _invoke(runtime, 18, 4, private, 1, directory)
+        descriptors, _ = read_bitmap_directory(
+            runtime, private, _invoke(runtime, 70, 8, directory),
+            max_pages=max_directory_pages, max_ranges=max_ranges)
+        sequence, descriptor, verify = buffer(len(descriptors)), buffer(32), buffer(4096)
+        image, bitmap, target = buffer(4096), buffer(4096), buffer(4096)
+        indexes, images = buffer(16), buffer(8192)
+        ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
+        resources.callback(_invoke, runtime, 7, 10, ids)
+        runtime.write_buffer(sequence, descriptors)
+        _invoke(runtime, 6, 14, image, 0, 4096, 0)
+        pages = []
+        for _ in range(count):
+            page = _invoke(runtime, 64, 2, private, sequence, descriptor, ids, verify,
+                           image, bitmap, target, indexes, images)
+            if not page:
+                raise ValueError("Bitmap directory has insufficient free pages")
+            if _invoke(runtime, 18, 3, private) > max_staged_pages:
+                raise ValueError("Bitmap directory staged-page limit exceeded")
+            pages.append(page)
+        return tuple(pages)
