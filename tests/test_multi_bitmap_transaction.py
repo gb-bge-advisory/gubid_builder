@@ -1006,6 +1006,37 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.contents(left), expected_leaves[8])
             self.assertEqual(self.contents(right), expected_leaves[10])
 
+    def test_gubid_creates_and_retires_private_adjacency_leaf(self):
+        for kind in (OUTGOING, INCOMING):
+            key = outgoing_key(1, -3, 5) if kind == OUTGOING else incoming_key(1, 2, -3, 5)
+            root, leaf, query, scratch = self.buffer(), self.buffer(), self.buffer(len(key)), self.buffer(len(key))
+            self.write(root, empty_root(kind))
+            self.write(leaf, empty_leaf(kind))
+            self.write(query, key)
+            self.assertEqual(self.call(77, 7, root, leaf, query, 8), (0, 1))
+            expected_leaf, _ = insert_leaf(empty_leaf(kind), key)
+            self.assertEqual(self.contents(root), insert_root(empty_root(kind), key, 8))
+            self.assertEqual(self.contents(leaf), expected_leaf)
+            self.assertEqual(self.contents(query, len(key)), key)
+            before = self.contents(root), self.contents(leaf)
+            for arguments in ((root, leaf, query, 8), (root, root, query, 8), (root, leaf, query, 1)):
+                self.assertNotEqual(self.call(77, 7, *arguments)[0], 0)
+                self.assertEqual((self.contents(root), self.contents(leaf)), before)
+            for arguments in ((root, leaf, query, scratch, 10), (root, root, query, scratch, 8)):
+                self.assertNotEqual(self.call(77, 8, *arguments)[0], 0)
+                self.assertEqual((self.contents(root), self.contents(leaf)), before)
+            self.assertEqual(self.call(77, 8, root, leaf, query, scratch, 8), (0, 1))
+            self.assertEqual(self.contents(root), empty_root(kind))
+            self.assertEqual(self.contents(leaf), empty_leaf(kind))
+            self.assertEqual(self.contents(query, len(key)), key)
+            other_key = outgoing_key(3, 0, 1) if kind == OUTGOING else incoming_key(3, 2, 0, 1)
+            other_root = insert_root(insert_root(empty_root(kind), key, 8), other_key, 10)
+            self.write(root, other_root)
+            self.write(leaf, expected_leaf)
+            self.assertEqual(self.call(77, 8, root, leaf, query, scratch, 8), (0, 1))
+            self.assertEqual(self.contents(root), insert_root(empty_root(kind), other_key, 10))
+            self.assertEqual(self.contents(leaf), empty_leaf(kind))
+
     def test_gubid_adjacency_edit_respects_capacity_before_publication(self):
         path, before, file_id, cache = self.database(13, [(2, 5, 7), (7, 6, 3)])
         self.assertEqual(self.call(11, 2, cache), (0, 0))
@@ -1538,10 +1569,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertTrue(any(call.args[1:3] == (77, 5) for call in native.call_args_list))
         self.assertEqual(delete_rooted_bitmap_adjacency_key(runtime, ws, 4, extra, **split_limits), (False, None))
         self.assertEqual(delete_rooted_bitmap_adjacency_key(runtime, ws, 4, smaller, **split_limits), (True, None))
-        self.assertEqual(delete_rooted_bitmap_adjacency_key(runtime, ws, 4, key, **split_limits), (True, 10))
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(delete_rooted_bitmap_adjacency_key(runtime, ws, 4, key, **split_limits), (True, 10))
+        self.assertTrue(any(call.args[1:3] == (77, 8) for call in native.call_args_list))
         self.assertEqual(read_rooted_bitmap_adjacency_tree(runtime, ws, 4, max_children=2, **limits)[:2],
                          (empty_root(OUTGOING), {}))
-        self.assertEqual(insert_rooted_bitmap_adjacency_key(runtime, ws, 4, key, **split_limits), (True, 8))
+        self.assertEqual(delete_rooted_bitmap_adjacency_key(runtime, ws, 4, key, **split_limits), (False, None))
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(insert_rooted_bitmap_adjacency_key(runtime, ws, 4, key, **split_limits), (True, 8))
+        self.assertTrue(any(call.args[1:3] == (77, 7) for call in native.call_args_list))
         full = empty_leaf(OUTGOING)
         capacity = (PAGE_SIZE - 16) // 24
         for value_id in range(capacity):

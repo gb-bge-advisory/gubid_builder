@@ -1104,6 +1104,23 @@ def _split_adjacency_leaf_for_insert(runtime, root, leaves, child, new_child, ke
         return runtime.read_buffer(root_page, 4096), updated
 
 
+def _edit_private_adjacency_leaf_endpoint(runtime, root, leaf, key, child, *, create):
+    with ExitStack() as resources:
+        def buffer(data):
+            handle = _invoke(runtime, 6, 10, len(data))
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            runtime.write_buffer(handle, data)
+            return handle
+
+        root_page, leaf_page, query = buffer(root), buffer(leaf), buffer(key)
+        if create:
+            _invoke(runtime, 77, 7, root_page, leaf_page, query, child)
+        else:
+            scratch = buffer(bytes(len(key)))
+            _invoke(runtime, 77, 8, root_page, leaf_page, query, scratch, child)
+        return runtime.read_buffer(root_page, 4096), runtime.read_buffer(leaf_page, 4096)
+
+
 def insert_rooted_bitmap_adjacency_key(runtime, write_set, root_page, key, *, max_children, other_pages=(),
                                        max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                        max_write_set_bytes, max_staged_pages):
@@ -1112,9 +1129,8 @@ def insert_rooted_bitmap_adjacency_key(runtime, write_set, root_page, key, *, ma
     The root is caller-located and the caller must keep the exclusive view and
     reservations stable, coordinate primary edges and commit separately.
     """
-    from .adjacency_leaf import HEADER_SIZE, KEY_SIZES, PAGE_SIZE, find_leaf, read_leaf
+    from .adjacency_leaf import HEADER_SIZE, KEY_SIZES, PAGE_SIZE, empty_leaf, find_leaf, read_leaf
     from .adjacency_root import read_root, route_root
-    from .adjacency_tree import insert_tree
 
     limits = dict(max_children=max_children, other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
@@ -1141,7 +1157,10 @@ def insert_rooted_bitmap_adjacency_key(runtime, write_set, root_page, key, *, ma
         root, leaves = _split_adjacency_leaf_for_insert(runtime, root, leaves, child, new_child, key)
         inserted, used = True, new_child
     else:
-        root, leaves, inserted, used = insert_tree(root, leaves, key, new_child)
+        root, new_leaf = _edit_private_adjacency_leaf_endpoint(
+            runtime, root, empty_leaf(kind), key, new_child, create=True)
+        leaves = {new_child: new_leaf}
+        inserted, used = True, new_child
     stage_rooted_bitmap_adjacency_tree(
         runtime, write_set, root_page, root, leaves, **limits,
         max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
@@ -1154,7 +1173,6 @@ def delete_rooted_bitmap_adjacency_key(runtime, write_set, root_page, key, *, ma
     """Stage a key deletion and release an emptied leaf; do not merge others."""
     from .adjacency_leaf import find_leaf, read_leaf
     from .adjacency_root import route_root
-    from .adjacency_tree import delete_tree
 
     limits = dict(max_children=max_children, other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
@@ -1167,7 +1185,12 @@ def delete_rooted_bitmap_adjacency_key(runtime, write_set, root_page, key, *, ma
                 runtime, write_set, root_page, key, max_children=max_children,
                 max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages, insert=False)
             return bool(deleted), None
-    root, leaves, deleted, released = delete_tree(root, leaves, key)
+        root, _ = _edit_private_adjacency_leaf_endpoint(
+            runtime, root, leaves[child], key, child, create=False)
+        leaves = {page: image for page, image in leaves.items() if page != child}
+        deleted, released = True, child
+    else:
+        deleted, released = False, None
     stage_rooted_bitmap_adjacency_tree(
         runtime, write_set, root_page, root, leaves, **limits,
         max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)

@@ -172,6 +172,9 @@ before every project commit.
   updating routing separators. The rooted insertion helper uses it for full
   leaves, but Python still selects and claims the new page and stages the
   resulting images. Discard its private buffers after an error.
+  Operations 7 and 8 construct the first leaf or remove a leaf's last key on
+  private page buffers; rooted helpers use these before Python claims or
+  releases pages and stages the tree.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,

@@ -22,7 +22,8 @@ supports staged-tree lower-bound and bounded key-page operations; one-shot
 indexed graph reads now use the latter, while cached views retain Python pages.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
-Python still coordinates ownership, allocation, staging and graph edits.
+first-leaf creation and last-key removal now do as well. Python still
+coordinates ownership, allocation, staging and graph edits.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
 The pinned Windows launcher
 `Windows-Validation/20261224-gubid-staged-index-batch/validate.ps1` includes the

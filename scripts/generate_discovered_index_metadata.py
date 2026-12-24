@@ -503,6 +503,80 @@ def build():
                               "Split pivot: both output leaves must remain nonempty."),
         result_intention="One after splitting and inserting; invalid inputs raise an error.",
         return_argument_intention="One after splitting the private pages and inserting the key.")
+
+    def initialize_first_leaf(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the empty page buffers and new page ID before mutation.")
+        for left in range(3):
+            for right in range(left + 1, 3):
+                s.require(op("equal", op("equal", a(args, left), a(args, right)), c(0)),
+                          state, "bounds_exception")
+        s.require(op("less", c(1), a(args, 3)), state, "bounds_exception")
+        s.require(op("equal", call(73, 2, a(args, 0)), c(0)), state)
+        s.require(op("equal", call(72, 2, a(args, 1)), c(0)), state)
+        s.require(op("equal", g.native_call(6, 12, a(args, 0), c(8)),
+                     g.native_call(6, 12, a(args, 1), c(8))), state)
+        s.require(op("equal", call(73, 3, a(args, 0), a(args, 2)), c(0)), state)
+        s.edge(call(72, 4, a(args, 1), a(args, 2)))
+        s.edge(call(73, 4, a(args, 0), a(args, 2), a(args, 3)))
+        return c(1), s.position
+
+    g.function(
+        7, ("int64",) * 4, "int64",
+        "Insert the first key into private empty adjacency root and leaf pages.", initialize_first_leaf,
+        parameter_intentions=("Distinct 4096-byte empty routing page to update.",
+                              "Distinct 4096-byte empty leaf of the same direction to update.",
+                              "Distinct canonical key matching the page direction.",
+                              "Unused child page ID, at least two."),
+        result_intention="One after inserting the first key; invalid inputs raise an error.",
+        return_argument_intention="One after initializing the private tree pages.")
+
+    def remove_last_key(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check distinct private page, key and scratch buffers.")
+        for left in range(4):
+            for right in range(left + 1, 4):
+                s.require(op("equal", op("equal", a(args, left), a(args, right)), c(0)),
+                          state, "bounds_exception")
+        s.require(op("less", c(1), a(args, 4)), state, "bounds_exception")
+        s.edge(call(73, 2, a(args, 0)))
+        s.require(op("equal", call(72, 2, a(args, 1)), c(1)), state)
+        s.require(op("equal", g.native_call(6, 12, a(args, 0), c(8)),
+                     g.native_call(6, 12, a(args, 1), c(8))), state)
+        s.require(op("equal", call(73, 3, a(args, 0), a(args, 2)), a(args, 4)), state)
+        s.edge(call(72, 8, a(args, 1), c(0), a(args, 3)))
+        s.require(op("equal", call(71, 3, a(args, 2), a(args, 3)), c(0)), state)
+        slot = s.declare(c(0), "Find the routed child and verify that its separator matches the leaf.")
+        count = s.declare(call(73, 2, a(args, 0)), "Count validated root entries.")
+        size = s.declare(g.native_call(6, 11, a(args, 2)), "Read the validated key size.")
+        found = s.declare(c(0), "Record the matching child.")
+        scan = s.loop(op("less", v(slot), v(count)))
+        offset = scan.declare(op("add", c(16), op("multiply", v(slot), op("add", v(size), c(8)))),
+                              "Locate the validated root entry.")
+        child = scan.declare(c(0), "Decode its little-endian child page ID.")
+        for byte in range(7, -1, -1):
+            scan.edge(g.assign(child, op("add", op("multiply", v(child), c(256)),
+                g.native_call(6, 12, a(args, 0), op("add", op("add", v(offset), v(size)), c(byte))))))
+        selected, _ = scan.branch(op("equal", v(child), a(args, 4)))
+        selected.edge(g.assign(found, c(1)))
+        selected.edge(g.native_call(6, 15, a(args, 0), v(offset), a(args, 3), c(0), v(size)))
+        selected.require(op("equal", call(71, 3, a(args, 2), a(args, 3)), c(0)), state)
+        scan.edge(g.assign(slot, op("add", v(slot), c(1))))
+        s.require(op("equal", v(found), c(1)), state)
+        s.edge(call(73, 5, a(args, 0), a(args, 2)))
+        s.edge(call(72, 5, a(args, 1), a(args, 2)))
+        return c(1), s.position
+
+    g.function(
+        8, ("int64",) * 5, "int64",
+        "Remove the sole key and its routing entry from private adjacency pages.", remove_last_key,
+        parameter_intentions=("Distinct 4096-byte routing page buffer to update.",
+                              "Distinct 4096-byte one-key leaf buffer to empty.",
+                              "Distinct canonical key that must equal the leaf's only key.",
+                              "Distinct key-sized scratch buffer for separator comparison.",
+                              "Existing routed child page ID, at least two."),
+        result_intention="One after removing the key and routing entry; invalid inputs raise an error.",
+        return_argument_intention="One after removing the private leaf's sole key.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

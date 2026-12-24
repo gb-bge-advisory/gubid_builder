@@ -2365,6 +2365,12 @@ ownership or coordinate graph/index parity. Rooted insertion uses this GUBID
 operation for full leaves after Python validates ownership and selects a free
 page; Python still claims the page and privately stages the resulting images.
 
+Library 77 operations 7 and 8 initialize the first private leaf or remove a
+private leaf's sole key and routing entry. Rooted helpers use them before
+Python claims or releases the page and stages the resulting tree. These
+operations do not themselves alter the write set, prove bitmap ownership or
+coordinate graph/index parity; discard private buffers after failure.
+
 `validate_discovered_rooted_bitmap_catalog` additionally validates catalog
 records and, when a manifest is present, primary-edge/index parity in the
 same caller-held stable view. For version 3 it reconstructs a version 2 root
