@@ -511,27 +511,27 @@ def main(argv=None):
         if args.command == "function-inspect":
             print(json.dumps(inspect_function(args.path, args.node_id, max_nodes=args.max_nodes,
                                               max_edges=args.max_edges),
-                             indent=2, ensure_ascii=False))
+                             indent=2, ensure_ascii=True))
             return 0
         if args.command == "node-inspect":
             print(json.dumps(inspect_node(args.path, args.node_id, max_edges=args.max_edges),
-                             indent=2, ensure_ascii=False))
+                             indent=2, ensure_ascii=True))
             return 0
         if args.command == "nodes-inspect":
             result = inspect_nodes(args.path, args.node_ids, max_nodes=args.max_nodes, max_edges=args.max_edges)
             print(json.dumps({"format": "gubid-nodes-inspection", "version": 1, "nodes": result},
-                             indent=2, ensure_ascii=False))
+                             indent=2, ensure_ascii=True))
             return 0
         if args.command == "nodes-search":
             rows, next_lower = search_nodes(args.path, lower=args.lower, upper=args.upper, kind=args.kind,
                                             activated=args.activated, intention=args.intention,
                                             max_results=args.max_results, max_scanned_nodes=args.max_scanned_nodes)
             print(json.dumps({"format": "gubid-nodes-search", "version": 1, "nodes": rows,
-                              "next_lower": next_lower}, indent=2, ensure_ascii=False))
+                              "next_lower": next_lower}, indent=2, ensure_ascii=True))
             return 0
         if args.command == "migration-preflight":
             report = migration_preflight(args.path, table_count=args.table_count)
-            print(json.dumps(report, indent=2, ensure_ascii=False))
+            print(json.dumps(report, indent=2, ensure_ascii=True))
             return 1 if report["issues"] else 0
         if args.command in ("native-graph-plan", "native-edit-plan"):
             from .native_catalog import plan_native_graph_growth
@@ -547,7 +547,7 @@ def main(argv=None):
                            else "gubid-native-edit-growth-plan")
             print(json.dumps({"format": plan_format, "version": 1,
                               "source": path, "recovery_journal": args.recovery_journal,
-                              "attempts": attempts}, indent=2, ensure_ascii=False))
+                              "attempts": attempts}, indent=2, ensure_ascii=True))
             return 0
         if args.command == "native-capacity":
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
@@ -567,7 +567,7 @@ def main(argv=None):
                 result = inspect_native_capacity(runtime, recovered.cache, args.capacity,
                                                  table_count=args.table_count, include_routing=args.routing)
             print(json.dumps({"format": "gubid-native-capacity", "version": 1, "source": path, **result},
-                             indent=2, ensure_ascii=False))
+                             indent=2, ensure_ascii=True))
             return 0
         if args.command == "native-resize":
             from .migration import BITMAP_CAPACITY
@@ -611,7 +611,7 @@ def main(argv=None):
                     result, final_journal = 0, recovery_journal
             print(json.dumps({"format": "gubid-native-resize-result", "version": 1, "source": path,
                               "operation": "grow" if args.add_pages is not None else "shrink",
-                              "pages": result, "journal_name": final_journal}, indent=2, ensure_ascii=False))
+                              "pages": result, "journal_name": final_journal}, indent=2, ensure_ascii=True))
             return 0
         if args.command in ("native-apply", "native-graph-apply"):
             from .native_catalog import (NativeCatalogJournal, RecoveredNativeCatalog, _cache_arguments,
@@ -695,7 +695,7 @@ def main(argv=None):
             result_format = ("gubid-native-graph-batch-result" if args.command == "native-graph-apply"
                              else "gubid-native-edit-result")
             print(json.dumps({"format": result_format, "version": 1,
-                              "source": path, **summary}, indent=2, ensure_ascii=False))
+                              "source": path, **summary}, indent=2, ensure_ascii=True))
             return 0
         if args.command in ("native-graph-preview", "native-edit-preview"):
             from .helper import _validate_batch_document
@@ -747,7 +747,7 @@ def main(argv=None):
             result_format = ("gubid-native-graph-preview" if args.command == "native-graph-preview"
                              else "gubid-native-edit-preview")
             print(json.dumps({"format": result_format, "version": 1,
-                              "source": path, **result}, indent=2, ensure_ascii=False))
+                              "source": path, **result}, indent=2, ensure_ascii=True))
             return 0
         if args.command in ("edges-batch", "native-edges-batch", "graph-query-batch", "native-graph-query-batch"):
             if args.batch == "-":
@@ -799,7 +799,7 @@ def main(argv=None):
                         pages = execute(snapshot, requests)
                 result_format = "gubid-native-graph-query-results" if mixed else "gubid-native-edge-pages"
             print(json.dumps({"format": result_format, "version": 1, "pages": pages},
-                             indent=2, ensure_ascii=False))
+                             indent=2, ensure_ascii=True))
             return 0
         if args.command == "native-edges":
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
@@ -849,7 +849,7 @@ def main(argv=None):
                       "direction": args.direction, "edges": edges}
             if args.page:
                 output["next_cursor"] = cursor
-            print(json.dumps(output, indent=2, ensure_ascii=False))
+            print(json.dumps(output, indent=2, ensure_ascii=True))
             return 0
         if args.command in ("native-node-inspect", "native-nodes-inspect"):
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
@@ -883,7 +883,7 @@ def main(argv=None):
                                                max_record_bytes=args.max_record_bytes, table_count=args.table_count)
             result = (results[0] if args.command == "native-node-inspect" else
                       {"format": "gubid-native-nodes-inspection", "version": 1, "nodes": results})
-            print(json.dumps(result, indent=2, ensure_ascii=False))
+            print(json.dumps(result, indent=2, ensure_ascii=True))
             return 0
         if args.command == "native-nodes-search":
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
@@ -913,7 +913,7 @@ def main(argv=None):
                                                        max_record_bytes=args.max_record_bytes,
                                                        table_count=args.table_count)
             print(json.dumps({"format": "gubid-native-nodes-search", "version": 1, "nodes": rows,
-                              "next_lower": next_lower}, indent=2, ensure_ascii=False))
+                              "next_lower": next_lower}, indent=2, ensure_ascii=True))
             return 0
         if args.command in ("native-compile-c", "native-validate", "native-function-inspect",
                             "native-intention-graph"):
@@ -973,10 +973,10 @@ def main(argv=None):
                                       max_catalog_bytes=args.max_catalog_bytes,
                                       table_count=args.table_count)[0]
             if args.command in ("native-function-inspect", "native-intention-graph"):
-                print(json.dumps(result, indent=2, ensure_ascii=False))
+                print(json.dumps(result, indent=2, ensure_ascii=True))
             elif args.command == "native-validate":
                 print(json.dumps({"format": "gubid-native-validation", "version": 1,
-                                  "source": path, "profile": args.profile}, indent=2, ensure_ascii=False))
+                                  "source": path, "profile": args.profile}, indent=2, ensure_ascii=True))
             else:
                 sys.stdout.write(source)
             return 0
@@ -1038,7 +1038,7 @@ def main(argv=None):
             result = {"format": result_format, "version": 1, "source": path, "rows": rows}
             if args.command == "native-scan" and args.page:
                 result["next_lower"] = next_lower
-            print(json.dumps(result, indent=2, ensure_ascii=False))
+            print(json.dumps(result, indent=2, ensure_ascii=True))
             return 0
         if args.command == "native-compare":
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
@@ -1066,7 +1066,7 @@ def main(argv=None):
                                                   max_catalog_bytes=args.max_catalog_bytes)
             print(json.dumps({"format": "gubid-native-comparison-result", "version": 1,
                               "source": path, "sqlite": args.sqlite, "records": count},
-                             indent=2, ensure_ascii=False))
+                             indent=2, ensure_ascii=True))
             return 0
         if args.command == "native-export":
             from .native_catalog import (RecoveredNativeCatalog, _cache_arguments, _catalog_names,
@@ -1094,7 +1094,7 @@ def main(argv=None):
                                              max_catalog_records=args.max_catalog_records,
                                              max_catalog_bytes=args.max_catalog_bytes, table_count=args.table_count)
             print(json.dumps({"format": "gubid-native-export-result", "version": 1,
-                              "source": path, "destination": args.output}, indent=2, ensure_ascii=False))
+                              "source": path, "destination": args.output}, indent=2, ensure_ascii=True))
             return 0
         if args.command in ("migration-plan", "native-migrate"):
             def migration_plan(snapshot):
@@ -1107,7 +1107,7 @@ def main(argv=None):
             with CatalogSnapshot(args.path, table_count=args.table_count) as snapshot:
                 report = migration_plan(snapshot)
             if args.command == "migration-plan":
-                print(json.dumps(report, indent=2, ensure_ascii=False))
+                print(json.dumps(report, indent=2, ensure_ascii=True))
                 return 0
             from .native_catalog import _require_posix_publication, migrate_snapshot_to_native
 
@@ -1118,7 +1118,7 @@ def main(argv=None):
                 count = migrate_snapshot_to_native(runtime, snapshot, **report["options"])
             print(json.dumps({"format": "gubid-native-migration-result", "version": 1,
                               "destination": os.path.join(args.directory, args.name),
-                              "identity": args.identity, "records": count}, indent=2, ensure_ascii=False))
+                              "identity": args.identity, "records": count}, indent=2, ensure_ascii=True))
             return 0
         if args.command == "init":
             initialize(args.path)
@@ -1181,10 +1181,10 @@ def main(argv=None):
         if args.command == "intention-graph":
             print(json.dumps(describe_node(args.path, args.node_id, args.library,
                                            max_nodes=args.max_nodes, max_edges=args.max_edges),
-                             indent=2, ensure_ascii=False))
+                             indent=2, ensure_ascii=True))
             return 0
         if args.command == "library-intentions":
-            print(json.dumps(read_library(args.path), indent=2, ensure_ascii=False))
+            print(json.dumps(read_library(args.path), indent=2, ensure_ascii=True))
             return 0
         if args.command in ("example-library", "example-consumer"):
             if args.command == "example-library":

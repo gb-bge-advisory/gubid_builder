@@ -33,3 +33,8 @@ considered later, but is not required for this stage.
 
 Preserve generated compiler data in `build/compiled-data/` and uniquely named
 test executables in `build/test-versions/`. Do not overwrite existing builds.
+
+Follow `Human-AI/AutopilotRoadmap.md` for the current work order. Before every
+project commit, update the relevant status and commit checkpoint in
+`Human-AI/Progress.md` with the work and verification actually completed;
+record native Windows validation as pending until a native result is reported.

@@ -1,5 +1,6 @@
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 import shutil
 import sqlite3
@@ -396,7 +397,7 @@ class HelperTests(unittest.TestCase):
         self.assertTrue(by_id[self.base + 20]["intentions"])
         with self.assertRaisesRegex(ValueError, "not a function definition"):
             inspect_function(self.path, BUILTINS["int64_type"])
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection:
             total_nodes = connection.execute("SELECT COUNT(*) FROM raw_nodes").fetchone()[0]
             total_edges = connection.execute("SELECT COUNT(*) FROM edges").fetchone()[0]
         self.assertEqual(inspect_function(self.path, self.base, max_nodes=total_nodes), result)
@@ -569,6 +570,20 @@ class HelperTests(unittest.TestCase):
         self.assertEqual((document["nodes"], document["next_lower"]),
                          search_nodes(self.path, lower=first, kind=-4, activated=1,
                                       intention="cache", max_results=1))
+        legacy = subprocess.run(
+            [sys.executable, "-m", "gubid", "nodes-search", str(self.path), "--lower", str(first),
+             "--kind", "-4", "--activated", "1", "--intention", "cache", "--max-results", "1"],
+            env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"},
+            encoding="cp1252", capture_output=True)
+        self.assertEqual(legacy.returncode, 0, legacy.stderr)
+        self.assertEqual(json.loads(legacy.stdout), document)
+        self.assertTrue(legacy.stdout.isascii())
+        node_output = subprocess.run(
+            [sys.executable, "-m", "gubid", "node-inspect", str(self.path), str(first)],
+            env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"},
+            encoding="cp1252", capture_output=True)
+        self.assertEqual(node_output.returncode, 0, node_output.stderr)
+        self.assertEqual(json.loads(node_output.stdout)["node"]["intention"], "cache\x00é中")
         failed = subprocess.run(
             [sys.executable, "-m", "gubid", "nodes-search", str(self.path), "--lower", str(first),
              "--kind", "-4", "--activated", "1", "--intention", "cache", "--max-results", "1",

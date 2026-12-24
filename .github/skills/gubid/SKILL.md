@@ -13,12 +13,16 @@ before changing the language. User answers
 record approved directions and supersede conflicting earlier proposals.
 Requirements remain unfinished; unanswered questions and new proposals are
 not approved decisions.
+Follow `Human-AI/AutopilotRoadmap.md` and update `Human-AI/Progress.md`
+before every project commit.
 
 ## Language requirements currently stated
 
 - Programs are machine-authored databases, not human-oriented source files.
   Program entities have IDs rather than string names. The database and tooling
   can have descriptive column names and documentation.
+- CLI JSON escapes non-ASCII characters so redirected output works with legacy
+  encodings; JSON decoding preserves the original Unicode values.
 - Optimize for generated-program performance and for agents understanding and
   changing large programs, not for convenient human source syntax. Improve the
   coding helper as needed and propose language enhancements when the current

@@ -1,5 +1,9 @@
 # Implementation plan
 
+The current execution order and per-commit progress are in
+[AutopilotRoadmap.md](AutopilotRoadmap.md) and [Progress.md](Progress.md).
+They take precedence over the historical ordering of proposed next steps below.
+
 ## Current progress
 
 - The user approved SQLite for the prototype, typed references, an initial

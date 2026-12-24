@@ -1,0 +1,78 @@
+# Ordered implementation roadmap
+
+This roadmap sets the order for future autonomous development. Track each
+significant step in [Progress.md](Progress.md) before committing it. Update
+the skill, architecture, knowledge graph, helper and tests when applicable.
+Keep changes incremental and commit and push significant verified steps.
+
+## 0. Stabilize the current work
+
+1. Finish any partially implemented change; test it and either complete it
+   or document a genuine blocker without abandoning unverified code.
+2. Diagnose the reported Windows validation failure, fix its causes and
+   exercise focused regressions. Request a new native Windows validation;
+   cross-compilation or Linux execution does not replace it.
+
+Exit: no unfinished changes for this phase, focused tests pass, and the
+Windows result is recorded separately as passed, failed or pending.
+
+## 1. Language foundations needed by the database
+
+Implement only features with a concrete database use case first, keeping the
+machine-oriented graph representation and the no-operator requirement.
+
+1. Identify repetitive and error-prone database authoring patterns and
+   improve graph builders and inspections, including type and scope diagnostics.
+2. Design and implement typed aggregate records and field access suitable for
+   page descriptors, workspace groups and structured arguments. Define
+   semantics, validation, representation, compiler lowering and library ABI;
+   exercise the feature in GUBID-authored database code.
+3. Implement distinct typed handles or references and check invalid mixing,
+   lifetimes and relevant ownership boundaries. Preserve the chosen portable
+   memory model and measure significant performance and memory tradeoffs.
+4. Improve scoped resource management and error propagation so file, buffer
+   and transaction resources are safely released on normal and exceptional
+   paths. Add missing standard-library operations and helper support as needed.
+5. Apply the features to a representative existing storage component and
+   validate equivalent behavior, generated builds, diagnostics and platforms.
+
+Each feature must include registry/schema compatibility as applicable,
+compiler support, graph helper support, tests, documentation and skill and
+knowledge updates. Resolve a design question autonomously when requirements
+permit; record genuinely blocking decisions for the user.
+
+Exit: representative database code can use these foundations end-to-end;
+remaining language features not needed by the database stay in phase 3.
+
+## 2. Finish the database and qualify the switch
+
+1. Integrate the selected native format, allocation and rooted trees with the
+   catalog and structured graph operations. Resolve the relationship between
+   the existing single-bitmap catalog and the experimental multi-bitmap format;
+   do not assume that the latter is already integrated.
+2. Complete atomic graph-wide mutations, ownership and reference/semantic
+   validation, persistent adjacency indexes, large values and necessary
+   allocator, routing, balancing and resizing behavior.
+3. Complete recovery and journal publication on supported platforms, including
+   the Windows handle-sharing, identity and durability design. Preserve
+   fail-closed behavior until a platform implementation is verified.
+4. Complete SQLite interchange and migration, including consistent snapshots,
+   round trips, validation, failure cleanup, compatibility and rollback.
+5. Qualify with reference-model and randomized tests, interrupted-write and
+   recovery tests, native Linux and Windows runs, actual macOS validation when
+   available, and representative performance and resource measurements.
+   Record filesystem and durability assumptions and any unverified platforms.
+6. Document results and obtain explicit user approval before changing the
+   authoritative compiler/coding database away from SQLite.
+
+Exit: the approved replacement passes the relevant functional, migration,
+recovery and platform gates; the switch is explicit and reversible. A prototype,
+cross-build or Linux-only success does not satisfy this gate.
+
+## 3. Continue the language implementation
+
+Once the database switch is qualified and approved, resume the broader
+language roadmap: remaining types and operations, memory and error models,
+semantic validation, libraries, optimizer, tooling and platform support.
+Self-hosting and WebAssembly remain later goals. Continue updating the helper,
+skill, knowledge graph, tests and progress table with each significant step.
