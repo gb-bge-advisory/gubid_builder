@@ -116,6 +116,54 @@ class MigrationPreflightTests(unittest.TestCase):
                 self.assertEqual(cursor, expected[limit] if len(expected) > limit else None,
                                  (lower, upper, limit))
 
+    def test_rooted_same_view_edge_pages_match_sqlite_seeded(self):
+        from gubid.native_bitmap_directory import RootedCatalogReadView
+
+        rng = random.Random(20261225)
+        edge_ids = {-(2**63), -1, 0, 1, 2**63 - 1}
+        edge_ids.update(rng.sample(range(-10000, 10001), 75))
+        tables = {3: [], 8: [], 9: []}
+        with sqlite3.connect(self.path) as connection:
+            connection.executemany("INSERT INTO raw_nodes (id, kind) VALUES (?, ?)",
+                                   [(node, int(NodeKind.BLOCK)) for node in range(1, 7)])
+            for edge_id in sorted(edge_ids):
+                source, target = rng.randrange(7), rng.randrange(1, 7)
+                kind = rng.choice((1, 2)) if source else 1
+                position = rng.choice((-(2**63), -1, 0, 1, 2**63 - 1))
+                row = {"id": edge_id, "source_id": source, "target_id": target,
+                       "kind": kind, "position": position}
+                connection.execute("INSERT INTO edges VALUES (?, ?, ?, ?, ?)",
+                                   (edge_id, source, target, kind, position))
+                table, key, data = encode_catalog_row("edges", row)
+                tables[table].append((key, data))
+
+        def records(runtime, write_set, table, *, max_value_bytes, max_records, max_total_bytes):
+            rows = sorted(tables[table])
+            if len(rows) > max_records or sum(len(data) for _, data in rows) > max_total_bytes:
+                raise ValueError("scan limit exceeded")
+            yield from rows
+
+        limits = dict(table_count=9, max_directory_pages=1, max_ranges=1, max_file_pages=1,
+                      max_owned_pages=1, max_value_bytes=100, max_records=100, max_total_bytes=10000)
+        with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_catalog") as validate, \
+             patch("gubid.native_bitmap_directory._get_validated_rooted_bitmap_value", return_value=b"node"), \
+             patch("gubid.native_bitmap_directory._iter_validated_rooted_bitmap_values", side_effect=records), \
+             RootedCatalogReadView(None, None, **limits) as view, GraphReadSnapshot(self.path) as sqlite:
+            for _ in range(250):
+                incoming = rng.choice((False, True))
+                node_id = rng.randrange(1 if incoming else 0, 7)
+                kind, size = rng.choice((None, 1, 2)), rng.randrange(1, 9)
+                cursor = None
+                while True:
+                    options = dict(incoming=incoming, kind=kind, max_results=size, cursor=cursor)
+                    actual = view.edges_page(node_id, max_scanned_edges=len(edge_ids), **options)
+                    expected = sqlite.edges_page(node_id, **options)
+                    self.assertEqual(actual, expected, options)
+                    cursor = actual[1]
+                    if cursor is None:
+                        break
+            self.assertEqual(validate.call_count, 1)
+
     def test_rooted_catalog_scan_closes_stream_after_decode_failure(self):
         from gubid.native_bitmap_directory import _scan_validated_rooted_catalog_rows
 
