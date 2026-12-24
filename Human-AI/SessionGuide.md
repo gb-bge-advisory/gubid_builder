@@ -39,6 +39,8 @@ private projection while the caller maintains an unchanged exclusive view.
 `rooted-discovered-edges` and `rooted-discovered-graph-preview`/`-apply`
 expose discovered reads and edits through recovered CLI views on POSIX; each
 invocation is separate and Windows recovery is unsupported.
+`rooted-discovered-migrate-preview`/`-apply` expose version 2 to indexed
+version 3 conversion through the same POSIX recovery and journal workflow.
 Continue integrating and
 testing coordinated indexed mutation under one lock, and ensure unindexed
 mutations fail closed or maintain indexes. More atomic migration,

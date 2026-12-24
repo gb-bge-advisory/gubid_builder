@@ -179,6 +179,8 @@ before every project commit.
   `rooted-discovered-edges` and `rooted-discovered-graph-preview`/`-apply`
   expose discovered reads and edits through POSIX recovery; separate CLI
   invocations do not share a snapshot.
+  `rooted-discovered-migrate-preview`/`-apply` stage or journal conversion
+  from version 2 to indexed version 3 through the POSIX recovery workflow.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

@@ -1184,6 +1184,58 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(6, 2, baseline_journal)[0], 0)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         before = self.read_locked(file_id)
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
+        from gubid.__main__ import main
+        migration_cli = ["rooted-discovered-migrate-preview", str(path), "--max-children", "0",
+                         "--max-scanned-edges", "0", "--max-write-set-bytes", str(size),
+                         "--max-staged-pages", "28", "--capacity", "28", "--identity", "123",
+                         "--journal", "discoverable-baseline-journal", "--max-directory-pages", "1",
+                         "--max-ranges", "1", "--max-file-pages", "30", "--max-owned-pages", "27",
+                         "--max-value-bytes", "256", "--max-records", "50", "--max-total-bytes", "5000",
+                         "--build-root", str(self.root), "--build-name", "unused-discovered-migration"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(migration_cli), 0, errors.getvalue())
+        self.assertEqual(json.loads(output.getvalue())["format"], "gubid-rooted-discovered-migration-preview")
+        self.assertEqual(path.read_bytes(), before)
+        invalid_migration = list(migration_cli)
+        invalid_migration[invalid_migration.index("--max-scanned-edges") + 1] = "-1"
+        with patch("gubid.__main__._build_rooted_runtime") as build, redirect_stderr(io.StringIO()):
+            self.assertEqual(main(invalid_migration), 2)
+            build.assert_not_called()
+        self.assertEqual(path.read_bytes(), before)
+        migration_apply = list(migration_cli)
+        migration_apply[0] = "rooted-discovered-migrate-apply"
+        migration_apply += ["--temporary", "discoverable-migration-cli-temp",
+                            "--commit-journal", "discoverable-migration-cli-journal", "--transaction", "7508"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(migration_apply), 0, errors.getvalue())
+        migration_report = json.loads(output.getvalue())
+        self.assertEqual(migration_report["format"], "gubid-rooted-discovered-migration-result")
+        self.assertGreater(migration_report["committed_pages"], 0)
+        self.assertNotEqual(path.read_bytes(), before)
+        from gubid.native_catalog import RecoveredNativeCatalog, _invoke
+        with RecoveredNativeCatalog(runtime, str(path), 1, 123, directory_path=str(self.root),
+                                    database_name=path.name, journal_name="discoverable-migration-cli-journal") as recovered:
+            recovered_ws = _invoke(runtime, 18, 1, recovered.cache, 28)
+            try:
+                recovered_view = bitmap_directory.validate_discovered_rooted_bitmap_catalog(
+                    runtime, recovered_ws, **limits, **validation, max_write_set_bytes=size)
+                self.assertEqual((recovered_view["metadata"]["version"], recovered_view["edges"]), (3, 0))
+            finally:
+                _invoke(runtime, 18, 2, recovered_ws)
+        path.write_bytes(before)
+        opened = ctypes.c_int64()
+        open_file = self.runtimes[6].gubid_lib_6_fn_1
+        open_file.argtypes = [Value, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64)]
+        self.assertEqual(open_file(value(str(path).encode()), 1, ctypes.byref(opened)), 0)
+        file_id = opened.value
+        self.assertEqual(self.call(6, 8, file_id, 2), (0, 0))
+        _, cache = self.call(11, 1, file_id, 1, 123, self.buffer())
         _, ws = self.call(18, 1, cache, 28)
         journal = self.open_journal("discoverable-temp")
         commit = bitmap_directory.commit_discoverable_rooted_bitmap_catalog
@@ -1212,7 +1264,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, file_id)[0], 0)
         reopened = ctypes.c_int64()
-        self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+        open_file.argtypes = [Value, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64)]
+        self.assertEqual(open_file(value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
         self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
         _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
         _, ws = self.call(18, 1, cache, 28)
@@ -1245,7 +1298,6 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
-        from gubid.native_catalog import RecoveredNativeCatalog, _invoke
         with RecoveredNativeCatalog(runtime, str(path), 1, 123, directory_path=str(self.root),
                                     database_name=path.name, journal_name="discoverable-graph-journal") as recovered:
             recovered_ws = _invoke(runtime, 18, 1, recovered.cache, 28)
@@ -1255,7 +1307,6 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             finally:
                 _invoke(runtime, 18, 2, recovered_ws)
         after_graph = path.read_bytes()
-        from gubid.__main__ import main
         cli = ["rooted-discovered-edges", str(path), "0", "--max-children", "1",
                "--max-scanned-edges", "1", "--max-scanned-index-keys", "1", "--max-results", "1",
                "--max-write-set-bytes", str(size), "--capacity", "28", "--identity", "123",

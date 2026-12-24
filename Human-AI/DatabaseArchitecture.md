@@ -2364,6 +2364,9 @@ The experimental `rooted-discovered-edges` and
 reads and coordinated edits via recovered POSIX views without requiring root
 IDs. Separate invocations do not share a snapshot, and Windows recovery
 remains unsupported.
+`rooted-discovered-migrate-preview` and `rooted-discovered-migrate-apply`
+likewise expose version 2 conversion and index rebuilding through recovered
+POSIX views, either without publication or with a validated journal commit.
 
 Integration must validate the manifest ID, its allocation, the two distinct
 roots, all children, ownership disjointness and primary/index parity under
