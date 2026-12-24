@@ -225,7 +225,8 @@ They take precedence over the historical ordering of proposed next steps below.
   existing fixed-size journal commit; lower-level commits can bypass it.
   A bounded physical-record batch stages ordered puts and deletes on a private
   copy and validates the initial and final catalog views. A bounded adapter
-  also stages graph-helper batches through an in-memory SQLite view. This is
+  also stages graph-helper batches through an in-memory SQLite view, with a
+  validated journal-commit wrapper. This is
   not yet the authoritative coding database. A validated rooted
   view can be exported to a new SQLite file without replacement; a pinned
   SQLite snapshot can be staged into empty preformatted rooted trees and

@@ -10,7 +10,8 @@ from unittest.mock import patch
 
 from gubid.build import build_library
 from gubid.helper import apply_batch
-from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, bootstrap_rooted_bitmap_directory,
+from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, apply_rooted_bitmap_graph_batch,
+                                           bootstrap_rooted_bitmap_directory,
                                            claim_and_stage_bitmap_directory,
                                            commit_bitmap_directory, commit_rooted_bitmap_catalog,
                                            commit_rooted_bitmap_directory,
@@ -973,14 +974,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 import_snapshot_to_rooted_bitmap_catalog(runtime, snapshot, empty_clone, **import_limits)
             self.assertEqual(self.contents(empty_clone, empty_size), imported)
         validation = validation | {"max_records": 3, "max_total_bytes": 200}
-        commit_args = commit_args | {"max_records": 3, "max_total_bytes": 200}
-        self.assertEqual(self.call(6, 15, empty_clone, 0, ws, 0, empty_size), (0, 0))
+        self.write(ws, before_graph)
         self.assertEqual(self.call(6, 17, empty_clone), (0, 0))
+        paths = {"directory_path": str(self.root), "database_name": path.name,
+                 "temporary_name": "rooted-catalog-temp", "journal_name": "rooted-catalog-journal"}
+        with self.assertRaises(ValueError):
+            apply_rooted_bitmap_graph_batch(runtime, ws, graph_document, journal, 0, **paths, **graph_limits)
+        self.assertEqual(self.contents(ws, empty_size), before_graph)
+        self.assertEqual(self.read_locked(journal), b"")
         if os.name == "nt":
             with self.assertRaises(BitmapDirectoryCommitError):
-                commit_rooted_bitmap_catalog(runtime, ws, journal, 7404, **commit_args)
+                apply_rooted_bitmap_graph_batch(runtime, ws, graph_document, journal, 7404, **paths, **graph_limits)
         else:
-            self.assertGreater(commit_rooted_bitmap_catalog(runtime, ws, journal, 7404, **commit_args), 0)
+            applied = apply_rooted_bitmap_graph_batch(runtime, ws, graph_document, journal, 7404,
+                                                       **paths, **graph_limits)
+            self.assertEqual({key: applied[key] for key in ("graph", "changes", "puts", "deletes")},
+                             {"graph": expected_graph, "changes": 1, "puts": 1, "deletes": 0})
+            self.assertGreater(applied["committed_pages"], 0)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(6, 2, journal)[0], 0)
         self.assertEqual(self.call(11, 2, cache), (0, 0))

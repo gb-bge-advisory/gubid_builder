@@ -2432,6 +2432,17 @@ separately. This path repeatedly materializes and validates both databases;
 it is not performance-qualified, does not integrate a persistent adjacency
 index or resizing, and does not change SQLite's authoritative role.
 
+`apply_rooted_bitmap_graph_batch` composes that stage with the validated
+rooted catalog journal commit, returning graph results, change counts and
+committed page count. It rejects invalid transaction IDs and path arguments
+before staging. A pre-replacement staging failure leaves the original set
+unchanged; after staging succeeds, a commit failure can change the set or
+file and the exact journal may require recovery. The caller retains the
+exclusive lock, stable cache, view and reservations throughout and follows
+the journal's trusted-directory and uncertain-outcome rules. This does not
+implement automatic resize or production durability; Windows publication
+remains fail-closed.
+
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put
 bounds error. It returns `(inserted, new_leaf)`, where `new_leaf` is zero if

@@ -727,6 +727,8 @@ the result before replacing its write set; use `CatalogSnapshot` with
 record puts/deletes, validating the initial and final catalog profiles.
 `stage_rooted_bitmap_graph_batch` stages the graph-helper batch format through
 an in-memory SQLite view and private rooted write set; commit remains separate.
+`apply_rooted_bitmap_graph_batch` stages and commits the validated batch in one
+call; journal errors can require exact-journal recovery.
 `delete_rooted_bitmap_value` stages a key deletion with rooted ownership checks,
 or leaves the write set unchanged if absent. `reclaim_overflow=True` releases
 the deleted chain across bitmap ranges. It does not merge leaves or validate
