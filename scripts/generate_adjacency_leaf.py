@@ -278,6 +278,56 @@ def build():
                                      "Pivot slot; both resulting leaves must be nonempty."),
                result_intention="Number of keys moved to the destination leaf.",
                return_argument_intention="The number of keys moved to the right leaf.")
+
+    def merge(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check both leaves, their ranges and combined capacity before mutation.")
+        s.require(op("equal", op("equal", a(args, 0), a(args, 1)), c(0)), state, "bounds_exception")
+        left_count = s.declare(g.call(validate_function, validate_args, (a(args, 0),)), "Validate the left leaf.")
+        right_count = s.declare(g.call(validate_function, validate_args, (a(args, 1),)), "Validate the right leaf.")
+        kind = s.declare(read(a(args, 0), c(8)), "Direction of the left leaf.")
+        s.require(op("equal", v(kind), read(a(args, 1), c(8))), state, "bounds_exception")
+        size = s.declare(c(24), "Key size for the selected direction.")
+        incoming, _ = s.branch(op("equal", v(kind), c(2)))
+        incoming.edge(g.assign(size, c(32)))
+        total = s.declare(op("add", v(left_count), v(right_count)), "Combined key count.")
+        capacity = op("divide", c(PAGE_SIZE - HEADER_SIZE), v(size))
+        s.require(op("less", v(total), op("add", capacity, c(1))), state, "bounds_exception")
+        both = op("multiply", op("less", c(0), v(left_count)), op("less", c(0), v(right_count)))
+        nonempty, _ = s.branch(both)
+        offset = nonempty.declare(op("add", c(HEADER_SIZE),
+                                      op("multiply", op("subtract", v(left_count), c(1)), v(size))),
+                                  "Locate the last left key.")
+        byte = nonempty.declare(c(0), "Index of the next boundary byte to compare.")
+        order = nonempty.declare(c(0), "The left boundary must precede the right boundary.")
+        condition = op("multiply", op("less", v(byte), v(size)), op("equal", v(order), c(0)))
+        compare = nonempty.loop(condition)
+        left_byte = compare.declare(read(a(args, 0), op("add", v(offset), v(byte))), "Last left key byte.")
+        right_byte = compare.declare(read(a(args, 1), op("add", c(HEADER_SIZE), v(byte))),
+                                     "First right key byte.")
+        smaller, not_smaller = compare.branch(op("less", v(left_byte), v(right_byte)))
+        smaller.edge(g.assign(order, c(-1)))
+        greater, _ = not_smaller.branch(op("less", v(right_byte), v(left_byte)))
+        greater.edge(g.assign(order, c(1)))
+        compare.edge(g.assign(byte, op("add", v(byte), c(1))))
+        nonempty.require(op("equal", v(order), c(-1)), state, "bounds_exception")
+        length = s.declare(op("multiply", v(right_count), v(size)), "Number of right-key bytes to move.")
+        destination = s.declare(op("add", c(HEADER_SIZE), op("multiply", v(left_count), v(size))),
+                                "First free byte in the left leaf.")
+        s.edge(g.native_call(6, 15, a(args, 1), c(HEADER_SIZE), a(args, 0), v(destination), v(length)))
+        s.edge(g.native_call(6, 14, a(args, 1), c(HEADER_SIZE), v(length), c(0)))
+        s.edge(g.native_call(6, 13, a(args, 0), c(10), op("remainder", v(total), c(256))))
+        s.edge(g.native_call(6, 13, a(args, 0), c(11), op("divide", v(total), c(256))))
+        s.edge(g.native_call(6, 13, a(args, 1), c(10), c(0)))
+        s.edge(g.native_call(6, 13, a(args, 1), c(11), c(0)))
+        return v(right_count), s.position
+
+    g.function(7, ("int64", "int64"), "int64",
+               "Merge ordered adjacency leaves into the left leaf and empty the right leaf.", merge,
+               parameter_intentions=("Live canonical left leaf buffer.",
+                                     "Distinct live canonical right leaf of the same direction."),
+               result_intention="Number of keys moved; overlapping ranges or insufficient capacity raise an error.",
+               return_argument_intention="The number of keys moved from the right leaf.")
     document = g.document()
     document["metadata"][0]["library_id"] = 72
     return document

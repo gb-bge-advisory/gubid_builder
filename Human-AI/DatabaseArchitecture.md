@@ -2781,7 +2781,10 @@ page buffer, returning whether the page changed; duplicates and missing keys
 are no-ops, and a full insertion fails before mutation. A split operation
 partitions a populated leaf at an explicit pivot into two nonempty leaves;
 the destination must be distinct, empty and of the same direction. It does
-not allocate a page or update a parent. The caller must keep
+not allocate a page or update a parent. A merge moves the keys of a distinct
+same-direction right leaf into the left and empties the right; it rejects
+overlapping ranges and combined contents exceeding capacity before mutation.
+It does not reclaim the right page or update a parent. The caller must keep
 the page and key buffers live and unchanged by other operations throughout.
 This buffer mutation is not a transaction and unexpected runtime failures
 during writes can leave a partially changed buffer. Linux tests compare its compiled behavior against the Python

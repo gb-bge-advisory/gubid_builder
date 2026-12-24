@@ -10,7 +10,7 @@ import unittest
 
 from gubid.adjacency_key import incoming_key, outgoing_key
 from gubid.adjacency_leaf import (HEADER_SIZE, INCOMING, KEY_SIZES, OUTGOING, PAGE_SIZE,
-                                  delete_leaf, empty_leaf, find_leaf, insert_leaf, read_leaf, split_leaf)
+                                  delete_leaf, empty_leaf, find_leaf, insert_leaf, merge_leaves, read_leaf, split_leaf)
 from gubid.build import build_library
 from gubid.helper import inspect_function
 from gubid.stdlib import import_source
@@ -114,6 +114,16 @@ class AdjacencyLeafTests(unittest.TestCase):
                 left, right = split_leaf(page, pivot)
                 self.assertEqual(read_leaf(left), (kind, original[:pivot]))
                 self.assertEqual(read_leaf(right), (kind, original[pivot:]))
+                self.assertEqual(merge_leaves(left, right), (page, empty_leaf(kind)))
+                with self.assertRaises(ValueError):
+                    merge_leaves(right, left)
+            self.assertEqual(merge_leaves(empty_leaf(kind), page), (page, empty_leaf(kind)))
+            self.assertEqual(merge_leaves(page, empty_leaf(kind)), (page, empty_leaf(kind)))
+            one, _ = insert_leaf(empty_leaf(kind), self.key(kind, 1))
+            with self.assertRaises(ValueError):
+                merge_leaves(one, one)
+            with self.assertRaises(ValueError):
+                merge_leaves(page, empty_leaf(INCOMING if kind == OUTGOING else OUTGOING))
             for pivot in (-1, 0, len(original), True, None):
                 with self.assertRaises(ValueError):
                     split_leaf(page, pivot)
@@ -353,6 +363,10 @@ class GubidAdjacencyLeafTests(unittest.TestCase):
                 self.assertEqual(self.contents(right), expected_right)
                 self.assertEqual(self.call(self.library, 72, 2, left), (0, pivot))
                 self.assertEqual(self.call(self.library, 72, 2, right), (0, count - pivot))
+                self.assertEqual(self.call(self.library, 72, 7, left, right), (0, count - pivot))
+                self.assertEqual(self.contents(left), page)
+                self.assertEqual(self.contents(right), empty_leaf(kind))
+                self.assertEqual(self.call(self.library, 72, 7, left, right), (0, 0))
             for pivot in (-1, 0, count, count + 1):
                 self.write(left, page)
                 self.write(right, empty_leaf(kind))
@@ -366,11 +380,34 @@ class GubidAdjacencyLeafTests(unittest.TestCase):
             self.assertEqual(self.contents(right), page)
             self.assertNotEqual(self.call(self.library, 72, 6, left, left, 1)[0], 0)
             self.assertEqual(self.contents(left), page)
+            self.assertNotEqual(self.call(self.library, 72, 7, left, right)[0], 0)
+            self.assertNotEqual(self.call(self.library, 72, 7, left, left)[0], 0)
+            self.assertEqual(self.contents(left), page)
+            self.assertEqual(self.contents(right), page)
             other = INCOMING if kind == OUTGOING else OUTGOING
             self.write(right, empty_leaf(other))
             self.assertNotEqual(self.call(self.library, 72, 6, left, right, 1)[0], 0)
+            self.assertNotEqual(self.call(self.library, 72, 7, left, right)[0], 0)
             self.assertEqual(self.contents(left), page)
             self.assertEqual(self.contents(right), empty_leaf(other))
+            first, second = split_leaf(page, count // 2)
+            self.write(left, second)
+            self.write(right, first)
+            self.assertNotEqual(self.call(self.library, 72, 7, left, right)[0], 0)
+            self.assertEqual(self.contents(left), second)
+            self.assertEqual(self.contents(right), first)
+            self.write(left, empty_leaf(kind))
+            self.write(right, page)
+            self.assertEqual(self.call(self.library, 72, 7, left, right), (0, count))
+            self.assertEqual(self.contents(left), page)
+            self.assertEqual(self.contents(right), empty_leaf(kind))
+            one, _ = insert_leaf(empty_leaf(kind), outgoing_key(1, 0, 0) if kind == OUTGOING else
+                                 incoming_key(1, 1, 0, 0))
+            self.write(left, one)
+            self.write(right, one)
+            self.assertNotEqual(self.call(self.library, 72, 7, left, right)[0], 0)
+            self.assertEqual(self.contents(left), one)
+            self.assertEqual(self.contents(right), one)
         for handle in (left, right):
             self.assertEqual(self.call(runtime, 6, 17, handle)[0], 0)
 
@@ -380,4 +417,4 @@ class GubidAdjacencyLeafTests(unittest.TestCase):
                                                    cc=MINGW, ar=MINGW_AR,
                                                    output_root=self.root / "build", linkage="shared")
         self.assertTrue(artifact.exists())
-        self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["exports"], [1, 2, 3, 4, 5, 6])
+        self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["exports"], [1, 2, 3, 4, 5, 6, 7])

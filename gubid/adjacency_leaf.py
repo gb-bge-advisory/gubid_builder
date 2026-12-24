@@ -105,3 +105,16 @@ def split_leaf(page, pivot):
     if type(pivot) is not int or not 1 <= pivot < len(keys):
         raise ValueError("Invalid adjacency leaf split pivot")
     return _encode(kind, keys[:pivot]), _encode(kind, keys[pivot:])
+
+
+def merge_leaves(left, right):
+    """Return a merged left leaf and an empty right leaf."""
+    kind, left_keys = read_leaf(left)
+    other_kind, right_keys = read_leaf(right)
+    if kind != other_kind:
+        raise ValueError("Adjacency leaf kinds differ")
+    if len(left_keys) + len(right_keys) > (PAGE_SIZE - HEADER_SIZE) // KEY_SIZES[kind]:
+        raise ValueError("Merged adjacency leaf is full")
+    if left_keys and right_keys and left_keys[-1] >= right_keys[0]:
+        raise ValueError("Adjacency leaf ranges overlap")
+    return _encode(kind, left_keys + right_keys), empty_leaf(kind)
