@@ -1601,24 +1601,11 @@ def _iter_validated_rooted_catalog_records(runtime, write_set, tables, *, max_va
                 yield table, key, data
 
 
-def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="draft", other_pages=(),
-                                   max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
-                                   max_value_bytes, max_records, max_total_bytes):
-    """Validate provisional catalog rows and optionally compiler semantics.
-
-    Requires exactly the nine or ten catalog tables. Records are streamed to
-    the existing SQLite-backed catalog validator.
-    """
-    from contextlib import closing
-    import sqlite3
-    from .catalog_interchange import _load_records, decode_catalog_record
-    from .native_catalog import _validate_catalog_semantics
-    from .spec import NodeKind
-
+def _rooted_catalog_tables(runtime, write_set, *, table_count, other_pages, max_directory_pages,
+                           max_ranges, max_file_pages, max_owned_pages,
+                           max_value_bytes, max_records, max_total_bytes):
     if type(table_count) is not int or table_count not in (9, 10):
         raise ValueError("Native catalog requires nine or ten tables")
-    if profile not in ("draft", "executable", "library"):
-        raise ValueError("Invalid native catalog validation profile")
     for number, name in ((max_value_bytes, "value byte limit"), (max_records, "record limit"),
                          (max_total_bytes, "total byte limit")):
         if type(number) is not int or not 0 <= number < 2**63:
@@ -1633,6 +1620,28 @@ def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="
         tables = [_invoke(runtime, 70, 5, directory, i) for i in range(view["table_count"])]
     if tables != list(range(1, table_count + 1)):
         raise ValueError("Bitmap directory does not contain the required catalog tables")
+    return tables
+
+
+def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="draft", other_pages=(),
+                                   max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                   max_value_bytes, max_records, max_total_bytes):
+    """Validate provisional catalog rows and optionally compiler semantics.
+
+    Requires exactly the nine or ten catalog tables. Records are streamed to
+    the existing SQLite-backed catalog validator.
+    """
+    import sqlite3
+    from .catalog_interchange import _load_records, decode_catalog_record
+    from .native_catalog import _validate_catalog_semantics
+
+    if profile not in ("draft", "executable", "library"):
+        raise ValueError("Invalid native catalog validation profile")
+    tables = _rooted_catalog_tables(
+        runtime, write_set, table_count=table_count, other_pages=other_pages,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes)
     count, total = 0, 0
 
     def records():
@@ -1653,6 +1662,38 @@ def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="
                 _load_records(connection, stream, table_count=table_count, multi_bitmap=True)
         else:
             _validate_catalog_semantics(stream, profile, table_count=table_count, multi_bitmap=True)
+    native_count, native_total = _validate_rooted_catalog_gubid(
+        runtime, write_set, tables, table_count=table_count, max_records=max_records,
+        max_value_bytes=max_value_bytes, max_total_bytes=max_total_bytes)
+    if (native_count, native_total) != (count, total):
+        raise ValueError("Rooted catalog view changed during record validation")
+    return {"table_count": table_count, "record_count": count, "record_bytes": total,
+            "profile": profile}
+
+
+def validate_rooted_bitmap_catalog_gubid_draft(runtime, write_set, *, table_count, other_pages=(),
+                                               max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                               max_value_bytes, max_records, max_total_bytes):
+    """Experimentally validate a draft rooted catalog without SQLite.
+
+    The exclusive view and complete external reservations must remain stable.
+    This does not validate executable/library semantics or authorize a switch.
+    """
+    tables = _rooted_catalog_tables(
+        runtime, write_set, table_count=table_count, other_pages=other_pages,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes)
+    count, total = _validate_rooted_catalog_gubid(
+        runtime, write_set, tables, table_count=table_count, max_records=max_records,
+        max_value_bytes=max_value_bytes, max_total_bytes=max_total_bytes)
+    return {"table_count": table_count, "record_count": count, "record_bytes": total, "profile": "draft"}
+
+
+def _validate_rooted_catalog_gubid(runtime, write_set, tables, *, table_count, max_records,
+                                   max_value_bytes, max_total_bytes):
+    from .spec import NodeKind
+
     with ExitStack() as resources:
         def buffer(length=4096):
             handle = _invoke(runtime, 6, 10, length)
@@ -1667,14 +1708,15 @@ def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="
         directory, node_page, node_leaf, reference_page, reference_leaf, overflow = (buffer() for _ in range(6))
         _invoke(runtime, 18, 4, write_set, 1, directory)
         node_root = _invoke(runtime, 70, 4, directory, 2)
-        native_count = 0
+        native_count, native_total = 0, 0
+        byte_count = buffer(8)
         for table in tables:
             root = _invoke(runtime, 70, 4, directory, table)
-            native_count += _invoke(runtime, 68, 26, write_set, root, table_count, table,
+            native_count += _invoke(runtime, 68, 27, write_set, root, table_count, table,
                                     max_records - native_count, max_value_bytes,
-                                    reference_page, reference_leaf, overflow)
-        if native_count != count:
-            raise ValueError("Rooted catalog view changed during record validation")
+                                    reference_page, reference_leaf, overflow, max_total_bytes - native_total,
+                                    byte_count)
+            native_total += int.from_bytes(runtime.read_buffer(byte_count, 8), "little")
         kinds = {4: NodeKind.INTEGER_CONSTANT, 5: NodeKind.TEXT_CONSTANT, 10: NodeKind.BYTES_CONSTANT}
         for table in (4, 5, 6, 7, *((10,) if table_count == 10 else ())):
             root = _invoke(runtime, 70, 4, directory, table)
@@ -1709,8 +1751,7 @@ def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="
             raise ValueError("Rooted edge view changed during endpoint validation")
         if _invoke(runtime, 68, 24, physical, record, buffer(edge_count * 34)) != edge_count:
             raise ValueError("Rooted edge view changed during containment validation")
-    return {"table_count": table_count, "record_count": count, "record_bytes": total,
-            "profile": profile}
+    return native_count, native_total
 
 
 def export_rooted_bitmap_catalog_sqlite(runtime, write_set, path, *, table_count, profile="draft",

@@ -46,6 +46,8 @@
                         envelope32, envelope56, record) -> present ID count
 26: validate_catalog_tree(set, root_id, table_count, table, record_limit, value_limit,
                           root, leaf, overflow) -> record count
+27: validate_catalog_tree_bounded(set, root_id, table_count, table, record_limit, value_limit,
+                                  root, leaf, overflow, total_byte_limit, byte_count) -> record count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -84,6 +86,7 @@ Operation 23 validates the singleton metadata record's optional node reference.
 Operation 24 detects containment cycles in a caller-supplied complete physical edge list.
 Operation 25 checks nullable export IDs for uniqueness in a caller-validated tree.
 Operation 26 validates canonical catalog records in a caller-validated rooted tree.
+Operation 27 additionally bounds and reports their cumulative byte length.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -1284,11 +1287,13 @@ def build():
                result_intention="Number of present IDs; discard workspaces and vector on failure.",
                return_argument_intention="Number of non-null external IDs.")
 
-    def validate_catalog_tree(block, args):
+    def validate_catalog_tree(block, args, with_byte_count=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct page workspaces.")
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), *(a(args, index) for index in range(6, 9)))
+        if with_byte_count:
+            handles += (a(args, 10),)
         for index, first in enumerate(handles):
             for second in handles[index + 1:]:
                 s.require(eq(eq(first, second), c(0)), state)
@@ -1298,11 +1303,16 @@ def build():
         s.require(le(a(args, 3), a(args, 2)), state)
         for index in (4, 5):
             s.require(le(c(0), a(args, index)), state)
+        if with_byte_count:
+            s.require(le(c(0), a(args, 9)), state)
+            s.require(eq(g.native_call(6, 11, a(args, 10)), c(8)), state)
         for index in (6, 7, 8):
             s.require(eq(g.native_call(6, 11, a(args, index)), c(4096)), state)
         s.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 6)))
         children = s.declare(call(14, 2, a(args, 6)), "Count the catalog tree's routed leaves.")
         count = s.declare(c(0), "Count validated physical records.")
+        if with_byte_count:
+            total = s.declare(c(0), "Bound cumulative physical record bytes.")
         child_index = s.declare(c(0), "Visit every catalog leaf.")
         leaves = s.loop(op("less", v(child_index), v(children)))
         child = leaves.declare(call(14, 5, a(args, 6), v(child_index)), "Read the catalog leaf page ID.")
@@ -1312,10 +1322,15 @@ def build():
         records.require(op("less", v(count), a(args, 4)), state)
         envelope_size = records.declare(call(13, 3, a(args, 7), v(key)), "Measure its tagged envelope.")
         envelope = records.declare(g.native_call(6, 10, v(envelope_size)), "Allocate the exact envelope.")
+        if with_byte_count:
+            current_size = records.declare(c(0), "Retain the checked record size after cleanup.")
         body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
         body.edge(call(13, 4, a(args, 7), v(key), v(envelope), c(0)))
         value_size = body.declare(call(23, 4, v(envelope)), "Validate and bound the record size.")
         body.require(le(v(value_size), a(args, 5)), state)
+        if with_byte_count:
+            body.require(le(v(value_size), op("subtract", a(args, 9), v(total))), state)
+            body.edge(g.assign(current_size, v(value_size)))
         record = body.declare(g.native_call(6, 10, v(value_size)), "Allocate the bounded catalog record.")
         read, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
         kind = read.declare(call(23, 3, v(envelope)), "Select inline or overflow reading.")
@@ -1334,9 +1349,13 @@ def build():
         records.edge(g.call(BUILTINS["scoped_cleanup"],
                             (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
                             (body.block, cleanup.block)))
+        if with_byte_count:
+            records.edge(g.assign(total, op("add", v(total), v(current_size))))
         records.edge(g.assign(count, op("add", v(count), c(1))))
         records.edge(g.assign(key, call(13, 7, a(args, 7), v(key))))
         leaves.edge(g.assign(child_index, op("add", v(child_index), c(1))))
+        if with_byte_count:
+            s.edge(call(9, 15, a(args, 10), c(0), v(total)))
         return v(count), s.position
 
     g.function(26, ("int64",) * 9, "int64",
@@ -1350,6 +1369,21 @@ def build():
                                      "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
                                      "Distinct 4096-byte overflow scratch."),
                result_intention="Number of validated physical records; scratch may change on failure.",
+               return_argument_intention="Number of canonical records scanned.")
+
+    g.function(27, ("int64",) * 11, "int64",
+               "Validate bounded canonical catalog records and report their cumulative byte length.",
+               lambda block, args: validate_catalog_tree(block, args, True),
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated catalog tree root page ID.",
+                                     "Catalog table count, either nine or ten.", "Physical catalog table ID.",
+                                     "Nonnegative maximum number of records to scan.",
+                                     "Nonnegative maximum byte length of each record.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                                     "Distinct 4096-byte overflow scratch.",
+                                     "Nonnegative cumulative byte limit for this tree.",
+                                     "Distinct eight-byte output receiving validated record bytes."),
+               result_intention="Number of validated records; discard scratch and byte output on failure.",
                return_argument_intention="Number of canonical records scanned.")
 
     def scan_all_edge_trees(block, args):

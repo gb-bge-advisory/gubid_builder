@@ -3635,11 +3635,20 @@ stable; caller establishes ownership and node references, and discards scratch
 and vector on failure. The write set is unchanged.
 Operation 26 scans a caller-validated rooted catalog tree, reads bounded inline
 or overflow values, and validates each physical key and record with operation
-12. Rooted catalog validation applies it to every table and compares its total
-with the SQLite-backed scan. Scoped record buffers are released on error.
+12. Scoped record buffers are released on error.
 The caller supplies stable, owned trees and separately checks cross-record
 references and semantics; scratch and cache may change but the write set does
 not. Repeated validation and allocation are not performance-qualified.
+Operation 27 additionally bounds and reports cumulative record bytes in a
+distinct eight-byte output. Rooted catalog validation uses it for each table
+and compares record counts and byte totals with the SQLite-backed scan.
+
+`validate_rooted_bitmap_catalog_gubid_draft` experimentally composes the
+ownership, record, reference, kind, export and graph checks without SQLite.
+The caller must hold a stable exclusive view and provide complete external
+reservations. It does not check executable or library semantics, index parity,
+publication or durability; differential testing is incomplete and it is not
+qualified as a substitute for the SQLite-backed validator.
 
 The caller must establish that roots and other reserved pages are complete
 and validate graph references and semantics. This is not a persistent bitmap

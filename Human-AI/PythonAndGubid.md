@@ -63,7 +63,10 @@ experimental components, not yet a complete independent database engine.
   does not make that coordinating logic GUBID.
 - Physical catalog-edit preflight checks input shapes and budgets in Python
   and delegates individual canonical-record validation to GUBID library 68.
-  Final catalog and graph validation still uses Python and SQLite.
+  Final production-path catalog and graph validation still uses Python and
+  SQLite. A separate experimental draft validator composes GUBID checks
+  without SQLite, but remains unqualified and is not used to authorize a
+  database switch or publication.
 - In particular, `stage_rooted_bitmap_graph_batch` loads catalog data into
   an **in-memory SQLite database**, runs the existing Python graph helper,
   and translates changes back into native pages. The discovered-index graph
