@@ -1735,6 +1735,66 @@ def merge_rooted_bitmap_leaves(runtime, write_set, table, left_key, *, other_pag
         return right_id
 
 
+def compact_rooted_bitmap_tree(runtime, write_set, table, *, max_pairs, max_merges, other_pages=(),
+                               max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                               max_write_set_bytes, max_staged_pages):
+    """Merge fitting adjacent leaves on a private copy and return released page IDs."""
+    for number, name in ((table, "table"), (max_write_set_bytes, "write-set byte limit")):
+        if type(number) is not int or not 1 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    for number, name in ((max_pairs, "pair limit"), (max_merges, "merge limit"),
+                         (max_staged_pages, "staged-page limit")):
+        if type(number) is not int or not 0 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    _invoke(runtime, 18, 3, write_set)
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory, root_page, leaf = (buffer(length) for length in (size, 4096, 4096, 4096))
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        validate_rooted_bitmap_directory(runtime, private, **limits)
+        if _invoke(runtime, 18, 3, private) > max_staged_pages:
+            raise ValueError("Bitmap directory staged-page limit exceeded")
+        _invoke(runtime, 18, 4, private, 1, directory)
+        root = _invoke(runtime, 70, 4, directory, table)
+        if not root:
+            raise ValueError("Bitmap directory table does not exist")
+        index, checked, released = 0, 0, []
+        while checked < max_pairs and len(released) < max_merges:
+            _invoke(runtime, 18, 4, private, root, root_page)
+            count = _invoke(runtime, 14, 2, root_page)
+            if index + 1 >= count:
+                break
+            left_key = _invoke(runtime, 14, 4, root_page, index - 1) + 1 if index else 1
+            combined = 32
+            for position in (index, index + 1):
+                page = _invoke(runtime, 14, 5, root_page, position)
+                _invoke(runtime, 18, 4, private, page, leaf)
+                cursor = 0
+                while True:
+                    cursor = _invoke(runtime, 13, 7, leaf, cursor)
+                    if not cursor:
+                        break
+                    combined += 24 + _invoke(runtime, 13, 3, leaf, cursor)
+            checked += 1
+            if combined <= 4096:
+                released.append(merge_rooted_bitmap_leaves(
+                    runtime, private, table, left_key, **limits,
+                    max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages))
+            else:
+                index += 1
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return tuple(released)
+
+
 def plan_rooted_bitmap_pages(runtime, write_set, count, *, other_pages=(),
                              max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                              max_write_set_bytes, max_staged_pages):

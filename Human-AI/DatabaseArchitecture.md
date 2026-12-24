@@ -2371,6 +2371,18 @@ must maintain the same lock, cache, view, reservations and limits as for
 write-set byte limit is not a bound on total memory. This is not
 performance-qualified.
 
+`compact_rooted_bitmap_tree` greedily examines adjacent leaves from the start
+of one tree and merges pairs whose live entries fit in one page, returning
+released page IDs. Explicit pair and merge limits can stop it before the end;
+repeated limited calls restart at the beginning and may not reach later pairs.
+It stages all selected merges on a private write-set copy, requires stable
+locking and reservations, and does not commit or validate graph semantics.
+Failures before the final replacement preserve the original write set, though
+cache state may change; discard it after an unexpected replacement failure.
+It does not run automatically during edits, resize the file, redistribute
+records, or qualify as general balancing. Its limits do not bound all
+validation work or memory.
+
 `get_rooted_bitmap_value` validates the complete rooted ownership view and
 reads one table/key from staged-or-original pages. It returns `None` for an
 absent key and bytes for a present value, including an empty value. Inline and
