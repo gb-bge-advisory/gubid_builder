@@ -19,6 +19,7 @@ import gubid.native_bitmap_directory as bitmap_directory
 from gubid.build import build_library
 from gubid.helper import apply_batch, inspect_function
 from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedCatalogReadView, RootedGraphReadSnapshot,
+                                           RootedIndexedGraphReadView,
                                            apply_rooted_bitmap_graph_batch,
                                            apply_rooted_bitmap_indexed_graph_batch,
                                            bootstrap_rooted_bitmap_directory,
@@ -1223,6 +1224,28 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             rooted_bitmap_indexed_graph_edges_page(
                 runtime, clone, 22, 23, 0, max_results=1, cursor=(0,), **page_limits)
+        with patch.object(bitmap_directory, "validate_rooted_bitmap_catalog_adjacency",
+                          wraps=validate_rooted_bitmap_catalog_adjacency) as checked:
+            with RootedIndexedGraphReadView(runtime, clone, 22, 23, **validation,
+                                            max_children=1, max_scanned_edges=3) as view:
+                cached, cursor = [], None
+                while True:
+                    rows, cursor = view.edges_page(0, max_results=1, cursor=cursor, max_scanned_index_keys=3)
+                    cached.extend(rows)
+                    if cursor is None:
+                        break
+                self.assertEqual(cached, gathered)
+                self.assertEqual(view.edges_page(edge["target_id"], incoming=True, max_results=1,
+                                                 max_scanned_index_keys=3),
+                                 rooted_bitmap_graph_edges_page(
+                                     runtime, clone, edge["target_id"], incoming=True, max_results=1,
+                                     **scan_limits))
+                with self.assertRaisesRegex(ValueError, "index key limit"):
+                    view.edges_page(0, max_results=1, max_scanned_index_keys=1)
+            self.assertEqual(checked.call_count, 1)
+            with self.assertRaisesRegex(ValueError, "closed"):
+                view.edges_page(0, max_results=1, max_scanned_index_keys=3)
+            view.close()
         self.assertEqual(self.contents(clone, size), clone_before)
         self.assertEqual(self.read_locked(file_id), before)
         with closing(bitmap_directory._iter_validated_rooted_graph_edges(

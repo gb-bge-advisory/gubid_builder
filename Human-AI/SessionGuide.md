@@ -87,6 +87,8 @@ validated journal commit; commit failures can require exact-journal recovery.
 `rooted_bitmap_indexed_graph_edges_page` seeks an explicitly supplied index
 and resolves primary rows, but validates the full catalog and index parity
 on every page.
+`RootedIndexedGraphReadView` reuses that validation and bounded index-page
+copies for repeated reads while the caller keeps the live view unchanged.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.

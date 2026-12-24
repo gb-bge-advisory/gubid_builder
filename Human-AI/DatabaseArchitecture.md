@@ -2924,6 +2924,13 @@ outgoing page ordering and optional kind filtering, with separate bounds for
 the full parity scan and candidate index keys. The caller must keep the same
 exclusive view stable across pages. Each page still validates the entire
 catalog and both indexes, so it is not a performance qualification.
+`RootedIndexedGraphReadView` validates catalog/index parity once, retains
+copies of the bounded index pages and serves repeated indexed pages against
+the live primary write-set view. The caller must keep the exclusive lock,
+cache, write set and reservations unchanged until the view is closed; the
+copied indexes are not an independent snapshot of primary rows. Per-page
+candidate limits still apply, and construction still scans/materializes the
+catalog and both indexes.
 `replace_rooted_bitmap_adjacency_tree` validates the currently owned tree and
 stages changed same-direction root/leaf images with exactly the same child IDs
 on a private write set. It checks staged-page and write-set budgets, validates

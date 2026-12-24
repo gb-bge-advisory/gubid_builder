@@ -1756,12 +1756,7 @@ def rooted_bitmap_indexed_graph_edges_page(runtime, write_set, outgoing_root_pag
     performance-qualified indexed read. Keep the exclusive view stable across
     pages and supply all other reservations.
     """
-    from bisect import bisect_left
-    from .adjacency_key import (decode_incoming_key, decode_outgoing_key, incoming_key, incoming_prefix,
-                                outgoing_key, outgoing_prefix)
-    from .adjacency_leaf import read_leaf
-    from .adjacency_root import read_root, route_root
-    from .edge_page import edge_page_key, validate_edge_page
+    from .edge_page import validate_edge_page
 
     cursor = validate_edge_page(node_id, incoming, kind, max_results, cursor)
     if type(max_scanned_index_keys) is not int or not 0 <= max_scanned_index_keys < 2**63:
@@ -1772,6 +1767,24 @@ def rooted_bitmap_indexed_graph_edges_page(runtime, write_set, outgoing_root_pag
         runtime, write_set, outgoing_root_page, incoming_root_page, table_count=table_count,
         max_children=max_children, max_scanned_edges=max_scanned_edges, **limits,
         max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    root_page = incoming_root_page if incoming else outgoing_root_page
+    root, leaves = _read_rooted_bitmap_adjacency_tree_pages(
+        runtime, write_set, root_page, max_children=max_children, max_file_pages=max_file_pages)
+    return _rooted_indexed_graph_edges_page(
+        runtime, write_set, root, leaves, node_id, incoming=incoming, kind=kind, max_results=max_results,
+        cursor=cursor, table_count=table_count, max_value_bytes=max_value_bytes,
+        max_scanned_index_keys=max_scanned_index_keys)
+
+
+def _rooted_indexed_graph_edges_page(runtime, write_set, root, leaves, node_id, *, incoming, kind, max_results,
+                                     cursor, table_count, max_value_bytes, max_scanned_index_keys):
+    from bisect import bisect_left
+    from .adjacency_key import (decode_incoming_key, decode_outgoing_key, incoming_key, incoming_prefix,
+                                outgoing_key, outgoing_prefix)
+    from .adjacency_leaf import read_leaf
+    from .adjacency_root import read_root, route_root
+    from .edge_page import edge_page_key
+
     if node_id and _get_validated_rooted_bitmap_value(
             runtime, write_set, 2, node_id, max_value_bytes=max_value_bytes) is None:
         raise ValueError(f"Node {node_id} does not exist")
@@ -1782,9 +1795,6 @@ def rooted_bitmap_indexed_graph_edges_page(runtime, write_set, outgoing_root_pag
     else:
         prefix = outgoing_prefix(node_id)
         lower = outgoing_key(node_id, *(cursor if cursor is not None else (minimum, minimum)))
-    root_page = incoming_root_page if incoming else outgoing_root_page
-    root, leaves = _read_rooted_bitmap_adjacency_tree_pages(
-        runtime, write_set, root_page, max_children=max_children, max_file_pages=max_file_pages)
     _, entries = read_root(root)
     child = route_root(root, lower)
     if child is None:
@@ -1812,6 +1822,56 @@ def rooted_bitmap_indexed_graph_edges_page(runtime, write_set, outgoing_root_pag
                 return rows, edge_page_key(row, incoming)
             rows.append({name: row[name] for name in ("id", endpoint, "kind", "position")})
     return rows, None
+
+
+class RootedIndexedGraphReadView:
+    """Reuse validated explicit indexes while the caller maintains a stable locked view."""
+
+    def __init__(self, runtime, write_set, outgoing_root_page, incoming_root_page, *, table_count,
+                 max_children, max_scanned_edges, other_pages=(), max_directory_pages, max_ranges,
+                 max_file_pages, max_owned_pages, max_value_bytes, max_records, max_total_bytes):
+        validate_rooted_bitmap_catalog_adjacency(
+            runtime, write_set, outgoing_root_page, incoming_root_page, table_count=table_count,
+            max_children=max_children, max_scanned_edges=max_scanned_edges, other_pages=other_pages,
+            max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+            max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+            max_total_bytes=max_total_bytes)
+        self._outgoing = _read_rooted_bitmap_adjacency_tree_pages(
+            runtime, write_set, outgoing_root_page, max_children=max_children, max_file_pages=max_file_pages)
+        self._incoming = _read_rooted_bitmap_adjacency_tree_pages(
+            runtime, write_set, incoming_root_page, max_children=max_children, max_file_pages=max_file_pages)
+        self._runtime, self._write_set = runtime, write_set
+        self._table_count, self._max_value_bytes = table_count, max_value_bytes
+        self._closed = False
+
+    def _ensure_open(self):
+        if self._closed:
+            raise ValueError("Rooted indexed graph read view is closed")
+
+    def __enter__(self):
+        self._ensure_open()
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+
+    def close(self):
+        self._closed = True
+        self._runtime = self._write_set = self._outgoing = self._incoming = None
+
+    def edges_page(self, node_id, *, incoming=False, kind=None, max_results, cursor=None, max_scanned_index_keys):
+        """Page indexed edges without revalidating the caller-maintained view."""
+        from .edge_page import validate_edge_page
+
+        self._ensure_open()
+        cursor = validate_edge_page(node_id, incoming, kind, max_results, cursor)
+        if type(max_scanned_index_keys) is not int or not 0 <= max_scanned_index_keys < 2**63:
+            raise ValueError("Invalid bitmap directory scanned index key limit")
+        root, leaves = self._incoming if incoming else self._outgoing
+        return _rooted_indexed_graph_edges_page(
+            self._runtime, self._write_set, root, leaves, node_id, incoming=incoming, kind=kind,
+            max_results=max_results, cursor=cursor, table_count=self._table_count,
+            max_value_bytes=self._max_value_bytes, max_scanned_index_keys=max_scanned_index_keys)
 
 
 def _rooted_graph_edge_page_from_matches(matches, incoming, max_results, cursor):
