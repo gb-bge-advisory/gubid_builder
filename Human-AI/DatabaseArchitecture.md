@@ -2882,6 +2882,14 @@ supplied other reserved pages. It does not change the write set. The caller
 must hold the exclusive view stable and supply complete reservations; this
 experimental root has no catalog pointer and is not maintained by graph edits.
 The read does not check primary-edge parity or establish crash consistency.
+`replace_rooted_bitmap_adjacency_tree` validates the currently owned tree and
+stages changed same-direction root/leaf images with exactly the same child IDs
+on a private write set. It checks staged-page and write-set budgets, validates
+the resulting view and copies it back only after successful staging. The
+caller must coordinate primary-edge edits, keep all reservations stable and
+commit separately; allocations, reclamation and root-directory pointers are
+not handled. Unexpected failure during the final write-set copy requires the
+caller to discard the original write set.
 
 `stage_rooted_bitmap_inline_auto` composes that attempt with a bounded
 split-and-retry on a private write set when compaction still reports a map-put

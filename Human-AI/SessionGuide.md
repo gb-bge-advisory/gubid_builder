@@ -58,6 +58,9 @@ pages, stage a write set or publish a transaction.
 `read_rooted_bitmap_adjacency_tree` can read an explicitly located adjacency
 tree from a stable rooted write set and check its bitmap ownership, but no
 catalog pointer, primary/index integration or persistence protocol exists yet.
+`replace_rooted_bitmap_adjacency_tree` stages images privately for an already
+owned tree without changing direction or its child IDs; it does not allocate
+pages, coordinate primary edits or commit.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.

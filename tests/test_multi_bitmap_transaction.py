@@ -11,9 +11,10 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from gubid.adjacency_key import outgoing_key
-from gubid.adjacency_leaf import OUTGOING, empty_leaf, insert_leaf
+from gubid.adjacency_key import incoming_key, outgoing_key
+from gubid.adjacency_leaf import INCOMING, OUTGOING, empty_leaf, insert_leaf
 from gubid.adjacency_root import empty_root, insert_root
+import gubid.native_bitmap_directory as bitmap_directory
 from gubid.build import build_library
 from gubid.helper import apply_batch, inspect_function
 from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedCatalogReadView, RootedGraphReadSnapshot,
@@ -38,7 +39,8 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedCat
                                            scan_rooted_bitmap_catalog_rows, scan_rooted_bitmap_values,
                                            read_bitmap_directory, read_rooted_bitmap_adjacency_tree,
                                            release_bitmap_directory, release_rooted_bitmap_tree,
-                                           replace_rooted_bitmap_directory, split_rooted_bitmap_leaf, stage_bitmap_directory,
+                                           replace_rooted_bitmap_adjacency_tree, replace_rooted_bitmap_directory,
+                                           split_rooted_bitmap_leaf, stage_bitmap_directory,
                                            stage_bitmap_directory_head, stage_rooted_bitmap_inline,
                                            stage_rooted_bitmap_inline_auto, stage_rooted_bitmap_inline_compact,
                                            stage_rooted_bitmap_catalog_edits, stage_rooted_bitmap_graph_batch,
@@ -879,6 +881,46 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.write(image, root)
         self.assertEqual(self.call(18, 5, ws, 4, image)[0], 0)
         self.assertEqual(self.contents(ws, len(saved)), saved)
+        smaller = outgoing_key(0, -2, 1)
+        updated_leaf, _ = insert_leaf(leaf, smaller)
+        updated_root = insert_root(empty_root(OUTGOING), smaller, 8)
+        stage_limits = limits | {"max_children": 1, "max_write_set_bytes": len(saved),
+                                 "max_staged_pages": self.call(18, 3, ws)[1]}
+        self.assertEqual(replace_rooted_bitmap_adjacency_tree(
+            runtime, ws, 4, root, {8: leaf}, **stage_limits), 0)
+        for overrides in ({"max_write_set_bytes": len(saved) - 1},
+                          {"max_staged_pages": stage_limits["max_staged_pages"] - 1}):
+            with self.assertRaises(ValueError):
+                replace_rooted_bitmap_adjacency_tree(runtime, ws, 4, updated_root, {8: updated_leaf},
+                                                      **(stage_limits | overrides))
+            self.assertEqual(self.contents(ws, len(saved)), saved)
+        with self.assertRaises(ValueError):
+            replace_rooted_bitmap_adjacency_tree(runtime, ws, 4, updated_root, {4: updated_leaf}, **stage_limits)
+        incoming = incoming_key(1, 0, 0, 1)
+        other_leaf, _ = insert_leaf(empty_leaf(INCOMING), incoming)
+        other_root = insert_root(empty_root(INCOMING), incoming, 8)
+        with self.assertRaisesRegex(ValueError, "direction"):
+            replace_rooted_bitmap_adjacency_tree(runtime, ws, 4, other_root, {8: other_leaf}, **stage_limits)
+        self.assertEqual(self.contents(ws, len(saved)), saved)
+        invoke = bitmap_directory._invoke
+        staged = []
+
+        def fail_second_stage(call, library, operation, *args):
+            if (library, operation) == (18, 5):
+                staged.append(args[1])
+                if len(staged) == 2:
+                    raise RuntimeError("injected staging failure")
+            return invoke(call, library, operation, *args)
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_second_stage):
+            with self.assertRaisesRegex(RuntimeError, "injected"):
+                replace_rooted_bitmap_adjacency_tree(runtime, ws, 4, updated_root, {8: updated_leaf}, **stage_limits)
+        self.assertEqual(len(staged), 2)
+        self.assertEqual(self.contents(ws, len(saved)), saved)
+        self.assertEqual(replace_rooted_bitmap_adjacency_tree(
+            runtime, ws, 4, updated_root, {8: updated_leaf}, **stage_limits), 2)
+        self.assertEqual(read_rooted_bitmap_adjacency_tree(runtime, ws, 4, max_children=1, **limits)[:2],
+                         (updated_root, {8: updated_leaf}))
         self.assertEqual(self.read_locked(file_id), before)
         self.assertEqual(self.call(18, 2, ws), (0, 0))
         self.assertEqual(self.call(11, 2, cache), (0, 0))

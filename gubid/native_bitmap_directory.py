@@ -520,6 +520,55 @@ def read_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, *, max_chil
     return root, leaves, ownership
 
 
+def replace_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, root, leaves, *,
+                                         max_children, other_pages=(), max_directory_pages, max_ranges,
+                                         max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages):
+    """Replace images of an explicitly owned adjacency tree on a private write set.
+
+    The root and complete child ID set must remain unchanged. The caller must
+    hold the locked view stable, provide all other reservations, coordinate
+    primary-edge changes and commit separately. Discard the original write set
+    after an unexpected failure while copying the completed private set back.
+    """
+    from .adjacency_tree import validate_tree
+
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+        raise ValueError("Invalid bitmap directory staged-page limit")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    if _invoke(runtime, 18, 3, write_set) > max_staged_pages:
+        raise ValueError("Bitmap directory staged-page limit exceeded")
+    limits = dict(max_children=max_children, other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    previous_root, previous_leaves, _ = read_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, **limits)
+    validate_tree(root, leaves)
+    if root[8] != previous_root[8]:
+        raise ValueError("Adjacency tree direction must remain unchanged")
+    if set(leaves) != set(previous_leaves):
+        raise ValueError("Adjacency child page IDs must remain unchanged")
+    changed = [(root_page, root)] if root != previous_root else []
+    changed.extend((child, leaves[child]) for child in previous_leaves if leaves[child] != previous_leaves[child])
+    if not changed:
+        return 0
+    with ExitStack() as resources:
+        private = _invoke(runtime, 6, 10, size)
+        resources.callback(_invoke, runtime, 6, 17, private)
+        page = _invoke(runtime, 6, 10, 4096)
+        resources.callback(_invoke, runtime, 6, 17, page)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        for page_id, image in changed:
+            runtime.write_buffer(page, image)
+            _invoke(runtime, 18, 5, private, page_id, page)
+        if _invoke(runtime, 18, 3, private) > max_staged_pages:
+            raise ValueError("Bitmap directory staged-page limit exceeded")
+        read_rooted_bitmap_adjacency_tree(runtime, private, root_page, **limits)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+    return len(changed)
+
+
 def inspect_rooted_bitmap_capacity(runtime, write_set, *, other_pages=(), max_directory_pages,
                                    max_ranges, max_file_pages, max_owned_pages):
     """Report free pages per validated bitmap range in a stable rooted view."""

@@ -110,6 +110,8 @@ before every project commit.
   `read_rooted_bitmap_adjacency_tree` reads a caller-located tree and checks
   bitmap ownership with all supplied reservations in a stable rooted view; it
   does not add a catalog pointer or primary/index integration.
+  `replace_rooted_bitmap_adjacency_tree` stages already-owned same-direction
+  tree images on a private write set, without changing child IDs or committing.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such
