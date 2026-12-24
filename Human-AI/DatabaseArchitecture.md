@@ -3660,6 +3660,10 @@ Operation 32 encodes nullable singleton metadata fields and stages the record
 at key 1. The caller must establish ownership, validate any entry reference
 and reclaim any replaced overflow record. This does not commit or validate
 executable semantics.
+Operation 33 encodes a source slice as a UTF-8 text or arbitrary byte
+constant and stages the inline record. Byte constants require the ten-table
+catalog; the caller checks the node reference and kind, establishes ownership
+and reclaims replaced overflow. It does not split, commit or stage overflow.
 
 `validate_rooted_bitmap_catalog_gubid_draft` experimentally composes the
 ownership, record, reference, kind, export and graph checks without SQLite.

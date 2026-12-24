@@ -41,7 +41,7 @@ index reservation page IDs, traverses bitmap-directory chains and transfers
 reservation IDs into ownership vectors for discovered checks, and libraries 68, 77 and 71 scan catalog edge
 trees, extract, sort, encode and validate their index keys.
 Library 68 also provides direct node and signed-edge field encoding, inline
-staging, signed integer-constant, metadata and export/import field staging,
+staging, integer/text/byte-constant, metadata and export/import field staging,
 signed-edge deletion, node overflow-page staging and staged node-tree checks for edge endpoints,
 node-keyed references, constant node kinds and
 metadata entry references, export ID uniqueness and containment cycles over
