@@ -601,6 +601,13 @@ def rooted_bitmap_values_page(runtime, write_set, table, *, start_key=1, max_res
     validate_rooted_bitmap_directory(
         runtime, write_set, other_pages=other_pages, max_directory_pages=max_directory_pages,
         max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    return _rooted_bitmap_values_page_validated(
+        runtime, write_set, table, start_key=start_key, max_results=max_results,
+        max_value_bytes=max_value_bytes, max_total_bytes=max_total_bytes)
+
+
+def _rooted_bitmap_values_page_validated(runtime, write_set, table, *, start_key, max_results,
+                                         max_value_bytes, max_total_bytes):
     with ExitStack() as resources:
         def buffer(length):
             handle = _invoke(runtime, 6, 10, length)
@@ -836,6 +843,15 @@ def scan_rooted_bitmap_catalog_rows(runtime, write_set, table, *, table_count, m
     if lower is not None and upper is not None and lower >= upper:
         return [], None
     key_field = TABLES[table][0]
+    if page and table != "edges":
+        values, next_key = _rooted_bitmap_values_page_validated(
+            runtime, write_set, physical, start_key=lower if lower is not None else 1,
+            max_results=max_results, max_value_bytes=max_value_bytes, max_total_bytes=max_total_bytes)
+        rows = [decode_catalog_record(physical, key, data, table_count=table_count)[1]
+                for key, data in values if upper is None or key < upper]
+        if upper is not None and (len(rows) < len(values) or (next_key is not None and next_key >= upper)):
+            next_key = None
+        return rows, next_key
     rows, count, total = [], 0, 0
     for partition in (3, 8, 9) if table == "edges" else (physical,):
         values = _scan_validated_rooted_bitmap_values(

@@ -2479,9 +2479,11 @@ Recovery may write, and validation and lookups are not performance-qualified;
 request limits do not bound all work or memory.
 `scan_rooted_bitmap_catalog_rows` and `rooted-scan` return logical rows in key
 order, merging all signed-edge partitions and optionally returning an
-inclusive next key. They validate and materialize the selected physical
-tables before paging; the result limit is not a scan-work limit. Separate CLI
-pages do not retain a snapshot and may observe concurrent changes.
+inclusive next key. For paged non-edge tables, the result read seeks the
+physical lower key and returns a bounded page after full catalog validation.
+Signed-edge pages and nonpaged reads still materialize the selected physical
+tables. The result limit does not bound catalog validation. Separate CLI pages
+do not retain a snapshot and may observe concurrent changes.
 `inspect_rooted_bitmap_nodes` and `rooted-nodes-inspect` return ordered node
 inspections with constants, bindings and immediate incoming/outgoing edges.
 Duplicate requests produce independent results; missing nodes fail the batch.

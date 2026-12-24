@@ -1127,6 +1127,32 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 {"id": 1, "target_id": new_id, "kind": 1, "position": -1}])
             snapshot_limits = limits | {"table_count": 9, "max_value_bytes": 100,
                                         "max_records": 6, "max_total_bytes": 400}
+            ordered_nodes = sorted((node_id, new_id))
+            with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",
+                       wraps=validate_rooted_bitmap_directory) as validate:
+                nodes_page, next_node = scan_rooted_bitmap_catalog_rows(
+                    runtime, empty_clone, "raw_nodes", max_results=1, page=True, **snapshot_limits)
+            self.assertEqual(validate.call_count, 1)
+            self.assertEqual([row["id"] for row in nodes_page], ordered_nodes[:1])
+            self.assertEqual(next_node, ordered_nodes[1])
+            nodes_page, next_node = scan_rooted_bitmap_catalog_rows(
+                runtime, empty_clone, "raw_nodes", lower=next_node, max_results=1, page=True, **snapshot_limits)
+            self.assertEqual([row["id"] for row in nodes_page], ordered_nodes[1:])
+            self.assertIsNone(next_node)
+            nodes_page, next_node = scan_rooted_bitmap_catalog_rows(
+                runtime, empty_clone, "raw_nodes", upper=ordered_nodes[1], max_results=1, page=True,
+                **snapshot_limits)
+            self.assertEqual([row["id"] for row in nodes_page], ordered_nodes[:1])
+            self.assertIsNone(next_node)
+            self.assertEqual(scan_rooted_bitmap_catalog_rows(
+                runtime, empty_clone, "raw_nodes", lower=ordered_nodes[1], upper=ordered_nodes[1],
+                max_results=1, page=True, **snapshot_limits), ([], None))
+            self.assertEqual(scan_rooted_bitmap_catalog_rows(
+                runtime, empty_clone, "raw_nodes", lower=ordered_nodes[1] + 1,
+                max_results=1, page=True, **snapshot_limits), ([], None))
+            self.assertEqual(scan_rooted_bitmap_catalog_rows(
+                runtime, empty_clone, "raw_nodes", upper=ordered_nodes[0],
+                max_results=1, page=True, **snapshot_limits), ([], None))
             keys = [("edges", -1), ("edges", 0), ("edges", 1), ("edges", 2),
                     ("raw_nodes", node_id), ("edges", -1)]
             with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_directory",

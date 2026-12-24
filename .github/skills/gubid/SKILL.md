@@ -50,8 +50,9 @@ before every project commit.
   `rooted-get` performs bounded ordered structured lookups, including signed
   edges and bytes constants, after full catalog validation.
   `rooted-scan` pages logical table rows with inclusive continuation keys;
-  physical table scans validate ownership once and materialize their results;
-  separate CLI pages may differ.
+  paged non-edge reads seek the lower key after full catalog validation,
+  while signed-edge scans still materialize their results; separate CLI pages
+  may differ.
   `rooted_bitmap_values_page` seeks and pages physical keys under one stable
   caller-held lock; ownership validation still covers the full view.
   `rooted-nodes-inspect` returns node details, constants, bindings and
