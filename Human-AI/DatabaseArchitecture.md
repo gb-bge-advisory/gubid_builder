@@ -2425,6 +2425,12 @@ view requirements. Comparison does not publish or switch databases.
 separately pinned SQLite snapshot. Recovery may write the native file before
 the snapshot opens or comparison fails; neither independent database is
 locked as a coordinated cross-store transaction.
+`get_rooted_bitmap_catalog_rows` and `rooted-get` perform ordered structured
+logical-key lookups after full rooted catalog validation, including signed
+edge IDs and optional bytes constants. Duplicates reuse lookup work and
+return independent rows; missing records are null. The command renders bytes
+as hex. Recovery may write, and validation and repeated ownership scans are
+not performance-qualified; request limits do not bound all work or memory.
 `publish_verified_rooted_bitmap_catalog` recovers and locks a private rooted
 file, compares it against a pinned SQLite snapshot and publishes it without
 replacement using a hard link, directory sync, private-name unlink and a

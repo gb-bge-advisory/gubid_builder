@@ -39,6 +39,8 @@ before every project commit.
   pinned import and verified publication without automatic resize or retry.
   `rooted-migrate` exposes this path and holds the SQLite snapshot during the
   runtime build; it can delay writers and does not switch the compiler store.
+  `rooted-get` performs bounded ordered structured lookups, including signed
+  edges and bytes constants, after full catalog validation.
 - `rooted-edges` scans incoming or outgoing edges from a recovered rooted
   catalog, with bounded results and optional inclusive-cursor pages. Each CLI
   call has a separate snapshot and still validates and scans the catalog;

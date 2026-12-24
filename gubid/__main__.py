@@ -271,12 +271,13 @@ def main(argv=None):
     rooted_migrate.add_argument("--build-name", required=True)
     rooted_migrate.add_argument("--cc", default="cc")
     rooted_migrate.add_argument("--ar", default="ar")
-    for name in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-edges", "rooted-graph-query-batch",
+    for name in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-edges", "rooted-graph-query-batch",
                  "rooted-graph-apply",
                  "rooted-graph-preview", "rooted-import"):
         rooted = commands.add_parser(name, help={"rooted-validate": "Recover and validate an experimental rooted catalog",
                                                  "rooted-export": "Recover and export a rooted catalog to SQLite",
                                                  "rooted-compare": "Compare a rooted catalog with a SQLite snapshot",
+                                                 "rooted-get": "Look up structured rooted catalog records",
                                                  "rooted-edges": "Recover and scan rooted graph edges",
                                                  "rooted-graph-query-batch": "Query nodes and edges in one rooted snapshot",
                                                  "rooted-graph-apply": "Recover and apply a rooted graph batch",
@@ -287,6 +288,9 @@ def main(argv=None):
             rooted.add_argument("--output", required=True, help="New SQLite destination in a trusted directory")
         if name == "rooted-compare":
             rooted.add_argument("sqlite", help="SQLite database to compare")
+        if name == "rooted-get":
+            rooted.add_argument("batch", help="Native lookup JSON path, or - for standard input")
+            rooted.add_argument("--max-requests", type=int, required=True)
         if name == "rooted-edges":
             rooted.add_argument("node_id", type=int, help="Node ID (0 for outgoing roots)")
             rooted.add_argument("--direction", choices=("outgoing", "incoming"), default="outgoing")
@@ -689,12 +693,13 @@ def main(argv=None):
                               "destination": path, "journal_name": args.journal, **report},
                              indent=2, ensure_ascii=True))
             return 0
-        if args.command in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-edges",
+        if args.command in ("rooted-validate", "rooted-export", "rooted-compare", "rooted-get", "rooted-edges",
                             "rooted-graph-query-batch", "rooted-graph-apply",
                             "rooted-graph-preview", "rooted-import"):
             from .native_bitmap_directory import (RootedGraphReadSnapshot, commit_rooted_bitmap_catalog,
                                                   export_rooted_bitmap_catalog_sqlite,
-                                                  import_snapshot_to_rooted_bitmap_catalog, rooted_bitmap_graph_edges,
+                                                  get_rooted_bitmap_catalog_rows, import_snapshot_to_rooted_bitmap_catalog,
+                                                  rooted_bitmap_graph_edges,
                                                   rooted_bitmap_graph_edges_page,
                                                   stage_rooted_bitmap_graph_batch, validate_rooted_bitmap_catalog,
                                                   verify_rooted_bitmap_catalog_snapshot)
@@ -721,6 +726,15 @@ def main(argv=None):
                     raise ValueError("Invalid graph node ID")
                 if not 0 <= args.max_scanned_edges < 2**63 or not 0 <= args.max_edges < 2**63:
                     raise ValueError("Invalid graph edge limit")
+            if args.command == "rooted-get":
+                if not 0 <= args.max_requests < 2**63:
+                    raise ValueError("Invalid rooted catalog request limit")
+                if args.batch == "-":
+                    lookup_document = json.load(sys.stdin)
+                else:
+                    with open(args.batch, encoding="utf-8") as source:
+                        lookup_document = json.load(source)
+                keys = _native_lookup_keys(lookup_document, args.table_count, args.max_requests)
             if args.command == "rooted-graph-query-batch":
                 for value in (args.max_nodes, args.max_edges):
                     if not 0 <= value < 2**63:
@@ -798,6 +812,12 @@ def main(argv=None):
                         else:
                             rows = rooted_bitmap_graph_edges(runtime, write_set, args.node_id, **limits,
                                                              **edge_args, max_edges=args.max_edges)
+                    elif args.command == "rooted-get":
+                        rows = get_rooted_bitmap_catalog_rows(runtime, write_set, keys, **limits,
+                                                               max_requests=args.max_requests)
+                        for (table, _), row in zip(keys, rows):
+                            if table == "bytes_constants" and row is not None:
+                                row["value"] = row["value"].hex()
                     elif args.command == "rooted-graph-query-batch":
                         with RootedGraphReadSnapshot(
                                 runtime, write_set, **limits, max_nodes=args.max_nodes, max_edges=args.max_edges,
@@ -851,6 +871,8 @@ def main(argv=None):
                           "node_id": args.node_id, "direction": args.direction, "edges": rows}
                 if args.page:
                     result["cursor"] = cursor
+            elif args.command == "rooted-get":
+                result = {"format": "gubid-rooted-lookup-result", "version": 1, "source": path, "rows": rows}
             elif args.command == "rooted-graph-query-batch":
                 result = {"format": "gubid-rooted-graph-query-results", "version": 1, "source": path, "pages": pages}
             elif args.command == "rooted-graph-apply":

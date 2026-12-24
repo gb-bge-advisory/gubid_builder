@@ -709,6 +709,41 @@ def verify_rooted_bitmap_catalog_snapshot(runtime, snapshot, write_set, *, profi
     return report
 
 
+def get_rooted_bitmap_catalog_rows(runtime, write_set, keys, *, table_count, max_requests, other_pages=(),
+                                   max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                   max_value_bytes, max_records, max_total_bytes):
+    """Read ordered logical catalog keys from one stable, validated rooted view."""
+    from .catalog_interchange import decode_catalog_record
+    from .migration import encode_catalog_key
+
+    if type(max_requests) is not int or not 0 <= max_requests < 2**63:
+        raise ValueError("Invalid rooted catalog request limit")
+    if not isinstance(keys, (list, tuple)) or len(keys) > max_requests:
+        raise ValueError("Rooted catalog request count exceeds limit")
+    normalized = []
+    for item in keys:
+        if not isinstance(item, (tuple, list)) or len(item) != 2:
+            raise ValueError("Invalid rooted catalog lookup")
+        table, key = item
+        physical, encoded = encode_catalog_key(table, key, table_count=table_count)
+        normalized.append((table, key, physical, encoded))
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    validate_rooted_bitmap_catalog(
+        runtime, write_set, table_count=table_count, **limits, max_value_bytes=max_value_bytes,
+        max_records=max_records, max_total_bytes=max_total_bytes)
+    found, result = {}, []
+    for table, key, physical, encoded in normalized:
+        lookup = (table, key)
+        if lookup not in found:
+            data = get_rooted_bitmap_value(
+                runtime, write_set, physical, encoded, **limits, max_value_bytes=max_value_bytes)
+            found[lookup] = None if data is None else decode_catalog_record(
+                physical, encoded, data, table_count=table_count)[1]
+        result.append(None if found[lookup] is None else dict(found[lookup]))
+    return result
+
+
 def publish_verified_rooted_bitmap_catalog(runtime, snapshot, *, directory_path, private_name,
                                           destination_name, journal_name, identity, capacity,
                                           cache_capacity, profile="draft", other_pages=(), max_directory_pages,

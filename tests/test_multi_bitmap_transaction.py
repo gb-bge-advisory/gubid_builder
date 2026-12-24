@@ -20,7 +20,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedGra
                                            commit_rooted_bitmap_directory,
                                            create_empty_rooted_bitmap_catalog,
                                            delete_rooted_bitmap_value, export_rooted_bitmap_catalog_sqlite,
-                                           get_rooted_bitmap_value,
+                                           get_rooted_bitmap_catalog_rows, get_rooted_bitmap_value,
                                            import_snapshot_to_rooted_bitmap_catalog, inspect_rooted_bitmap_capacity,
                                            merge_rooted_bitmap_leaves, migrate_snapshot_to_rooted_bitmap_catalog,
                                            plan_rooted_bitmap_pages,
@@ -1022,6 +1022,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 {"id": 1, "target_id": new_id, "kind": 1, "position": -1}])
             snapshot_limits = limits | {"table_count": 9, "max_value_bytes": 100,
                                         "max_records": 6, "max_total_bytes": 400}
+            keys = [("edges", -1), ("edges", 0), ("edges", 1), ("edges", 2),
+                    ("raw_nodes", node_id), ("edges", -1)]
+            lookup = get_rooted_bitmap_catalog_rows(runtime, empty_clone, keys, max_requests=6, **snapshot_limits)
+            self.assertEqual(lookup[:3], edge_rows[1:2] + edge_rows[:1] + edge_rows[2:])
+            self.assertIsNone(lookup[3])
+            self.assertEqual(lookup[4]["id"], node_id)
+            self.assertEqual(lookup[5], lookup[0])
+            lookup[0]["id"] = 99
+            self.assertEqual(lookup[5]["id"], -1)
+            for bad_keys, limit in ((keys, 5), ([("edges", 2**63)], 1), ([("missing", 1)], 1)):
+                with self.assertRaises(ValueError):
+                    get_rooted_bitmap_catalog_rows(runtime, empty_clone, bad_keys, max_requests=limit,
+                                                   **snapshot_limits)
             with RootedGraphReadSnapshot(runtime, empty_clone, max_nodes=2, max_edges=3,
                                          include_nodes=True, **snapshot_limits) as rooted_snapshot:
                 first, cursor = rooted_snapshot.edges_page(new_id, incoming=True, max_results=1)
@@ -1332,6 +1345,41 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertFalse(journal.exists())
 
     @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
+    def test_rooted_bytes_catalog_lookup_cli(self):
+        from gubid.__main__ import main
+        from gubid.database import initialize
+
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        sqlite = self.root / "rooted-bytes-source.sqlite"
+        initialize(sqlite)
+        document = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "node", "as": "value", "kind": int(NodeKind.BYTES_CONSTANT), "value": "00ff80"}]}
+        node_id = apply_batch(sqlite, document)["aliases"]["value"]
+        with CatalogSnapshot(sqlite, table_count=10, multi_bitmap=True) as snapshot:
+            migrate_snapshot_to_rooted_bitmap_catalog(
+                runtime, snapshot, directory_path=str(self.root), private_name="rooted-bytes-private",
+                destination_name="rooted-bytes", bootstrap_temporary_name="rooted-bytes-bootstrap-temp",
+                bootstrap_journal_name="rooted-bytes-bootstrap-journal",
+                import_temporary_name="rooted-bytes-import-temp", import_journal_name="rooted-bytes-import-journal",
+                identity=123, bootstrap_transaction=7901, import_transaction=7902, page_count=30,
+                capacity=24, cache_capacity=1, max_write_set_bytes=200000, max_staged_pages=24,
+                max_directory_pages=1, max_ranges=1, max_file_pages=30, max_owned_pages=21,
+                max_value_bytes=100, max_records=3, max_total_bytes=200)
+        request = self.root / "rooted-bytes-lookup.json"
+        request.write_text(json.dumps({"format": "gubid-native-lookup", "version": 1,
+                                       "keys": [{"table": "bytes_constants", "key": node_id}]}), encoding="utf-8")
+        options = ["rooted-get", str(self.root / "rooted-bytes"), str(request), "--identity", "123", "--journal",
+                   "rooted-bytes-import-journal", "--table-count", "10", "--max-requests", "1",
+                   "--max-directory-pages", "1", "--max-ranges", "1", "--max-file-pages", "30",
+                   "--max-owned-pages", "21", "--max-value-bytes", "100", "--max-records", "3",
+                   "--max-total-bytes", "200", "--build-root", str(self.root), "--build-name", "unused"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(options), 0, errors.getvalue())
+        self.assertEqual(json.loads(output.getvalue())["rows"], [{"node_id": node_id, "value": "00ff80"}])
+
+    @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
     def test_published_rooted_journal_recovers_partial_page_writes(self):
         from gubid.database import initialize
         from gubid.native_catalog import NativeCatalogJournal, RecoveredNativeCatalog, _invoke
@@ -1465,6 +1513,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(result["format"], "gubid-rooted-graph-query-results")
         self.assertEqual(len(result["pages"][0]["nodes"]), 5)
         self.assertEqual([edge["position"] for edge in result["pages"][1]["edges"]], list(range(5)))
+        node_id = result["pages"][0]["nodes"][0]["id"]
+        edge_id = result["pages"][1]["edges"][0]["id"]
+        lookup_path = self.root / "rooted-random-lookup.json"
+        lookup_path.write_text(json.dumps({"format": "gubid-native-lookup", "version": 1, "keys": [
+            {"table": "raw_nodes", "key": node_id}, {"table": "edges", "key": edge_id},
+            {"table": "edges", "key": 999999}, {"table": "raw_nodes", "key": node_id}]}), encoding="utf-8")
+        lookup_options = ["rooted-get", str(path), str(lookup_path), "--identity", "123", "--journal",
+                          "rooted-random-update-journal", "--max-requests", "4", "--max-directory-pages", "1",
+                          "--max-ranges", "1", "--max-file-pages", "80", "--max-owned-pages", "60",
+                          "--max-value-bytes", "256", "--max-records", "50", "--max-total-bytes", "5000",
+                          "--build-root", str(self.root), "--build-name", "unused"]
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+             redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(main(lookup_options), 0, errors.getvalue())
+        rows = json.loads(output.getvalue())["rows"]
+        self.assertEqual(rows[0]["id"], node_id)
+        self.assertEqual(rows[1]["id"], edge_id)
+        self.assertIsNone(rows[2])
+        self.assertEqual(rows[0], rows[3])
         with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
              redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.assertEqual(main([*options, "--max-edges", "4"]), 2)
