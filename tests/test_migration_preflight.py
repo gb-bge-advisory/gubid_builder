@@ -75,6 +75,47 @@ class MigrationPreflightTests(unittest.TestCase):
         self.path = Path(self.temp.name) / "source.sqlite"
         initialize(self.path)
 
+    def test_rooted_signed_edge_pages_match_ordered_reference_model(self):
+        from gubid.native_bitmap_directory import _rooted_edge_catalog_page
+
+        rng = random.Random(20261224)
+        edge_ids = {-(2**63), -(2**63) + 1, -1, 0, 1, 2**63 - 1}
+        edge_ids.update(rng.sample(range(-10000, 10001), 80))
+        tables = {3: {}, 8: {}, 9: {}}
+        for edge_id in edge_ids:
+            row = {"id": edge_id, "source_id": 1, "target_id": 2, "kind": 2, "position": 0}
+            table, key, data = encode_catalog_row("edges", row)
+            tables[table][key] = data
+
+        def lookup(runtime, write_set, table, key, *, max_value_bytes):
+            return tables[table].get(key)
+
+        def physical_page(runtime, write_set, table, *, start_key, max_results,
+                          max_value_bytes, max_total_bytes, reverse=False):
+            keys = sorted((key for key in tables[table] if key <= start_key), reverse=True) if reverse else sorted(
+                key for key in tables[table] if key >= start_key)
+            return ([(key, tables[table][key]) for key in keys[:max_results]],
+                    keys[max_results] if len(keys) > max_results else None)
+
+        ordered = sorted(edge_ids)
+        boundaries = [None, -(2**63), -(2**63) + 1, -10001, -1, 0, 1, 10001, 2**63 - 1]
+        boundaries.extend(rng.sample(ordered, 20))
+        with patch("gubid.native_bitmap_directory._get_validated_rooted_bitmap_value", side_effect=lookup), \
+             patch("gubid.native_bitmap_directory._rooted_bitmap_values_page_validated", side_effect=physical_page):
+            for _ in range(500):
+                lower, upper = rng.choice(boundaries), rng.choice(boundaries)
+                if lower is not None and upper is not None and lower >= upper:
+                    continue
+                limit = rng.randint(1, 12)
+                expected = [edge for edge in ordered if (lower is None or edge >= lower)
+                            and (upper is None or edge < upper)]
+                rows, cursor = _rooted_edge_catalog_page(
+                    None, None, lower=lower, upper=upper, max_results=limit, max_value_bytes=100,
+                    max_total_bytes=10000, table_count=9)
+                self.assertEqual([row["id"] for row in rows], expected[:limit], (lower, upper, limit))
+                self.assertEqual(cursor, expected[limit] if len(expected) > limit else None,
+                                 (lower, upper, limit))
+
     def test_native_graph_operation_limit_rejects_before_staging_or_recovery(self):
         document = {"format": "gubid-graph-batch", "version": 1, "operations": [{"op": "node"}]}
         options = dict(directory_path=str(self.path.parent), database_name="db",
