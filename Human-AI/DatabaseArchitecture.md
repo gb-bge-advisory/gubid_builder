@@ -2389,9 +2389,9 @@ coordinate graph/index parity; discard private buffers after failure.
 Library 77 operation 9 validates both staged trees against packed 56-byte
 outgoing/incoming key pairs in strict signed edge-ID order. It checks matching
 pair fields, directions, counts and membership, using distinct input and scratch
-buffers under the same exclusive stable view. The rooted parity helpers still
-validate ownership in Python and construct and sort the packed pairs from
-bounded primary rows. Operation 9 does not establish graph semantics,
+buffers under the same exclusive stable view. The rooted parity helpers
+validate ownership and sort bounded primary rows in Python, and use GUBID
+library 71 to encode their packed key pairs. Operation 9 does not establish graph semantics,
 ownership or durability; scratch may change on failure. Lookup reuses the
 validated tree under the stable-view assumption, but repeated routing and
 leaf validation are not performance-qualified.

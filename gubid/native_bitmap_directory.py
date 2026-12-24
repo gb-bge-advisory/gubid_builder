@@ -615,8 +615,6 @@ def read_rooted_bitmap_adjacency_tree(runtime, write_set, root_page, *, max_chil
 
 def _validate_staged_adjacency_pairs(runtime, write_set, outgoing_root_page, incoming_root_page, edges, *,
                                      max_children, max_edges):
-    from .adjacency_key import incoming_key, outgoing_key
-
     if type(max_edges) is not int or max_edges < 0:
         raise ValueError("Invalid adjacency edge limit")
     pairs = []
@@ -626,18 +624,25 @@ def _validate_staged_adjacency_pairs(runtime, write_set, outgoing_root_page, inc
         if type(row) is not dict or not {"id", "source_id", "target_id", "position"} <= row.keys():
             raise ValueError("Invalid primary edge row")
         edge, source, target, position = (row["id"], row["source_id"], row["target_id"], row["position"])
-        pairs.append((edge, outgoing_key(source, position, edge) + incoming_key(target, source, position, edge)))
+        if (type(source) is not int or not 0 <= source < 2**63 or
+                type(target) is not int or not 1 <= target < 2**63 or
+                any(type(value) is not int or not -(2**63) <= value < 2**63 for value in (edge, position))):
+            raise ValueError("Invalid primary edge row")
+        pairs.append((edge, source, target, position))
     pairs.sort(key=lambda pair: pair[0])
-    encoded = b"".join(pair for _, pair in pairs)
     with ExitStack() as resources:
         def buffer(length):
             handle = _invoke(runtime, 6, 10, length)
             resources.callback(_invoke, runtime, 6, 17, handle)
             return handle
 
-        source = buffer(len(encoded))
-        if encoded:
-            runtime.write_buffer(source, encoded)
+        source = buffer(len(pairs) * 56)
+        out_key, in_key = buffer(24), buffer(32)
+        for index, (edge, edge_source, target, position) in enumerate(pairs):
+            _invoke(runtime, 71, 1, edge_source, position, edge, out_key)
+            _invoke(runtime, 71, 2, target, edge_source, position, edge, in_key)
+            _invoke(runtime, 6, 15, out_key, 0, source, index * 56, 24)
+            _invoke(runtime, 6, 15, in_key, 0, source, index * 56 + 24, 32)
         root, leaf = buffer(4096), buffer(4096)
         outgoing = [buffer(24) for _ in range(5)]
         incoming = [buffer(32) for _ in range(5)]

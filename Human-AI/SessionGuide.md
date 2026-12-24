@@ -23,8 +23,8 @@ indexed graph reads now use the latter, while cached views retain Python pages.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates
-both staged indexes against packed primary-edge key pairs. Python still
-encodes and sorts rows and coordinates ownership, allocation, staging and
+both staged indexes against packed primary-edge key pairs. GUBID library 71
+encodes their keys; Python still gathers and sorts rows and coordinates ownership, allocation, staging and
 graph edits.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
 Free-page planning, directory-page batch claims and directory/tree retirement
