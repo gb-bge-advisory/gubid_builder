@@ -58,6 +58,8 @@
                           library_present, library, record, root, leaf, work, envelope)
 33: stage_constant_fields(set, root_id, node_id, source, offset, length, record,
                           root, leaf, work, envelope, table, table_count)
+34: stage_constant_overflow_fields(set, sequence, descriptor, ids, verify, source, offset, length,
+                                   record, pages, overflow, bitmap, target, indexes, images, table, table_count)
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -102,6 +104,7 @@ Operation 29 encodes and stages an inline integer constant from its signed value
 Operations 30 and 31 encode and stage inline export and import bindings.
 Operation 32 encodes and stages singleton metadata fields.
 Operation 33 encodes and stages inline text or byte constant fields.
+Operation 34 encodes those fields and stages their overflow pages.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -1568,6 +1571,46 @@ def build():
                result_intention="Insertion result or minus one on leaf bounds. Caller validates the node and kind, "
                                 "reclaims overflow and discards private set on failure.",
                return_argument_intention="Insertion result or minus one on leaf bounds failure.")
+
+    def stage_constant_overflow_fields(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the catalog version and distinct workspaces.")
+        s.require(eq(op("add", eq(a(args, 16), c(9)), eq(a(args, 16), c(10))), c(1)), state)
+        s.require(eq(op("add", eq(a(args, 15), c(5)), eq(a(args, 15), c(10))), c(1)), state)
+        binary, _ = s.branch(eq(a(args, 15), c(10)))
+        binary.require(eq(a(args, 16), c(10)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 2, 4, 5, 8, 9, 10, 11, 12, 13, 14)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        text, binary = s.branch(eq(a(args, 15), c(5)))
+        text.edge(call(32, 3, *(a(args, index) for index in (5, 6, 7, 8))))
+        binary.edge(call(32, 7, *(a(args, index) for index in (5, 6, 7, 8))))
+        return g.call(overflow_function, overflow_args,
+                      tuple(a(args, index) for index in (0, 1, 2, 3, 4, 8, 9, 10, 11, 12, 13, 14))), s.position
+
+    g.function(34, ("int64",) * 17, "int64",
+               "Encode text or byte constant fields and stage their overflow pages on a private write set.",
+               stage_constant_overflow_fields,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Complete stable bitmap descriptor sequence.",
+                                     "Distinct 32-byte descriptor scratch buffer.", "Numeric vector for bitmap IDs.",
+                                     "Distinct 4096-byte verification scratch buffer.",
+                                     "Distinct text or byte source buffer.", "Nonnegative source offset.",
+                                     "Nonnegative source byte length.", "Distinct record scratch, exactly 16 bytes "
+                                     "longer than the source slice.",
+                                     "Distinct packed eight-byte overflow page IDs in chain order.",
+                                     "Distinct 4096-byte overflow image scratch buffer.",
+                                     "Distinct 4096-byte bitmap scratch buffer.",
+                                     "Distinct 4096-byte target scratch buffer.",
+                                     "Distinct 16-byte index batch scratch buffer.",
+                                     "Distinct 8192-byte image batch scratch buffer.",
+                                     "Constant table ID: text 5 or bytes 10.",
+                                     "Catalog table count, either nine or ten."),
+               result_intention="Number of staged overflow pages. Caller proves pages free and unreserved, "
+                                "updates the owning record and validates references; discard private set on failure.",
+               return_argument_intention="Number of staged overflow pages.")
 
     def scan_all_edge_trees(block, args):
         s = Steps(block)

@@ -42,6 +42,7 @@ reservation IDs into ownership vectors for discovered checks, and libraries 68, 
 trees, extract, sort, encode and validate their index keys.
 Library 68 also provides direct node and signed-edge field encoding, inline
 staging, integer/text/byte-constant, metadata and export/import field staging,
+text and byte constant overflow-page staging,
 signed-edge deletion, node overflow-page staging and staged node-tree checks for edge endpoints,
 node-keyed references, constant node kinds and
 metadata entry references, export ID uniqueness and containment cycles over

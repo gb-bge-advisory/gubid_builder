@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 34)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 35)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -854,6 +854,57 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(20, 4, overflow, 0, output, 4060, 1), (0, 1))
         self.assertEqual(self.contents(output, 4061), expected)
         self.assertEqual(self.contents(text, 4029), b"x" * 4029)
+        self.assertEqual(self.read_locked(file_id), before)
+
+    def test_gubid_encodes_constant_fields_to_overflow_pages(self):
+        _, before, file_id, _, ws, _, _, _, _, _ = self.rooted_overflow_fixture(20)
+        sequence, descriptor, ids = self.work([(2, 5, 7), (7, 6, 3)])
+        verify, overflow, bitmap, target = (self.buffer() for _ in range(4))
+        pages, indexes, images, output = self.buffer(16), self.buffer(16), self.buffer(8192), self.buffer(4061)
+        self.write(pages, (4).to_bytes(8, "little") + (8).to_bytes(8, "little"))
+        size = self.call(6, 11, ws)[1]
+        saved = self.contents(ws, size)
+        for table, count, content in ((5, 9, b"x" * 4045), (10, 10, b"\xff" + b"x" * 4044)):
+            private, source, record = self.buffer(size), self.buffer(len(content)), self.buffer(4061)
+            self.write(source, content)
+            self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+            args = [private, sequence, descriptor, ids, verify, source, 0, len(content), record, pages,
+                    overflow, bitmap, target, indexes, images, table, count]
+            for index, value in ((5, record), (6, -1), (8, self.buffer(4060)), (15, 4), (16, 8)):
+                invalid = args.copy()
+                invalid[index] = value
+                self.assertNotEqual(self.call(68, 34, *invalid)[0], 0)
+                self.assertEqual(self.contents(private, size), saved)
+            if table == 10:
+                invalid = args.copy()
+                invalid[16] = 9
+                self.assertNotEqual(self.call(68, 34, *invalid)[0], 0)
+                self.assertEqual(self.contents(private, size), saved)
+            else:
+                self.write(source, b"\xff" + content[1:])
+                self.assertNotEqual(self.call(68, 34, *args)[0], 0)
+                self.assertEqual(self.contents(private, size), saved)
+                self.write(source, content)
+            partial, duplicate = self.buffer(size), self.buffer(16)
+            self.assertEqual(self.call(6, 15, ws, 0, partial, 0, size), (0, 0))
+            self.write(duplicate, (4).to_bytes(8, "little") * 2)
+            invalid = args.copy()
+            invalid[0], invalid[9] = partial, duplicate
+            self.assertNotEqual(self.call(68, 34, *invalid)[0], 0)
+            self.assertNotEqual(self.contents(partial, size), saved)
+            self.assertEqual(self.contents(ws, size), saved)
+            name, value = ("text_constants", content.decode()) if table == 5 else ("bytes_constants", content)
+            _, _, expected = encode_catalog_row(name, {"node_id": 2, "value": value}, table_count=count)
+            self.assertEqual(self.call(68, 34, *args), (0, 2))
+            self.assertEqual(self.contents(record, 4061), expected)
+            self.assertEqual(self.call(18, 4, private, 4, overflow), (0, 1))
+            self.assertEqual(self.call(20, 3, overflow), (0, 8))
+            self.assertEqual(self.call(20, 4, overflow, 0, output, 0, 4060), (0, 4060))
+            self.assertEqual(self.call(18, 4, private, 8, overflow), (0, 1))
+            self.assertEqual(self.call(20, 4, overflow, 0, output, 4060, 1), (0, 1))
+            self.assertEqual(self.contents(output, 4061), expected)
+            self.assertEqual(self.contents(source, len(content)), content)
+        self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
 
     def test_gubid_validates_overflow_constants_before_staging(self):

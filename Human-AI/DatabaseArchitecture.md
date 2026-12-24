@@ -3664,6 +3664,10 @@ Operation 33 encodes a source slice as a UTF-8 text or arbitrary byte
 constant and stages the inline record. Byte constants require the ten-table
 catalog; the caller checks the node reference and kind, establishes ownership
 and reclaims replaced overflow. It does not split, commit or stage overflow.
+Operation 34 encodes the same source slices and stages a caller-supplied
+overflow chain. The caller must prove pages free and unreserved, update the
+owning record and validate references; a failed attempt can change the private
+write set and must be discarded. It does not commit or validate graph semantics.
 
 `validate_rooted_bitmap_catalog_gubid_draft` experimentally composes the
 ownership, record, reference, kind, export and graph checks without SQLite.
