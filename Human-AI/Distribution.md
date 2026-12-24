@@ -72,6 +72,17 @@ sandbox: third-party tools that ignore them may still write elsewhere.
 The runner never overwrites an existing report or uploads data. Check the report for
 skipped tests and review both files for local paths before sharing them.
 Missing tools or test failures produce a failed report and nonzero exit.
+For an important development step, run its dedicated
+`Windows-Validation/<step>/validate.ps1` after the launcher has been committed.
+It locates the last commit containing that launcher, rejects uncommitted changes
+to the launcher, and exports that exact Git revision into a new directory under
+`build/windows-step-validation/`. It runs the full native validation there,
+isolated from later worktree changes. Git, Python, GCC and `ar` must be on PATH.
+The output reports the snapshot revision and the validation report directory;
+`step.json` records the revision. Snapshots and reports remain on disk and may
+be large. A pass applies only to that revision and does not qualify skipped
+features. Run the separate PowerShell launcher from the live checkout, not a
+snapshot; snapshots do not contain Git metadata.
 The user reported a successful native Windows run for the two-level reader
 milestone (`20261222-131758-3c60b0f3`); Linux runs also exercise the harness.
 

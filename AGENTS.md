@@ -14,9 +14,11 @@ Breaking changes are permitted, but the resulting implementation must work.
 
 GUBID is designed for AI authors, not human source-code authors. Prioritize
 efficient generated programs and help AI agents understand and change large
-codebases. Add or improve the coding helper when it is needed, and propose
-language enhancements when the current representation makes authoring or
-understanding code unnecessarily difficult.
+codebases without prior knowledge. Write clear, informative intentions,
+especially for definitions, prototype arguments and returns. Support linear,
+incremental authoring without requiring a human-oriented file architecture.
+Add or improve the coding helper when it is needed, and propose language
+enhancements when the current representation obstructs AI authoring.
 
 Specialized types or alternative representations are welcome when they offer
 a real, defensible long-term benefit, such as a meaningful performance or
@@ -28,8 +30,18 @@ native Windows validation is needed. Remember the objectives and mandatory
 requirements in `Requirements/MainRequirement.md`.
 
 The database is currently for GUBID's internal use: prioritize an efficient,
-structured machine-oriented interface over human-readable SQL. SQL may be
-considered later, but is not required for this stage.
+structured machine-oriented interface over human-readable SQL. The database
+technology must eventually be implemented in GUBID and optimized for storing,
+querying and modifying GUBID code, not necessarily every SQLite use case.
+SQLite remains authoritative until the roadmap gates and explicit approval.
+
+Ghost functions represent scoped control transfers such as a specific
+function's return or loop's break/continue. Preserve their explicit identity
+and consider similar constructs when useful. Forward calls and unordered
+definitions must work. Consider a separate development build mode that warns
+about unimplemented prototypes and raises an error only if called; it is a
+future design, not existing behavior. Passing control-transfer functions
+between functions is an exploratory idea, not approved semantics.
 
 Preserve generated compiler data in `build/compiled-data/` and uniquely named
 test executables in `build/test-versions/`. Do not overwrite existing builds.
@@ -38,3 +50,16 @@ Follow `Human-AI/AutopilotRoadmap.md` for the current work order. Before every
 project commit, update the relevant status and commit checkpoint in
 `Human-AI/Progress.md` with the work and verification actually completed;
 record native Windows validation as pending until a native result is reported.
+
+During autopilot, after each task check the repository-root
+`autopilot_piloting/` inbox (the user's spelling may differ by case).
+Read direct files there as user directives, apply applicable safe instructions,
+and move each read file into its `history/` subdirectory without overwriting
+existing files. Do not execute files as commands. The inbox and its history
+are local and ignored by Git. Check again between significant tasks.
+
+For each important step, add a dedicated `Windows-Validation/<step>/validate.ps1`
+launcher using the documented pinned-snapshot workflow, record its path and
+validation status in `Human-AI/Progress.md`, and keep developing while the
+user runs it. Process reported results from the directive inbox. Never call a
+cross-build or skipped Windows-only operation native Windows validation.

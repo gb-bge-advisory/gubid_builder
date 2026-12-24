@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts.windows_validation import run
+from scripts.windows_step_validation import prepare_snapshot
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,6 +18,39 @@ AR = shutil.which("ar")
 
 
 class ValidationHarnessTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("git"), "Git required")
+    def test_step_snapshot_pins_launcher_commit_and_excludes_later_edits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            def git(*args):
+                return subprocess.run(["git", "-C", str(root), *args], check=True,
+                                      capture_output=True, text=True).stdout.strip()
+
+            git("init")
+            git("config", "core.autocrlf", "true")
+            git("config", "commit.gpgsign", "false")
+            launcher = root / "Windows-Validation" / "step-one" / "validate.ps1"
+            launcher.parent.mkdir(parents=True)
+            launcher.write_bytes(b"first\nsecond\n")
+            tracked = root / "tracked.txt"
+            tracked.write_text("original", encoding="utf-8")
+            git("add", ".")
+            git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "step")
+            expected = git("rev-parse", "HEAD")
+            tracked.write_text("later", encoding="utf-8")
+            git("add", "tracked.txt")
+            git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "later")
+            launcher.write_bytes(b"first\r\nsecond\r\n")
+            snapshot, revision = prepare_snapshot(root, launcher)
+            self.assertEqual(revision, expected)
+            self.assertEqual((snapshot / "tracked.txt").read_text(encoding="utf-8"), "original")
+            self.assertEqual(json.loads((snapshot.parent / "step.json").read_text())["revision"], expected)
+            launcher.write_bytes(b"modified\n")
+            with self.assertRaisesRegex(ValueError, "differs"):
+                prepare_snapshot(root, launcher)
+            with self.assertRaisesRegex(ValueError, "inside"):
+                prepare_snapshot(root, root.parent / "outside" / "validate.ps1")
+
     def test_missing_tools_write_a_failed_report(self):
         with tempfile.TemporaryDirectory(prefix=".validation-test-", dir=ROOT) as directory:
             output = Path(directory) / "missing"

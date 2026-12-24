@@ -5,7 +5,7 @@ description: Work on the GUBID machine-authored language and its code database, 
 
 # GUBID development
 
-Read `Requirements/MainRequirement.md`, `Human-AI/Questions.md`,
+Read `Requirements/MainRequirement.md`, `Human-AI/LanguageVision.md`, `Human-AI/Questions.md`,
 `Human-AI/FirstProgram.md`, `Human-AI/ErrorHandling.md`,
 `Human-AI/MemoryModels.md`, `Human-AI/Architecture.md`, and
 `Human-AI/ImplementationPlan.md`, and `Human-AI/DatabaseArchitecture.md`
@@ -21,6 +21,11 @@ before every project commit.
 - Programs are machine-authored databases, not human-oriented source files.
   Program entities have IDs rather than string names. The database and tooling
   can have descriptive column names and documentation.
+- Prioritize AI understanding and incremental authoring: write meaningful
+  intentions for definitions and argument/return nodes. The database is
+  ultimately GUBID-authored and specialized for GUBID code, not necessarily
+  a general SQLite replacement. See `Human-AI/LanguageVision.md` for scoped
+  ghost functions and the exploratory incomplete-prototype build mode.
 - CLI JSON escapes non-ASCII characters so redirected output works with legacy
   encodings; JSON decoding preserves the original Unicode values.
 - `rooted-validate` builds a fresh matching runtime and recovers and validates

@@ -4,6 +4,17 @@ This roadmap sets the order for future autonomous development. Track each
 significant step in [Progress.md](Progress.md) before committing it. Update
 the skill, architecture, knowledge graph, helper and tests when applicable.
 Keep changes incremental and commit and push significant verified steps.
+The clarified language objectives and exploratory ideas are recorded in
+[LanguageVision.md](LanguageVision.md). The database is
+purpose-built for GUBID code and ultimately implemented in GUBID; it need not
+be a general-purpose SQLite replacement.
+
+After each autopilot task, process the ignored `autopilot_piloting/` inbox and
+move read directives into its `history/` without overwriting existing files.
+For each important step, publish a pinned Windows validation launcher and
+record its path and result in [Progress.md](Progress.md). Keep working while
+Windows runs; a reported pass qualifies only the tested snapshot and skips
+remain explicit.
 
 ## 0. Stabilize the current work
 
@@ -23,6 +34,8 @@ machine-oriented graph representation and the no-operator requirement.
 
 1. Identify repetitive and error-prone database authoring patterns and
    improve graph builders and inspections, including type and scope diagnostics.
+   Maintain informative intentions for definitions, argument and return nodes,
+   so an AI can understand them without prior project knowledge.
 2. Design and implement typed aggregate records and field access suitable for
    page descriptors, workspace groups and structured arguments. Define
    semantics, validation, representation, compiler lowering and library ABI;
@@ -75,5 +88,9 @@ cross-build or Linux-only success does not satisfy this gate.
 Once the database switch is qualified and approved, resume the broader
 language roadmap: remaining types and operations, memory and error models,
 semantic validation, libraries, optimizer, tooling and platform support.
+Retain forward references and scoped ghost identities. Investigate a separate
+warning-oriented development compilation mode for unimplemented prototypes;
+design runtime failure, signatures and interactions with strict builds before
+implementation. Treat cross-function transfer capabilities as exploratory.
 Self-hosting and WebAssembly remain later goals. Continue updating the helper,
 skill, knowledge graph, tests and progress table with each significant step.
