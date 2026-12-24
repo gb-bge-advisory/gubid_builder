@@ -96,6 +96,9 @@ on every page.
 copies for repeated reads while the caller keeps the live view unchanged.
 `rooted-indexed-edges` exposes indexed pages through a recovered CLI view
 with explicit root IDs. Separate invocations do not share a snapshot.
+`rooted-indexed-graph-preview` and `rooted-indexed-graph-apply` expose
+coordinated graph/index staging and POSIX journal commit. Ordinary graph and
+catalog edit commands do not maintain the indexes.
 
 Language work includes broader types, semantics and libraries. Intentions
 should explain definitions and argument/return nodes to an unfamiliar AI.

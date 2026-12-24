@@ -2937,6 +2937,13 @@ root IDs and separate bounds for parity scanning and candidate keys. Each CLI
 invocation recovers and locks independently, so a cursor is only reliable
 across invocations if the catalog and its indexes have not changed. Recovery
 may write before a later read failure, and Windows recovery remains unsupported.
+`rooted-indexed-graph-preview` stages a graph batch with both explicitly
+located indexes and discards it; `rooted-indexed-graph-apply` validates and
+journals the coordinated changes. Both require all other reservations and
+explicit limits. Recovery can write even during a preview, and an apply
+failure after staging can require exact-journal recovery. Ordinary unindexed
+graph and catalog edits do not maintain these indexes and must not be used as
+a substitute for indexed graph edits.
 `RootedIndexedGraphReadView` validates catalog/index parity once, retains
 copies of the bounded index pages and serves repeated indexed pages against
 the live primary write-set view. The caller must keep the exclusive lock,

@@ -1384,6 +1384,56 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                  errors.getvalue())
             self.assertEqual(json.loads(output.getvalue())["edges"],
                              [{"id": result["edges"][0]["id"], "source_id": 0, "kind": 1, "position": 6}])
+            edit_path = self.root / "indexed-cli-edit.json"
+            edit_path.write_text(json.dumps({"format": "gubid-graph-batch", "version": 1, "operations": [
+                {"op": "update_edge", "id": edge["id"], "position": 7}]}), encoding="utf-8")
+            edit_cli = ["rooted-indexed-graph-preview", str(path), str(edit_path),
+                        "--outgoing-root", "22", "--incoming-root", "23", "--max-children", "1",
+                        "--max-scanned-edges", "1", "--max-operations", "1", "--max-touched-rows", "2",
+                        "--max-edits", "2", "--max-edit-bytes", "1000", "--max-write-set-bytes", str(size),
+                        "--max-staged-pages", "28", "--capacity", "28", "--identity", "123",
+                        "--journal", "indexed-graph-journal", "--max-directory-pages", "1", "--max-ranges", "1",
+                        "--max-file-pages", "30", "--max-owned-pages", "27", "--max-value-bytes", "256",
+                        "--max-records", "50", "--max-total-bytes", "5000",
+                        "--build-root", str(self.root / "build"), "--build-name", "cli"]
+            original_file = path.read_bytes()
+            invalid_edit_cli = list(edit_cli)
+            invalid_edit_cli[invalid_edit_cli.index("--incoming-root") + 1] = "22"
+            with patch("gubid.__main__._build_rooted_runtime") as builder, \
+                 redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(main(invalid_edit_cli), 2)
+                builder.assert_not_called()
+            output, errors = io.StringIO(), io.StringIO()
+            with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                 redirect_stdout(output), redirect_stderr(errors):
+                self.assertEqual(main(edit_cli), 0, errors.getvalue())
+            self.assertEqual(json.loads(output.getvalue())["format"], "gubid-rooted-indexed-graph-preview")
+            self.assertEqual(path.read_bytes(), original_file)
+            apply_cli = list(edit_cli)
+            apply_cli[0] = "rooted-indexed-graph-apply"
+            apply_cli.extend(["--temporary", "indexed-cli-temp", "--commit-journal", "indexed-cli-journal",
+                              "--transaction", "7606"])
+            edit_path.write_text(json.dumps({"format": "gubid-graph-batch", "version": 1, "operations": [
+                {"op": "update_edge", "id": 999999, "position": 7}]}), encoding="utf-8")
+            with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                 redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(main(apply_cli), 2)
+            self.assertEqual(path.read_bytes(), original_file)
+            self.assertFalse((self.root / "indexed-cli-temp").exists())
+            edit_path.write_text(json.dumps({"format": "gubid-graph-batch", "version": 1, "operations": [
+                {"op": "update_edge", "id": edge["id"], "position": 7}]}), encoding="utf-8")
+            output, errors = io.StringIO(), io.StringIO()
+            with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                 redirect_stdout(output), redirect_stderr(errors):
+                self.assertEqual(main(apply_cli), 0, errors.getvalue())
+            self.assertEqual(json.loads(output.getvalue())["format"], "gubid-rooted-indexed-graph-batch-result")
+            reread_cli = list(cli)
+            reread_cli[reread_cli.index("--journal") + 1] = "indexed-cli-journal"
+            output, errors = io.StringIO(), io.StringIO()
+            with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                 redirect_stdout(output), redirect_stderr(errors):
+                self.assertEqual(main(reread_cli), 0, errors.getvalue())
+            self.assertEqual(json.loads(output.getvalue())["edges"][0]["position"], 7)
 
     def test_validate_rooted_catalog_records_and_semantics(self):
         ranges = [(2, 23, 2)]
