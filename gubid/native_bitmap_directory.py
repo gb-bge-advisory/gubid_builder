@@ -1118,16 +1118,20 @@ def _rooted_catalog_connection(runtime, write_set, *, table_count, other_pages, 
     validate_rooted_bitmap_catalog(
         runtime, write_set, table_count=table_count, **limits, max_value_bytes=max_value_bytes,
         max_records=max_records, max_total_bytes=max_total_bytes)
-    records, total = [], 0
-    for table in range(1, table_count + 1):
-        rows = _scan_validated_rooted_bitmap_values(
-            runtime, write_set, table, max_value_bytes=max_value_bytes,
-            max_records=max_records - len(records), max_total_bytes=max_total_bytes - total)
-        for key, data in rows:
-            records.append((table, key, data))
-            total += len(data)
+    def records():
+        count, total = 0, 0
+        for table in range(1, table_count + 1):
+            with closing(_iter_validated_rooted_bitmap_values(
+                    runtime, write_set, table, max_value_bytes=max_value_bytes,
+                    max_records=max_records - count, max_total_bytes=max_total_bytes - total)) as rows:
+                for key, data in rows:
+                    count += 1
+                    total += len(data)
+                    yield table, key, data
+
     with closing(sqlite3.connect(":memory:")) as connection:
-        _load_records(connection, iter(records), table_count=table_count, multi_bitmap=True)
+        with closing(records()) as stream:
+            _load_records(connection, stream, table_count=table_count, multi_bitmap=True)
         yield connection
 
 

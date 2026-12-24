@@ -2567,11 +2567,12 @@ adjacency maps but still scan and limit edges. Recovery may write before query
 execution; request limits do not bound input/output bytes, validation time or
 total memory.
 `rooted-function-inspect` recovers and locks the catalog, validates it and
-stages its records in an in-memory SQLite database before returning the same
+streams its records into an in-memory SQLite database before returning the same
 function-inspection structure as `function-inspect`, including signature
 intentions. `--max-nodes` and `--max-edges` bound distinct inspected nodes and
 edges, not the preceding whole-catalog validation, staging, output bytes or
-total memory. Record and byte limits apply separately to the catalog scan.
+total memory. SQLite and the compiler still materialize data. Record and byte
+limits apply separately to the catalog scan.
 Recovery can write before inspection; the command does not compile directly
 from rooted storage or make it authoritative. The corresponding Python API
 requires the caller to keep the locked view and reservations stable.

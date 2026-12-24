@@ -188,6 +188,33 @@ class MigrationPreflightTests(unittest.TestCase):
                     max_records=10, max_total_bytes=1000)
         self.assertEqual(closed, [1, 2])
 
+    def test_rooted_sqlite_staging_closes_stream_on_loader_error(self):
+        from gubid.native_bitmap_directory import _rooted_catalog_connection
+
+        closed = []
+
+        def records(runtime, write_set, table, **kwargs):
+            try:
+                yield 1, b"record"
+                yield 2, b"unread"
+            finally:
+                closed.append(table)
+
+        def load(connection, stream, **kwargs):
+            next(stream)
+            raise ValueError("loader failed")
+
+        with patch("gubid.native_bitmap_directory.validate_rooted_bitmap_catalog"), \
+             patch("gubid.native_bitmap_directory._iter_validated_rooted_bitmap_values", side_effect=records), \
+             patch("gubid.catalog_interchange._load_records", side_effect=load):
+            with self.assertRaisesRegex(ValueError, "loader failed"):
+                with _rooted_catalog_connection(
+                        None, None, table_count=9, other_pages=(), max_directory_pages=1, max_ranges=1,
+                        max_file_pages=10, max_owned_pages=10, max_value_bytes=100,
+                        max_records=10, max_total_bytes=1000):
+                    self.fail("Failed loader must not expose a connection")
+        self.assertEqual(closed, [1])
+
     def test_native_graph_operation_limit_rejects_before_staging_or_recovery(self):
         document = {"format": "gubid-graph-batch", "version": 1, "operations": [{"op": "node"}]}
         options = dict(directory_path=str(self.path.parent), database_name="db",
