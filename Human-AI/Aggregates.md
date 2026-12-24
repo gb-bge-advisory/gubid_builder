@@ -1,6 +1,6 @@
 # Typed aggregate implementation design
 
-Status: design for roadmap phase 1; aggregates are not yet executable.
+Status: an initial executable subset is implemented in registry version 14.
 Structures are fixed-size heterogeneous lists accessed by index, as described
 in the answer to question 14 in [Questions.md](Questions.md). They are not a
 replacement for either of the future pointer and allocation families.
@@ -31,12 +31,29 @@ replacement for either of the future pointer and allocation families.
 
 ## Graph and lowering
 
-Represent type fields with ordered reference edges to type nodes. Represent
-construction as a typed value expression with ordered contained field
-expressions. Provide indexed get/set as built-in calls rather than adding
-human-language operators. Specify reserved IDs, node kinds and version
-requirements before enabling them; old registry versions must continue to
-reject the new constructs.
+`AGGREGATE_TYPE` has ordered reference edges to its field types.
+`AGGREGATE_VALUE` has a reference to its aggregate type followed by contained
+field expressions. Built-ins 113 and 116 are get and set, respectively, and
+their reserved argument-definition IDs are 114-115 and 117-119. Registry
+versions before 14 reject these constructs when inspected by the compiler.
+The compiler rejects nested or unsupported field types in this subset.
+
+The graph helper supports forward aliases for these operations:
+
+```json
+{"op":"aggregate_type", "as":"page_type", "fields":[1, 15]}
+{"op":"aggregate_value", "as":"page", "type":"page_type", "values":["number", "data"]}
+{"op":"aggregate_get", "as":"number_read", "value":"page", "index":"zero"}
+{"op":"aggregate_set", "as":"page_changed", "value":"page", "index":"zero", "field":"new_number"}
+{"op":"ensure_builtins", "ids":[113, 116]}
+```
+
+`index` refers to an integer constant node, not an inline number. The get and
+set built-ins and their definitions must exist or be added with
+`ensure_builtins`; required scalar type nodes must also exist. Request semantic
+validation for type, field-count, index, activation and scope checking. The
+same builders are available in SQLite and native graph staging; native storage
+continues to have its separately documented experimental limitations.
 
 Lower values to C99 structs with fixed fields and no exposed layout or padding
 guarantee. Emit explicit temporaries so field construction and updates
@@ -58,12 +75,13 @@ aggregate library signatures explicitly instead of producing an unchecked ABI.
 
 ## Delivery and verification
 
-1. Add versioned graph constructs and helper builders, with malformed-shape
-   and version-gate tests.
-2. Implement type checking, construction, indexed get/set and C lowering;
-   test ordinary calls, locals, assignments, empty values, invalid types and
-   indices, evaluation order, exceptions and cleanup. Exercise the feature in
-   a database-related GUBID program.
+1. Implemented: versioned graph constructs and helper builders, with focused
+   malformed-input and version-gate tests.
+2. In progress: the initial scalar-field subset implements type checking,
+   construction, indexed get/set and C lowering. Tests exercise calls, locals,
+   copy updates, empty values, invalid types and indices, and caught errors.
+   Apply the feature to an existing GUBID storage component and expand
+   evaluation-order, cleanup and platform validation.
 3. Implement and validate the cross-library manifest and binding ABI; test
    separate compilation, round trips, mismatches and old manifests.
 4. Add nested types and relevant handle fields only with explicit cycle,

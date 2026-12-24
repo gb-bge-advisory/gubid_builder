@@ -9,7 +9,7 @@ switch away from SQLite without the roadmap's gates and explicit approval.
 | Step | Status | Comment |
 | --- | --- | --- |
 | 0. Finish current work and fix Windows validation | Done | Native Windows validation passed on 2026-12-24: 836 tests, 113 skipped. |
-| 1. Language foundations for database work | In progress | Diagnostics and prototype-derived graph calls are implemented; an aggregate value and ABI design is drafted. Aggregate execution, handles and scoped resource improvements remain. |
+| 1. Language foundations for database work | In progress | Diagnostics, prototype-derived graph calls and scalar-field aggregate values are implemented. Aggregate ABI, database adoption, nested fields, handles and scoped resource improvements remain. |
 | 2. Complete and qualify the database | Planned | Catalog integration, graph transactions/indexes, allocation/resizing, platform recovery, migration and qualification remain. SQLite is authoritative. |
 | 2. Approve and perform database switch | Blocked | Requires phase 2 gates and explicit user approval. |
 | 3. Continue broader language implementation | Planned | Resume after the database switch is qualified and approved. |
@@ -21,4 +21,5 @@ switch away from SQLite without the roadmap's gates and explicit approval.
 | 0. Windows regression and roadmap | Done | SQLite cleanup and ASCII-safe CLI JSON fixes passed native Windows validation `20261224-060114-9274a4bf`: 836 tests, 113 skipped. |
 | 1. Type and scope diagnostics | Verified locally | Compiler diagnostics identify type mismatches and invalid scope references with IDs; 147 Linux compiler, control-flow, helper and database tests passed. Native Windows validation of this change is pending. |
 | 1. Prototype-derived graph calls | Verified locally | `call_inferred` supports forward function and ghost prototypes, ordered arguments, preview and atomic failure; 53 Linux helper/native-staging tests passed. Native Windows validation is pending. |
-| 1. Aggregate design | Designed | Documented fixed heterogeneous values, indexed get/set, evaluation, type identity and ABI constraints. No aggregate execution or cross-library ABI is implemented yet. |
+| 1. Aggregate design | Designed | Documented fixed heterogeneous values, indexed get/set, evaluation, type identity and ABI constraints before implementation. |
+| 1. Aggregate value subset | Verified locally | Registry 14 supports nominal scalar-field aggregate values, checked indexed get/copy-set, locals and local calls. Focused aggregate/native-staging checks and 167 Linux compiler/helper/control-flow/library/database tests passed; the full Linux suite is running and native Windows validation is pending. Aggregate imports/exports remain rejected. |

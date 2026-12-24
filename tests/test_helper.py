@@ -882,6 +882,150 @@ class HelperTests(unittest.TestCase):
                 "SELECT target_id FROM edges WHERE source_id = ? AND position = 0 AND kind = 2",
                 (result["aliases"]["external_arg"],)).fetchone()[0], result["aliases"]["parameter"])
 
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_aggregate_values_calls_locals_and_copy_updates(self):
+        operations = [
+            {"op": "ensure_builtins", "ids": [BUILTINS["aggregate_get"], BUILTINS["aggregate_set"],
+                                               BUILTINS["text_type"], BUILTINS["bytes_type"]]},
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "return",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            {"op": "function", "as": "identity", "body_as": "identity_body", "return_as": "identity_return",
+             "return_argument_as": "identity_result", "result_type": "page_type",
+             "arguments": [{"as": "page_argument", "type": "page_type"}]},
+            {"op": "argument_ref", "as": "page_argument_value", "definition": "page_argument"},
+            {"op": "call_inferred", "as": "identity_done", "function": "identity_return",
+             "arguments": [{"value": "page_argument_value"}], "block": "identity_body", "position": 0},
+            {"op": "aggregate_type", "as": "page_type",
+             "fields": [BUILTINS["int64_type"], BUILTINS["text_type"], BUILTINS["bytes_type"]]},
+            {"op": "aggregate_value", "as": "page", "type": "page_type",
+             "values": ["forty", "name", "data"]},
+            {"op": "local", "as": "original", "value_as": "original_value", "type": "page_type",
+             "initial": "page", "block": "body", "position": 0},
+            {"op": "call_inferred", "as": "copy", "function": "identity",
+             "arguments": [{"value": "original_value"}]},
+            {"op": "local", "as": "working", "value_as": "working_value", "type": "page_type",
+             "initial": "copy", "block": "body", "position": 1},
+            {"op": "aggregate_set", "as": "updated", "value": "working_value", "index": "zero",
+             "field": "forty_two"},
+            {"op": "assign", "as": "assign", "variable": "working", "value": "updated",
+             "block": "body", "position": 2},
+            {"op": "aggregate_get", "as": "old", "value": "original_value", "index": "zero"},
+            {"op": "aggregate_get", "as": "new", "value": "working_value", "index": "zero"},
+            {"op": "binary", "as": "answer", "operator": "add", "left": "old", "right": "new"},
+            {"op": "return", "as": "done", "ghost": "return", "definition": "result", "value": "answer",
+             "block": "body", "position": 3},
+            *({"op": "node", "as": name, "kind": int(K.INTEGER_CONSTANT), "value": value}
+              for name, value in (("zero", 0), ("forty", 40), ("forty_two", 42))),
+            {"op": "node", "as": "name", "kind": int(K.TEXT_CONSTANT), "value": "page"},
+            {"op": "node", "as": "data", "kind": int(K.BYTES_CONSTANT), "value": "00ff"},
+            {"op": "entry", "node": "main"},
+        ]
+        before = export_json(self.path)
+        document = self.batch(operations, profile="executable", semantic=True)
+        invalid = [dict(operation) for operation in operations]
+        invalid[6] = {**invalid[6], "values": ["name", "forty", "data"]}
+        with self.assertRaisesRegex(ValueError, "field 0.*incompatible type"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        invalid[6] = {**operations[6], "values": ["forty"]}
+        with self.assertRaisesRegex(ValueError, "incorrect field count"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        invalid = [dict(operation) for operation in operations]
+        invalid[16] = {**invalid[16], "value": -1}
+        with self.assertRaisesRegex(ValueError, "no field at index -1"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        invalid[16] = {**invalid[16], "value": 3}
+        with self.assertRaisesRegex(ValueError, "no field at index 3"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        invalid = [dict(operation) for operation in operations]
+        invalid[10] = {**invalid[10], "field": "name"}
+        with self.assertRaisesRegex(ValueError, "field 0.*incompatible type"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        invalid = [dict(operation) for operation in operations]
+        invalid[12] = {**invalid[12], "index": "name"}
+        with self.assertRaisesRegex(ValueError, "INTEGER_CONSTANT"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        invalid = [dict(operation) for operation in operations]
+        invalid[9] = {**invalid[9], "type": "different_type"}
+        invalid.append({"op": "aggregate_type", "as": "different_type",
+                        "fields": [BUILTINS["int64_type"], BUILTINS["text_type"], BUILTINS["bytes_type"]]})
+        with self.assertRaisesRegex(ValueError, "incompatible initializer"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        result = apply_batch(self.path, document)
+        from gubid.compiler import compile_c, compile_library
+        from gubid.library import export_function, set_library_id
+        source, binary = self.root / "aggregate.c", self.root / "aggregate"
+        source.write_text(compile_c(self.path), encoding="utf-8")
+        subprocess.run([CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                        str(source), "-o", str(binary)], capture_output=True, text=True, check=True)
+        self.assertEqual(subprocess.run([str(binary)], capture_output=True, text=True,
+                                        check=True).stdout, "82\n")
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 13")
+        with self.assertRaisesRegex(ValueError, "registry version 14"):
+            compile_c(self.path)
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("UPDATE metadata SET language_version = 14")
+        set_library_id(self.path, 8888)
+        export_function(self.path, result["aliases"]["main"], 2)
+        library_source = self.root / "aggregate-library.c"
+        library_source.write_text(compile_library(self.path)[0], encoding="utf-8")
+        subprocess.run([CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                        "-c", str(library_source), "-o", str(self.root / "aggregate-library.o")],
+                       capture_output=True, text=True, check=True)
+        export_function(self.path, result["aliases"]["identity"], 1)
+        with self.assertRaisesRegex(ValueError, "Aggregate library signatures are not supported"):
+            compile_library(self.path)
+
+    @unittest.skipUnless(CC, "C compiler required")
+    def test_aggregate_empty_value_and_exception_recovery(self):
+        operations = [
+            {"op": "ensure_builtins", "ids": [BUILTINS["aggregate_get"], BUILTINS["overflow_exception"],
+                                               BUILTINS["io_exception"]]},
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "return",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            {"op": "aggregate_type", "as": "empty_type", "fields": []},
+            {"op": "aggregate_value", "as": "empty", "type": "empty_type", "values": []},
+            {"op": "local", "as": "empty_local", "value_as": "empty_ref", "type": "empty_type",
+             "initial": "empty", "block": "body", "position": 0},
+            {"op": "aggregate_type", "as": "record_type",
+             "fields": [BUILTINS["int64_type"], BUILTINS["int64_type"]]},
+            {"op": "aggregate_value", "as": "failed", "type": "record_type", "values": ["failure", "later"]},
+            {"op": "aggregate_value", "as": "fallback", "type": "record_type", "values": ["answer", "zero"]},
+            {"op": "throw", "as": "failure", "exception": BUILTINS["overflow_exception"],
+             "result_type": BUILTINS["int64_type"]},
+            {"op": "throw", "as": "later", "exception": BUILTINS["io_exception"],
+             "result_type": BUILTINS["int64_type"]},
+            {"op": "try", "as": "guarded", "body": "failed",
+             "catches": [{"type": BUILTINS["overflow_exception"], "value": "fallback"}], "finally": "zero"},
+            {"op": "aggregate_get", "as": "value", "value": "guarded", "index": "zero"},
+            {"op": "return", "as": "done", "ghost": "return", "definition": "result",
+             "value": "value", "block": "body", "position": 1},
+            {"op": "node", "as": "zero", "kind": int(K.INTEGER_CONSTANT), "value": 0},
+            {"op": "node", "as": "answer", "kind": int(K.INTEGER_CONSTANT), "value": 42},
+            {"op": "entry", "node": "main"},
+        ]
+        before = export_json(self.path)
+        invalid = [dict(operation) for operation in operations]
+        invalid[11] = {**invalid[11], "value": "empty_ref"}
+        with self.assertRaisesRegex(ValueError, "no field at index 0"):
+            apply_batch(self.path, self.batch(invalid, profile="executable", semantic=True))
+        self.assertEqual(export_json(self.path), before)
+        apply_batch(self.path, self.batch(operations, profile="executable", semantic=True))
+        from gubid.compiler import compile_c
+        source, binary = self.root / "aggregate-exception.c", self.root / "aggregate-exception"
+        source.write_text(compile_c(self.path), encoding="utf-8")
+        subprocess.run([CC, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                        str(source), "-o", str(binary)], capture_output=True, text=True, check=True)
+        self.assertEqual(subprocess.run([str(binary)], capture_output=True, text=True,
+                                        check=True).stdout, "42\n")
+
     def test_return_builder_matches_explicit_call_and_rolls_back(self):
         setup = [
             {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost",

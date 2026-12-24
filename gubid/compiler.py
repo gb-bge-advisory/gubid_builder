@@ -149,6 +149,7 @@ class _Compiler:
         self.return_types = {}
         self.definition_types = {}
         self.prototype_returns = {}
+        self.aggregate_types = {}
         self.parameters = {}
         self.locals = {}
         self.declared_locals = set()
@@ -180,6 +181,7 @@ class _Compiler:
             BUILTINS["bytes_type"]: K.BUILTIN_TYPE,
         }
         for name in ("if_then_else", "while_loop", "for_loop", "scoped_cleanup", "try_statement",
+                     "aggregate_get", "aggregate_set",
                      *(f"{name}_int64" for name in COMPARISONS),
                      *(f"{name}_int64" for name in BOOLEAN),
                      *(f"{name}_int64" for name in BITWISE),
@@ -193,6 +195,9 @@ class _Compiler:
                      "for_body_argument", "for_break_argument", "for_continue_argument",
                      "scoped_body_argument", "scoped_finally_argument",
                      "try_body_argument", "try_catches_argument", "try_finally_argument",
+                     "aggregate_get_value_argument", "aggregate_get_index_argument",
+                     "aggregate_set_value_argument", "aggregate_set_index_argument",
+                     "aggregate_set_field_argument",
                      *(argument for arguments in ARITHMETIC.values() for argument in arguments),
                      *(argument for arguments in BOOLEAN.values() for argument in arguments),
                      *(argument for _, arguments in BITWISE.values() for argument in arguments),
@@ -246,6 +251,13 @@ class _Compiler:
             BUILTINS["try_catches_argument"], BUILTINS["try_finally_argument"],
         }:
             raise CompileError("Statement try/catch requires language registry version 13")
+        if self.language_version < 14 and node_id in {
+            BUILTINS[name] for name in (
+                "aggregate_get", "aggregate_get_value_argument", "aggregate_get_index_argument",
+                "aggregate_set", "aggregate_set_value_argument", "aggregate_set_index_argument",
+                "aggregate_set_field_argument")
+        }:
+            raise CompileError("Aggregates require language registry version 14")
         builtin_kinds.update({node_id: K.EXCEPTION_TYPE for node_id in self.exception_parents
                               if node_id <= RESERVED_NODE_ID_MAX})
         if node_id <= RESERVED_NODE_ID_MAX and builtin_kinds.get(node_id) != expected:
@@ -267,16 +279,31 @@ class _Compiler:
         self.node(node_id, kind)
         self.children(node_id, ())
 
-    def typed_definition(self, node_id, kind):
-        self.node(node_id, kind)
-        type_id, = self.children(node_id, (REFERENCE,))
+    def value_type(self, type_id):
+        if self.nodes[type_id][0] == K.AGGREGATE_TYPE:
+            if self.language_version < 14:
+                raise CompileError("Aggregates require language registry version 14")
+            self.node(type_id, K.AGGREGATE_TYPE)
+            fields = self.children(type_id)
+            self.children(type_id, (REFERENCE,) * len(fields))
+            for field in fields:
+                if field not in (BUILTINS["int64_type"], BUILTINS["text_type"], BUILTINS["bytes_type"]):
+                    raise CompileError(f"Aggregate type {type_id} has an unsupported field type {field}")
+                self.value_type(field)
+            self.aggregate_types[type_id] = tuple(fields)
+            return
         if type_id not in (BUILTINS["int64_type"], BUILTINS["text_type"], BUILTINS["bytes_type"]):
-            raise CompileError(f"Node {node_id} has an unsupported type")
+            raise CompileError(f"Node {type_id} is an unsupported type")
         if type_id == BUILTINS["bytes_type"] and self.language_version < 4:
             raise CompileError("Byte values require language registry version 4")
         if type_id == BUILTINS["text_type"] and self.language_version < 3:
             raise CompileError("Text values require language registry version 3")
         self.leaf(type_id, K.BUILTIN_TYPE)
+
+    def typed_definition(self, node_id, kind):
+        self.node(node_id, kind)
+        type_id, = self.children(node_id, (REFERENCE,))
+        self.value_type(type_id)
         self.definition_types[node_id] = type_id
 
     def prototype(self, node_id, returns, arguments):
@@ -322,6 +349,33 @@ class _Compiler:
         if depth > 100:
             raise CompileError("Expression nesting exceeds the prototype limit of 100")
         kind = self.nodes[node_id][0]
+        if kind == K.AGGREGATE_VALUE:
+            if self.language_version < 14:
+                raise CompileError("Aggregates require language registry version 14")
+            self.node(node_id, K.AGGREGATE_VALUE)
+            children = self.children(node_id)
+            if not children:
+                raise CompileError(f"Aggregate value {node_id} has no type")
+            self.children(node_id, (REFERENCE,) + (CONTAINMENT,) * (len(children) - 1))
+            type_id, *expressions = children
+            self.value_type(type_id)
+            if type_id not in self.aggregate_types:
+                raise CompileError(f"Aggregate value {node_id} requires an aggregate type")
+            fields = self.aggregate_types[type_id]
+            if len(fields) != len(expressions):
+                raise CompileError(f"Aggregate value {node_id} has an incorrect field count")
+            temporary = f"v{self.next_temp}"
+            self.next_temp += 1
+            self.lines.append(f"    {self.c_type(type_id)} {temporary};")
+            if not fields:
+                self.lines.append(f"    {temporary}._empty = 0;")
+            for index, (expression, field_type) in enumerate(zip(expressions, fields)):
+                value, actual_type = self.expression(expression, depth + 1)
+                if actual_type != field_type:
+                    raise CompileError(f"Aggregate value {node_id} field {index} has an incompatible type: "
+                                       f"expression {expression}, expected type {field_type}, got {actual_type}")
+                self.lines.append(f"    {temporary}.f{index} = {value};")
+            return temporary, type_id
         if kind == K.VARIABLE_VALUE:
             if self.language_version < 5:
                 raise CompileError("Variables require language registry version 5")
@@ -385,6 +439,36 @@ class _Compiler:
             return f'((gubid_bytes){{(const unsigned char *)"{encoded}", {len(data)}}})', BUILTINS["bytes_type"]
         self.node(node_id, K.FUNCTION_CALL)
         function_id, argument_list = self.children(node_id, (REFERENCE, CONTAINMENT))
+        if function_id in (BUILTINS["aggregate_get"], BUILTINS["aggregate_set"]):
+            self.leaf(function_id, K.BUILTIN_FUNCTION)
+            is_set = function_id == BUILTINS["aggregate_set"]
+            names = (("aggregate_set_value_argument", "aggregate_set_index_argument",
+                      "aggregate_set_field_argument") if is_set else
+                     ("aggregate_get_value_argument", "aggregate_get_index_argument"))
+            operands = self.control_arguments(argument_list, names)
+            aggregate, type_id = self.expression(operands[0], depth + 1)
+            if type_id not in self.aggregate_types:
+                raise CompileError(f"Call {node_id} requires an aggregate value, got type {type_id}")
+            index_node = operands[1]
+            self.leaf(index_node, K.INTEGER_CONSTANT)
+            if index_node not in self.constants:
+                raise CompileError(f"Aggregate index {index_node} has no integer value")
+            index = self.constants[index_node]
+            fields = self.aggregate_types[type_id]
+            if index < 0 or index >= len(fields):
+                raise CompileError(f"Aggregate type {type_id} has no field at index {index}")
+            temporary = f"v{self.next_temp}"
+            self.next_temp += 1
+            if is_set:
+                self.lines.append(f"    {self.c_type(type_id)} {temporary} = {aggregate};")
+                value, actual_type = self.expression(operands[2], depth + 1)
+                if actual_type != fields[index]:
+                    raise CompileError(f"Aggregate type {type_id} field {index} has an incompatible type: "
+                                       f"expression {operands[2]}, expected type {fields[index]}, got {actual_type}")
+                self.lines.append(f"    {temporary}.f{index} = {value};")
+                return temporary, type_id
+            self.lines.append(f"    {self.c_type(fields[index])} {temporary} = {aggregate}.f{index};")
+            return temporary, fields[index]
         if function_id == BUILTINS["add_int64"]:
             self.leaf(function_id, K.BUILTIN_FUNCTION)
             definitions = [BUILTINS["add_left_argument"], BUILTINS["add_right_argument"]]
@@ -568,6 +652,8 @@ class _Compiler:
                         raise CompileError(f"External function {function_id} has duplicate arguments")
                     expected = [self.definition_types[item] for item in definitions]
                     result_type, = self.prototype_returns[prototype]
+                    if any(item in self.aggregate_types for item in (*expected, result_type)):
+                        raise CompileError("Aggregate external signatures are not supported")
                     values = self.arguments(argument_list, definitions, depth)
                     prefix = ", ".join(values)
                     call = f"gubid_lib_{library_id}_fn_{external_id}({prefix}{', ' if prefix else ''}&{{}})"
@@ -596,8 +682,9 @@ class _Compiler:
         ])
         return temporary, result_type
 
-    @staticmethod
-    def c_type(type_id):
+    def c_type(self, type_id):
+        if type_id in self.aggregate_types:
+            return f"gubid_aggregate_{type_id}"
         return {BUILTINS["int64_type"]: "int64_t", BUILTINS["text_type"]: "gubid_text",
                 BUILTINS["bytes_type"]: "gubid_bytes"}[type_id]
 
@@ -643,9 +730,10 @@ class _Compiler:
         self.error_label = handler_label
         insertion = len(self.lines)
         value, result_type = self.expression(body, depth + 1)
-        initial = "0" if result_type == BUILTINS["int64_type"] else "{NULL, 0}"
+        initial = (" = 0" if result_type == BUILTINS["int64_type"] else
+                   "" if result_type in self.aggregate_types else " = {NULL, 0}")
         self.lines.insert(insertion, (
-            f"    {self.c_type(result_type)} {result} = {initial}; "
+            f"    {self.c_type(result_type)} {result}{initial}; "
             f"if (0) goto {handler_label}; if (0) goto {after_label};"
         ))
         self.lines.extend([f"    {result} = {value};", f"    goto {final_label};",
@@ -829,10 +917,7 @@ class _Compiler:
                     variable, initializer = self.children(statement, (CONTAINMENT, CONTAINMENT))
                     self.node(variable, K.VARIABLE)
                     type_id, = self.children(variable, (REFERENCE,))
-                    if type_id not in (BUILTINS["int64_type"], BUILTINS["text_type"],
-                                       BUILTINS["bytes_type"]):
-                        raise CompileError(f"Variable {variable} has an unsupported type")
-                    self.leaf(type_id, K.BUILTIN_TYPE)
+                    self.value_type(type_id)
                     if type_id == BUILTINS["text_type"] and self.language_version < 3:
                         raise CompileError("Text values require language registry version 3")
                     if variable in self.declared_locals:
@@ -1090,6 +1175,13 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
             "#include <stdint.h>\n#include <stddef.h>\n#include <inttypes.h>\n#include <stdio.h>\n"
             + "typedef struct { const unsigned char *data; size_t length; } gubid_text;\n"
             + "typedef struct { const unsigned char *data; size_t length; } gubid_bytes;\n"
+            + "".join(
+                "typedef struct { "
+                + (" ".join(f"{self.c_type(field)} f{index};" for index, field in enumerate(fields))
+                   if fields else "unsigned char _empty;")
+                + f" }} gubid_aggregate_{type_id};\n"
+                for type_id, fields in sorted(self.aggregate_types.items())
+            )
             + helper + matcher + "\n" + external_prototypes + prototypes + "\n" + functions
         )
 
@@ -1132,6 +1224,9 @@ static int gubid_add(int64_t a, int64_t b, int64_t *result) {
             if external_id is None:
                 raise CompileError(f"Public function {node_id} has no external ID")
             self.function(node_id)
+            signature = [self.definition_types[item] for item in self.signatures[node_id]]
+            if any(item in self.aggregate_types for item in (*signature, self.return_types[node_id])):
+                raise CompileError("Aggregate library signatures are not supported")
         wrappers = "".join(
             f"\nint64_t gubid_lib_{self.library_id}_fn_{external_id}("
             + "".join(f"{self.c_type(self.definition_types[definition])} p{index}, "

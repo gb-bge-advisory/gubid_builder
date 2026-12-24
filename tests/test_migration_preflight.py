@@ -359,6 +359,32 @@ class MigrationPreflightTests(unittest.TestCase):
                             <= set(actual["graph"]["aliases"]))
             native_write.assert_not_called()
 
+    def test_graph_preview_compiles_aggregate_builder(self):
+        path = Path(self.temp.name) / "aggregate-builder.sqlite"
+        create_example(path)
+        document = {"format": "gubid-graph-batch", "version": 1, "profile": "executable",
+                    "semantic": True, "operations": [
+            {"op": "ensure_builtins", "ids": [BUILTINS["aggregate_get"]]},
+            {"op": "function", "as": "main", "body_as": "body", "return_as": "ghost",
+             "return_argument_as": "result", "result_type": BUILTINS["int64_type"], "arguments": []},
+            {"op": "aggregate_type", "as": "record", "fields": [BUILTINS["int64_type"]]},
+            {"op": "aggregate_value", "as": "record_value", "type": "record", "values": ["answer"]},
+            {"op": "aggregate_get", "as": "value", "value": "record_value", "index": "zero"},
+            {"op": "return", "as": "done", "ghost": "ghost", "definition": "result", "value": "value",
+             "block": "body", "position": 0},
+            {"op": "node", "as": "zero", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 0},
+            {"op": "node", "as": "answer", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 42},
+            {"op": "entry", "node": "main"},
+        ]}
+        expected = apply_batch(path, document, preview=True)
+        self.assertTrue(expected.pop("preview"))
+        with closing(sqlite3.connect(path)) as connection, \
+             patch("gubid.native_catalog._native_staging_connection", return_value=nullcontext(connection)), \
+             patch("gubid.native_catalog._execute_native_catalog_edits") as native_write:
+            actual = preview_native_graph_batch(None, document, None, 4)
+            self.assertEqual(actual["graph"], expected)
+            native_write.assert_not_called()
+
     def test_native_graph_scanned_edge_limit_rejects_invalid_values_before_reading(self):
         for limit in (-1, True, 2**63):
             with self.subTest(limit=limit), patch("gubid.native_catalog._scan_native_node_count") as count, \

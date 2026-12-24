@@ -40,6 +40,9 @@ _CONTROL_BUILTIN_ARGUMENTS = {
                  "for_body_argument", "for_break_argument", "for_continue_argument"),
     "scoped_cleanup": ("scoped_body_argument", "scoped_finally_argument"),
     "try_statement": ("try_body_argument", "try_catches_argument", "try_finally_argument"),
+    "aggregate_get": ("aggregate_get_value_argument", "aggregate_get_index_argument"),
+    "aggregate_set": ("aggregate_set_value_argument", "aggregate_set_index_argument",
+                      "aggregate_set_field_argument"),
 }
 _CONTROL_ARGUMENTS = {name for arguments in _CONTROL_BUILTIN_ARGUMENTS.values() for name in arguments}
 
@@ -154,6 +157,40 @@ def _validate_batch_document(document, *, max_operations=None):
         raise ValueError("Semantic validation requires an executable or library profile")
     expanded = []
     for operation in operations:
+        if isinstance(operation, dict) and operation.get("op") in ("aggregate_type", "aggregate_value"):
+            is_type = operation["op"] == "aggregate_type"
+            _fields(operation, ("op", "as", "fields") if is_type else ("op", "as", "type", "values"),
+                    ("intention",))
+            items = operation["fields" if is_type else "values"]
+            if not isinstance(items, list):
+                raise ValueError("Aggregate fields or values must be a list")
+            node = {"op": "node", "as": operation["as"],
+                    "kind": int(K.AGGREGATE_TYPE if is_type else K.AGGREGATE_VALUE)}
+            if "intention" in operation:
+                node["intention"] = operation["intention"]
+            expanded.append(node)
+            if not is_type:
+                expanded.append({"op": "edge", "source": operation["as"], "target": operation["type"],
+                                 "kind": REFERENCE, "position": 0})
+            expanded.extend({"op": "edge", "source": operation["as"], "target": item,
+                             "kind": REFERENCE if is_type else CONTAINMENT,
+                             "position": index if is_type else index + 1}
+                            for index, item in enumerate(items))
+            continue
+        if isinstance(operation, dict) and operation.get("op") in ("aggregate_get", "aggregate_set"):
+            is_set = operation["op"] == "aggregate_set"
+            _fields(operation, ("op", "as", "value", "index", "field") if is_set else
+                    ("op", "as", "value", "index"), ("intention", "arguments_as"))
+            name = operation["op"]
+            operands = ("value", "index", "field") if is_set else ("value", "index")
+            call = {"op": "call", "as": operation["as"], "function": BUILTINS[name],
+                    "arguments": [{"definition": BUILTINS[f"{name}_{item}_argument"],
+                                   "value": operation[item]} for item in operands]}
+            for field in ("intention", "arguments_as"):
+                if field in operation:
+                    call[field] = operation[field]
+            expanded.append(call)
+            continue
         if isinstance(operation, dict) and operation.get("op") == "return":
             _fields(operation, ("op", "as", "ghost", "definition", "value", "block", "position"),
                     ("intention", "arguments_as", "argument_as"))
@@ -578,6 +615,13 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     raise ValueError(f"Node {node_id} is not {description}")
                 return node_id
 
+            def value_type_reference(value):
+                node_id = reference(value)
+                row = connection.execute("SELECT kind FROM raw_nodes WHERE id = ?", (node_id,)).fetchone()
+                if row is None or row[0] not in (K.BUILTIN_TYPE, K.AGGREGATE_TYPE):
+                    raise ValueError(f"Node {node_id} is not a built-in type or aggregate type")
+                return node_id
+
             edges, shifts = ensured_edges, []
 
             def add_edge(source, target, kind, position):
@@ -647,7 +691,7 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     (prototype, returns, argument_list, body, ghost, ghost_prototype,
                      ghost_returns, ghost_arguments, return_definition, ghost_argument,
                      definitions) = functions[function]
-                    result_type = typed_reference(operation["result_type"], K.BUILTIN_TYPE, "a built-in type")
+                    result_type = value_type_reference(operation["result_type"])
                     add_edge(function, prototype, CONTAINMENT, 0)
                     add_edge(function, body, CONTAINMENT, 1)
                     add_edge(function, ghost, CONTAINMENT, 2)
@@ -656,7 +700,7 @@ def _apply_batch(document, connect, owned, *, preview=False, max_operations=None
                     add_edge(returns, return_definition, CONTAINMENT, 0)
                     add_edge(return_definition, result_type, REFERENCE, 0)
                     for index, (node, argument) in enumerate(zip(definitions, operation["arguments"])):
-                        type_node = typed_reference(argument["type"], K.BUILTIN_TYPE, "a built-in type")
+                        type_node = value_type_reference(argument["type"])
                         add_edge(argument_list, node, CONTAINMENT, index)
                         add_edge(node, type_node, REFERENCE, 0)
                     add_edge(ghost, ghost_prototype, CONTAINMENT, 0)

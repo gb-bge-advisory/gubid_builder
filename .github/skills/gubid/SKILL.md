@@ -245,6 +245,12 @@ before every project commit.
   external function or ghost prototype in the final batch graph, including
   forward aliases; it checks arity and relevant structural ambiguity but not
   types or full semantics. Built-ins still use explicit or dedicated builders.
+  Registry 14 supports nominal, fixed aggregate values with int64/text/bytes
+  fields, compile-time indexed get and value-copy set. `aggregate_type`,
+  `aggregate_value`, `aggregate_get` and `aggregate_set` graph operations
+  build them; `ensure_builtins` creates the get/set definitions. Nested
+  aggregates and aggregate library signatures are not supported. See
+  `Human-AI/Aggregates.md` for representation and remaining work.
 - Constants are to be stored in type-specific tables keyed by raw node ID.
   Schema 7 stores byte literals as blobs; registry 8 compiles them and JSON
   and graph batches use even-length hex. The default nine-table native layout
