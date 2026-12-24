@@ -1105,6 +1105,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 build.assert_not_called()
             batch_path = self.root / "rooted-cli-batch.json"
             batch_path.write_text(json.dumps(graph_document), encoding="utf-8")
+            preview_options = ["rooted-graph-preview", str(path), str(batch_path), *options[2:],
+                               "--max-records", "4", "--max-total-bytes", "250",
+                               "--max-write-set-bytes", "200000", "--max-staged-pages", "16",
+                               "--max-operations", "1", "--max-touched-rows", "1", "--max-edits", "1",
+                               "--max-edit-bytes", "100"]
+            original_bytes = path.read_bytes()
+            output, errors = io.StringIO(), io.StringIO()
+            with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \
+                 redirect_stdout(output), redirect_stderr(errors):
+                self.assertEqual(main(preview_options), 0, errors.getvalue())
+            preview = json.loads(output.getvalue())
+            self.assertEqual(preview["format"], "gubid-rooted-graph-preview")
+            self.assertEqual(preview["changes"], 1)
+            self.assertGreater(preview["staged_pages"], 0)
+            self.assertEqual(path.read_bytes(), original_bytes)
             apply_options = ["rooted-graph-apply", str(path), str(batch_path), *options[2:],
                              "--max-records", "4", "--max-total-bytes", "250",
                              "--temporary", "rooted-cli-temp", "--commit-journal", "rooted-cli-journal",
@@ -1127,6 +1142,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             applied = json.loads(output.getvalue())
             self.assertEqual(applied["format"], "gubid-rooted-graph-batch-result")
             self.assertEqual(applied["changes"], 1)
+            self.assertEqual(applied["graph"], preview["graph"])
             self.assertGreater(applied["committed_pages"], 0)
             output, errors = io.StringIO(), io.StringIO()
             with patch("gubid.__main__._build_rooted_runtime", return_value=runtime), \

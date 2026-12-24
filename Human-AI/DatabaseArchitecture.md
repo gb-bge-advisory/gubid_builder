@@ -2412,6 +2412,10 @@ the native commit starts, failure can leave an uncertain outcome requiring
 inspection and recovery of the exact published journal. A failed journal
 creation or commit may leave private artifacts; do not blindly remove them.
 This path remains experimental, fixed-size and fail-closed on Windows.
+`rooted-graph-preview` stages and validates the same graph batch without
+creating a private journal or committing it. It reports staged pages and
+graph results, but recovery may still write the file before staging, and a
+later apply may see a changed catalog or fail during publication.
 `rooted-import` stages a pinned SQLite snapshot into an already bootstrapped,
 empty rooted catalog, verifies the staged records and commits them with a
 private journal. It does not create, resize or publish that catalog. Recovery
