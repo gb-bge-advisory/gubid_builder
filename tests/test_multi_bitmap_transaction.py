@@ -1153,6 +1153,109 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, file_id)[0], 0)
 
+    @unittest.skipIf(os.name == "nt", "Rooted journal publication is not supported on Windows")
+    def test_commit_discoverable_indexed_catalog_and_reopen(self):
+        ranges = [(2, 28, 2)]
+        path, _, file_id, cache = self.database(30, ranges, releases={2: tuple(range(3, 30))})
+        blank = self.buffer()
+        self.assertEqual(self.call(6, 14, blank, 0, PAGE_SIZE, 0), (0, 0))
+        self.assertEqual(self.call(9, 6, file_id, 1, blank), (0, 0))
+        self.assertEqual(self.call(11, 4, cache, blank), (0, 0))
+        _, ws = self.call(18, 1, cache, 28)
+        size = self.call(6, 11, ws)[1]
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        source, _, _ = self.work(ranges)
+        descriptors = self.contents(source, 32)
+        tables = tuple((index, index * 2 + 2, index * 2 + 3) for index in range(1, 10))
+        limits = dict(max_directory_pages=1, max_ranges=1, max_file_pages=30, max_owned_pages=27)
+        edits = limits | {"max_write_set_bytes": size, "max_staged_pages": 28}
+        validation = dict(table_count=9, max_children=0, max_scanned_edges=0, max_value_bytes=256,
+                          max_records=50, max_total_bytes=5000)
+        bootstrap_rooted_bitmap_directory(runtime, ws, descriptors, tables, (3,), **edits)
+        _, _, metadata = encode_catalog_row(
+            "metadata", {"singleton": 1, "entry_function_id": None, "language_version": 22, "library_id": None})
+        stage_rooted_bitmap_inline(runtime, ws, 1, 1, metadata, **edits, max_value_bytes=256)
+        baseline_journal = self.open_journal("discoverable-baseline-temp")
+        self.assertGreater(commit_rooted_bitmap_catalog(
+            runtime, ws, baseline_journal, 7502, directory_path=str(self.root), database_name=path.name,
+            temporary_name="discoverable-baseline-temp", journal_name="discoverable-baseline-journal",
+            table_count=9, max_value_bytes=256, max_records=50, max_total_bytes=5000,
+            **limits, max_staged_pages=28), 0)
+        self.assertEqual(self.call(6, 2, baseline_journal)[0], 0)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        before = self.read_locked(file_id)
+        _, ws = self.call(18, 1, cache, 28)
+        journal = self.open_journal("discoverable-temp")
+        commit = bitmap_directory.commit_discoverable_rooted_bitmap_catalog
+        args = dict(directory_path=str(self.root), database_name=path.name,
+                    temporary_name="discoverable-temp", journal_name="discoverable-journal")
+        with self.assertRaisesRegex(ValueError, "version 3"):
+            commit(runtime, ws, journal, 7503, **args, **validation, **edits)
+        self.assertEqual(self.read_locked(file_id), before)
+        migrated = bitmap_directory.stage_discoverable_rooted_bitmap_indexes(runtime, ws, **validation, **edits)
+        staged = self.contents(ws, size)
+        self.write(blank, empty_root(INCOMING))
+        self.assertEqual(self.call(18, 5, ws, migrated["outgoing_root"], blank)[0], 0)
+        with self.assertRaisesRegex(ValueError, "direction"):
+            commit(runtime, ws, journal, 7503, **args, **validation, **edits)
+        self.assertEqual(self.read_locked(file_id), before)
+        self.write(blank, empty_root(OUTGOING))
+        self.assertEqual(self.call(18, 5, ws, migrated["outgoing_root"], blank)[0], 0)
+        self.assertEqual(self.contents(ws, size), staged)
+        with self.assertRaises(ValueError):
+            commit(runtime, ws, journal, 7503, **args, **validation, **(edits | {"max_staged_pages": 0}))
+        self.assertEqual(self.contents(ws, size), staged)
+        self.assertEqual(self.read_locked(file_id), before)
+        self.assertGreater(commit(runtime, ws, journal, 7503, **args, **validation, **edits), 0)
+        self.assertEqual(self.call(6, 2, journal)[0], 0)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, file_id)[0], 0)
+        reopened = ctypes.c_int64()
+        self.assertEqual(self.runtimes[6].gubid_lib_6_fn_1(value(str(path).encode()), 1, ctypes.byref(reopened)), 0)
+        self.assertEqual(self.call(6, 8, reopened.value, 2), (0, 0))
+        _, cache = self.call(11, 1, reopened.value, 1, 123, self.buffer())
+        _, ws = self.call(18, 1, cache, 28)
+        result = bitmap_directory.validate_discovered_rooted_bitmap_catalog(
+            runtime, ws, **limits, **validation, max_write_set_bytes=size)
+        self.assertEqual((result["metadata"]["version"], result["edges"], result["catalog"]["record_count"]),
+                         (3, 0, 1))
+        with self.assertRaises(NativeCatalogError):
+            validate_rooted_bitmap_directory(runtime, ws, **limits)
+        self.assertEqual(self.call(18, 2, ws), (0, 0))
+        self.assertEqual(self.call(11, 2, cache), (0, 0))
+        self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+        after = path.read_bytes()
+        changed = [page for page in range(1, 30)
+                   if before[page * PAGE_SIZE:(page + 1) * PAGE_SIZE] != after[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]]
+        self.assertIn(1, changed)
+        self.assertGreater(len(changed), 1)
+        partial = bytearray(before)
+        for page in changed[::2]:
+            partial[page * PAGE_SIZE:(page + 1) * PAGE_SIZE] = after[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
+        path.write_bytes(partial)
+        journal_path = self.root / "discoverable-interrupted-journal"
+        image = journal_image(123, 30, 7504, [
+            (page, before[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]) for page in changed])
+        journal_path.write_bytes(image[:-1])
+        from gubid.native_catalog import RecoveredNativeCatalog, _invoke
+        with self.assertRaises(NativeCatalogError):
+            with RecoveredNativeCatalog(runtime, str(path), 1, 123, directory_path=str(self.root),
+                                        database_name=path.name, journal_name=journal_path.name):
+                self.fail("A truncated migration journal must not open")
+        self.assertEqual(path.read_bytes(), bytes(partial))
+        journal_path.write_bytes(image)
+        with RecoveredNativeCatalog(runtime, str(path), 1, 123, directory_path=str(self.root),
+                                    database_name=path.name, journal_name=journal_path.name) as recovered:
+            recovered_ws = _invoke(runtime, 18, 1, recovered.cache, 1)
+            try:
+                self.assertEqual(validate_rooted_bitmap_catalog(
+                    runtime, recovered_ws, table_count=9, **limits, max_value_bytes=256,
+                    max_records=50, max_total_bytes=5000)["record_count"], 1)
+            finally:
+                _invoke(runtime, 18, 2, recovered_ws)
+        self.assertEqual(path.read_bytes(), before)
+
     def test_validate_rooted_catalog_adjacency_against_primary_edges(self):
         ranges = [(2, 28, 2)]
         path, _, file_id, cache = self.database(30, ranges, releases={2: tuple(range(3, 30))})

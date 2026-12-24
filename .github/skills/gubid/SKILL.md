@@ -159,6 +159,10 @@ before every project commit.
   claims a manifest, converts the directory and validates parity before
   copying the staged result back. It does not publish or commit version 3;
   discard the original after an unexpected final-copy failure.
+  `commit_discoverable_rooted_bitmap_catalog` validates and journals the
+  actual version 3 staged view under the same lock. POSIX commit/reopen and
+  simulated interrupted rollback have been tested; Windows publication and
+  ordinary version 3 mutation remain unsupported.
   `RootedGraphReadSnapshot` builds bounded in-memory adjacency and optional
   node summaries for repeated pages in one stable rooted view.
   `rooted-graph-query-batch` serves mixed node and edge pages from one such

@@ -2326,9 +2326,15 @@ claim; the result reports `edges` as `None`.
 version 2 catalog, claims a manifest page, converts the root directory and
 validates version 3 ownership and parity on a private write set before copying
 it back. Failures before the final copy preserve the original staged view;
-discard it after an unexpected final-copy failure. This only stages a change:
-there is no version 3 publication or recovery path yet, and existing commits
-remain fail-closed.
+discard it after an unexpected final-copy failure. This only stages a change.
+
+`commit_discoverable_rooted_bitmap_catalog` separately validates version 3
+ownership, catalog records and index parity, then journals the real staged
+pages with the discovered index and manifest pages reserved. The lock and
+view must remain stable throughout; exact-journal and uncertain-outcome
+rules apply. POSIX commit/reopen and simulated rollback of a partially applied
+migration have been tested. Windows journal publication remains unsupported,
+and ordinary legacy commit and mutation paths remain fail-closed.
 
 Integration must validate the manifest ID, its allocation, the two distinct
 roots, all children, ownership disjointness and primary/index parity under

@@ -2343,6 +2343,51 @@ def commit_rooted_bitmap_indexed_catalog(runtime, write_set, outgoing_root_page,
         max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
 
 
+def commit_discoverable_rooted_bitmap_catalog(runtime, write_set, journal, transaction, *,
+                                               directory_path, database_name, temporary_name, journal_name,
+                                               table_count, max_children, max_scanned_edges, max_write_set_bytes,
+                                               profile="draft", other_pages=(), max_directory_pages, max_ranges,
+                                               max_file_pages, max_owned_pages, max_staged_pages, max_value_bytes,
+                                               max_records, max_total_bytes):
+    """Validate and journal a version 3 indexed catalog under one stable lock.
+
+    The caller supplies complete external reservations and follows the exact
+    journal recovery and uncertain-outcome rules. Windows publication remains
+    unsupported. This does not enable version 3 mutation operations.
+    """
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    result = validate_discovered_rooted_bitmap_catalog(
+        runtime, write_set, table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
+        max_write_set_bytes=max_write_set_bytes, profile=profile, **limits, max_value_bytes=max_value_bytes,
+        max_records=max_records, max_total_bytes=max_total_bytes)
+    metadata = result["metadata"]
+    if metadata["version"] != 3 or metadata["manifest_page"] is None:
+        raise ValueError("A version 3 indexed catalog is required")
+    outgoing, incoming = metadata["outgoing_root"], metadata["incoming_root"]
+    _, out_leaves = _read_rooted_bitmap_adjacency_tree_pages(
+        runtime, write_set, outgoing, max_children=max_children, max_file_pages=max_file_pages)
+    _, in_leaves = _read_rooted_bitmap_adjacency_tree_pages(
+        runtime, write_set, incoming, max_children=max_children, max_file_pages=max_file_pages)
+    reservations = (*other_pages, metadata["manifest_page"], outgoing, *out_leaves, incoming, *in_leaves)
+    with ExitStack() as resources:
+        directory = _invoke(runtime, 6, 10, 4096)
+        resources.callback(_invoke, runtime, 6, 17, directory)
+        _invoke(runtime, 18, 4, write_set, 1, directory)
+        count = _invoke(runtime, 76, 2, directory)
+        head = _invoke(runtime, 76, 8, directory)
+        roots = sorted(_invoke(runtime, 76, 6, directory, index) for index in range(count))
+        root_bytes = b"".join(root.to_bytes(8, "little") for root in roots)
+        root_handle = _invoke(runtime, 6, 10, len(root_bytes))
+        resources.callback(_invoke, runtime, 6, 17, root_handle)
+        runtime.write_buffer(root_handle, root_bytes)
+        return commit_bitmap_directory(
+            runtime, write_set, root_handle, head, journal, transaction,
+            directory_path=directory_path, database_name=database_name, temporary_name=temporary_name,
+            journal_name=journal_name, **(limits | {"other_pages": reservations}),
+            max_staged_pages=max_staged_pages)
+
+
 def replace_rooted_bitmap_directory(runtime, write_set, descriptors, page_ids, *, other_pages=(),
                                     max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                     max_write_set_bytes, ranges_per_page=126):
