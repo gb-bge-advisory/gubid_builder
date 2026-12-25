@@ -3933,7 +3933,7 @@ def stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, table_co
     SQLite validates the initial and final catalogs. This does not split,
     allocate or commit; external reservations are not permitted.
     """
-    from .migration import MAX_INLINE, _number, _signed, encode_catalog_row
+    from .migration import MAX_INLINE, _number, _signed
     from .spec import NodeKind
 
     if type(max_operations) is not int or not 0 <= max_operations < 2**63:
@@ -3974,41 +3974,51 @@ def stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, table_co
         if _invoke(runtime, 18, 3, private) > max_staged_pages:
             raise ValueError("Bitmap directory staged-page limit exceeded")
         nodes = 0
-        node_records = []
+        physical_nodes = 0
+        packed_nodes = bytearray()
         for operation in operations:
             category = operation["op"]
             if category != "edge":
+                if not isinstance(operation["intention"], str):
+                    raise ValueError("Invalid node intention")
+                intention = operation["intention"].encode("utf-8")
+                if len(intention) + 32 > min(MAX_INLINE, max_value_bytes):
+                    raise ValueError("Graph node record exceeds inline or value byte limit")
+                node_id = _number(operation["id"], positive=True)
+                active = _number(operation.get("active", 1))
                 if category == "node":
                     kind = operation["kind"]
                     if (type(kind) is not int or kind not in {int(item) for item in NodeKind} or
                             kind in (int(NodeKind.INTEGER_CONSTANT), int(NodeKind.TEXT_CONSTANT),
                                      int(NodeKind.BYTES_CONSTANT))):
                         raise ValueError("Invalid non-constant node fields")
-                    constant = None
+                    tag = 0
+                    payload = node_id + _number(kind) + active + _number(len(intention)) + intention
                 elif category == "integer":
-                    kind, constant = int(NodeKind.INTEGER_CONSTANT), "integer_constants"
+                    tag = 1
+                    sign, magnitude = _signed(operation["value"])
+                    if max_value_bytes < 24:
+                        raise ValueError("Graph integer record exceeds value byte limit")
+                    payload = (node_id + active + _number(sign) + magnitude +
+                               _number(len(intention)) + intention)
                 elif isinstance(operation["value"], str):
-                    kind, constant = int(NodeKind.TEXT_CONSTANT), "text_constants"
+                    tag = 2
+                    value, table = operation["value"].encode("utf-8"), 5
                 elif isinstance(operation["value"], bytes) and table_count == 10:
-                    kind, constant = int(NodeKind.BYTES_CONSTANT), "bytes_constants"
+                    tag = 2
+                    value, table = operation["value"], 10
                 else:
                     raise ValueError("Invalid constant node value")
-                node_records.append(encode_catalog_row("raw_nodes", {
-                    "id": operation["id"], "kind": kind, "intention": operation["intention"],
-                    "activated": operation.get("active", 1)}, table_count=table_count))
-                if constant:
-                    node_records.append(encode_catalog_row(
-                        constant, {"node_id": operation["id"], "value": operation["value"]},
-                        table_count=table_count))
+                if tag == 2:
+                    if len(value) + 16 > min(MAX_INLINE, max_value_bytes):
+                        raise ValueError("Graph constant record exceeds inline or value byte limit")
+                    payload = (node_id + active + _number(table) + _number(len(intention)) +
+                               _number(len(value)) + intention + value)
+                if len(packed_nodes) > (2**63 - 1) - 16 - len(payload):
+                    raise ValueError("Graph node field stream exceeds limit")
+                packed_nodes.extend(_number(tag) + _number(len(payload)) + payload)
+                physical_nodes += 1 if tag == 0 else 2
                 nodes += 1
-        packed_nodes = bytearray()
-        for table, key, record in node_records:
-            if len(record) > min(MAX_INLINE, max_value_bytes):
-                raise ValueError("Graph node record exceeds inline or value byte limit")
-            if len(packed_nodes) > (2**63 - 1) - 24 - len(record):
-                raise ValueError("Graph node record stream exceeds limit")
-            packed_nodes.extend(table.to_bytes(8, "little") + key.to_bytes(8, "little") +
-                                len(record).to_bytes(8, "little") + record)
         edge_operations = [operation for operation in operations if operation["op"] == "edge"]
         edges = len(edge_operations)
         packed_edges = bytearray()
@@ -4021,15 +4031,15 @@ def stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, table_co
                 packed_edges.extend(_number(edge_sign) + edge_magnitude + _number(operation["source"]) +
                                     _number(operation["target"], positive=True) + _number(operation["kind"]) +
                                     _number(position_sign) + position_magnitude)
-        if node_records or edges:
+        if nodes or edges:
             directory, node_source, edge_source = buffer(4096), buffer(len(packed_nodes)), buffer(len(packed_edges))
             runtime.write_buffer(node_source, bytes(packed_nodes))
             runtime.write_buffer(edge_source, bytes(packed_edges))
             _invoke(runtime, 18, 4, private, 1, directory)
             record, root, leaf, work, envelope = (buffer(length) for length in (56, 4096, 4096, 4096, 88))
-            if _invoke(runtime, 68, 59, private, directory, table_count, node_source, edge_source,
-                       len(node_records), edges, max_value_bytes, max_staged_pages,
-                       root, leaf, work, record, envelope) != len(node_records) + edges:
+            if _invoke(runtime, 68, 63, private, directory, table_count, node_source, edge_source,
+                       nodes, edges, max_value_bytes, max_staged_pages,
+                       root, leaf, work, record, envelope) != physical_nodes + edges:
                 raise ValueError("Graph record count changed during staging")
             validate_rooted_bitmap_catalog(runtime, private, **validation)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)

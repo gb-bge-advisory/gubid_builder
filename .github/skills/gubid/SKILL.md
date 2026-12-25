@@ -909,9 +909,9 @@ non-constant node; it does not split, update indexes or commit.
 draft validation, only for unindexed catalogs with no external reservations.
 It never maintains adjacency indexes, splits or commits.
 `stage_rooted_bitmap_create_batch` packs explicit-ID creations on a private
-copy and uses GUBID operation 59 to compose operations 49 and 58, staging
+copy and uses GUBID operation 63 to compose operations 60–62 and 58, staging
 nodes before edges for forward references, only without indexes or external
-reservations. Python packs logical edge fields; GUBID encodes their records.
+reservations. Python packs logical fields; GUBID encodes their records.
 SQLite validates the initial and final views; this is not the general graph batch.
 Operation 51 composes bounded node-keyed reference and constant-kind checks
 across the catalog trees; ownership, records and other graph checks remain

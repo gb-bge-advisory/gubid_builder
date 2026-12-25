@@ -3679,8 +3679,8 @@ catalog. It does not update adjacency indexes, split leaves or publish.
 text/byte constant and edge creations on a private copy for the same unindexed,
 no-external-reservations case. It stages nodes before edges, allowing an edge
 to refer to a node appearing later in the input. Python encodes and packs the
-node and constant records plus logical edge fields; GUBID operation 59
-composes operations 49 and 58 to stage both batches and encode edge records.
+logical node, constant and edge fields; GUBID operation 63 composes operations
+60–62 and 58 to encode and stage them.
 SQLite draft validation runs initially and after the full batch.
 A failure discards the batch; no aliases, split, allocation,
 indexed updates or commit are provided. The operation bound does not bound
@@ -3738,6 +3738,10 @@ the same private-set discard and independent validation requirements apply.
 Operation 62 similarly encodes packed logical text or byte nodes and constants.
 It validates UTF-8 where required and uses scoped buffers; byte constants require
 a ten-table catalog.
+Operation 63 stages logical nodes in input order before logical edges, using
+bounded tagged node payloads and scoped temporary buffers. It returns the
+physical record count and requires the caller to validate ownership, graph
+semantics and indexes and discard the private set on failure.
 Operation 29 encodes a signed integer value and stages its inline constant
 record in a caller-supplied tree. The caller must establish ownership, handle
 any old overflow value, and validate the referenced node and its kind. It
