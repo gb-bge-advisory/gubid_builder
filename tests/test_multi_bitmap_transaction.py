@@ -4227,6 +4227,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
         bitmap_directory.stage_rooted_bitmap_create_batch(
             runtime, phased_normal, creations, **removal_limits, max_operations=2)
+        create_auto = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, create_auto, 0, size), (0, 0))
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                runtime, create_auto, list(reversed(creations)), **removal_limits, max_operations=2,
+                auto_compact_creations=True, max_compactions=3), {"nodes": 1, "edges": 1})
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, phased_normal, range(1, 10),
+                **dict(max_value_bytes=100, max_records=5, max_total_bytes=250))) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, create_auto, range(1, 10),
+                **dict(max_value_bytes=100, max_records=5, max_total_bytes=250))) as b:
+            self.assertEqual(list(a), list(b))
         stage_rooted_bitmap_graph_batch(
             runtime, phased_normal, {"format": "gubid-graph-batch", "version": 1,
                                      "operations": updates + removals},
@@ -7838,6 +7851,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         fragmented_before = self.contents(fragmented, size)
         automatic = self.buffer(size)
         self.assertEqual(self.call(6, 15, fragmented, 0, automatic, 0, size), (0, 0))
+        create_auto = self.buffer(size)
+        self.assertEqual(self.call(6, 15, fragmented, 0, create_auto, 0, size), (0, 0))
         directory = self.buffer()
         self.assertEqual(self.call(18, 4, fragmented, 1, directory)[0], 0)
         packed, _, _ = bitmap_directory._pack_ordered_graph_creations(largest, 1, 4008, 10)
@@ -7863,8 +7878,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertNotEqual(self.call(68, 87, *invalid)[0], 0)
             self.assertEqual(self.contents(private, size), fragmented_before)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                    runtime, create_auto, largest, **large_limits, max_operations=1)
+            self.assertEqual(self.contents(create_auto, size), fragmented_before)
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                    runtime, create_auto, largest, **large_limits, max_operations=1,
+                    auto_compact_creations=True, max_compactions=1)
+            self.assertEqual(self.contents(create_auto, size), fragmented_before)
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                runtime, create_auto, largest, **large_limits, max_operations=1,
+                auto_compact_creations=True, max_compactions=2), {"nodes": 1, "edges": 0})
             empty_auto = self.buffer(size)
             self.assertEqual(self.call(6, 15, ws, 0, empty_auto, 0, size), (0, 0))
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                runtime, empty_auto, [], **removal_limits, max_operations=0,
+                auto_compact_creations=True, max_compactions=0), {"nodes": 0, "edges": 0})
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
                 runtime, empty_auto, [], [], [], **removal_limits, max_operations=0,
                 max_intention_bytes=0, max_constant_bytes=0, auto_compact_creations=True, max_compactions=0),
@@ -7930,6 +7960,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, largest_normal, range(1, 11), **large_scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, automatic, range(1, 11), **large_scan)) as b:
+            self.assertEqual(list(a), list(b))
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, largest_normal, range(1, 11), **large_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, create_auto, range(1, 11), **large_scan)) as b:
             self.assertEqual(list(a), list(b))
         removal_start, sqlite_remove = self.buffer(size), self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, removal_start, 0, size), (0, 0))

@@ -3810,7 +3810,9 @@ compaction pairs. Its separate compaction limit counts each target, including
 duplicate leaves; graph operation counts exclude them. It does not derive
 targets for updates or removals, guarantee fit or split leaves. Inputs must
 remain stable, and the private write set and outputs must be discarded on
-failure. Ownership and mapping remain Python responsibilities.
+failure. Ownership and mapping remain Python responsibilities. Both the
+create-only and create/edit/remove draft wrappers expose this opt-in path;
+their default paths remain unchanged.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

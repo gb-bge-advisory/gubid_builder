@@ -3927,13 +3927,28 @@ def stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, table_co
 def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations, *, table_count,
                                                  max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                                  max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
-                                                 max_total_bytes, max_operations):
+                                                 max_total_bytes, max_operations, auto_compact_creations=False,
+                                                 max_compactions=0):
     """Experimentally stage a create batch without SQLite-backed validation.
 
     This unqualified draft path does not authorize publication or a database
     switch. It has the same unindexed, private-copy and no-split restrictions
-    as the SQLite-backed create-batch interface.
+    as the SQLite-backed create-batch interface. Optional automatic creation
+    compaction does not guarantee that the new records fit.
     """
+    if type(auto_compact_creations) is not bool:
+        raise ValueError("Invalid automatic graph compaction flag")
+    if type(max_compactions) is not int or not 0 <= max_compactions < 2**63:
+        raise ValueError("Invalid graph compaction limit")
+    if auto_compact_creations:
+        result = stage_rooted_bitmap_create_edit_remove_gubid_draft(
+            runtime, write_set, operations, [], [], table_count=table_count,
+            max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+            max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+            max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+            max_total_bytes=max_total_bytes, max_operations=max_operations, max_intention_bytes=0,
+            max_constant_bytes=0, auto_compact_creations=True, max_compactions=max_compactions)
+        return {"nodes": result["created_nodes"], "edges": result["created_edges"]}
     return _stage_rooted_bitmap_create_batch(
         runtime, write_set, operations, validator=validate_rooted_bitmap_catalog_gubid_draft, gubid_draft=True,
         table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
