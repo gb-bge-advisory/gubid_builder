@@ -3869,6 +3869,15 @@ update and removal phases, including selected or automatic creation
 precompaction and automatic update precompaction. The create/edit/remove
 wrapper exposes the same default-off flag. Each phase must still validate
 independently, and private-failure requirements remain unchanged.
+Operations 109–110 optionally read an existing overflow-backed node, stage
+an inline replacement, and then retire its old overflow chain using the
+caller-validated bitmap descriptor sequence. The node-update draft wrapper
+exposes `reclaim_overflow`, disabled by default and independent of
+`reclaim_replaced_inline`. The replacement must fit inline; an activation-only
+edit cannot preserve an intention that is too large to fit. Retirement and
+all updates occur on a private draft, discarded on any failure. This does not
+allocate new overflow pages, split, maintain indexes or publish. Other graph
+update and phased wrappers do not yet expose this overflow-reclamation option.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

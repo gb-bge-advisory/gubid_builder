@@ -220,6 +220,7 @@
                                      staged_limit, record_limit, byte_limit, footprint_limit, totals, removed,
                                      intention_byte_limit, constant_byte_limit, compaction_limit) -> operation count
 103-108: creation, update and removal compositions with compacted replacement retries.
+109-110: ordered node updates that may retire replaced overflow chains.
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -331,6 +332,7 @@ Operations 96-97 compose compacted retries with grouped property updates.
 Operations 98-100 compose these retries with graph updates and target compaction.
 Operations 101-102 compose them with a subsequent removal phase.
 Operations 103-108 include them in creation, update and removal phases.
+Operations 109-110 optionally retire replaced overflow-backed node records.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -711,7 +713,7 @@ def build():
         loop.edge(g.assign(count, op("add", v(count), c(1))))
         return v(count), s.position
 
-    g.function(6, ("int64",) * 13, "int64",
+    retire_overflow_fn, retire_overflow_args = g.function(6, ("int64",) * 13, "int64",
                "Retire a bounded overflow chain on a disposable private write set. The caller must "
                "retire all references, prove ownership and maintain the exclusive stable view. "
                "Discard the private set on failure; no commit.",
@@ -4067,13 +4069,17 @@ def build():
                                 "updates, overflow reclamation or publication.",
                return_argument_intention="Number of updated edges.")
 
-    def update_node_fields_draft(block, args, *, compact_replacement=False):
+    def update_node_fields_draft(block, args, *, compact_replacement=False, reclaim_old_overflow=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
         for index in (4, 5, 6, 7, 8, 9, 11):
             s.require(le(c(0), a(args, index)), state)
+        if reclaim_old_overflow:
+            s.require(le(c(0), a(args, 13)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 10))
+        if reclaim_old_overflow:
+            handles += (a(args, 12),)
         for index, first in enumerate(handles):
             for second in handles[index + 1:]:
                 s.require(eq(eq(first, second), c(0)), state)
@@ -4117,13 +4123,29 @@ def build():
                 old_envelope = updates.declare(g.native_call(6, 10, v(old_length)), "Allocate the current envelope.")
                 read, release_envelope = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
                 read.edge(call(13, 4, leaf, v(node), v(old_envelope), c(0)))
-                read.require(eq(call(23, 3, v(old_envelope)), c(0)), state)
+                if not reclaim_old_overflow:
+                    read.require(eq(call(23, 3, v(old_envelope)), c(0)), state)
+                if reclaim_old_overflow:
+                    first_page = read.declare(c(0), "Track the replaced overflow chain, if any.")
                 old_size = read.declare(call(23, 4, v(old_envelope)), "Measure the inline node record.")
                 read.require(le(c(32), v(old_size)), state)
                 read.require(le(v(old_size), a(args, 5)), state)
                 old_record = read.declare(g.native_call(6, 10, v(old_size)), "Allocate the current node record.")
                 body, release_record = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
-                body.edge(call(23, 6, v(old_envelope), c(0), v(old_record), c(0), v(old_size)))
+                if reclaim_old_overflow:
+                    inline, external = body.branch(eq(call(23, 3, v(old_envelope)), c(0)))
+                    inline.edge(call(23, 6, v(old_envelope), c(0), v(old_record), c(0), v(old_size)))
+                    external.edge(g.assign(first_page, call(23, 5, v(old_envelope))))
+                    overflow = external.declare(g.native_call(6, 10, c(4096)), "Allocate overflow read scratch.")
+                    read_chain, release_overflow = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+                    read_chain.require(eq(call(21, 5, a(args, 0), v(first_page), v(overflow), v(old_record), c(0)),
+                                          v(old_size)), state)
+                    release_overflow.edge(g.native_call(6, 17, v(overflow)))
+                    external.edge(g.call(BUILTINS["scoped_cleanup"],
+                                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                         (read_chain.block, release_overflow.block)))
+                else:
+                    body.edge(call(23, 6, v(old_envelope), c(0), v(old_record), c(0), v(old_size)))
                 kind = body.declare(call(27, 3, v(old_record)), "Read the unchanged node kind.")
                 active = body.declare(g.native_call(6, 12, v(old_record), c(9)), "Read current activation.")
                 text = body.declare(v(old_record), "Select current or replacement intention bytes.")
@@ -4152,6 +4174,10 @@ def build():
                         (a(args, 0), v(root_id), v(node), v(new_record), root, leaf, work, v(new_envelope),
                          c(2), a(args, 6)))))
                 stage.require(eq(v(result), c(0)), state)
+                if reclaim_old_overflow:
+                    retire, _ = stage.branch(op("less", c(0), v(first_page)))
+                    retire.edge(g.call(retire_overflow_scoped_fn, retire_overflow_scoped_args,
+                                       (a(args, 0), a(args, 12), v(first_page), a(args, 13))))
                 stage.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
                 release_new_envelope.edge(g.native_call(6, 17, v(new_envelope)))
                 encode.edge(g.call(BUILTINS["scoped_cleanup"],
@@ -6010,6 +6036,77 @@ def build():
                    ("Nonnegative selected compaction limit.", "Nonnegative shared logical graph operation limit.")
                    + creation_common + ("Nonnegative update-target compaction limit, including duplicates.",),
                result_intention=result_intention, return_argument_intention="Number of staged logical operations.")
+
+    def retire_overflow_scoped(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable descriptor sequence and retirement limit.")
+        s.require(op("less", c(0), a(args, 2)), state)
+        s.require(le(c(0), a(args, 3)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        s.require(eq(eq(a(args, 1), a(args, 0)), c(0)), state)
+        s.require(eq(eq(a(args, 1), v(cache)), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 1)), "Measure the bitmap descriptor sequence.")
+        s.require(eq(op("remainder", v(length), c(32)), c(0)), state)
+        pages = s.declare(call(11, 6, v(cache)), "Measure file pages for cycle markers.")
+        ids = s.declare(call(7, 1, op("divide", v(length), c(32))), "Allocate bitmap ID workspace.")
+        body, release_ids = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        sizes = (c(32), c(4096), c(4096), c(4096), c(4096), c(8), c(4096), v(pages))
+
+        def allocate(steps, depth, scratch):
+            if depth == len(sizes):
+                descriptor, verify, overflow, bitmap, target, indexes, images, markers = scratch
+                steps.edge(g.call(retire_overflow_fn, retire_overflow_args,
+                    (a(args, 0), a(args, 1), descriptor, v(ids), verify, a(args, 2), a(args, 3),
+                     overflow, bitmap, target, indexes, images, markers)))
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[depth]),
+                                   f"Allocate overflow retirement workspace {depth + 1}.")
+            work, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(work, depth + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (work.block, cleanup.block)))
+
+        allocate(body, 0, ())
+        release_ids.edge(call(7, 10, v(ids)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, release_ids.block)))
+        return c(0), s.position
+
+    retire_overflow_scoped_fn, retire_overflow_scoped_args = g.function(
+               None, ("int64",) * 4, "int64", "Retire a validated overflow chain with scoped scratch.",
+               retire_overflow_scoped,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated complete bitmap descriptor sequence.",
+                                     "Positive first page of the retired chain.",
+                                     "Nonnegative maximum retired overflow pages."),
+               result_intention="Zero after releasing the retired chain. Caller proves ownership, removes the "
+                                "old reference and discards the private set on failure.",
+               return_argument_intention="Zero after retirement.")
+
+    node_overflow_intentions = (
+        "Disposable private active write set bound to a stable exclusively locked cache.",
+        "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+        "Distinct packed node-update stream accepted by operation 71.", "Nonnegative maximum updates.",
+        "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+        "Nonnegative maximum catalog records.", "Nonnegative maximum catalog record bytes.",
+        "Nonnegative per-tree footprint limit.", "Distinct 16-byte output receiving final record bytes and count.",
+        "Nonnegative maximum cumulative intention bytes.", "Distinct caller-validated bitmap descriptor sequence.",
+        "Nonnegative maximum retired overflow pages per replacement.")
+    for external, compact in ((109, False), (110, True)):
+        g.function(external, ("int64",) * 14, "int64",
+                   "Stage ordered node updates and retire replaced overflow chains.",
+                   lambda block, args, compact=compact: update_node_fields_draft(
+                       block, args, compact_replacement=compact, reclaim_old_overflow=True),
+                   parameter_intentions=node_overflow_intentions,
+                   result_intention="Number of staged updates. Existing inline and overflow nodes are supported; "
+                                    "replacement records must fit inline. Old overflow pages are retired only "
+                                    "after staging a replacement. Caller proves ownership and descriptor mapping, "
+                                    "keeps inputs stable and discards private set and output on failure. "
+                                    "No allocation, split, indexed changes or publication.",
+                   return_argument_intention="Number of staged node updates.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

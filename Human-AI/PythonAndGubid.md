@@ -96,6 +96,7 @@ operations 96–97 compose these retries for grouped property updates;
 operations 98–100 compose them with graph updates and target compaction;
 operations 101–102 add a separately validated removal phase;
 operations 103–108 include retries in creation, update and removal phases;
+operations 109–110 retire replaced overflow node chains after inline staging;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in
