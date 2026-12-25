@@ -901,6 +901,8 @@ splitting, graph validation and commit remain caller responsibilities.
 final SQLite-backed draft validation, not a general graph batch or commit.
 Operation 47 similarly creates an inline text or byte node and value on a
 disposable private set; byte constants require a ten-table catalog.
+`stage_rooted_bitmap_constant_node` wraps operation 47 using the same
+SQLite-backed validation and private-copy boundary as the integer wrapper.
 Source library 69 encodes individual checksummed bitmap-directory pages with
 locally validated descriptors and a next-page ID. It does not traverse chains,
 validate cross-page ordering or ownership, or integrate with the catalog.

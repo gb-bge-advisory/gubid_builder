@@ -3783,17 +3783,57 @@ def stage_rooted_bitmap_integer_node(runtime, write_set, node_id, value, intenti
     The exclusive view and reservations must stay stable. This does not split,
     allocate, update indexes or commit. The caller chooses a new node ID.
     """
-    from .migration import MAX_INLINE
-
     if (type(node_id) is not int or not 1 <= node_id < 2**63 or
             type(value) is not int or not -(2**63) <= value < 2**63 or
             type(active) is not int or active not in (0, 1) or not isinstance(intention, str)):
         raise ValueError("Invalid integer node fields")
-    encoded = intention.encode("utf-8")
+    return _stage_rooted_bitmap_constant_node(
+        runtime, write_set, node_id, value, intention.encode("utf-8"), active=active, table=4,
+        table_count=table_count, other_pages=other_pages, max_directory_pages=max_directory_pages,
+        max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+        max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+
+
+def stage_rooted_bitmap_constant_node(runtime, write_set, node_id, value, intention, *, active=1,
+                                      table_count, other_pages=(), max_directory_pages, max_ranges,
+                                      max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages,
+                                      max_value_bytes, max_records, max_total_bytes):
+    """Stage a new inline text or byte node atomically with SQLite draft validation.
+
+    Byte values require a ten-table catalog. No split, allocation, index update
+    or commit is performed; the caller owns the locked stable view.
+    """
+    if (type(node_id) is not int or not 1 <= node_id < 2**63 or
+            type(active) is not int or active not in (0, 1) or not isinstance(intention, str)):
+        raise ValueError("Invalid constant node fields")
+    if isinstance(value, str):
+        table, data = 5, value.encode("utf-8")
+    elif isinstance(value, bytes):
+        table, data = 10, value
+        if type(table_count) is not int or table_count != 10:
+            raise ValueError("Byte nodes require a ten-table catalog")
+    else:
+        raise ValueError("Invalid constant node value")
+    return _stage_rooted_bitmap_constant_node(
+        runtime, write_set, node_id, data, intention.encode("utf-8"), active=active, table=table,
+        table_count=table_count, other_pages=other_pages, max_directory_pages=max_directory_pages,
+        max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+        max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+
+
+def _stage_rooted_bitmap_constant_node(runtime, write_set, node_id, value, encoded, *, active, table,
+                                       table_count, other_pages, max_directory_pages, max_ranges,
+                                       max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages,
+                                       max_value_bytes, max_records, max_total_bytes):
+    from .migration import MAX_INLINE
+
     if type(max_value_bytes) is not int or not 0 <= max_value_bytes < 2**63:
         raise ValueError("Invalid bitmap directory value byte limit")
-    if 32 + len(encoded) > min(MAX_INLINE, max_value_bytes) or max_value_bytes < 24:
-        raise ValueError("Integer node record exceeds inline or value byte limit")
+    record_length = 24 if table == 4 else 16 + len(value)
+    if max(32 + len(encoded), record_length) > min(MAX_INLINE, max_value_bytes):
+        raise ValueError("Constant node record exceeds inline or value byte limit")
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
     if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
@@ -3818,14 +3858,22 @@ def stage_rooted_bitmap_integer_node(runtime, write_set, node_id, value, intenti
             raise ValueError("Bitmap directory staged-page limit exceeded")
         _invoke(runtime, 18, 4, private, 1, directory)
         node_root = _invoke(runtime, 70, 4, directory, 2)
-        integer_root = _invoke(runtime, 70, 4, directory, 4)
+        constant_root = _invoke(runtime, 70, 4, directory, table)
         source = buffer(len(encoded))
         runtime.write_buffer(source, encoded)
-        node_record, integer_record = buffer(32 + len(encoded)), buffer(24)
+        node_record, constant_record = buffer(32 + len(encoded)), buffer(record_length)
         root, leaf, work = buffer(4096), buffer(4096), buffer(4096)
-        node_envelope, integer_envelope = buffer(64 + len(encoded)), buffer(56)
-        _invoke(runtime, 68, 46, private, node_root, integer_root, node_id, active, source, 0, len(encoded),
-                value, table_count, node_record, integer_record, root, leaf, work, node_envelope, integer_envelope)
+        node_envelope, constant_envelope = buffer(64 + len(encoded)), buffer(32 + record_length)
+        if table == 4:
+            _invoke(runtime, 68, 46, private, node_root, constant_root, node_id, active, source, 0, len(encoded),
+                    value, table_count, node_record, constant_record, root, leaf, work, node_envelope,
+                    constant_envelope)
+        else:
+            constant_source = buffer(len(value))
+            runtime.write_buffer(constant_source, value)
+            _invoke(runtime, 68, 47, private, node_root, constant_root, node_id, active, source, 0, len(encoded),
+                    constant_source, 0, len(value), table, table_count, node_record, constant_record, root, leaf,
+                    work, node_envelope, constant_envelope)
         if _invoke(runtime, 18, 3, private) > max_staged_pages:
             raise ValueError("Bitmap directory staged-page limit exceeded")
         validate_rooted_bitmap_catalog(runtime, private, **validation)

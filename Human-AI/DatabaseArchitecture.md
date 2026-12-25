@@ -3664,6 +3664,9 @@ Operation 47 similarly stages a new inline text or byte-constant node and
 its value. Text must be valid UTF-8; byte constants require a ten-table
 catalog. It has the same private-set discard, ownership, budget, graph
 validation, split and publication limitations as operation 46.
+`stage_rooted_bitmap_constant_node` supplies the same private-copy and
+SQLite-backed draft-validation boundary for operation 47 as the integer
+wrapper provides for operation 46.
 Operation 29 encodes a signed integer value and stages its inline constant
 record in a caller-supplied tree. The caller must establish ownership, handle
 any old overflow value, and validate the referenced node and its kind. It

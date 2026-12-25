@@ -5088,6 +5088,36 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                              record)
         self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **expanded),
                          validate_rooted_bitmap_catalog(runtime, private, **expanded))
+        self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_constant_node(
+            runtime, integrated, 104, "\u00e9", "new", **options), 1)
+        self.assertEqual(self.contents(integrated, size), self.contents(private, size))
+        after = self.contents(integrated, size)
+        with self.assertRaises(ValueError):
+            bitmap_directory.stage_rooted_bitmap_constant_node(runtime, integrated, 104, "duplicate", "", **options)
+        self.assertEqual(self.contents(integrated, size), after)
+        for value, changes in ((b"bytes", {}), (123, {}), ("\ud800", {}), ("x" * 4000, {}),
+                               ("text", {"max_value_bytes": 19}), ("text", {"max_records": len(rows) + 1}),
+                               ("text", {"max_staged_pages": 0})):
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_constant_node(runtime, ws, 104, value, "", **(options | changes))
+            self.assertEqual(self.contents(ws, size), before)
+
+        def fail_after_constant_node(runtime_arg, library, operation, *arguments):
+            result = invoke(runtime_arg, library, operation, *arguments)
+            if (library, operation) == (68, 47):
+                raise ValueError("Injected constant-node failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_after_constant_node):
+            with self.assertRaisesRegex(ValueError, "Injected constant-node failure"):
+                bitmap_directory.stage_rooted_bitmap_constant_node(runtime, ws, 104, "", "", **options)
+        self.assertEqual(self.contents(ws, size), before)
+        self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_constant_node(runtime, integrated, 104, "", "", **options), 1)
+        _, _, empty_text = encode_catalog_row("text_constants", {"node_id": 104, "value": ""})
+        self.assertEqual(get_rooted_bitmap_value(runtime, integrated, 5, 104, **limits, max_value_bytes=100),
+                         empty_text)
         bad_text = self.buffer(1)
         self.write(bad_text, b"\xff")
         for index, replacement in ((3, 101), (8, bad_text), (11, 10), (19, text)):
@@ -5196,6 +5226,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                          expected_bytes)
         self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **expanded),
                          validate_rooted_bitmap_catalog(runtime, private, **expanded))
+        self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_constant_node(
+            runtime, integrated, 102, b"\x00\xff", "", active=0, **expanded,
+            max_write_set_bytes=size, max_staged_pages=28), 1)
+        self.assertEqual(self.contents(integrated, size), self.contents(private, size))
         _, _, wrong_kind = encode_catalog_row(
             "raw_nodes", {"id": 101, "kind": int(NodeKind.BLOCK), "intention": "", "activated": 1},
             table_count=10)
