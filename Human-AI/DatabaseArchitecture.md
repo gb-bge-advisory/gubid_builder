@@ -3859,8 +3859,11 @@ leaves, update indexes or publish. Callers must discard failed private drafts.
 Operations 96 and 97 compose node and constant replacement retries with
 independently ordered property groups and mixed property batches. The property
 batch wrapper exposes the same default-off `reclaim_replaced_inline` flag.
-The phases and private-failure requirements remain unchanged; this does not
-enable retries in the graph-update or create/update/remove wrappers.
+Operations 98–100 compose the same retry with independent partial edge
+updates, optionally preceded by automatic update-target compaction. The graph
+update wrapper exposes `reclaim_replaced_inline`, independently of its
+precompaction option and limit. The create/update/remove wrappers do not yet
+enable this retry. Private-failure requirements remain unchanged.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
