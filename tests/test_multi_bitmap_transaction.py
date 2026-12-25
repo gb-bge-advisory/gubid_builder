@@ -4375,6 +4375,36 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     self.assertEqual(self.contents(normal, size), removal_before)
                     self.assertEqual(self.contents(direct, size), removal_before)
                 self.assertEqual(self.contents(removal_start, size), removal_before)
+        referenced = self.buffer(size)
+        self.assertEqual(self.call(6, 15, removal_start, 0, referenced, 0, size), (0, 0))
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            bitmap_directory.stage_rooted_bitmap_metadata_updates_gubid_draft(
+                runtime, referenced, [{"op": "entry", "node": remove_node}], **removal_limits, max_operations=1)
+        referenced_before = self.contents(referenced, size)
+        reference_normal, reference_direct = self.buffer(size), self.buffer(size)
+        for target in (reference_normal, reference_direct):
+            self.assertEqual(self.call(6, 15, referenced, 0, target, 0, size), (0, 0))
+        clear_entry = [{"op": "entry", "node": None}]
+        stage_rooted_bitmap_graph_batch(
+            runtime, reference_normal, {"format": "gubid-graph-batch", "version": 1,
+                                       "operations": clear_entry + phase_removals},
+            **removal_limits, max_operations=3, max_touched_rows=5, max_edits=5, max_edit_bytes=250)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft(
+                runtime, reference_direct, clear_entry, phase_removals, **removal_limits, max_operations=3,
+                max_intention_bytes=0, max_constant_bytes=0),
+                {"updates": 1, "nodes": 1, "edges": 1, "bindings": 0})
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, reference_normal, range(1, 10), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, reference_direct, range(1, 10), **scan)) as b:
+            self.assertEqual(list(a), list(b))
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft(
+                    runtime, referenced, [], phase_removals, **removal_limits, max_operations=2,
+                    max_intention_bytes=0, max_constant_bytes=0)
+        self.assertEqual(self.contents(referenced, size), referenced_before)
         constant_updates = [{"op": "constant", "node": remove_node, "value": -(2**63)},
                             {"op": "constant", "node": remove_node, "value": 2**63 - 1}]
         constant_normal, constant_direct = self.buffer(size), self.buffer(size)
