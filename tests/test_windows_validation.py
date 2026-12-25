@@ -80,6 +80,23 @@ class ValidationHarnessTests(unittest.TestCase):
             self.assertIn("Harness could not start", message.read_text(encoding="utf-8"))
             self.assertIn("Unavailable:", message.read_text(encoding="utf-8"))
 
+    def test_autopilot_message_with_real_validation_child(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            snapshot = root / "s"
+            (snapshot / "scripts").mkdir(parents=True)
+            (snapshot / "tests").mkdir()
+            shutil.copyfile(ROOT / "scripts" / "windows_validation.py", snapshot / "scripts" / "windows_validation.py")
+            with patch("scripts.windows_step_validation.ROOT", root), \
+                 patch("scripts.windows_step_validation.prepare_snapshot", return_value=(snapshot, "abc")), \
+                 patch.dict(os.environ, {"GUBID_TOOLCHAIN_BIN": ""}):
+                self.assertEqual(step_main(["--step-script", "validate.ps1", "--autopilot-message"]), 1)
+            message, = (root / "autopilot_piloting").glob("windows-validation-*.txt")
+            content = message.read_text(encoding="utf-8")
+            self.assertIn("Validation failed:", content)
+            self.assertIn('"native_windows": ' + ("true" if os.name == "nt" else "false"), content)
+            self.assertIn('"status": "failed"', content)
+
     def test_autopilot_write_failure_is_reported(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
