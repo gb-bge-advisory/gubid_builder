@@ -213,6 +213,12 @@
 100: compact_targets_and_replace(set, directory, table_count, updates, operation_limit, value_limit,
                                  staged_limit, record_limit, byte_limit, footprint_limit, totals,
                                  intention_byte_limit, constant_byte_limit, compaction_limit) -> update count
+101: update_remove_replacing_compact(set, directory, table_count, updates, removals, operation_limit, value_limit,
+                                     staged_limit, record_limit, byte_limit, footprint_limit, totals, removed,
+                                     intention_byte_limit, constant_byte_limit) -> operation count
+102: compact_update_remove_replacing(set, directory, table_count, updates, removals, operation_limit, value_limit,
+                                     staged_limit, record_limit, byte_limit, footprint_limit, totals, removed,
+                                     intention_byte_limit, constant_byte_limit, compaction_limit) -> operation count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -322,6 +328,7 @@ Operation 93 retries ordered node updates using compacted replacement.
 Operations 94-95 retry ordered physical and logical constant updates.
 Operations 96-97 compose compacted retries with grouped property updates.
 Operations 98-100 compose these retries with graph updates and target compaction.
+Operations 101-102 compose them with a subsequent removal phase.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -4976,7 +4983,7 @@ def build():
                                 "overflow reclamation or publication.",
                return_argument_intention="Number of staged graph updates.")
 
-    def stage_updates_and_removals_draft(block, args):
+    def stage_updates_and_removals_draft(block, args, *, compact_replacement=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
         for index in (5, 6, 7, 8, 9, 10, 13, 14):
@@ -4990,7 +4997,9 @@ def build():
         removal_count = s.declare(op("divide", v(removal_bytes), c(24)), "Count complete graph removals.")
         s.require(eq(op("multiply", v(removal_count), c(24)), v(removal_bytes)), state)
         s.require(le(v(removal_count), a(args, 5)), state)
-        updated = s.declare(g.call(graph_update_batch_fn, graph_update_batch_args,
+        function, arguments = ((compact_graph_updates_fn, compact_graph_updates_args)
+                               if compact_replacement else (graph_update_batch_fn, graph_update_batch_args))
+        updated = s.declare(g.call(function, arguments,
             (a(args, 0), a(args, 1), a(args, 2), a(args, 3), op("subtract", a(args, 5), v(removal_count)),
              a(args, 6), a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11), a(args, 13),
              a(args, 14))), "Stage updates before the removal phase.")
@@ -5531,7 +5540,7 @@ def build():
                                 "This does not guarantee fit, split, reclaim overflow or publish.",
                return_argument_intention="Number of staged graph updates.")
 
-    def compact_updates_and_remove(block, args):
+    def compact_updates_and_remove(block, args, *, compact_replacement=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
         for index in (5, 6, 7, 8, 9, 10, 13, 14, 15):
@@ -5545,7 +5554,9 @@ def build():
         removal_count = s.declare(op("divide", v(removal_bytes), c(24)), "Count complete graph removals.")
         s.require(eq(op("multiply", v(removal_count), c(24)), v(removal_bytes)), state)
         s.require(le(v(removal_count), a(args, 5)), state)
-        updated = s.declare(g.call(compact_update_fn, compact_update_args,
+        function, arguments = ((compact_targets_replace_fn, compact_targets_replace_args)
+                               if compact_replacement else (compact_update_fn, compact_update_args))
+        updated = s.declare(g.call(function, arguments,
             (a(args, 0), a(args, 1), a(args, 2), a(args, 3), op("subtract", a(args, 5), v(removal_count)),
              a(args, 6), a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11), a(args, 13),
              a(args, 14), a(args, 15))), "Compact and stage updates before removals.")
@@ -5868,7 +5879,7 @@ def build():
                                 "failure. No indexed changes, splitting, overflow reclamation or publication.",
                return_argument_intention="Number of staged graph updates.")
 
-    g.function(100, ("int64",) * 14, "int64",
+    compact_targets_replace_fn, compact_targets_replace_args = g.function(100, ("int64",) * 14, "int64",
                "Compact graph update targets and retry compacted replacements.",
                lambda block, args: compact_update_leaves_and_plan(block, args, compact_replacement=True),
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -5886,6 +5897,47 @@ def build():
                                 "mapping and discards private set and output on failure. No indexed changes, "
                                 "splitting, overflow reclamation or publication.",
                return_argument_intention="Number of staged graph updates.")
+
+    g.function(101, ("int64",) * 15, "int64",
+               "Stage graph updates with compacted replacements followed by removals.",
+               lambda block, args: stage_updates_and_removals_draft(block, args, compact_replacement=True),
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct update stream as in operation 99.",
+                                     "Distinct removal stream as in operation 67.",
+                                     "Nonnegative shared operation limit.", "Nonnegative maximum record bytes.",
+                                     "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                                     "Nonnegative maximum catalog bytes.", "Nonnegative per-tree footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count.",
+                                     "Distinct 16-byte output receiving removed node and edge counts.",
+                                     "Nonnegative maximum cumulative intention bytes.",
+                                     "Nonnegative maximum cumulative encoded constant bytes."),
+               result_intention="Total staged operations. The updates phase precedes removals and must itself "
+                                "produce a valid draft. Node and constant retries may change map slots. Caller "
+                                "validates ownership and mapping and discards private set and outputs on failure. "
+                                "No indexed changes, splitting, overflow reclamation or publication.",
+               return_argument_intention="Number of staged graph operations.")
+
+    g.function(102, ("int64",) * 16, "int64",
+               "Compact update targets and retry replacements before removals.",
+               lambda block, args: compact_updates_and_remove(block, args, compact_replacement=True),
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct stable ordered update stream as in operation 80.",
+                                     "Distinct removal stream as in operation 67.",
+                                     "Nonnegative shared operation limit.", "Nonnegative maximum record bytes.",
+                                     "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                                     "Nonnegative maximum catalog bytes.", "Nonnegative per-tree footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count.",
+                                     "Distinct 16-byte output receiving removed node and edge counts.",
+                                     "Nonnegative maximum cumulative intention bytes.",
+                                     "Nonnegative maximum cumulative encoded constant bytes.",
+                                     "Nonnegative maximum update-target compactions, including duplicates."),
+               result_intention="Total updates and removals, excluding compactions. Each phase validates "
+                                "independently. Caller validates ownership and mapping, keeps inputs stable and "
+                                "discards private set and outputs on failure. No indexed changes, splitting, "
+                                "overflow reclamation or publication.",
+               return_argument_intention="Number of staged graph operations.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68
