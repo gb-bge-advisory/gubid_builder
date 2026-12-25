@@ -3924,6 +3924,11 @@ fail. Planning uses currently free pages before retiring an old chain and can
 fail under free-page or staged-page limits; repeated updates can reuse pages
 retired by an earlier update. The caller must discard failed private drafts.
 This path does not split, resize, update indexes or publish.
+Operation 146 likewise plans, encodes and links newly allocated overflow text
+or byte constants. Its caller must prove ownership and reservations, retire
+any replaced old chain, validate graph semantics and discard the draft on
+failure or a minus-one fit result. Constant-update batches do not yet
+allocate new overflow. No split, resize or publication is performed.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
