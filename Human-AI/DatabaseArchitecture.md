@@ -3689,6 +3689,9 @@ insertion envelope. The rooted automatic split helpers now use it instead of
 scanning and selecting pivots in Python. It does not allocate or reserve a
 page, split the leaf, establish ownership or validate graph semantics; the
 stable exclusively locked view remains the caller's responsibility.
+Operation 39 measures the compacted size of two adjacent caller-validated
+rooted leaves. Rooted compaction now delegates this scan to GUBID; ownership,
+the merge itself and stable locking remain separate responsibilities.
 
 `validate_rooted_bitmap_catalog_gubid_draft` experimentally composes the
 ownership, record, reference, kind, export and graph checks without SQLite.

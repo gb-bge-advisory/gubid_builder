@@ -68,6 +68,7 @@
                                record, pages, overflow, bitmap, target, indexes, images, table_count,
                                root_id, node_id, root, leaf, work, envelope)
 38: choose_split_pivot(set, root_id, key, new_envelope_size, root, leaf) -> pivot or zero
+39: adjacent_leaf_merged_size(set, root_id, left_index, root, leaf) -> compacted byte count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -117,6 +118,7 @@ Operation 35 stages a caller-validated overflow reference in a tree.
 Operation 36 composes constant overflow-page staging and reference linking.
 Operation 37 composes node overflow-page staging and reference linking.
 Operation 38 chooses a size-balanced pivot for a caller-validated rooted leaf.
+Operation 39 measures the compacted size of two adjacent rooted leaves.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -1845,6 +1847,44 @@ def build():
                result_intention="Lowest pivot minimizing the larger fitted leaf, or zero when no pivot fits. "
                                 "Caller validates ownership, chooses and reserves the new page, and stages the split.",
                return_argument_intention="Fitting split pivot, or zero when none exists.")
+
+    def adjacent_leaf_merged_size(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct page workspaces.")
+        s.require(le(c(0), a(args, 2)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 3), a(args, 4))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        for index in (3, 4):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(4096)), state)
+        s.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 3)))
+        count = s.declare(call(14, 2, a(args, 3)), "Count the caller-validated routes.")
+        s.require(op("less", a(args, 2), op("subtract", v(count), c(1))), state)
+        combined = s.declare(c(32), "Count the merged page header.")
+        offset = s.declare(c(0), "Visit the left and right leaf.")
+        leaves = s.loop(op("less", v(offset), c(2)))
+        page = leaves.declare(call(14, 5, a(args, 3), op("add", a(args, 2), v(offset))),
+                              "Read the adjacent leaf page ID.")
+        leaves.edge(call(18, 4, a(args, 0), v(page), a(args, 4)))
+        key = leaves.declare(call(13, 7, a(args, 4), c(0)), "Visit each live leaf entry.")
+        records = leaves.loop(op("less", c(0), v(key)))
+        records.edge(g.assign(combined, op("add", v(combined),
+                                           op("add", c(24), call(13, 3, a(args, 4), v(key))))))
+        records.edge(g.assign(key, call(13, 7, a(args, 4), v(key))))
+        leaves.edge(g.assign(offset, op("add", v(offset), c(1))))
+        return v(combined), s.position
+
+    g.function(39, ("int64",) * 5, "int64",
+               "Measure the compacted size of two adjacent caller-validated rooted leaves.",
+               adjacent_leaf_merged_size,
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated tree root page ID.",
+                                     "Zero-based index of the left leaf with a right neighbor.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch."),
+               result_intention="Compacted byte count; caller establishes ownership and performs any merge.",
+               return_argument_intention="Compacted adjacent-leaf byte count.")
 
     def scan_all_edge_trees(block, args):
         s = Steps(block)

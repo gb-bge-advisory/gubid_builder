@@ -3604,16 +3604,7 @@ def _compact_rooted_bitmap_tree(runtime, write_set, table, *, start_key, max_pai
             if index + 1 >= count:
                 break
             left_key = _invoke(runtime, 14, 4, root_page, index - 1) + 1 if index else 1
-            combined = 32
-            for position in (index, index + 1):
-                page = _invoke(runtime, 14, 5, root_page, position)
-                _invoke(runtime, 18, 4, private, page, leaf)
-                cursor = 0
-                while True:
-                    cursor = _invoke(runtime, 13, 7, leaf, cursor)
-                    if not cursor:
-                        break
-                    combined += 24 + _invoke(runtime, 13, 3, leaf, cursor)
+            combined = _invoke(runtime, 68, 39, private, root, index, root_page, leaf)
             checked += 1
             if combined <= 4096:
                 released.append(merge_rooted_bitmap_leaves(

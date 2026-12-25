@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 39)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 40)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -6441,6 +6441,25 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(18, 4, clone, 2, page), (0, 1))
         for key, leaf_id in ((20, 5), (30, 4), (35, 10)):
             self.assertEqual(self.call(14, 3, page, key), (0, leaf_id))
+        combined_root, combined_leaf = self.buffer(), self.buffer()
+        clone_before = self.contents(clone, size)
+        for index in (0, 1):
+            self.assertEqual(self.call(18, 4, clone, 2, page), (0, 1))
+            expected_size = 32
+            for position in (index, index + 1):
+                page_id = self.call(14, 5, page, position)[1]
+                self.assertEqual(self.call(18, 4, clone, page_id, leaf)[0], 0)
+                cursor = 0
+                while True:
+                    cursor = self.call(13, 7, leaf, cursor)[1]
+                    if not cursor:
+                        break
+                    expected_size += 24 + self.call(13, 3, leaf, cursor)[1]
+            self.assertEqual(self.call(68, 39, clone, 2, index, combined_root, combined_leaf), (0, expected_size))
+        for args in ((clone, 2, -1, combined_root, combined_leaf), (clone, 2, 2, combined_root, combined_leaf),
+                     (clone, 2, 0, combined_root, combined_root)):
+            self.assertNotEqual(self.call(68, 39, *args)[0], 0)
+        self.assertEqual(self.contents(clone, size), clone_before)
         repeat = self.buffer(size)
         self.assertEqual(self.call(6, 15, clone, 0, repeat, 0, size), (0, 0))
         merge_options = split_limits | {"max_owned_pages": 7}
