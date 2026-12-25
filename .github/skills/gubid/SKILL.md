@@ -913,6 +913,9 @@ copy and uses GUBID operation 63 to compose operations 60–62 and 58, staging
 nodes before edges for forward references, only without indexes or external
 reservations. Python packs logical fields; GUBID encodes their records.
 SQLite validates the initial and final views; this is not the general graph batch.
+`stage_rooted_bitmap_create_batch_gubid_draft` is an experimental SQLite-free
+validation variant with the same staging limits. It does not authorize
+publication or replace the SQLite-backed path.
 Operation 51 composes bounded node-keyed reference and constant-kind checks
 across the catalog trees; ownership, records and other graph checks remain
 separate. The experimental draft validator calls it without replacing the

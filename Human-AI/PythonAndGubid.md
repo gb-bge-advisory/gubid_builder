@@ -98,6 +98,11 @@ experimental components, not yet a complete independent database engine.
   operation 63, with nodes first for forward references.
   SQLite validates the initial and final views; it is not a
   replacement for the general graph batch.
+- An explicitly experimental create-only variant validates its initial and
+  final views through the GUBID draft checks without SQLite. Python still
+  packs fields and coordinates rooted ownership. The variant is unqualified,
+  does not publish and does not change the authoritative database or the
+  SQLite-backed publication validation.
 - Python reference implementations and SQLite comparisons are useful as
   independent test oracles. They can remain development tools, but a working
   GUBID database must not require them for normal graph storage and edits.

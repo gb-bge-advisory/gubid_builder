@@ -3933,6 +3933,36 @@ def stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, table_co
     SQLite validates the initial and final catalogs. This does not split,
     allocate or commit; external reservations are not permitted.
     """
+    return _stage_rooted_bitmap_create_batch(
+        runtime, write_set, operations, validator=validate_rooted_bitmap_catalog, table_count=table_count,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+        max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes, max_operations=max_operations)
+
+
+def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations, *, table_count,
+                                                 max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                                 max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
+                                                 max_total_bytes, max_operations):
+    """Experimentally stage a create batch without SQLite-backed validation.
+
+    This unqualified draft path does not authorize publication or a database
+    switch. It has the same unindexed, private-copy and no-split restrictions
+    as the SQLite-backed create-batch interface.
+    """
+    return _stage_rooted_bitmap_create_batch(
+        runtime, write_set, operations, validator=validate_rooted_bitmap_catalog_gubid_draft,
+        table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+        max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes, max_operations=max_operations)
+
+
+def _stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, validator, table_count,
+                                      max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                      max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
+                                      max_total_bytes, max_operations):
     from .migration import MAX_INLINE, _number, _signed
     from .spec import NodeKind
 
@@ -3970,7 +4000,7 @@ def stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, table_co
 
         private = buffer(size)
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
-        validate_rooted_bitmap_catalog(runtime, private, **validation)
+        validator(runtime, private, **validation)
         if _invoke(runtime, 18, 3, private) > max_staged_pages:
             raise ValueError("Bitmap directory staged-page limit exceeded")
         nodes = 0
@@ -4041,7 +4071,7 @@ def stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, table_co
                        nodes, edges, max_value_bytes, max_staged_pages,
                        root, leaf, work, record, envelope) != physical_nodes + edges:
                 raise ValueError("Graph record count changed during staging")
-            validate_rooted_bitmap_catalog(runtime, private, **validation)
+            validator(runtime, private, **validation)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
     return {"nodes": nodes, "edges": edges}
 

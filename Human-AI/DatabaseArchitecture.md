@@ -3685,6 +3685,10 @@ SQLite draft validation runs initially and after the full batch.
 A failure discards the batch; no aliases, split, allocation,
 indexed updates or commit are provided. The operation bound does not bound
 the cost of repeated whole-catalog validation.
+`stage_rooted_bitmap_create_batch_gubid_draft` uses the same private-copy
+staging but experimentally validates initial and final views without SQLite.
+It remains unqualified and does not authorize publication or a database
+switch; the SQLite-backed interface and publication checks are unchanged.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

@@ -3174,6 +3174,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             bitmap_directory.stage_rooted_bitmap_create_batch(
                 runtime, empty_clone, [], **validation, max_operations=0,
                 max_write_set_bytes=size, max_staged_pages=28)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                    runtime, empty_clone, [], **validation, max_operations=0,
+                    max_write_set_bytes=size, max_staged_pages=28)
         self.assertEqual(self.contents(empty_clone, size), indexed_before)
         self.assertEqual(self.call(6, 15, ws, 0, empty_clone, 0, size), (0, 0))
         empty_migration = bitmap_directory.stage_discoverable_rooted_bitmap_indexes(
@@ -5376,6 +5381,33 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, integrated, operations, **batch_options), {"nodes": 3, "edges": 1})
         self.assertEqual(sum(call.args[1:3] == (68, 63) for call in native.call_args_list), 1)
         self.assertEqual(self.contents(integrated, size), self.contents(reference, size))
+        experimental = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, experimental, 0, size), (0, 0))
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                    runtime, experimental, [operations[-1], *operations[:-1]], **batch_options),
+                    {"nodes": 3, "edges": 1})
+            self.assertEqual(sum(call.args[1:3] == (68, 56) for call in native.call_args_list), 2)
+            for invalid in ([operations[3] | {"target": 999}],
+                            [{"op": "edge", "id": 2, "source": 102, "target": 101,
+                              "kind": 1, "position": 0}],
+                            [operations[0], operations[0]]):
+                with self.assertRaises(ValueError):
+                    bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                        runtime, ws, invalid, **batch_options)
+                self.assertEqual(self.contents(ws, size), before)
+        self.assertEqual(self.contents(experimental, size), self.contents(reference, size))
+        for batch in ([], operations[:1],
+                      [{"op": "edge", "id": 2, "source": 101, "target": 103, "kind": 2, "position": 0}]):
+            normal, direct = self.buffer(size), self.buffer(size)
+            for target in (normal, direct):
+                self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+            expected_batch = bitmap_directory.stage_rooted_bitmap_create_batch(runtime, normal, batch, **batch_options)
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                    runtime, direct, batch, **batch_options), expected_batch)
+            self.assertEqual(self.contents(direct, size), self.contents(normal, size))
         self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
         self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
             runtime, integrated, [operations[-1], *operations[:-1]], **batch_options), {"nodes": 3, "edges": 1})
@@ -5428,6 +5460,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch.object(bitmap_directory, "_invoke", side_effect=fail_after_graph_batch):
             with self.assertRaisesRegex(ValueError, "Injected graph batch failure"):
                 bitmap_directory.stage_rooted_bitmap_create_batch(runtime, ws, operations, **batch_options)
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                with self.assertRaisesRegex(ValueError, "Injected graph batch failure"):
+                    bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                        runtime, ws, operations, **batch_options)
         self.assertEqual(self.contents(ws, size), before)
         self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
             runtime, ws, [], **(batch_options | {"max_operations": 0})), {"nodes": 0, "edges": 0})
@@ -5946,6 +5982,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
             runtime, integrated, batch, **(expanded | {"max_records": 6, "max_total_bytes": 300}),
             max_write_set_bytes=size, max_staged_pages=28, max_operations=2), {"nodes": 1, "edges": 1})
+        experimental = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, experimental, 0, size), (0, 0))
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                runtime, experimental, batch, **(expanded | {"max_records": 6, "max_total_bytes": 300}),
+                max_write_set_bytes=size, max_staged_pages=28, max_operations=2), {"nodes": 1, "edges": 1})
+        self.assertEqual(self.contents(experimental, size), self.contents(integrated, size))
         self.assertEqual(get_rooted_bitmap_value(runtime, integrated, 10, 102, **limits, max_value_bytes=100),
                          expected_bytes)
         _, _, wrong_kind = encode_catalog_row(
