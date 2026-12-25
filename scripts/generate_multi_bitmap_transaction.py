@@ -70,6 +70,8 @@
 38: choose_split_pivot(set, root_id, key, new_envelope_size, root, leaf) -> pivot or zero
 39: adjacent_leaf_merged_size(set, root_id, left_index, root, leaf) -> compacted byte count
 40: route_index(root, key) -> zero-based route index
+41: split_rooted_leaf(set, root_id, pivot, new_leaf, sequence, descriptor, ids, verify,
+                      root, leaf, left, right, bitmap, target, indexes, images)
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -121,6 +123,7 @@ Operation 37 composes node overflow-page staging and reference linking.
 Operation 38 chooses a size-balanced pivot for a caller-validated rooted leaf.
 Operation 39 measures the compacted size of two adjacent rooted leaves.
 Operation 40 locates a positive key's route index in a routing page.
+Operation 41 splits a rooted leaf and stages the supplied new leaf.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -159,7 +162,7 @@ def build():
                                       (39, 2, 1), (39, 3, 1), (39, 4, 1), (39, 6, 1),
                                       (66, 2, 7), (67, 1, 6), (67, 2, 7),
                                       (39, 1, 3), (39, 5, 5), (36, 1, 7), (32, 3, 4), (32, 7, 4),
-                                      (23, 2, 3), (14, 4, 2)):
+                                      (23, 2, 3), (14, 4, 2), (13, 11, 4), (14, 6, 4)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
         prototype, definitions = g.prototype(("int64",) * count, "int64")
         g.edge(function, prototype, 1, 0)
@@ -1903,12 +1906,52 @@ def build():
         s.require(le(c(0), v(found)), state)
         return v(found), s.position
 
-    g.function(40, ("int64",) * 2, "int64",
+    route_index_fn, route_index_args = g.function(40, ("int64",) * 2, "int64",
                "Find the zero-based route index for a positive key in a routing page.",
                route_index,
                parameter_intentions=("Live 4096-byte routing page; unchanged by this call.", "Positive key."),
                result_intention="Validated zero-based route index.",
                return_argument_intention="Route index for the key.")
+
+    def split_rooted_leaf(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the pivot and distinct byte workspaces.")
+        s.require(op("less", c(0), a(args, 2)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 8)))
+        index = s.declare(g.call(route_index_fn, route_index_args, (a(args, 8), a(args, 2))),
+                          "Locate the routed leaf.")
+        child = s.declare(call(14, 5, a(args, 8), v(index)), "Read its page ID.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 9)))
+        s.edge(call(13, 11, a(args, 9), a(args, 10), a(args, 11), a(args, 2)))
+        s.edge(call(14, 6, a(args, 8), v(index), a(args, 2), a(args, 3)))
+        s.edge(call(64, 1, *(a(args, i) for i in (0, 4, 5, 6, 7, 3, 11, 12, 13, 14, 15))))
+        s.edge(call(18, 5, a(args, 0), v(child), a(args, 10)))
+        s.edge(call(18, 5, a(args, 0), a(args, 1), a(args, 8)))
+        return a(args, 3), s.position
+
+    g.function(41, ("int64",) * 16, "int64",
+               "Split a routed leaf and stage the supplied new leaf on a private write set.",
+               split_rooted_leaf,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated tree root page ID.", "Positive split pivot.",
+                                     "Caller-supplied free and unreserved new leaf page ID.",
+                                     "Complete stable bitmap descriptor sequence.",
+                                     "Distinct 32-byte descriptor scratch buffer.", "Numeric vector for bitmap IDs.",
+                                     "Distinct 4096-byte verification scratch buffer.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                                     "Distinct 4096-byte left leaf scratch.", "Distinct 4096-byte right leaf scratch.",
+                                     "Distinct 4096-byte bitmap scratch.", "Distinct 4096-byte target scratch.",
+                                     "Distinct 16-byte index batch scratch.",
+                                     "Distinct 8192-byte image batch scratch."),
+               result_intention="Staged new leaf page ID. Caller proves ownership, checks the final view, "
+                                "and discards the private set on failure; no graph validation or commit.",
+               return_argument_intention="The staged new leaf page ID.")
 
     def scan_all_edge_trees(block, args):
         s = Steps(block)

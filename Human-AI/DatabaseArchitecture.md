@@ -3695,6 +3695,11 @@ the merge itself and stable locking remain separate responsibilities.
 Operation 40 locates a positive key's zero-based route index in a validated
 routing page without modifying it. Rooted split, merge and compaction use it
 instead of scanning child IDs in Python.
+Operation 41 composes routing, leaf splitting, allocation-bitmap claim and
+staging of the two leaves and root on a private write set. The caller supplies
+and proves ownership of the new free page, validates the final view and graph
+semantics, and discards the private set on failure. It does not choose the
+pivot or page, rebalance further or commit.
 
 `validate_rooted_bitmap_catalog_gubid_draft` experimentally composes the
 ownership, record, reference, kind, export and graph checks without SQLite.

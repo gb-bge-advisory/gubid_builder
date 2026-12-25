@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 41)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 42)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -6091,6 +6091,35 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(18, 2, ws), (0, 0))
             self.assertEqual(self.call(11, 2, cache), (0, 0))
             self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+
+    def test_gubid_stages_rooted_leaf_split(self):
+        _, before, file_id, _, ws, runtime, page, leaf, limits, _ = self.rooted_overflow_fixture()
+        limits["max_owned_pages"] = 6
+        size = self.call(6, 11, ws)[1]
+        edit_limits = limits | {"max_write_set_bytes": size, "max_staged_pages": 10, "max_value_bytes": 1100}
+        for key in (10, 20, 30):
+            self.assertEqual(stage_rooted_bitmap_inline_auto(runtime, ws, 1, key, b"a" * 1000, **edit_limits),
+                             (1, 0))
+        saved = self.contents(ws, size)
+        sequence, descriptor, ids = self.work([(2, 5, 7), (7, 6, 3)])
+        verify, root, leaf_scratch, left, right, bitmap, target = (self.buffer() for _ in range(7))
+        indexes, images, private = self.buffer(16), self.buffer(8192), self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+        args = [private, 2, 25, 4, sequence, descriptor, ids, verify, root, leaf_scratch,
+                left, right, bitmap, target, indexes, images]
+        for index, value in ((2, 0), (3, 5), (8, leaf_scratch), (14, self.buffer(8))):
+            invalid = args.copy()
+            invalid[index] = value
+            self.assertNotEqual(self.call(68, 41, *invalid)[0], 0)
+            self.assertEqual(self.contents(private, size), saved)
+        self.assertEqual(self.call(68, 41, *args), (0, 4))
+        self.assertEqual(self.call(18, 4, private, 2, page), (0, 1))
+        for key, child in ((10, 5), (20, 5), (30, 4), (42, 4)):
+            self.assertEqual(self.call(14, 3, page, key), (0, child))
+            self.assertEqual(self.call(18, 4, private, child, leaf), (0, 1))
+            self.assertNotEqual(self.call(13, 2, leaf, key), (0, -1))
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.read_locked(file_id), before)
 
     def test_gubid_split_pivot_matches_reference(self):
         _, before, file_id, _, ws, runtime, page, leaf, limits, _ = self.rooted_overflow_fixture()

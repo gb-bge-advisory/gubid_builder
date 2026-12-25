@@ -3443,12 +3443,6 @@ def split_rooted_bitmap_leaf(runtime, write_set, table, pivot, new_leaf, *, othe
         root = _invoke(runtime, 70, 4, directory, table)
         if not root:
             raise ValueError("Bitmap directory table does not exist")
-        _invoke(runtime, 18, 4, private, root, root_page)
-        index = _invoke(runtime, 68, 40, root_page, pivot)
-        leaf_id = _invoke(runtime, 14, 5, root_page, index)
-        _invoke(runtime, 18, 4, private, leaf_id, leaf)
-        _invoke(runtime, 13, 11, leaf, left, right, pivot)
-        _invoke(runtime, 14, 6, root_page, index, pivot, new_leaf)
         descriptors, _ = read_bitmap_directory(
             runtime, private, _invoke(runtime, 70, 8, directory),
             max_pages=max_directory_pages, max_ranges=max_ranges)
@@ -3457,10 +3451,8 @@ def split_rooted_bitmap_leaf(runtime, write_set, table, pivot, new_leaf, *, othe
         ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
         resources.callback(_invoke, runtime, 7, 10, ids)
         runtime.write_buffer(sequence, descriptors)
-        _invoke(runtime, 64, 1, private, sequence, descriptor, ids, verify, new_leaf,
-                right, bitmap, target, indexes, images)
-        _invoke(runtime, 18, 5, private, leaf_id, left)
-        _invoke(runtime, 18, 5, private, root, root_page)
+        _invoke(runtime, 68, 41, private, root, pivot, new_leaf, sequence, descriptor, ids, verify,
+                root_page, leaf, left, right, bitmap, target, indexes, images)
         if _invoke(runtime, 18, 3, private) > max_staged_pages:
             raise ValueError("Bitmap directory staged-page limit exceeded")
         validate_rooted_bitmap_directory(
