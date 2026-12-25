@@ -105,6 +105,7 @@
                            totals, envelope32, envelope72, metadata, envelope56, export, envelope88) -> count
 56: validate_draft_scoped(set, directory, table_count, record_limit, value_limit, byte_limit,
                           footprint_limit, totals) -> count
+57: validate_catalog_table_mapping(directory, table_count) -> table count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -172,6 +173,7 @@ Operation 53 validates metadata and public-export ID uniqueness.
 Operation 54 counts and validates graph edges with scoped temporary buffers.
 Operation 55 composes canonical-record and draft graph checks for a rooted catalog.
 Operation 56 supplies scoped workspaces to the composed draft catalog checks.
+Operation 57 checks the exact nine- or ten-table catalog directory mapping.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -2203,12 +2205,13 @@ def build():
                                      "Distinct 88-byte envelope scratch.", "Distinct 56-byte edge-record scratch."),
                result_intention="Number of validated edges; discard outputs and scratch on failure.",
                return_argument_intention="Number of physical edges scanned.")
-    function = g.node(K.EXTERNAL_FUNCTION, "Call source library 70:4.")
-    prototype, definitions = g.prototype(("int64",) * 2, "int64")
-    g.edge(function, prototype, 1, 0)
-    g.imports.append({"local_node_id": function, "library_id": 70,
-                      "external_id": 4, "source": 0, "bundle_version": None})
-    imports[70, 4] = function, definitions
+    for operation, count in ((4, 2), (2, 1), (5, 2)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call source library 70:{operation}.")
+        prototype, definitions = g.prototype(("int64",) * count, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 70,
+                          "external_id": operation, "source": 0, "bundle_version": None})
+        imports[70, operation] = function, definitions
 
     def validate_catalog_trees(block, args):
         s = Steps(block)
@@ -2807,6 +2810,26 @@ def build():
                                 "complete table mapping and index parity. Not executable validation or "
                                 "publication authorization.",
                return_argument_intention="Number of validated canonical catalog records.")
+
+    def validate_catalog_table_mapping(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the catalog version and complete directory mapping.")
+        s.require(eq(op("add", eq(a(args, 1), c(9)), eq(a(args, 1), c(10))), c(1)), state)
+        s.require(eq(call(70, 2, a(args, 0)), a(args, 1)), state)
+        index = s.declare(c(0), "Visit each physical table in order.")
+        tables = s.loop(op("less", v(index), a(args, 1)))
+        tables.require(eq(call(70, 5, a(args, 0), v(index)), op("add", v(index), c(1))), state)
+        tables.edge(g.assign(index, op("add", v(index), c(1))))
+        return a(args, 1), s.position
+
+    g.function(57, ("int64",) * 2, "int64",
+               "Validate the exact ordered table mapping in a catalog root directory.",
+               validate_catalog_table_mapping,
+               parameter_intentions=("Stable checksummed root-directory page.",
+                                     "Required catalog table count, either nine or ten."),
+               result_intention="Number of tables. Caller separately validates root ownership, "
+                                "catalog records, graph semantics and indexes.",
+               return_argument_intention="Number of required catalog tables.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

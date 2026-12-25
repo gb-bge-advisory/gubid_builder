@@ -1613,14 +1613,14 @@ def _rooted_catalog_tables(runtime, write_set, *, table_count, other_pages, max_
     limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
     view = validate_rooted_bitmap_directory(runtime, write_set, **limits)
+    if view["table_count"] != table_count:
+        raise ValueError("Bitmap directory does not contain the required catalog tables")
     with ExitStack() as resources:
         directory = _invoke(runtime, 6, 10, 4096)
         resources.callback(_invoke, runtime, 6, 17, directory)
         _invoke(runtime, 18, 4, write_set, 1, directory)
-        tables = [_invoke(runtime, 70, 5, directory, i) for i in range(view["table_count"])]
-    if tables != list(range(1, table_count + 1)):
-        raise ValueError("Bitmap directory does not contain the required catalog tables")
-    return tables
+        _invoke(runtime, 68, 57, directory, table_count)
+    return list(range(1, table_count + 1))
 
 
 def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="draft", other_pages=(),

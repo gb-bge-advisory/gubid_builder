@@ -3716,6 +3716,9 @@ publication remain separate. Its outputs must be discarded on failure.
 Operation 56 supplies operation 55's scratch buffers using scoped cleanup;
 the caller still provides a distinct totals buffer and establishes the same
 ownership, stability and validation boundaries.
+Operation 57 checks that a checksummed root directory has exactly the ordered
+nine or ten catalog table IDs. Python invokes it after rooted ownership
+validation; it does not independently establish ownership or graph semantics.
 Operation 29 encodes a signed integer value and stages its inline constant
 record in a caller-supplied tree. The caller must establish ownership, handle
 any old overflow value, and validate the referenced node and its kind. It

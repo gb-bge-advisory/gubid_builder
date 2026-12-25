@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 57)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 58)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -4080,6 +4080,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                              {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
         self.assertEqual(validate.call_count, 1)
         self.assertEqual(sum(call.args[1:3] == (68, 56) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (68, 57) for call in native.call_args_list), 1)
         with patch("gubid.migration.BITMAP_CAPACITY", 0):
             self.assertEqual(validate_rooted_bitmap_catalog(runtime, ws, **validation),
                              {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
@@ -5043,6 +5044,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         directory, scan_root, scan_leaf, scan_overflow = (self.buffer() for _ in range(4))
         tree_totals, all_totals = self.buffer(16), self.buffer(16)
         self.assertEqual(self.call(18, 4, ws, 1, directory)[0], 0)
+        directory_before = self.contents(directory, 4096)
+        self.assertEqual(self.call(68, 57, directory, 9), (0, 9))
+        for count in (8, 10):
+            self.assertNotEqual(self.call(68, 57, directory, count)[0], 0)
+        self.assertEqual(self.call(70, 7, directory, 5)[0], 0)
+        self.assertNotEqual(self.call(68, 57, directory, 9)[0], 0)
+        self.assertEqual(self.call(70, 3, directory, 11, 24)[0], 0)
+        bad_directory = self.contents(directory, 4096)
+        self.assertNotEqual(self.call(68, 57, directory, 9)[0], 0)
+        self.assertEqual(self.contents(directory, 4096), bad_directory)
+        self.write(directory, directory_before)
+        self.assertEqual(self.contents(ws, size), before)
         reference_args = [ws, directory, 9, len(rows), 100, *(self.buffer() for _ in range(5))]
         self.assertEqual(self.call(68, 51, *reference_args), (0, 1))
         for index, value in ((1, reference_args[5]), (2, 8), (3, 0), (4, 0), (9, reference_args[6])):
@@ -5561,6 +5574,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         private, directory, intention = self.buffer(size), self.buffer(), self.buffer(0)
         self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
         self.assertEqual(self.call(18, 4, ws, 1, directory)[0], 0)
+        self.assertEqual(self.call(68, 57, directory, 10), (0, 10))
         reference_args = [ws, directory, 10, 3, 100, *(self.buffer() for _ in range(5))]
         self.assertEqual(self.call(68, 51, *reference_args), (0, 1))
         create = [private, self.call(70, 4, directory, 2)[1], self.call(70, 4, directory, 4)[1],
