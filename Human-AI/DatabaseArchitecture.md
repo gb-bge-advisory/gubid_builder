@@ -3941,9 +3941,13 @@ Groups validate independently; Python validates ownership before and after the
 private draft and discards it on failure. Free pages are planned before an old
 chain is retired. Operations 163–174 extend this allocation to mixed property
 and partial-edge updates, including optional bounded target compaction. Their
-wrapper exposes the same independent default-off allocation flag. Phased drafts
-do not yet support allocation; no splitting, index maintenance or publication
-is performed.
+wrapper exposes the same independent default-off allocation flag. Operations
+175–182 compose these updates with a separately validated removal phase,
+optionally compacting update targets. The update/removal wrapper exposes the
+same independent default-off flag. Removing an overflow-backed record remains
+unsupported, including a record just allocated by the update phase; failures
+discard the whole private draft. Three-phase drafts do not yet support
+allocation; no splitting, index maintenance or publication is performed.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
