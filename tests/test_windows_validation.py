@@ -1,3 +1,5 @@
+from contextlib import redirect_stderr
+import io
 import json
 import os
 from pathlib import Path
@@ -49,9 +51,22 @@ class ValidationHarnessTests(unittest.TestCase):
     def test_step_launcher_rejects_missing_toolchain_before_snapshot(self):
         with tempfile.TemporaryDirectory() as directory, \
              patch("scripts.windows_step_validation.prepare_snapshot") as prepare, \
-             patch.dict(os.environ, {"GUBID_TOOLCHAIN_BIN": str(Path(directory) / "missing")}):
+             patch.dict(os.environ, {"GUBID_TOOLCHAIN_BIN": str(Path(directory) / "missing")}), \
+             redirect_stderr(io.StringIO()) as output:
             self.assertEqual(step_main(["--step-script", "validate.ps1"]), 2)
             prepare.assert_not_called()
+            self.assertIn("GUBID_TOOLCHAIN_BIN", output.getvalue())
+            self.assertIn(str(Path(directory) / "missing"), output.getvalue())
+
+    def test_step_launcher_identifies_missing_explicit_toolchain(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch("scripts.windows_step_validation.prepare_snapshot") as prepare, \
+             redirect_stderr(io.StringIO()) as output:
+            missing = str(Path(directory) / "missing")
+            self.assertEqual(step_main(["--step-script", "validate.ps1", "--toolchain-bin", missing]), 2)
+            prepare.assert_not_called()
+            self.assertIn("--toolchain-bin", output.getvalue())
+            self.assertIn(missing, output.getvalue())
 
     def test_step_launcher_accepts_toolchain_from_environment(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -69,7 +69,10 @@ def main(argv=None):
         if toolchain_bin:
             toolchain_bin = Path(toolchain_bin).resolve()
             if not toolchain_bin.is_dir():
-                raise ValueError("Toolchain bin directory does not exist")
+                source = "--toolchain-bin" if args.toolchain_bin else "GUBID_TOOLCHAIN_BIN"
+                raise ValueError(f"Toolchain bin directory from {source} does not exist: {toolchain_bin}. "
+                                 "Use an existing directory, or remove --toolchain-bin and clear "
+                                 "GUBID_TOOLCHAIN_BIN to use PATH.")
         snapshot, revision = prepare_snapshot(ROOT, args.step_script)
         launcher_temp = snapshot / "t"
         launcher_temp.mkdir(parents=True)
