@@ -256,8 +256,7 @@ def build():
                                       (27, 13, 1), (27, 14, 6),
                                       (20, 1, 5), (20, 3, 1), (64, 1, 11), (64, 3, 10),
                                       (32, 1, 2), (32, 2, 1), (32, 4, 1), (32, 8, 1),
-                                      (36, 2, 1), (36, 3, 1), (36, 4, 1), (36, 5, 1),
-                                      (36, 6, 1), (36, 7, 1), (36, 8, 1),
+                                      (36, 2, 1), (36, 3, 1), (36, 6, 1),
                                       (39, 2, 1), (39, 3, 1), (39, 4, 1), (39, 6, 1),
                                       (66, 2, 7), (67, 1, 6), (67, 2, 7),
                                       (39, 1, 3), (39, 5, 5), (36, 1, 7), (32, 3, 4), (32, 7, 4),
@@ -4090,6 +4089,14 @@ def build():
                                 "discard private set and output on failure. No indexed changes, splitting, "
                                 "overflow reclamation or publication.",
                return_argument_intention="Number of staged node updates.")
+
+    for operation in (4, 5, 7, 8):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call source library 36:{operation}.")
+        prototype, definitions = g.prototype(("int64",), "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 36,
+                          "external_id": operation, "source": 0, "bundle_version": None})
+        imports[36, operation] = function, definitions
 
     def update_metadata_draft(block, args):
         s = Steps(block)
