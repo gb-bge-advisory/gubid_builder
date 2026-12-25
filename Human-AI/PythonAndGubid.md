@@ -92,6 +92,7 @@ operation 91 composes selected precompaction with automatic update targets;
 operation 92 can compact away an old leaf record before inline replacement;
 operation 93 uses compacted replacement retries for ordered node updates;
 operations 94–95 use compacted replacement retries for ordered constants;
+operations 96–97 compose these retries for grouped property updates;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in

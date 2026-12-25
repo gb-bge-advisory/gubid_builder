@@ -4690,15 +4690,18 @@ def _pack_property_updates(operations, max_operations, max_intention_bytes, max_
 def stage_rooted_bitmap_property_batch_gubid_draft(
         runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
         max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
-        max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes):
+        max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes, reclaim_replaced_inline=False):
     """Experimentally stage node, constant and metadata updates without SQLite.
 
     Python packs fields in input order. GUBID groups independent property
     families, preserving order within each, and stages without publishing.
+    Opt-in compacted node and constant replacement may change map slots.
     """
+    if type(reclaim_replaced_inline) is not bool:
+        raise ValueError("Invalid inline replacement compaction flag")
     packed = _pack_property_updates(operations, max_operations, max_intention_bytes, max_constant_bytes)
     return _stage_rooted_bitmap_graph_updates_gubid_draft(
-        runtime, write_set, packed, 78, len(operations), table_count=table_count,
+        runtime, write_set, packed, 97 if reclaim_replaced_inline else 78, len(operations), table_count=table_count,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
         max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,

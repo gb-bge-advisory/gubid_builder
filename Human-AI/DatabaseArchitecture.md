@@ -3856,6 +3856,11 @@ are resolved in GUBID; the constant-update draft wrapper enables retries with
 `reclaim_replaced_inline`, disabled by default. This applies only to inline
 records, can change map slots, and does not reclaim overflow pages, split
 leaves, update indexes or publish. Callers must discard failed private drafts.
+Operations 96 and 97 compose node and constant replacement retries with
+independently ordered property groups and mixed property batches. The property
+batch wrapper exposes the same default-off `reclaim_replaced_inline` flag.
+The phases and private-failure requirements remain unchanged; this does not
+enable retries in the graph-update or create/update/remove wrappers.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
