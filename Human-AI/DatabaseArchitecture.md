@@ -3718,8 +3718,9 @@ logical IDs and checks ownership and table mapping in Python; it returns node,
 edge and combined binding counts. Referencing edges and bindings can be removed
 in the same batch. The unindexed, inline-only, no-publication restrictions apply.
 Library 68 operation 68 encodes full logical edge updates and stages them with
-draft checks. Operation 69 first checks that each edge and endpoint exists and
-simulates prior updates to reject source-position collisions in sequence. It
+draft checks. Operation 69 checks that each edge exists and simulates prior
+updates to reject source-position collisions in sequence; endpoint existence
+is checked on the final draft, allowing transient missing endpoints. It
 scans the bounded edge view and may take work proportional to edges times
 updates. `stage_rooted_bitmap_edge_updates_gubid_draft` packs fields and checks
 ownership and table mapping in Python; partial-field updates are unsupported.

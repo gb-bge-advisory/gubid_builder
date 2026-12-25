@@ -3649,29 +3649,18 @@ def build():
                     (a(args, 0), *(v(item) for item in roots), a(args, 3), c(1), v(physical), v(rows),
                      root, leaf, overflow, envelope32, envelope88, record)), "Collect the stable edge view.")
                 compare.require(eq(v(actual), v(edge_count)), state)
-                node_root = compare.declare(call(70, 4, a(args, 1), c(2)), "Locate the node tree.")
-                compare.edge(call(18, 4, a(args, 0), v(node_root), root))
                 index = compare.declare(c(0), "Check each update against earlier updates.")
                 updates = compare.loop(op("less", v(index), v(count)))
                 offset = op("multiply", v(index), c(56))
                 sign = updates.declare(call(9, 14, a(args, 2), offset), "Read the edge ID sign.")
                 magnitude = updates.declare(call(9, 14, a(args, 2), op("add", offset, c(8))), "Read edge ID magnitude.")
                 source = updates.declare(call(9, 14, a(args, 2), op("add", offset, c(16))), "Read the new source.")
-                endpoint = updates.declare(call(9, 14, a(args, 2), op("add", offset, c(24))), "Read the new target.")
                 position_sign = updates.declare(call(9, 14, a(args, 2), op("add", offset, c(40))),
                                                 "Read the new position sign.")
                 position_magnitude = updates.declare(call(9, 14, a(args, 2), op("add", offset, c(48))),
                                                      "Read the new position magnitude.")
                 updates.require(le(v(sign), c(1)), state)
                 updates.require(le(v(position_sign), c(1)), state)
-                updates.require(op("less", c(0), v(endpoint)), state)
-                target_leaf = updates.declare(call(14, 3, root, v(endpoint)), "Route to the target node.")
-                updates.edge(call(18, 4, a(args, 0), v(target_leaf), leaf))
-                updates.require(le(c(0), call(13, 2, leaf, v(endpoint))), state)
-                nonroot, _ = updates.branch(op("less", c(0), v(source)))
-                source_leaf = nonroot.declare(call(14, 3, root, v(source)), "Route to the source node.")
-                nonroot.edge(call(18, 4, a(args, 0), v(source_leaf), leaf))
-                nonroot.require(le(c(0), call(13, 2, leaf, v(source))), state)
                 found = updates.declare(c(0), "Track whether the target edge exists.")
                 target = updates.declare(c(0), "Track the matching primary row.")
                 row = updates.declare(c(0), "Scan every current edge.")
@@ -3718,14 +3707,14 @@ def build():
         return v(count), s.position
 
     update_positions_function, update_positions_args = g.function(69, ("int64",) * 4, "int64",
-               "Check existing edge IDs, endpoints and source-position conflicts for ordered edge updates.",
+               "Check existing edge IDs and source-position conflicts for ordered edge updates.",
                check_edge_update_positions,
                parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
                                      "Distinct caller-validated directory page.",
                                      "Distinct packed 56-byte logical edge fields as in operation 58.",
                                      "Nonnegative maximum total scanned edge records."),
                result_intention="Number of checked updates. Simulates earlier source-position changes and rejects "
-                                "missing edge or endpoint IDs and collisions; does not stage edits.",
+                                "missing edge IDs and collisions; does not stage edits or check endpoints.",
                return_argument_intention="Number of conflict-free edge updates.")
 
     def update_edges_draft(block, args):
