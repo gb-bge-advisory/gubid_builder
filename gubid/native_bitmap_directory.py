@@ -3498,15 +3498,9 @@ def merge_rooted_bitmap_leaves(runtime, write_set, table, left_key, *, other_pag
             raise ValueError("Bitmap directory table does not exist")
         _invoke(runtime, 18, 4, private, root, root_page)
         index = _invoke(runtime, 68, 40, root_page, left_key)
-        left_id = _invoke(runtime, 14, 5, root_page, index)
         count = _invoke(runtime, 14, 2, root_page)
         if index + 1 == count:
             raise ValueError("Bitmap directory leaf has no right neighbor")
-        right_id = _invoke(runtime, 14, 5, root_page, index + 1)
-        _invoke(runtime, 18, 4, private, left_id, left)
-        _invoke(runtime, 18, 4, private, right_id, right)
-        _invoke(runtime, 13, 12, left, right, merged)
-        _invoke(runtime, 14, 7, root_page, index)
         descriptors, _ = read_bitmap_directory(
             runtime, private, _invoke(runtime, 70, 8, directory),
             max_pages=max_directory_pages, max_ranges=max_ranges)
@@ -3515,11 +3509,8 @@ def merge_rooted_bitmap_leaves(runtime, write_set, table, left_key, *, other_pag
         ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
         resources.callback(_invoke, runtime, 7, 10, ids)
         runtime.write_buffer(sequence, descriptors)
-        _invoke(runtime, 18, 6, private, right_id)
-        _invoke(runtime, 64, 3, private, sequence, descriptor, ids, verify, right_id,
-                bitmap, target, indexes, images)
-        _invoke(runtime, 18, 5, private, left_id, merged)
-        _invoke(runtime, 18, 5, private, root, root_page)
+        right_id = _invoke(runtime, 68, 42, private, root, index, sequence, descriptor, ids, verify,
+                           root_page, left, right, merged, bitmap, target, indexes, images)
         if _invoke(runtime, 18, 3, private) > max_staged_pages:
             raise ValueError("Bitmap directory staged-page limit exceeded")
         validate_rooted_bitmap_directory(

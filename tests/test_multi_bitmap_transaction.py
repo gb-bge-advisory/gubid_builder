@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 42)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 43)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -6117,6 +6117,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         for key, child in ((10, 5), (20, 5), (30, 4), (42, 4)):
             self.assertEqual(self.call(14, 3, page, key), (0, child))
             self.assertEqual(self.call(18, 4, private, child, leaf), (0, 1))
+            self.assertNotEqual(self.call(13, 2, leaf, key), (0, -1))
+        merged, merge_indexes, merge_images = self.buffer(), self.buffer(8), self.buffer()
+        merge_args = [private, 2, 0, sequence, descriptor, ids, verify, root, left, right, merged,
+                      bitmap, target, merge_indexes, merge_images]
+        split_before = self.contents(private, size)
+        for index, value in ((2, -1), (2, 1), (7, left)):
+            invalid = merge_args.copy()
+            invalid[index] = value
+            self.assertNotEqual(self.call(68, 42, *invalid)[0], 0)
+            self.assertEqual(self.contents(private, size), split_before)
+        self.assertEqual(self.call(68, 42, *merge_args), (0, 4))
+        self.assertEqual(self.call(18, 4, private, 2, page), (0, 1))
+        self.assertEqual(self.call(14, 2, page), (0, 1))
+        for key in (10, 20, 30, 42):
+            self.assertEqual(self.call(14, 3, page, key), (0, 5))
+            self.assertEqual(self.call(18, 4, private, 5, leaf), (0, 1))
             self.assertNotEqual(self.call(13, 2, leaf, key), (0, -1))
         self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)

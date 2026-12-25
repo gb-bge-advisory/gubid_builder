@@ -3700,6 +3700,10 @@ staging of the two leaves and root on a private write set. The caller supplies
 and proves ownership of the new free page, validates the final view and graph
 semantics, and discards the private set on failure. It does not choose the
 pivot or page, rebalance further or commit.
+Operation 42 composes adjacent-leaf merge, right-page release and staging of
+the merged leaf and root on a private write set. The caller establishes page
+ownership, checks the final view and graph semantics, and discards the private
+set on failure. It does not choose the pair or commit.
 
 `validate_rooted_bitmap_catalog_gubid_draft` experimentally composes the
 ownership, record, reference, kind, export and graph checks without SQLite.
