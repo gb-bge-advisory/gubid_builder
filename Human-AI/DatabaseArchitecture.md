@@ -3732,6 +3732,9 @@ Operation 60 encodes packed non-constant logical nodes with UTF-8 intentions
 and stages them on a disposable private set. It bounds nodes, record bytes and
 staged pages and uses scoped temporary buffers; ownership, graph semantics,
 splitting and publication remain separate.
+Operation 61 similarly encodes packed logical integer nodes and constants.
+Integer values use a sign and negative-one-minus-magnitude representation;
+the same private-set discard and independent validation requirements apply.
 Operation 29 encodes a signed integer value and stages its inline constant
 record in a caller-supplied tree. The caller must establish ownership, handle
 any old overflow value, and validate the referenced node and its kind. It

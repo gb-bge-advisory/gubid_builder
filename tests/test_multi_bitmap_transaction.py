@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 61)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 62)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -5164,6 +5164,50 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.contents(invalid_source, len(invalid_bytes)), invalid_bytes)
             self.assertEqual(self.contents(ws, size), before)
         self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+        def logical_integer(node_id, active, value, intention):
+            sign = int(value < 0)
+            magnitude = -1 - value if sign else value
+            return (b"".join(field.to_bytes(8, "little")
+                             for field in (node_id, active, sign, magnitude, len(intention))) + intention)
+
+        first_integer = logical_integer(104, 1, -(2**63), b"min")
+        integer_fields = first_integer + logical_integer(107, 0, 2**63 - 1, b"")
+        integer_source = self.buffer(len(integer_fields))
+        self.write(integer_source, integer_fields)
+        logical_integers = [integrated, directory, 9, integer_source, 2, 100, 23,
+                            self.buffer(), self.buffer(), self.buffer()]
+        self.assertEqual(self.call(68, 61, *logical_integers), (0, 2))
+        integer_options = options | {"max_records": len(rows) + 4, "max_total_bytes": total + 300}
+        for node_id, active, value, intention in ((104, 1, -(2**63), "min"), (107, 0, 2**63 - 1, "")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_integer_node(
+                runtime, reference, node_id, value, intention, active=active, **integer_options), 1)
+        self.assertEqual(self.contents(integrated, size), self.contents(reference, size))
+        for target in (integrated, reference):
+            self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+        empty_integers = logical_integers.copy()
+        empty_integers[3], empty_integers[4] = self.buffer(0), 0
+        self.assertEqual(self.call(68, 61, *empty_integers), (0, 0))
+        for index, replacement in ((1, integer_source), (2, 8), (3, self.buffer(1)),
+                                   (4, 0), (5, 23), (6, 0), (8, integer_source)):
+            invalid = logical_integers.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 61, *invalid)[0], 0)
+            self.assertEqual(self.contents(integrated, size), before)
+        malformed_sign = bytearray(logical_integer(107, 1, 0, b""))
+        malformed_sign[16] = 2
+        for invalid_bytes in (first_integer * 2, first_integer + bytes(malformed_sign),
+                              first_integer + logical_integer(107, 1, 0, b"\xff"),
+                              first_integer + b"\x01" * 8):
+            self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+            invalid_source = self.buffer(len(invalid_bytes))
+            self.write(invalid_source, invalid_bytes)
+            invalid = logical_integers.copy()
+            invalid[3] = invalid_source
+            self.assertNotEqual(self.call(68, 61, *invalid)[0], 0)
+            self.assertNotEqual(self.contents(integrated, size), before)
+            self.assertEqual(self.contents(invalid_source, len(invalid_bytes)), invalid_bytes)
+            self.assertEqual(self.contents(ws, size), before)
+        self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
         node_args = [integrated, directory, 9, node_source, 5, 100, 23,
                      self.buffer(), self.buffer(), self.buffer()]
         self.assertEqual(self.call(68, 49, *node_args), (0, 5))
@@ -5701,6 +5745,17 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
         reference_args = [ws, directory, 10, 3, 100, *(self.buffer() for _ in range(5))]
         self.assertEqual(self.call(68, 51, *reference_args), (0, 1))
+        integer_fields = b"".join(value.to_bytes(8, "little") for value in (102, 0, 1, 0, 0))
+        integer_source = self.buffer(len(integer_fields))
+        self.write(integer_source, integer_fields)
+        logical_integers = [private, directory, 10, integer_source, 1, 100, 28,
+                            self.buffer(), self.buffer(), self.buffer()]
+        self.assertEqual(self.call(68, 61, *logical_integers), (0, 1))
+        self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
+            runtime, private, **(validation | {"max_records": 5, "max_total_bytes": 200})),
+            validate_rooted_bitmap_catalog(runtime, private, **(validation | {"max_records": 5,
+                                                                             "max_total_bytes": 200})))
+        self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
         create = [private, self.call(70, 4, directory, 2)[1], self.call(70, 4, directory, 4)[1],
                   102, 0, intention, 0, 0, 2**63 - 1, 10, self.buffer(32), self.buffer(24),
                   self.buffer(), self.buffer(), self.buffer(), self.buffer(64), self.buffer(56)]
