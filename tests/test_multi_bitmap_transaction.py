@@ -10086,6 +10086,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             stage_rooted_bitmap_inline_compact(runtime, ws, 1, key, replacement, **edit_limits,
                                                reclaim_replaced_inline=1)
+        automatic = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, automatic, 0, size), (0, 0))
+        with self.assertRaises(ValueError):
+            stage_rooted_bitmap_inline_auto(runtime, automatic, 1, key, replacement, **edit_limits,
+                                            _catalog_table=5)
+        self.assertEqual(self.contents(automatic, size), saved)
+        self.assertEqual(stage_rooted_bitmap_inline_auto(
+            runtime, automatic, 1, key, replacement, **edit_limits, _catalog_table=5,
+            reclaim_replaced_inline=True), (0, 0))
+        self.assertEqual(get_rooted_bitmap_value(
+            runtime, automatic, 1, key, **limits, max_value_bytes=4010), replacement)
+        self.assertEqual(get_rooted_bitmap_value(
+            runtime, automatic, 1, 10, **limits, max_value_bytes=4010), b"other")
         private, directory = self.buffer(size), self.buffer()
         self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
         self.assertEqual(self.call(18, 4, private, 1, directory)[0], 0)
@@ -10125,6 +10138,16 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with self.assertRaises(NativeCatalogError):
             stage_rooted_bitmap_inline_compact(runtime, ws, 1, 42, b"z" * 4008,
                                                **edit_limits, reclaim_overflow=True)
+        self.assertEqual(self.contents(ws, size), saved)
+        automatic = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, automatic, 0, size), (0, 0))
+        self.assertEqual(stage_rooted_bitmap_inline_auto(
+            runtime, automatic, 1, 42, b"z" * 4008, **edit_limits, reclaim_overflow=True,
+            reclaim_replaced_inline=True), (0, 0))
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, automatic, **limits),
+                         expected | {"ordinary_pages": 3})
+        self.assertEqual(get_rooted_bitmap_value(
+            runtime, automatic, 1, 42, **limits, max_value_bytes=4008), b"z" * 4008)
         self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(stage_rooted_bitmap_inline_compact(
             runtime, ws, 1, 42, b"z" * 4008, **edit_limits, reclaim_overflow=True,

@@ -3629,17 +3629,18 @@ def _choose_rooted_bitmap_pivot(runtime, write_set, table, key, new_size):
 def stage_rooted_bitmap_inline_auto(runtime, write_set, table, key, value, *, other_pages=(),
                                     max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                     max_write_set_bytes, max_staged_pages, max_value_bytes,
-                                    reclaim_overflow=False, _catalog_table=0):
+                                    reclaim_overflow=False, _catalog_table=0, reclaim_replaced_inline=False):
     """Stage an inline value, compacting or splitting its leaf when needed.
 
     Returns (inserted, new leaf ID), with zero for the ID when no split was
     needed. Planning uses currently free pages and does not reserve them.
+    Reclaiming a replaced inline map record is opt-in and may change its slot.
     """
     limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                   max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
     options = dict(limits, max_value_bytes=max_value_bytes, reclaim_overflow=reclaim_overflow,
-                   _catalog_table=_catalog_table)
+                   _catalog_table=_catalog_table, reclaim_replaced_inline=reclaim_replaced_inline)
     try:
         return stage_rooted_bitmap_inline_compact(runtime, write_set, table, key, value, **options), 0
     except NativeCatalogError as error:

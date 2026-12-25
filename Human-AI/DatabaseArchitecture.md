@@ -3839,7 +3839,8 @@ Operation 92 optionally retries an inline replacement after removing the old
 map record from a private leaf image and compacting it. It stages that image
 only when the new value fits, and returns replacement status rather than
 insertion status. The map slot can change; callers must not depend on its
-identity. `stage_rooted_bitmap_inline_compact` exposes this through the
+identity. `stage_rooted_bitmap_inline_compact` and
+`stage_rooted_bitmap_inline_auto` expose this through the
 `reclaim_replaced_inline` opt-in, separate from overflow-page reclamation.
 Python coordinates any requested overflow reclamation and verifies ownership.
 Failure requires discarding the private set; no split or publication occurs.
