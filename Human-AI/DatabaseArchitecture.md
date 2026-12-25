@@ -3651,6 +3651,11 @@ of actual allocated pages or a performance guarantee.
 Operation 45 requires a caller-validated directory and owned stable trees; it
 does not validate their mapping, ownership, cross-record references or graph
 semantics. Discard its outputs and scratch on failure.
+Operation 46 stages a new inline integer-constant node and its integer value
+as two records on a disposable private write set. Both records must be new;
+discard the entire set on any error, including a full leaf or a later failed
+insert. The caller establishes ownership and budgets, and validates final graph
+semantics; the operation does not allocate, split, update indexes or commit.
 Operation 29 encodes a signed integer value and stages its inline constant
 record in a caller-supplied tree. The caller must establish ownership, handle
 any old overflow value, and validate the referenced node and its kind. It

@@ -894,6 +894,9 @@ catalog trees under shared record and byte limits and a per-tree footprint
 limit. It does not establish ownership, table completeness or graph semantics;
 discard outputs and scratch on failure. SQLite-backed validation remains
 authoritative for the existing publication path.
+Operation 46 stages a new inline integer node and its value together on a
+disposable private set. Discard the set on any error; ownership, limits,
+splitting, graph validation and commit remain caller responsibilities.
 Source library 69 encodes individual checksummed bitmap-directory pages with
 locally validated descriptors and a next-page ID. It does not traverse chains,
 validate cross-page ordering or ownership, or integrate with the catalog.

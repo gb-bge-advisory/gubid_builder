@@ -80,6 +80,9 @@
                           bitmap, target, indexes, images, selection, released, result) -> merge count
 45: validate_catalog_trees(set, directory, table_count, record_limit, value_limit, byte_limit,
                            footprint_limit, root, leaf, overflow, tree_totals, totals) -> record count
+46: create_integer_node(set, node_root, constant_root, node_id, active, intention, offset, length,
+                        value, table_count, node_record, integer_record, root, leaf, work,
+                        node_envelope, integer_envelope) -> 1
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -136,6 +139,7 @@ Operation 42 merges adjacent rooted leaves and releases the right page.
 Operation 43 finds a mergeable adjacent pair within a bounded scan.
 Operation 44 composes bounded pair selection and private-set leaf merges.
 Operation 45 validates all catalog trees under shared record and byte limits.
+Operation 46 stages a new inline integer node and its constant on a private set.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -771,7 +775,7 @@ def build():
         return g.call(inline_function, inline_args,
                       (a(args, 0), a(args, 1), a(args, 2), *(a(args, i) for i in range(8, 13)))), s.position
 
-    g.function(14, ("int64",) * 14, "int64",
+    stage_node_fields_fn, stage_node_fields_args = g.function(14, ("int64",) * 14, "int64",
                "Encode validated node fields and stage the inline record on a private write set. "
                "Caller proves ownership, reclaims any old overflow value, and validates graph "
                "references separately. Discard the private set on failure.",
@@ -1479,7 +1483,7 @@ def build():
         return g.call(inline_function, inline_args,
                       (a(args, 0), a(args, 1), a(args, 2), *(a(args, index) for index in range(4, 9)))), s.position
 
-    g.function(29, ("int64",) * 9, "int64",
+    stage_integer_fields_fn, stage_integer_fields_args = g.function(29, ("int64",) * 9, "int64",
                "Encode a signed integer constant and stage it in a private catalog tree.",
                stage_integer_fields,
                parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
@@ -2220,6 +2224,47 @@ def build():
                result_intention="Number of validated records; discard scratch and outputs on failure. "
                                 "Caller validates ownership, complete table mapping and graph semantics.",
                return_argument_intention="Number of canonical records scanned.")
+
+    def create_integer_node(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct workspaces.")
+        s.require(eq(eq(a(args, 1), a(args, 2)), c(0)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 5), *(a(args, i) for i in range(10, 17)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        node = s.declare(g.call(stage_node_fields_fn, stage_node_fields_args,
+                                (a(args, 0), a(args, 1), a(args, 3), c(int(K.INTEGER_CONSTANT)),
+                                 a(args, 4), a(args, 5), a(args, 6), a(args, 7), a(args, 10),
+                                 a(args, 12), a(args, 13), a(args, 14), a(args, 15), a(args, 9))),
+                         "Stage a new inline integer node.")
+        s.require(eq(v(node), c(1)), state)
+        integer = s.declare(g.call(stage_integer_fields_fn, stage_integer_fields_args,
+                                   (a(args, 0), a(args, 2), a(args, 3), a(args, 8), a(args, 11),
+                                    a(args, 12), a(args, 13), a(args, 14), a(args, 16))),
+                            "Stage the new node's integer constant.")
+        s.require(eq(v(integer), c(1)), state)
+        return c(1), s.position
+
+    g.function(46, ("int64",) * 17, "int64",
+               "Create a new inline integer constant node on a disposable private write set.",
+               create_integer_node,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated node tree root page ID.",
+                                     "Caller-validated integer-constant tree root page ID.",
+                                     "Positive new node ID.", "Activation flag, zero or one.",
+                                     "Distinct UTF-8 intention source buffer.",
+                                     "Nonnegative source offset.", "Nonnegative UTF-8 byte length.",
+                                     "Signed integer value.", "Catalog table count, either nine or ten.",
+                                     "Distinct node-record scratch, 32 bytes longer than the intention.",
+                                     "Distinct 24-byte integer-record scratch.", "Distinct 4096-byte root scratch.",
+                                     "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte leaf workspace.",
+                                     "Distinct node-envelope scratch, 32 bytes longer than the node record.",
+                                     "Distinct 56-byte integer-envelope scratch."),
+               result_intention="One on success. Caller validates ownership, budgets and final graph semantics; "
+                                "discard the private set and scratch on any failure. No split or commit.",
+               return_argument_intention="One when both records were inserted.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68
