@@ -110,6 +110,8 @@
                          record, root, leaf, work, envelope) -> edge count
 59: create_graph_logical_edges(set, directory, table_count, nodes, edges, node_limit, edge_limit,
                                value_limit, staged_limit, root, leaf, work, record, envelope) -> total count
+60: create_logical_nodes(set, directory, table_count, fields, node_limit, value_limit, staged_limit,
+                         root, leaf, work) -> node count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -180,6 +182,7 @@ Operation 56 supplies scoped workspaces to the composed draft catalog checks.
 Operation 57 checks the exact nine- or ten-table catalog directory mapping.
 Operation 58 encodes and stages bounded packed logical edge fields.
 Operation 59 composes packed node records and logical edge staging.
+Operation 60 encodes and stages bounded packed non-constant logical nodes.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -2938,6 +2941,78 @@ def build():
                                 "graph semantics and indexes. Discard the private set on failure. "
                                 "No split or commit.",
                return_argument_intention="Total node, constant and logical edge records staged.")
+
+    def create_logical_nodes(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the catalog, limits and distinct workspaces.")
+        s.require(eq(op("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
+        for index in (4, 5, 6):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), *(a(args, i) for i in range(7, 10)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        for index in (1, 7, 8, 9):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(4096)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
+        node_root = s.declare(call(70, 4, a(args, 1), c(2)), "Locate the caller-validated node tree.")
+        s.require(op("less", c(1), v(node_root)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure packed logical node fields.")
+        offset = s.declare(c(0), "Track the next logical node.")
+        count = s.declare(c(0), "Count staged nodes.")
+        entries = s.loop(op("less", v(offset), v(length)))
+        entries.require(op("less", v(count), a(args, 4)), state)
+        entries.require(le(c(32), op("subtract", v(length), v(offset))), state)
+        fields = [entries.declare(call(9, 14, a(args, 3), op("add", v(offset), c(i * 8))),
+                                  f"Read logical node field {i + 1}.") for i in range(4)]
+        entries.edge(g.assign(offset, op("add", v(offset), c(32))))
+        entries.require(le(v(fields[3]), op("subtract", v(length), v(offset))), state)
+        entries.require(le(v(fields[3]), c(4008 - 32)), state)
+        entries.require(le(op("add", v(fields[3]), c(32)), a(args, 5)), state)
+        allowed = c(0)
+        for kind in K:
+            if kind not in (K.INTEGER_CONSTANT, K.TEXT_CONSTANT, K.BYTES_CONSTANT):
+                allowed = op("add", allowed, eq(v(fields[1]), c(int(kind))))
+        entries.require(eq(allowed, c(1)), state)
+        record = entries.declare(g.native_call(6, 10, op("add", v(fields[3]), c(32))),
+                                 "Allocate the exact node record.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        envelope = body.declare(g.native_call(6, 10, op("add", v(fields[3]), c(64))),
+                                "Allocate its inline envelope.")
+        stage, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        inserted = stage.declare(g.call(stage_node_fields_fn, stage_node_fields_args,
+            (a(args, 0), v(node_root), v(fields[0]), v(fields[1]), v(fields[2]), a(args, 3),
+             v(offset), v(fields[3]), v(record), a(args, 7), a(args, 8), a(args, 9), v(envelope), a(args, 2))),
+            "Encode and stage one new logical node.")
+        stage.require(eq(v(inserted), c(1)), state)
+        stage.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
+        release.edge(g.native_call(6, 17, v(envelope)))
+        body.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (stage.block, release.block)))
+        cleanup.edge(g.native_call(6, 17, v(record)))
+        entries.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (body.block, cleanup.block)))
+        entries.edge(g.assign(offset, op("add", v(offset), v(fields[3]))))
+        entries.edge(g.assign(count, op("add", v(count), c(1))))
+        return v(count), s.position
+
+    g.function(60, ("int64",) * 10, "int64",
+               "Encode and stage bounded non-constant logical node fields on a disposable private write set.",
+               create_logical_nodes,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.",
+                                     "Catalog table count, either nine or ten.",
+                                     "Distinct packed records: u63 node ID, kind, activation and intention "
+                                     "byte length followed by UTF-8 intention bytes.",
+                                     "Nonnegative maximum nodes.", "Nonnegative maximum encoded record bytes.",
+                                     "Nonnegative maximum staged pages.", "Distinct 4096-byte root scratch.",
+                                     "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte leaf workspace."),
+               result_intention="Number of inserted nodes. Caller validates ownership and graph semantics; "
+                                "discard the private set on failure. No split or commit.",
+               return_argument_intention="Number of newly staged logical nodes.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

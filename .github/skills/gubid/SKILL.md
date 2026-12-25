@@ -936,6 +936,8 @@ Operation 58 encodes packed logical edge fields and stages new edges on a
 disposable private set. Negative ID and position values use a sign and
 negative-one-minus-magnitude encoding. Graph checks, indexes and publication
 remain caller responsibilities.
+Operation 60 encodes and stages packed non-constant logical nodes with scoped
+record buffers; ownership, graph semantics and publication remain separate.
 Source library 69 encodes individual checksummed bitmap-directory pages with
 locally validated descriptors and a next-page ID. It does not traverse chains,
 validate cross-page ordering or ownership, or integrate with the catalog.
