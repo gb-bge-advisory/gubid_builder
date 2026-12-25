@@ -4268,6 +4268,63 @@ def stage_rooted_bitmap_remove_batch_gubid_draft(
     return outcome
 
 
+def stage_rooted_bitmap_edge_updates_gubid_draft(
+        runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
+        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
+        max_total_bytes, max_operations):
+    """Experimentally stage full-field edge updates without SQLite.
+
+    Every edge ID must exist. The unindexed private-copy path cannot edit
+    overflow-backed values, allocate, split or publish.
+    """
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number, _signed
+
+    if type(max_operations) is not int or not 0 <= max_operations < 2**63:
+        raise ValueError("Invalid graph operation limit")
+    if not isinstance(operations, (tuple, list)) or len(operations) > max_operations:
+        raise ValueError("Graph operation limit exceeded")
+    if len(operations) > (2**63 - 1) // 56:
+        raise ValueError("Graph edge stream exceeds limit")
+    packed = bytearray()
+    for operation in operations:
+        if (type(operation) is not dict or
+                operation.keys() != {"op", "id", "source", "target", "kind", "position"} or
+                operation["op"] != "update_edge"):
+            raise ValueError("Invalid full-field edge update")
+        edge_sign, edge_magnitude = _signed(operation["id"])
+        position_sign, position_magnitude = _signed(operation["position"])
+        packed.extend(_number(edge_sign) + edge_magnitude + _number(operation["source"]) +
+                      _number(operation["target"], positive=True) + _number(operation["kind"]) +
+                      _number(position_sign) + position_magnitude)
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    validation = dict(table_count=table_count, other_pages=(), max_directory_pages=max_directory_pages,
+                      max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory, source, totals = (buffer(length) for length in (size, 4096, len(packed), 16))
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        _rooted_catalog_tables(runtime, private, **validation)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        runtime.write_buffer(source, bytes(packed))
+        count = _invoke(runtime, 68, 68, private, directory, table_count, source, max_operations,
+                        max_value_bytes, max_staged_pages, max_records, max_total_bytes,
+                        ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals)
+        if count != len(operations):
+            raise ValueError("Graph edge update count changed during staging")
+        _rooted_catalog_tables(runtime, private, **validation)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+    return {"edges": count}
+
+
 def _stage_rooted_bitmap_catalog_edits(runtime, write_set, edits, *, validator, validator_options, table_count,
                                        other_pages, max_directory_pages, max_ranges, max_file_pages,
                                        max_owned_pages, max_write_set_bytes, max_staged_pages,

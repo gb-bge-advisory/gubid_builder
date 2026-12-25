@@ -127,6 +127,9 @@
                       results, record_limit, byte_limit, footprint_limit, totals) -> edit count
 67: remove_graph_draft(set, directory, table_count, removals, operation_limit, value_limit, staged_limit,
                        record_limit, byte_limit, footprint_limit, totals, summary) -> operation count
+68: update_edges_draft(set, directory, table_count, fields, edge_limit, value_limit, staged_limit,
+                       record_limit, byte_limit, footprint_limit, totals) -> edge count
+69: check_edge_update_positions(set, directory, fields, record_limit) -> edge update count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -207,6 +210,8 @@ private set. It rejects edits to overflow-backed values and does not split.
 Operation 66 composes those edits with initial and final draft validation.
 Operation 67 plans bounded logical node, signed-edge and binding removals in
 GUBID and stages them with operation 66.
+Operation 68 encodes full logical edge updates and stages them with draft checks.
+Operation 69 checks edge update existence and sequential source-position conflicts.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -3610,6 +3615,211 @@ def build():
                                 "before and after. Discard set and outputs on failure. No indexed updates, "
                                 "overflow reclamation or publication.",
                return_argument_intention="Number of logical removals.")
+
+    def check_edge_update_positions(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, packed fields and distinct inputs.")
+        s.require(le(c(0), a(args, 3)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 2))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 2)), "Measure logical edge fields.")
+        count = s.declare(op("divide", v(length), c(56)), "Count complete edge updates.")
+        s.require(eq(op("multiply", v(count), c(56)), v(length)), state)
+        roots = [s.declare(call(70, 4, a(args, 1), c(table)), f"Locate edge table {table}.")
+                 for table in (3, 8, 9)]
+        sizes = (4096, 4096, 4096, 32, 88, 56, 0, 0)
+
+        def allocate(steps, depth, scratch):
+            if depth == len(sizes):
+                root, leaf, overflow, envelope32, envelope88, record, empty_physical, empty_rows = scratch
+                edge_count = steps.declare(g.call(all_edges_function, all_edges_args,
+                    (a(args, 0), *(v(item) for item in roots), a(args, 3), c(0), empty_physical, empty_rows,
+                     root, leaf, overflow, envelope32, envelope88, record)), "Count bounded staged edges.")
+                steps.require(le(v(edge_count), c((2**63 - 1) // 72)), state)
+                physical = steps.declare(g.native_call(6, 10, op("multiply", v(edge_count), c(72))),
+                                         "Allocate physical edge records.")
+                body, release_physical = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+                rows = body.declare(g.native_call(6, 10, op("multiply", v(edge_count), c(40))),
+                                    "Allocate simulated primary edge rows.")
+                compare, release_rows = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+                actual = compare.declare(g.call(all_edges_function, all_edges_args,
+                    (a(args, 0), *(v(item) for item in roots), a(args, 3), c(1), v(physical), v(rows),
+                     root, leaf, overflow, envelope32, envelope88, record)), "Collect the stable edge view.")
+                compare.require(eq(v(actual), v(edge_count)), state)
+                node_root = compare.declare(call(70, 4, a(args, 1), c(2)), "Locate the node tree.")
+                compare.edge(call(18, 4, a(args, 0), v(node_root), root))
+                index = compare.declare(c(0), "Check each update against earlier updates.")
+                updates = compare.loop(op("less", v(index), v(count)))
+                offset = op("multiply", v(index), c(56))
+                sign = updates.declare(call(9, 14, a(args, 2), offset), "Read the edge ID sign.")
+                magnitude = updates.declare(call(9, 14, a(args, 2), op("add", offset, c(8))), "Read edge ID magnitude.")
+                source = updates.declare(call(9, 14, a(args, 2), op("add", offset, c(16))), "Read the new source.")
+                endpoint = updates.declare(call(9, 14, a(args, 2), op("add", offset, c(24))), "Read the new target.")
+                position_sign = updates.declare(call(9, 14, a(args, 2), op("add", offset, c(40))),
+                                                "Read the new position sign.")
+                position_magnitude = updates.declare(call(9, 14, a(args, 2), op("add", offset, c(48))),
+                                                     "Read the new position magnitude.")
+                updates.require(le(v(sign), c(1)), state)
+                updates.require(le(v(position_sign), c(1)), state)
+                updates.require(op("less", c(0), v(endpoint)), state)
+                target_leaf = updates.declare(call(14, 3, root, v(endpoint)), "Route to the target node.")
+                updates.edge(call(18, 4, a(args, 0), v(target_leaf), leaf))
+                updates.require(le(c(0), call(13, 2, leaf, v(endpoint))), state)
+                nonroot, _ = updates.branch(op("less", c(0), v(source)))
+                source_leaf = nonroot.declare(call(14, 3, root, v(source)), "Route to the source node.")
+                nonroot.edge(call(18, 4, a(args, 0), v(source_leaf), leaf))
+                nonroot.require(le(c(0), call(13, 2, leaf, v(source))), state)
+                found = updates.declare(c(0), "Track whether the target edge exists.")
+                target = updates.declare(c(0), "Track the matching primary row.")
+                row = updates.declare(c(0), "Scan every current edge.")
+                scan = updates.loop(op("less", v(row), v(edge_count)))
+                base = op("multiply", v(row), c(40))
+                same = op("multiply",
+                          eq(g.native_call(6, 12, v(rows), op("add", base, c(17))), v(sign)),
+                          eq(call(9, 14, v(rows), op("add", base, c(32))), v(magnitude)))
+                matching, other = scan.branch(eq(same, c(1)))
+                matching.require(eq(v(found), c(0)), state)
+                matching.edge(g.assign(found, c(1)))
+                matching.edge(g.assign(target, v(row)))
+                collision = op("multiply", eq(call(9, 14, v(rows), base), v(source)),
+                               op("multiply",
+                                  eq(g.native_call(6, 12, v(rows), op("add", base, c(16))), v(position_sign)),
+                                  eq(call(9, 14, v(rows), op("add", base, c(24))), v(position_magnitude))))
+                other.require(eq(collision, c(0)), state)
+                scan.edge(g.assign(row, op("add", v(row), c(1))))
+                updates.require(eq(v(found), c(1)), state)
+                target_offset = op("multiply", v(target), c(40))
+                updates.edge(call(9, 15, v(rows), target_offset, v(source)))
+                updates.edge(g.native_call(6, 13, v(rows), op("add", target_offset, c(16)), v(position_sign)))
+                updates.edge(call(9, 15, v(rows), op("add", target_offset, c(24)), v(position_magnitude)))
+                updates.edge(g.assign(index, op("add", v(index), c(1))))
+                release_rows.edge(g.native_call(6, 17, v(rows)))
+                body.edge(g.call(BUILTINS["scoped_cleanup"],
+                                 (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                 (compare.block, release_rows.block)))
+                release_physical.edge(g.native_call(6, 17, v(physical)))
+                steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                                  (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                  (body.block, release_physical.block)))
+                return
+            handle = steps.declare(g.native_call(6, 10, c(sizes[depth])),
+                                   f"Allocate edge-position workspace {depth + 1}.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, depth + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, 0, ())
+        return v(count), s.position
+
+    update_positions_function, update_positions_args = g.function(69, ("int64",) * 4, "int64",
+               "Check existing edge IDs, endpoints and source-position conflicts for ordered edge updates.",
+               check_edge_update_positions,
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.",
+                                     "Distinct packed 56-byte logical edge fields as in operation 58.",
+                                     "Nonnegative maximum total scanned edge records."),
+               result_intention="Number of checked updates. Simulates earlier source-position changes and rejects "
+                                "missing edge or endpoint IDs and collisions; does not stage edits.",
+               return_argument_intention="Number of conflict-free edge updates.")
+
+    def update_edges_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, packed fields and distinct output.")
+        s.require(le(c(0), a(args, 4)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 10))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure logical edge fields.")
+        count = s.declare(op("divide", v(length), c(56)), "Count complete edge updates.")
+        s.require(eq(op("multiply", v(count), c(56)), v(length)), state)
+        s.require(le(v(count), a(args, 4)), state)
+        s.require(le(v(count), c((2**63 - 1) // 88)), state)
+        s.require(eq(g.call(update_positions_function, update_positions_args,
+                            (a(args, 0), a(args, 1), a(args, 3), a(args, 7))), v(count)), state)
+        nonempty, _ = s.branch(op("less", c(0), v(count)))
+        nonempty.require(le(c(56), a(args, 5)), state)
+        sizes = (op("multiply", v(count), c(88)), op("multiply", v(count), c(8)), c(56))
+
+        def allocate(steps, depth, scratch):
+            if depth == len(sizes):
+                edits, results, record = scratch
+                index = steps.declare(c(0), "Track the next logical edge update.")
+                rows = steps.loop(op("less", v(index), v(count)))
+                offset = op("multiply", v(index), c(56))
+                fields = [rows.declare(call(9, 14, a(args, 3), op("add", offset, c(i * 8))),
+                                       f"Read edge field {i + 1}.") for i in range(7)]
+                rows.require(le(v(fields[0]), c(1)), state)
+                rows.require(le(v(fields[5]), c(1)), state)
+                edge_id = rows.declare(v(fields[1]), "Decode the signed edge identifier.")
+                position = rows.declare(v(fields[6]), "Decode the signed edge position.")
+                negative_id, _ = rows.branch(eq(v(fields[0]), c(1)))
+                negative_id.edge(g.assign(edge_id, op("subtract", c(-1), v(fields[1]))))
+                negative_position, _ = rows.branch(eq(v(fields[5]), c(1)))
+                negative_position.edge(g.assign(position, op("subtract", c(-1), v(fields[6]))))
+                rows.edge(call(27, 6, v(edge_id), v(fields[2]), v(fields[3]), v(fields[4]), v(position), record))
+                table = rows.declare(c(3), "Select the signed-edge partition.")
+                key = rows.declare(v(fields[1]), "Select the positive physical key.")
+                negative, nonnegative = rows.branch(eq(v(fields[0]), c(1)))
+                minimum, ordinary = negative.branch(eq(v(fields[1]), c(2**63 - 1)))
+                minimum.edge(g.assign(table, c(9)))
+                minimum.edge(g.assign(key, c(1)))
+                ordinary.edge(g.assign(table, c(8)))
+                ordinary.edge(g.assign(key, op("add", v(fields[1]), c(1))))
+                zero, _ = nonnegative.branch(eq(v(fields[1]), c(0)))
+                zero.edge(g.assign(table, c(9)))
+                zero.edge(g.assign(key, c(2)))
+                dest = op("multiply", v(index), c(88))
+                rows.edge(call(9, 15, edits, dest, c(1)))
+                rows.edge(call(9, 15, edits, op("add", dest, c(8)), v(table)))
+                rows.edge(call(9, 15, edits, op("add", dest, c(16)), v(key)))
+                rows.edge(call(9, 15, edits, op("add", dest, c(24)), c(56)))
+                rows.edge(g.native_call(6, 15, record, c(0), edits, op("add", dest, c(32)), c(56)))
+                rows.edge(g.assign(index, op("add", v(index), c(1))))
+                staged = steps.declare(g.call(inline_draft_function, inline_draft_args,
+                    (a(args, 0), a(args, 1), a(args, 2), edits, v(count), a(args, 5), a(args, 6), results,
+                     a(args, 7), a(args, 8), a(args, 9), a(args, 10))),
+                    "Validate and stage all encoded edge updates.")
+                steps.require(eq(v(staged), v(count)), state)
+                steps.edge(g.assign(index, c(0)))
+                verify = steps.loop(op("less", v(index), v(count)))
+                verify.require(eq(call(9, 14, results, op("multiply", v(index), c(8))), c(0)), state)
+                verify.edge(g.assign(index, op("add", v(index), c(1))))
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[depth]),
+                                   f"Allocate edge-update workspace {depth + 1}.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, depth + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, 0, ())
+        return v(count), s.position
+
+    g.function(68, ("int64",) * 11, "int64",
+               "Encode and stage full edge updates with experimental draft validation.",
+               update_edges_draft,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct packed 56-byte logical edge fields as in operation 58.",
+                                     "Nonnegative maximum edge updates.", "Nonnegative maximum record bytes.",
+                                     "Nonnegative maximum staged pages.", "Nonnegative maximum total catalog records.",
+                                     "Nonnegative maximum total catalog record bytes.",
+                                     "Nonnegative per-tree logical footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count."),
+               result_intention="Number of updated edges; every ID must already exist and overflow-backed "
+                                "values are rejected. Caller validates ownership and mapping before and after. "
+                                "Discard the private set and output on failure. No indexed updates or publication.",
+               return_argument_intention="Number of updated edges.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 68)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 70)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -3191,6 +3191,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 bitmap_directory.stage_rooted_bitmap_remove_batch_gubid_draft(
                     runtime, empty_clone, [], **validation, max_operations=0,
                     max_write_set_bytes=size, max_staged_pages=28)
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_edge_updates_gubid_draft(
+                    runtime, empty_clone, [], **validation, max_operations=0,
+                    max_write_set_bytes=size, max_staged_pages=28)
         self.assertEqual(self.contents(empty_clone, size), indexed_before)
         self.assertEqual(self.call(6, 15, ws, 0, empty_clone, 0, size), (0, 0))
         empty_migration = bitmap_directory.stage_discoverable_rooted_bitmap_indexes(
@@ -4167,6 +4171,83 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                           "kind": 1, "position": 0}],
                 **removal_limits, max_operations=2), {"nodes": 1, "edges": 1})
         removal_before = self.contents(removal_start, size)
+        edge_update = {"op": "update_edge", "id": -1, "source": 0, "target": remove_node,
+                       "kind": 1, "position": -(2**63)}
+        updated, sqlite_update = self.buffer(size), self.buffer(size)
+        for target in (updated, sqlite_update):
+            self.assertEqual(self.call(6, 15, removal_start, 0, target, 0, size), (0, 0))
+        stage_rooted_bitmap_graph_batch(
+            runtime, sqlite_update, {"format": "gubid-graph-batch", "version": 1, "operations": [edge_update]},
+            **removal_limits, max_operations=1, max_touched_rows=2, max_edits=2, max_edit_bytes=100)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_edge_updates_gubid_draft(
+                runtime, updated, [edge_update], **removal_limits, max_operations=1), {"edges": 1})
+        self.assertEqual(sum(call.args[1:3] == (68, 68) for call in native.call_args_list), 1)
+        self.assertEqual(get_rooted_bitmap_value(runtime, updated, 8, 1, **limits, max_value_bytes=100),
+                         get_rooted_bitmap_value(runtime, sqlite_update, 8, 1, **limits, max_value_bytes=100))
+        updated_before = self.contents(updated, size)
+        for invalid in ([edge_update | {"id": 7}], [edge_update | {"target": 999}],
+                        [edge_update | {"kind": 2}], [edge_update | {"position": 2**63}],
+                        [{"op": "update_edge", "id": -1, "position": 1}]):
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                with self.assertRaises(ValueError):
+                    bitmap_directory.stage_rooted_bitmap_edge_updates_gubid_draft(
+                        runtime, updated, invalid, **removal_limits, max_operations=1)
+            self.assertEqual(self.contents(updated, size), updated_before)
+        with self.assertRaises(ValueError):
+            bitmap_directory.stage_rooted_bitmap_edge_updates_gubid_draft(
+                runtime, updated, [edge_update], **removal_limits, max_operations=0)
+        self.assertEqual(self.contents(updated, size), updated_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_edge_updates_gubid_draft(
+                    runtime, updated, [edge_update | {"target": 999}, edge_update],
+                    **removal_limits, max_operations=2)
+        self.assertEqual(self.contents(updated, size), updated_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_edge_updates_gubid_draft(
+                runtime, updated, [], **removal_limits, max_operations=0), {"edges": 0})
+        self.assertEqual(self.contents(updated, size), updated_before)
+        multi_edge, multi_reference = self.buffer(size), self.buffer(size)
+        self.assertEqual(self.call(6, 15, removal_start, 0, multi_edge, 0, size), (0, 0))
+        multi_limits = removal_limits | {"max_records": 6, "max_total_bytes": 350}
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                runtime, multi_edge, [{"op": "edge", "id": 5, "source": 0, "target": remove_node,
+                                       "kind": 1, "position": 1}], **multi_limits, max_operations=1)
+        multi_before = self.contents(multi_edge, size)
+        first = edge_update | {"position": 1}
+        second = edge_update | {"id": 5, "position": 2}
+        for batch in ([first], [first, second]):
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                with self.assertRaises(ValueError):
+                    bitmap_directory.stage_rooted_bitmap_edge_updates_gubid_draft(
+                        runtime, multi_edge, batch, **multi_limits, max_operations=2)
+            self.assertEqual(self.contents(multi_edge, size), multi_before)
+        self.assertEqual(self.call(6, 15, multi_edge, 0, multi_reference, 0, size), (0, 0))
+        stage_rooted_bitmap_graph_batch(
+            runtime, multi_reference, {"format": "gubid-graph-batch", "version": 1, "operations": [second, first]},
+            **multi_limits, max_operations=2, max_touched_rows=3, max_edits=3, max_edit_bytes=120)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_edge_updates_gubid_draft(
+                runtime, multi_edge, [second, first], **multi_limits, max_operations=2), {"edges": 2})
+        for table, key in ((3, 5), (8, 1)):
+            self.assertEqual(get_rooted_bitmap_value(runtime, multi_edge, table, key, **limits, max_value_bytes=100),
+                             get_rooted_bitmap_value(runtime, multi_reference, table, key, **limits, max_value_bytes=100))
+        edge_overflow = self.buffer(size)
+        self.assertEqual(self.call(6, 15, removal_start, 0, edge_overflow, 0, size), (0, 0))
+        existing_edge = get_rooted_bitmap_value(runtime, removal_start, 8, 1, **limits, max_value_bytes=100)
+        self.assertEqual(stage_rooted_bitmap_overflow(
+            runtime, edge_overflow, 8, 1, existing_edge, (22,), **(edit_limits | {"max_owned_pages": 20}),
+            max_value_bytes=100), 0)
+        overflow_edge_before = self.contents(edge_overflow, size)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_edge_updates_gubid_draft(
+                    runtime, edge_overflow, [edge_update], **(removal_limits | {"max_owned_pages": 20}),
+                    max_operations=1)
+        self.assertEqual(self.contents(edge_overflow, size), overflow_edge_before)
         removals = [{"op": "remove_edge", "id": -1}, {"op": "remove_node", "node": remove_node}]
         raw_removal, raw_directory, raw_totals, raw_summary = (
             self.buffer(size), self.buffer(), self.buffer(16), self.buffer(16))
@@ -4183,6 +4264,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertNotEqual(self.call(68, 67, *raw_args)[0], 0)
         raw_args[11] = raw_totals
         self.assertNotEqual(self.call(68, 67, *raw_args)[0], 0)
+        self.assertEqual(self.contents(raw_removal, size), removal_before)
+        edge_args = [raw_removal, raw_directory, 9, self.buffer(8), 1, 100, 23, 5, 250, 500000, raw_totals]
+        self.assertNotEqual(self.call(68, 68, *edge_args)[0], 0)
+        bad_edge = b"".join(number.to_bytes(8, "little") for number in (2, 0, 0, remove_node, 1, 0, 0))
+        edge_args[3] = self.buffer(len(bad_edge))
+        self.write(edge_args[3], bad_edge)
+        self.assertNotEqual(self.call(68, 68, *edge_args)[0], 0)
+        edge_args[10] = raw_directory
+        self.assertNotEqual(self.call(68, 68, *edge_args)[0], 0)
         self.assertEqual(self.contents(raw_removal, size), removal_before)
         for invalid in ([{"op": "remove_node", "node": remove_node}],
                         [{"op": "remove_edge", "id": 7}],
@@ -6274,6 +6364,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
                 runtime, removal_start, create, **removal_limits, max_operations=3), {"nodes": 1, "edges": 2})
+        edge_updates = [{"op": "update_edge", "id": 0, "source": 0, "target": remove_id, "kind": 1,
+                         "position": 2**63 - 1},
+                        {"op": "update_edge", "id": -(2**63), "source": remove_id, "target": 101, "kind": 2,
+                         "position": -(2**63)}]
+        updated, sqlite_update = self.buffer(size), self.buffer(size)
+        for target in (updated, sqlite_update):
+            self.assertEqual(self.call(6, 15, removal_start, 0, target, 0, size), (0, 0))
+        stage_rooted_bitmap_graph_batch(
+            runtime, sqlite_update, {"format": "gubid-graph-batch", "version": 1, "operations": edge_updates},
+            **removal_limits, max_operations=2, max_touched_rows=3, max_edits=3, max_edit_bytes=120)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_edge_updates_gubid_draft(
+                runtime, updated, edge_updates, **removal_limits, max_operations=2), {"edges": 2})
+        for key in (1, 2):
+            self.assertEqual(get_rooted_bitmap_value(runtime, updated, 9, key, **limits, max_value_bytes=100),
+                             get_rooted_bitmap_value(runtime, sqlite_update, 9, key, **limits, max_value_bytes=100))
         self.assertEqual(self.call(6, 15, removal_start, 0, sqlite_remove, 0, size), (0, 0))
         removals = [{"op": "remove_edge", "id": 0}, {"op": "remove_edge", "id": -(2**63)},
                     {"op": "remove_node", "node": remove_id}]
