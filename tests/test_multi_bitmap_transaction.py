@@ -6542,7 +6542,29 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.buffer() for _ in range(7))
         indexes, images, choice, released, result = (
             self.buffer(8), self.buffer(), self.buffer(16), self.buffer(16), self.buffer(16))
-        direct, reference = self.buffer(size), self.buffer(size)
+        direct, reference, integrated = self.buffer(size), self.buffer(size), self.buffer(size)
+
+        def reference_compaction(target_set, start_key, pair_limit, merge_limit):
+            self.assertEqual(self.call(18, 4, target_set, 2, page)[0], 0)
+            index = self.call(68, 40, page, start_key)[1]
+            examined, released_pages = 0, []
+            while examined < pair_limit and len(released_pages) < merge_limit:
+                self.assertEqual(self.call(18, 4, target_set, 2, page)[0], 0)
+                routes = self.call(14, 2, page)[1]
+                if index + 1 >= routes:
+                    break
+                left_key = self.call(14, 4, page, index - 1)[1] + 1 if index else 1
+                combined = self.call(68, 39, target_set, 2, index, combined_root, combined_leaf)[1]
+                examined += 1
+                if combined <= 4096:
+                    released_pages.append(merge_rooted_bitmap_leaves(runtime, target_set, 1, left_key, **merge_options))
+                else:
+                    index += 1
+            self.assertEqual(self.call(18, 4, target_set, 2, page)[0], 0)
+            routes = self.call(14, 2, page)[1]
+            next_key = (self.call(14, 4, page, index - 1)[1] + 1 if index else 1) if index + 1 < routes else None
+            return {"released_pages": tuple(released_pages), "examined_pairs": examined, "next_key": next_key}
+
         for pair_limit, merge_limit in ((0, 0), (1, 1), (2, 2), (4, 1)):
             for target_set in (direct, reference):
                 self.assertEqual(self.call(6, 15, repeat, 0, target_set, 0, size), (0, 0))
@@ -6554,8 +6576,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             resulting_index = self.call(9, 14, result, 0)[1]
             examined = self.call(9, 14, result, 8)[1]
             if pair_limit:
-                expected_page = compact_rooted_bitmap_tree_page(
-                    runtime, reference, 1, **(page_options | {"max_pairs": pair_limit, "max_merges": merge_limit}))
+                expected_page = reference_compaction(reference, 1, pair_limit, merge_limit)
                 self.assertEqual(merge_count, len(expected_page["released_pages"]))
                 self.assertEqual(examined, expected_page["examined_pairs"])
                 self.assertEqual(tuple(int.from_bytes(self.contents(released, 16)[i:i + 8], "little")
@@ -6578,6 +6599,52 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertNotEqual(self.call(68, 44, *invalid)[0], 0)
             self.assertEqual(self.contents(direct, size), compaction_base)
         self.assertEqual(self.contents(repeat, size), compaction_base)
+        invoke = bitmap_directory._invoke
+
+        def fail_after_compaction(runtime_arg, library, operation, *arguments):
+            output = invoke(runtime_arg, library, operation, *arguments)
+            if (library, operation) == (68, 44):
+                raise ValueError("Injected post-compaction failure")
+            return output
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_after_compaction):
+            with self.assertRaisesRegex(ValueError, "Injected post-compaction failure"):
+                compact_rooted_bitmap_tree_page(runtime, repeat, 1, **page_options)
+        self.assertEqual(self.contents(repeat, size), compaction_base)
+        rng = random.Random(4401)
+        for _ in range(12):
+            source_set = self.buffer(size)
+            self.assertEqual(self.call(6, 15, clone, 0, source_set, 0, size), (0, 0))
+            for key in (10, 20, 30, 35):
+                if rng.randrange(2):
+                    self.assertEqual(delete_rooted_bitmap_value(runtime, source_set, 1, key, **merge_options), 1)
+            for target_set in (direct, reference, integrated):
+                self.assertEqual(self.call(6, 15, source_set, 0, target_set, 0, size), (0, 0))
+            start_key, pair_limit, merge_limit = rng.choice((1, 21, 35)), rng.randrange(1, 5), rng.randrange(1, 4)
+            self.assertEqual(self.call(18, 4, direct, 2, page)[0], 0)
+            start_index = self.call(68, 40, page, start_key)[1]
+            args = [direct, 2, start_index, pair_limit, merge_limit, 10, sequence, descriptor, ids, verify,
+                    compaction_root, compaction_left, compaction_right, merged, bitmap, target,
+                    indexes, images, choice, released, result]
+            status, merge_count = self.call(68, 44, *args)
+            self.assertEqual(status, 0)
+            expected_page = reference_compaction(reference, start_key, pair_limit, merge_limit)
+            self.assertEqual((merge_count, self.call(9, 14, result, 8)[1]),
+                             (len(expected_page["released_pages"]), expected_page["examined_pairs"]),
+                             (start_key, start_index, pair_limit, merge_limit, expected_page))
+            self.assertEqual(tuple(int.from_bytes(self.contents(released, 16)[i:i + 8], "little")
+                                   for i in range(0, merge_count * 8, 8)), expected_page["released_pages"])
+            self.assertEqual(self.call(18, 4, direct, 2, page)[0], 0)
+            resulting_index = self.call(9, 14, result, 0)[1]
+            routes = self.call(14, 2, page)[1]
+            next_key = (self.call(14, 4, page, resulting_index - 1)[1] + 1 if resulting_index else 1
+                        ) if resulting_index + 1 < routes else None
+            self.assertEqual(next_key, expected_page["next_key"])
+            self.assertEqual(self.contents(direct, size), self.contents(reference, size))
+            self.assertEqual(compact_rooted_bitmap_tree_page(
+                runtime, integrated, 1, start_key=start_key,
+                **(page_options | {"max_pairs": pair_limit, "max_merges": merge_limit})), expected_page)
+            self.assertEqual(self.contents(integrated, size), self.contents(reference, size))
         first = compact_rooted_bitmap_tree_page(runtime, repeat, 1, **page_options)
         self.assertEqual(first, {"released_pages": (4,), "examined_pairs": 1, "next_key": 1})
         second = compact_rooted_bitmap_tree_page(runtime, repeat, 1, start_key=first["next_key"], **page_options)
@@ -6589,11 +6656,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                     **(inline_limits | {"max_owned_pages": 7})), 1)
         for target_set in (direct, reference):
             self.assertEqual(self.call(6, 15, limited, 0, target_set, 0, size), (0, 0))
-        args[0], args[3], args[4] = direct, 2, 2
+        args[0], args[2], args[3], args[4] = direct, 0, 2, 2
         status, merge_count = self.call(68, 44, *args)
         self.assertEqual(status, 0)
-        expected_page = compact_rooted_bitmap_tree_page(
-            runtime, reference, 1, **(page_options | {"max_pairs": 2, "max_merges": 2}))
+        expected_page = reference_compaction(reference, 1, 2, 2)
         self.assertEqual((merge_count, self.call(9, 14, result, 8)[1]),
                          (len(expected_page["released_pages"]), expected_page["examined_pairs"]))
         self.assertEqual(tuple(int.from_bytes(self.contents(released, 16)[i:i + 8], "little")

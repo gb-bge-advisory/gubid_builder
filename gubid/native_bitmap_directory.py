@@ -3566,8 +3566,7 @@ def _compact_rooted_bitmap_tree(runtime, write_set, table, *, start_key, max_pai
             resources.callback(_invoke, runtime, 6, 17, handle)
             return handle
 
-        private, directory, root_page, leaf, selection = (
-            buffer(length) for length in (size, 4096, 4096, 4096, 16))
+        private, directory, root_page = (buffer(length) for length in (size, 4096, 4096))
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
         validate_rooted_bitmap_directory(runtime, private, **limits)
         if _invoke(runtime, 18, 3, private) > max_staged_pages:
@@ -3578,20 +3577,31 @@ def _compact_rooted_bitmap_tree(runtime, write_set, table, *, start_key, max_pai
             raise ValueError("Bitmap directory table does not exist")
         _invoke(runtime, 18, 4, private, root, root_page)
         index = _invoke(runtime, 68, 40, root_page, start_key)
+        count = _invoke(runtime, 14, 2, root_page)
         checked, released = 0, []
-        while checked < max_pairs and len(released) < max_merges:
-            found = _invoke(runtime, 68, 43, private, root, index, max_pairs - checked,
-                            root_page, leaf, selection)
-            result = runtime.read_buffer(selection, 16)
-            index = int.from_bytes(result[:8], "little")
-            checked += int.from_bytes(result[8:], "little")
-            if not found:
-                break
-            _invoke(runtime, 18, 4, private, root, root_page)
-            left_key = _invoke(runtime, 14, 4, root_page, index - 1) + 1 if index else 1
-            released.append(merge_rooted_bitmap_leaves(
-                runtime, private, table, left_key, **limits,
-                max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages))
+        capacity = min(max_pairs, max_merges, count - 1)
+        if capacity:
+            descriptors, _ = read_bitmap_directory(
+                runtime, private, _invoke(runtime, 70, 8, directory),
+                max_pages=max_directory_pages, max_ranges=max_ranges)
+            sequence, descriptor, verify = buffer(len(descriptors)), buffer(32), buffer(4096)
+            left, right, merged, bitmap, target = (buffer(4096) for _ in range(5))
+            indexes, images, selection, released_ids, result = (
+                buffer(length) for length in (8, 4096, 16, capacity * 8, 16))
+            ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
+            resources.callback(_invoke, runtime, 7, 10, ids)
+            runtime.write_buffer(sequence, descriptors)
+            merged_count = _invoke(runtime, 68, 44, private, root, index, max_pairs, max_merges,
+                                   max_staged_pages, sequence, descriptor, ids, verify, root_page,
+                                   left, right, merged, bitmap, target, indexes, images, selection,
+                                   released_ids, result)
+            position = runtime.read_buffer(result, 16)
+            index = int.from_bytes(position[:8], "little")
+            checked = int.from_bytes(position[8:], "little")
+            packed = runtime.read_buffer(released_ids, merged_count * 8)
+            released = [int.from_bytes(packed[offset:offset + 8], "little")
+                        for offset in range(0, len(packed), 8)]
+            validate_rooted_bitmap_directory(runtime, private, **limits)
         _invoke(runtime, 18, 4, private, root, root_page)
         count = _invoke(runtime, 14, 2, root_page)
         next_key = (_invoke(runtime, 14, 4, root_page, index - 1) + 1 if index else 1) if index + 1 < count else None

@@ -3705,15 +3705,14 @@ the merged leaf and root on a private write set. The caller establishes page
 ownership, checks the final view and graph semantics, and discards the private
 set on failure. It does not choose the pair or commit.
 Operation 43 scans a bounded sequence of adjacent pairs and returns the first
-fitting index plus the number examined. Rooted compaction uses it to select
-each pair; Python still validates ownership and orchestrates each merge.
-The stable view must not change during the scan.
-Operation 44 experimentally composes bounded pair selection and merges on a
+fitting index plus the number examined. Operation 44 uses it to select each
+pair. The stable view must not change during the scan.
+Operation 44 composes bounded pair selection and merges on a
 private write set, reporting released pages, examined pairs and the resulting
 route index. The caller must establish ownership before the call, validate the
 final view and graph semantics, and discard the private set and outputs on
-failure. Python still orchestrates production-path compaction merge by merge;
-the composed operation is not yet a replacement.
+failure. Rooted compaction now calls it on a Python-owned private copy, checks
+the initial and final ownership views and copies back only after success.
 
 `validate_rooted_bitmap_catalog_gubid_draft` experimentally composes the
 ownership, record, reference, kind, export and graph checks without SQLite.
