@@ -65,7 +65,7 @@ nodes;
 operation 65 stages ordered physical inline puts and deletes on a private set,
 without allocation, splitting, overflow reclamation or full graph validation;
 operation 66 composes those edits with draft checks;
-operation 67 plans logical node and signed-edge removals;
+operation 67 plans logical node, signed-edge, export and import removals;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in
@@ -116,9 +116,9 @@ experimental components, not yet a complete independent database engine.
   and delegates the ordered batch and draft checks to GUBID operation 66.
   Python still checks ownership and table mapping, and the variant cannot
   edit overflow-backed values, allocate, split or publish.
-- An experimental logical removal wrapper packs explicit node and signed-edge
-  IDs for GUBID operation 67. Python still checks ownership and mapping; this
-  is not the general graph batch or an indexed operation.
+- An experimental logical removal wrapper packs explicit node, signed-edge
+  and binding IDs for GUBID operation 67. Python still checks ownership and
+  mapping; this is not the general graph batch or an indexed operation.
 - Python reference implementations and SQLite comparisons are useful as
   independent test oracles. They can remain development tools, but a working
   GUBID database must not require them for normal graph storage and edits.

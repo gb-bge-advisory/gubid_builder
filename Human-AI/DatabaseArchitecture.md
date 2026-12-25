@@ -3710,13 +3710,13 @@ packs physical edits and validates unindexed rooted ownership and table mapping
 before and after that operation on a private copy. It rejects overflow-backed
 edits and does not split, allocate, publish or authorize a database switch.
 The general catalog edit interfaces retain their existing behavior.
-Library 68 operation 67 plans explicit node and signed-edge removals as
-physical deletes and invokes operation 66. It removes a node's constant
-records, rejects missing targets and reserved node IDs, and validates the whole
-final draft. `stage_rooted_bitmap_remove_batch_gubid_draft` packs logical IDs
-and checks ownership and table mapping in Python. Referencing edges must be
-removed in the batch; other bindings or references require separate supported
-edits. The unindexed, inline-only, no-publication restrictions apply.
+Library 68 operation 67 plans explicit node, signed-edge, export and import
+removals as physical deletes and invokes operation 66. It removes a node's
+constant records, rejects missing targets and reserved node IDs, and validates
+the whole final draft. `stage_rooted_bitmap_remove_batch_gubid_draft` packs
+logical IDs and checks ownership and table mapping in Python; it returns node,
+edge and combined binding counts. Referencing edges and bindings can be removed
+in the same batch. The unindexed, inline-only, no-publication restrictions apply.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

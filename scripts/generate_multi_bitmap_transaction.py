@@ -205,8 +205,8 @@ Operation 64 composes logical creation with initial and final draft validation.
 Operation 65 stages bounded ordered physical inline puts and deletes on a
 private set. It rejects edits to overflow-backed values and does not split.
 Operation 66 composes those edits with initial and final draft validation.
-Operation 67 plans bounded logical node and signed-edge removals in GUBID and
-stages them with operation 66.
+Operation 67 plans bounded logical node, signed-edge and binding removals in
+GUBID and stages them with operation 66.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -3501,18 +3501,21 @@ def build():
         edges = s.declare(c(0), "Count removed edges.")
         scan = s.loop(op("less", v(index), v(count)))
         offset = op("multiply", v(index), c(24))
-        category = scan.declare(call(9, 14, a(args, 3), offset), "Read node or edge category.")
+        category = scan.declare(call(9, 14, a(args, 3), offset), "Read the removal category.")
         sign = scan.declare(call(9, 14, a(args, 3), op("add", offset, c(8))), "Read the identifier sign.")
         magnitude = scan.declare(call(9, 14, a(args, 3), op("add", offset, c(16))), "Read identifier magnitude.")
-        scan.require(le(v(category), c(1)), state)
+        scan.require(le(v(category), c(3)), state)
         scan.require(le(v(sign), c(1)), state)
-        node, edge = scan.branch(eq(v(category), c(0)))
+        node, other = scan.branch(eq(v(category), c(0)))
         node.require(eq(v(sign), c(0)), state)
         node.require(op("less", c(RESERVED_NODE_ID_MAX), v(magnitude)), state)
         node.edge(g.assign(nodes, op("add", v(nodes), c(1))))
         node.edge(g.assign(physical_count, op("add", v(physical_count), v(node_width))))
+        edge, binding = other.branch(eq(v(category), c(1)))
         edge.edge(g.assign(edges, op("add", v(edges), c(1))))
-        edge.edge(g.assign(physical_count, op("add", v(physical_count), c(1))))
+        binding.require(eq(v(sign), c(0)), state)
+        binding.require(op("less", c(0), v(magnitude)), state)
+        other.edge(g.assign(physical_count, op("add", v(physical_count), c(1))))
         scan.edge(g.assign(index, op("add", v(index), c(1))))
 
         def allocate(steps, depth, scratch):
@@ -3534,11 +3537,12 @@ def build():
                     target.edge(call(9, 15, edits, op("add", position, c(24)), c(0)))
                     target.edge(g.assign(physical, op("add", v(physical), c(1))))
 
-                node, edge = build.branch(eq(v(category), c(0)))
+                node, other = build.branch(eq(v(category), c(0)))
                 for table in (2, 4, 5):
                     emit(node, c(table), v(magnitude))
                 byte_table, _ = node.branch(eq(a(args, 2), c(10)))
                 emit(byte_table, c(10), v(magnitude))
+                edge, binding = other.branch(eq(v(category), c(1)))
                 table = edge.declare(c(3), "Select the signed-edge partition.")
                 key = edge.declare(v(magnitude), "Select the positive physical key.")
                 negative, nonnegative = edge.branch(eq(v(sign), c(1)))
@@ -3551,6 +3555,9 @@ def build():
                 zero.edge(g.assign(table, c(9)))
                 zero.edge(g.assign(key, c(2)))
                 emit(edge, v(table), v(key))
+                export, imported = binding.branch(eq(v(category), c(2)))
+                emit(export, c(6), v(magnitude))
+                emit(imported, c(7), v(magnitude))
                 build.edge(g.assign(index, op("add", v(index), c(1))))
                 steps.require(eq(v(physical), v(physical_count)), state)
                 edited = steps.declare(g.call(inline_draft_function, inline_draft_args,
@@ -3585,19 +3592,20 @@ def build():
         return v(count), s.position
 
     g.function(67, ("int64",) * 12, "int64",
-               "Plan and stage explicit graph removals with experimental draft validation.",
+               "Plan and stage node, edge and binding removals with experimental draft validation.",
                remove_graph_draft,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
                                      "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
-                                     "Distinct 24-byte entries: u63 category (0 node, 1 edge), sign, magnitude; "
-                                     "negative edge IDs encode -1-magnitude.", "Nonnegative maximum operations.",
+                                     "Distinct 24-byte entries: u63 category (0 node, 1 edge, 2 export, 3 import), "
+                                     "sign, magnitude; negative edge IDs encode -1-magnitude.",
+                                     "Nonnegative maximum operations.",
                                      "Nonnegative maximum catalog record bytes.", "Nonnegative maximum staged pages.",
                                      "Nonnegative maximum total catalog records.",
                                      "Nonnegative maximum total catalog record bytes.",
                                      "Nonnegative per-tree logical footprint limit.",
                                      "Distinct 16-byte output receiving final record bytes and count.",
                                      "Distinct 16-byte output receiving node and edge removal counts."),
-               result_intention="Number of removals; node and edge IDs must exist, nodes must not be reserved, "
+               result_intention="Number of removals; nodes, edges and bindings must exist, nodes must not be reserved, "
                                 "and node constants are also removed. Caller validates ownership and mapping "
                                 "before and after. Discard set and outputs on failure. No indexed updates, "
                                 "overflow reclamation or publication.",

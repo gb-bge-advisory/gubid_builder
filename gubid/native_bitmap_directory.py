@@ -4203,12 +4203,12 @@ def stage_rooted_bitmap_remove_batch_gubid_draft(
         runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
         max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
         max_total_bytes, max_operations):
-    """Experimentally remove explicit graph nodes and edges without SQLite.
+    """Experimentally remove explicit graph nodes, edges and bindings without SQLite.
 
     Node constants are removed with their node; callers must remove remaining
-    references and bindings in the same or earlier valid batch. Operations
-    require existing IDs and node IDs above the reserved range. Inline-only,
-    unindexed and private-copy restrictions apply; publication is separate.
+    references and bindings in the same or earlier valid batch. Removal targets
+    must exist, and removed node IDs must be above the reserved range.
+    Inline-only, unindexed and private-copy restrictions apply; publication is separate.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number, _signed
 
@@ -4227,6 +4227,9 @@ def stage_rooted_bitmap_remove_batch_gubid_draft(
         elif operation.keys() == {"op", "id"} and operation["op"] == "remove_edge":
             sign, magnitude = _signed(operation["id"])
             packed.extend(_number(1) + _number(sign) + magnitude)
+        elif operation.keys() == {"op", "node"} and operation["op"] in ("remove_export", "remove_import"):
+            category = 2 if operation["op"] == "remove_export" else 3
+            packed.extend(_number(category) + _number(0) + _number(operation["node"], positive=True))
         else:
             raise ValueError("Invalid graph removal")
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
@@ -4253,9 +4256,11 @@ def stage_rooted_bitmap_remove_batch_gubid_draft(
                         max_value_bytes, max_staged_pages, max_records, max_total_bytes,
                         ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary)
         data = runtime.read_buffer(summary, 16)
-        outcome = {"nodes": int.from_bytes(data[:8], "little"), "edges": int.from_bytes(data[8:], "little")}
+        node_count, edge_count = int.from_bytes(data[:8], "little"), int.from_bytes(data[8:], "little")
+        outcome = {"nodes": node_count, "edges": edge_count, "bindings": count - node_count - edge_count}
         expected = {"nodes": sum(item["op"] == "remove_node" for item in operations),
-                    "edges": sum(item["op"] == "remove_edge" for item in operations)}
+                    "edges": sum(item["op"] == "remove_edge" for item in operations),
+                    "bindings": sum(item["op"] in ("remove_export", "remove_import") for item in operations)}
         if count != len(operations) or outcome != expected:
             raise ValueError("Graph removal count changed during staging")
         _rooted_catalog_tables(runtime, private, **validation)
