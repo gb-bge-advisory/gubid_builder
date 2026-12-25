@@ -3824,6 +3824,13 @@ Operation 89 applies the same bounded update-target planning before an update
 phase followed by a removal phase. Its wrapper is opt-in; the intermediate and
 final drafts must each validate. Removal operations do not consume the separate
 compaction limit, and neither phase gains splitting or publication.
+Operation 90 compacts creation targets, stages and validates creations, then
+resolves and compacts update targets against that created draft before updates
+and removals. The opt-in wrapper requires both automatic options and takes
+separate creation and update compaction limits. The limits count targets
+including duplicates, independently of the shared logical-operation limit.
+Caller-owned private state and outputs must be discarded on failure; this
+remains inline-only, unindexed and non-publishing.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

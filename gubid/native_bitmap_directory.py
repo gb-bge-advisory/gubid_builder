@@ -4785,13 +4785,14 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         runtime, write_set, creations, updates, removals, *, table_count, max_directory_pages, max_ranges,
         max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
         max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes, compactions=(), max_compactions=0,
-        auto_compact_creations=False):
+        auto_compact_creations=False, auto_compact_updates=False, max_update_compactions=0):
     """Stage explicit creations, updates and removals in three valid draft phases.
 
     Creation stages nodes before edges, followed by updates and then removals.
     Each phase must leave a valid draft. Optional (table, key) pairs compact
     caller-selected leaves first; they do not guarantee that insertions fit.
     Alternatively, auto_compact_creations selects creation-target leaves.
+    With it, auto_compact_updates can select update targets after creation.
     This unindexed path cannot publish, split or reclaim overflow.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number
@@ -4802,6 +4803,10 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         raise ValueError("Invalid graph compaction limit")
     if type(auto_compact_creations) is not bool:
         raise ValueError("Invalid automatic graph compaction flag")
+    if type(auto_compact_updates) is not bool or (auto_compact_updates and not auto_compact_creations):
+        raise ValueError("Update compaction requires automatic creation compaction")
+    if type(max_update_compactions) is not int or not 0 <= max_update_compactions < 2**63:
+        raise ValueError("Invalid graph update compaction limit")
     if not isinstance(compactions, (tuple, list)) or len(compactions) > max_compactions:
         raise ValueError("Graph compaction limit exceeded")
     if auto_compact_creations and compactions:
@@ -4847,7 +4852,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                              (removal_source, packed_removals)):
             runtime.write_buffer(handle, bytes(data))
         if auto_compact_creations:
-            operation, inputs = 87, (private, directory, table_count, creation_source, update_source, removal_source)
+            operation = 90 if auto_compact_updates else 87
+            inputs = (private, directory, table_count, creation_source, update_source, removal_source)
         elif packed_compactions:
             compaction_source = buffer(len(packed_compactions))
             runtime.write_buffer(compaction_source, bytes(packed_compactions))
@@ -4855,9 +4861,11 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                                      update_source, removal_source, max_compactions)
         else:
             operation, inputs = 83, (private, directory, table_count, creation_source, update_source, removal_source)
+        extra_limits = ((max_compactions, max_update_compactions) if auto_compact_updates else
+                        (max_compactions,) if auto_compact_creations else ())
         count = _invoke(runtime, 68, operation, *inputs, max_operations, max_value_bytes, max_staged_pages, max_records,
                         max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
-                        max_intention_bytes, max_constant_bytes, *((max_compactions,) if auto_compact_creations else ()))
+                        max_intention_bytes, max_constant_bytes, *extra_limits)
         data = runtime.read_buffer(summary, 16)
         removed_nodes, removed_edges = int.from_bytes(data[:8], "little"), int.from_bytes(data[8:], "little")
         outcome = {"created_nodes": node_count, "created_edges": edge_count, "updates": len(updates),
