@@ -77,7 +77,9 @@ experimental components, not yet a complete independent database engine.
   and translates changes back into native pages. The discovered-index graph
   batch currently builds on that path. Catalog validation and compilation
   paths also use SQLite staging where documented. These are not direct-native
-  GUBID graph operations.
+  GUBID graph operations. The experimental single-integer-node staging
+  wrapper invokes GUBID for both records but still uses SQLite draft validation
+  before and after the edit.
 - Python reference implementations and SQLite comparisons are useful as
   independent test oracles. They can remain development tools, but a working
   GUBID database must not require them for normal graph storage and edits.

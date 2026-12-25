@@ -4990,6 +4990,56 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             invalid[index] = value
             self.assertNotEqual(self.call(68, 45, *invalid)[0], 0)
             self.assertEqual(self.contents(ws, size), before)
+        integrated, reference = self.buffer(size), self.buffer(size)
+        for target in (integrated, reference):
+            self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+        expanded = validation | {"max_records": len(rows) + 2, "max_total_bytes": total + 100}
+        node_fields = {"id": 104, "kind": int(NodeKind.INTEGER_CONSTANT), "intention": "new", "activated": 1}
+        integer_fields = {"node_id": 104, "value": -(2**63)}
+        edits = [("put", *encode_catalog_row(name, row))
+                 for name, row in (("raw_nodes", node_fields), ("integer_constants", integer_fields))]
+        self.assertEqual(stage_rooted_bitmap_catalog_edits(
+            runtime, reference, edits, **expanded, max_write_set_bytes=size, max_staged_pages=23,
+            max_edits=2, max_edit_bytes=100), [1, 1])
+        options = expanded | {"max_write_set_bytes": size, "max_staged_pages": 23}
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_integer_node(
+            runtime, integrated, 104, -(2**63), "new", **options), 1)
+        self.assertEqual(self.contents(integrated, size), self.contents(reference, size))
+        after = self.contents(integrated, size)
+        with self.assertRaises(ValueError):
+            bitmap_directory.stage_rooted_bitmap_integer_node(runtime, integrated, 104, 0, "new", **options)
+        self.assertEqual(self.contents(integrated, size), after)
+        for overrides in ({"max_records": len(rows) + 1}, {"max_staged_pages": 0}):
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_integer_node(
+                    runtime, ws, 104, 0, "new", **(options | overrides))
+            self.assertEqual(self.contents(ws, size), before)
+        invoke = bitmap_directory._invoke
+
+        def fail_after_integer_node(runtime_arg, library, operation, *arguments):
+            result = invoke(runtime_arg, library, operation, *arguments)
+            if (library, operation) == (68, 46):
+                raise ValueError("Injected integer-node failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_after_integer_node):
+            with self.assertRaisesRegex(ValueError, "Injected integer-node failure"):
+                bitmap_directory.stage_rooted_bitmap_integer_node(runtime, ws, 104, 0, "new", **options)
+        self.assertEqual(self.contents(ws, size), before)
+        for node_id, value, intention, changes in (
+            (True, 0, "new", {}), (104, True, "new", {}), (104, 0, "\ud800", {}),
+            (104, 0, "x" * 4000, {}), (104, 0, "new", {"max_value_bytes": 34}),
+        ):
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_integer_node(
+                    runtime, ws, node_id, value, intention, **(options | changes))
+            self.assertEqual(self.contents(ws, size), before)
+        self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_integer_node(
+            runtime, integrated, 104, 0, "\u00e9", **options), 1)
+        _, _, unicode_node = encode_catalog_row("raw_nodes", node_fields | {"intention": "\u00e9"})
+        self.assertEqual(get_rooted_bitmap_value(runtime, integrated, 2, 104, **limits, max_value_bytes=100),
+                         unicode_node)
         private, intention = self.buffer(size), self.buffer(3)
         self.write(intention, b"new")
         node_record, integer_record = self.buffer(35), self.buffer(24)
@@ -5006,7 +5056,6 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             table, key, expected_record = encode_catalog_row(table_name, row)
             self.assertEqual(get_rooted_bitmap_value(runtime, private, table, key, **limits, max_value_bytes=100),
                              expected_record)
-        expanded = validation | {"max_records": len(rows) + 2, "max_total_bytes": total + 100}
         self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **expanded),
                          validate_rooted_bitmap_catalog(runtime, private, **expanded))
         for index, value in ((1, create[2]), (3, 101), (11, self.buffer(23)), (16, intention)):
@@ -5101,6 +5150,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         expanded = validation | {"max_records": 5, "max_total_bytes": 200}
         self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **expanded),
                          validate_rooted_bitmap_catalog(runtime, private, **expanded))
+        integrated = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_integer_node(
+            runtime, integrated, 102, 2**63 - 1, "", active=0, **expanded,
+            max_write_set_bytes=size, max_staged_pages=28), 1)
+        self.assertEqual(self.contents(integrated, size), self.contents(private, size))
         _, _, wrong_kind = encode_catalog_row(
             "raw_nodes", {"id": 101, "kind": int(NodeKind.BLOCK), "intention": "", "activated": 1},
             table_count=10)

@@ -3774,6 +3774,65 @@ def stage_rooted_bitmap_overflow_auto_split(runtime, write_set, table, key, valu
         return inserted, tuple(pages), new_leaf
 
 
+def stage_rooted_bitmap_integer_node(runtime, write_set, node_id, value, intention, *, active=1,
+                                     table_count, other_pages=(), max_directory_pages, max_ranges,
+                                     max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages,
+                                     max_value_bytes, max_records, max_total_bytes):
+    """Stage a new inline integer node atomically, retaining SQLite draft validation.
+
+    The exclusive view and reservations must stay stable. This does not split,
+    allocate, update indexes or commit. The caller chooses a new node ID.
+    """
+    from .migration import MAX_INLINE
+
+    if (type(node_id) is not int or not 1 <= node_id < 2**63 or
+            type(value) is not int or not -(2**63) <= value < 2**63 or
+            type(active) is not int or active not in (0, 1) or not isinstance(intention, str)):
+        raise ValueError("Invalid integer node fields")
+    encoded = intention.encode("utf-8")
+    if type(max_value_bytes) is not int or not 0 <= max_value_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory value byte limit")
+    if 32 + len(encoded) > min(MAX_INLINE, max_value_bytes) or max_value_bytes < 24:
+        raise ValueError("Integer node record exceeds inline or value byte limit")
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+        raise ValueError("Invalid bitmap directory staged-page limit")
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
+                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    validation = dict(limits, table_count=table_count, max_value_bytes=max_value_bytes,
+                      max_records=max_records, max_total_bytes=max_total_bytes)
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory = buffer(size), buffer(4096)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        validate_rooted_bitmap_catalog(runtime, private, **validation)
+        if _invoke(runtime, 18, 3, private) > max_staged_pages:
+            raise ValueError("Bitmap directory staged-page limit exceeded")
+        _invoke(runtime, 18, 4, private, 1, directory)
+        node_root = _invoke(runtime, 70, 4, directory, 2)
+        integer_root = _invoke(runtime, 70, 4, directory, 4)
+        source = buffer(len(encoded))
+        runtime.write_buffer(source, encoded)
+        node_record, integer_record = buffer(32 + len(encoded)), buffer(24)
+        root, leaf, work = buffer(4096), buffer(4096), buffer(4096)
+        node_envelope, integer_envelope = buffer(64 + len(encoded)), buffer(56)
+        _invoke(runtime, 68, 46, private, node_root, integer_root, node_id, active, source, 0, len(encoded),
+                value, table_count, node_record, integer_record, root, leaf, work, node_envelope, integer_envelope)
+        if _invoke(runtime, 18, 3, private) > max_staged_pages:
+            raise ValueError("Bitmap directory staged-page limit exceeded")
+        validate_rooted_bitmap_catalog(runtime, private, **validation)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+    return 1
+
+
 def stage_rooted_bitmap_catalog_edits(runtime, write_set, edits, *, table_count, profile="draft",
                                       other_pages=(), max_directory_pages, max_ranges, max_file_pages,
                                       max_owned_pages, max_write_set_bytes, max_staged_pages,

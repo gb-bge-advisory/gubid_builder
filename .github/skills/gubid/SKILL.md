@@ -897,6 +897,8 @@ authoritative for the existing publication path.
 Operation 46 stages a new inline integer node and its value together on a
 disposable private set. Discard the set on any error; ownership, limits,
 splitting, graph validation and commit remain caller responsibilities.
+`stage_rooted_bitmap_integer_node` wraps it with a private copy and initial and
+final SQLite-backed draft validation, not a general graph batch or commit.
 Source library 69 encodes individual checksummed bitmap-directory pages with
 locally validated descriptors and a next-page ID. It does not traverse chains,
 validate cross-page ordering or ownership, or integrate with the catalog.

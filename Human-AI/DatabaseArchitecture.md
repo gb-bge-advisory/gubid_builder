@@ -3656,6 +3656,10 @@ as two records on a disposable private write set. Both records must be new;
 discard the entire set on any error, including a full leaf or a later failed
 insert. The caller establishes ownership and budgets, and validates final graph
 semantics; the operation does not allocate, split, update indexes or commit.
+`stage_rooted_bitmap_integer_node` wraps operation 46 in a private-copy staging
+boundary with initial and final SQLite-backed draft catalog validation and a
+staged-page limit. It is an experimental single-node interface, not the
+general graph-batch path or a durable publication operation.
 Operation 29 encodes a signed integer value and stages its inline constant
 record in a caller-supplied tree. The caller must establish ownership, handle
 any old overflow value, and validate the referenced node and its kind. It
