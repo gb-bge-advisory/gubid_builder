@@ -69,6 +69,7 @@ operation 67 plans logical node, signed-edge, export and import removals;
 operations 68–69 encode full edge updates and check sequential position conflicts;
 operation 70 resolves ordered partial edge updates;
 operation 71 stages ordered node intention and activation updates;
+operation 72 resolves and stages ordered metadata updates;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in
@@ -133,9 +134,9 @@ experimental components, not yet a complete independent database engine.
 - An experimental constant-update wrapper resolves node kinds and encodes
   constant records in Python before GUBID stages them and checks the draft.
   It does not use SQLite, but remains unindexed, inline-only and non-publishing.
-- An experimental metadata-update wrapper similarly encodes ordered entry and
-  library-ID updates in Python and delegates inline staging and draft checks
-  to GUBID. It remains unindexed and non-publishing.
+- An experimental metadata-update wrapper packs ordered entry and library-ID
+  updates and delegates field resolution, encoding and draft checks to GUBID.
+  Python checks ownership; it remains unindexed and non-publishing.
 - Python reference implementations and SQLite comparisons are useful as
   independent test oracles. They can remain development tools, but a working
   GUBID database must not require them for normal graph storage and edits.

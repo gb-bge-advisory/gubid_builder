@@ -4512,49 +4512,62 @@ def stage_rooted_bitmap_metadata_updates_gubid_draft(
         max_total_bytes, max_operations):
     """Experimentally stage ordered entry and library ID changes without SQLite.
 
-    Python resolves metadata fields and GUBID stages inline records and checks
-    the final draft. Indexed catalogs and publication are unsupported.
+    Python packs fields and GUBID resolves metadata and validates the draft.
+    Indexed catalogs and publication are unsupported.
     """
-    from .catalog_interchange import decode_catalog_record
-    from .migration import _number, encode_catalog_row
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number
 
     if type(max_operations) is not int or not 0 <= max_operations < 2**63:
         raise ValueError("Invalid graph operation limit")
     if not isinstance(operations, (tuple, list)) or len(operations) > max_operations:
         raise ValueError("Graph operation limit exceeded")
-    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
-        raise ValueError("Invalid bitmap directory write-set byte limit")
-    if _invoke(runtime, 6, 11, write_set) > max_write_set_bytes:
-        raise ValueError("Bitmap directory write-set byte limit exceeded")
-    limits = dict(table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
-                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
-                  max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
-    validate_rooted_bitmap_catalog_gubid_draft(runtime, write_set, **limits)
-    record = _get_validated_rooted_bitmap_value(runtime, write_set, 1, 1, max_value_bytes=max_value_bytes)
-    if record is None:
-        raise ValueError("Missing metadata row")
-    row = decode_catalog_record(1, 1, record, table_count=table_count)[1]
-    edits = []
+    if len(operations) > (2**63 - 1) // 16:
+        raise ValueError("Graph metadata update stream exceeds limit")
+    packed = bytearray()
     for operation in operations:
         if type(operation) is not dict:
             raise ValueError("Invalid metadata update")
         if operation.keys() == {"op", "node"} and operation["op"] == "entry":
             value = operation["node"]
-            if value is not None:
+            category = 0
+            if value is None:
+                value = 0
+            else:
                 _number(value, positive=True)
-            row["entry_function_id"] = value
         elif operation.keys() == {"op", "value"} and operation["op"] == "library_id":
             value = operation["value"]
+            category = 1
             _number(value, positive=True)
-            row["library_id"] = value
         else:
             raise ValueError("Invalid metadata update")
-        table, key, data = encode_catalog_row("metadata", row, table_count=table_count)
-        edits.append(("put", table, key, data))
-    stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
-        runtime, write_set, edits, **limits, max_write_set_bytes=max_write_set_bytes,
-        max_staged_pages=max_staged_pages, max_edits=max_operations, max_edit_bytes=40 * len(edits))
-    return {"updates": len(edits)}
+        packed.extend(_number(category) + _number(value))
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    validation = dict(table_count=table_count, other_pages=(), max_directory_pages=max_directory_pages,
+                      max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory, source, totals = (buffer(length) for length in (size, 4096, len(packed), 16))
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        _rooted_catalog_tables(runtime, private, **validation)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        runtime.write_buffer(source, bytes(packed))
+        count = _invoke(runtime, 68, 72, private, directory, table_count, source, max_operations,
+                        max_value_bytes, max_staged_pages, max_records, max_total_bytes,
+                        ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals)
+        if count != len(operations):
+            raise ValueError("Graph metadata update count changed during staging")
+        _rooted_catalog_tables(runtime, private, **validation)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+    return {"updates": count}
 
 
 def _stage_rooted_bitmap_catalog_edits(runtime, write_set, edits, *, validator, validator_options, table_count,

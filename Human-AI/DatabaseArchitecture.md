@@ -3741,9 +3741,10 @@ kinds and encodes records; GUBID operation 66 stages the physical edits and
 checks the initial and final drafts. Its update-byte limit counts encoded
 records, including headers. It is an unindexed, inline-only experimental path
 and cannot allocate, split, reclaim overflow or publish.
-`stage_rooted_bitmap_metadata_updates_gubid_draft` handles ordered entry and
-library-ID updates without SQLite. Python resolves and encodes metadata;
-GUBID operation 66 stages edits and checks the initial and final drafts.
+Library 68 operation 72 resolves ordered entry and library-ID updates and
+stages metadata with initial and final draft checks.
+`stage_rooted_bitmap_metadata_updates_gubid_draft` packs fields and checks
+ownership and table mapping in Python without SQLite.
 References may be temporarily absent, but the final entry must exist. The
 unindexed, inline-only, no-publication restrictions apply.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated

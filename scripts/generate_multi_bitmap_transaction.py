@@ -134,6 +134,8 @@
                                record_limit, byte_limit, footprint_limit, totals) -> edge count
 71: update_node_fields_draft(set, directory, table_count, updates, operation_limit, value_limit, staged_limit,
                              record_limit, byte_limit, footprint_limit, totals, update_byte_limit) -> update count
+72: update_metadata_draft(set, directory, table_count, updates, operation_limit, value_limit, staged_limit,
+                          record_limit, byte_limit, footprint_limit, totals) -> update count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -218,6 +220,7 @@ Operation 68 encodes full logical edge updates and stages them with draft checks
 Operation 69 checks edge update existence and sequential source-position conflicts.
 Operation 70 resolves ordered partial edge updates and composes operation 68.
 Operation 71 stages ordered node intention and activation updates with draft checks.
+Operation 72 stages ordered entry and library ID updates with draft checks.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -253,7 +256,8 @@ def build():
                                       (27, 13, 1), (27, 14, 6),
                                       (20, 1, 5), (20, 3, 1), (64, 1, 11), (64, 3, 10),
                                       (32, 1, 2), (32, 2, 1), (32, 4, 1), (32, 8, 1),
-                                      (36, 2, 1), (36, 3, 1), (36, 6, 1),
+                                      (36, 2, 1), (36, 3, 1), (36, 4, 1), (36, 5, 1),
+                                      (36, 6, 1), (36, 7, 1), (36, 8, 1),
                                       (39, 2, 1), (39, 3, 1), (39, 4, 1), (39, 6, 1),
                                       (66, 2, 7), (67, 1, 6), (67, 2, 7),
                                       (39, 1, 3), (39, 5, 5), (36, 1, 7), (32, 3, 4), (32, 7, 4),
@@ -1636,7 +1640,7 @@ def build():
         return g.call(inline_function, inline_args,
                       (a(args, 0), a(args, 1), c(1), *(a(args, index) for index in range(8, 13)))), s.position
 
-    g.function(32, ("int64",) * 13, "int64",
+    stage_metadata_fields_fn, stage_metadata_fields_args = g.function(32, ("int64",) * 13, "int64",
                "Encode singleton metadata and stage it in a private catalog tree.",
                stage_metadata_fields,
                parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
@@ -4086,6 +4090,97 @@ def build():
                                 "discard private set and output on failure. No indexed changes, splitting, "
                                 "overflow reclamation or publication.",
                return_argument_intention="Number of staged node updates.")
+
+    def update_metadata_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
+        for index in (4, 5, 6, 7, 8, 9):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 10))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure packed metadata updates.")
+        count = s.declare(c(0), "Count completed metadata updates.")
+        s.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
+        sizes = (16, 4096, 4096, 4096, 40, 72)
+
+        def allocate(steps, depth, scratch):
+            if depth == len(sizes):
+                initial_totals, root, leaf, work, record, envelope = scratch
+                steps.edge(g.call(draft_scoped_function, draft_scoped_args,
+                    (a(args, 0), a(args, 1), a(args, 2), a(args, 7), a(args, 5), a(args, 8), a(args, 9),
+                     initial_totals)))
+                nonempty, _ = steps.branch(op("less", c(0), v(length)))
+                root_id = nonempty.declare(call(70, 4, a(args, 1), c(1)), "Locate the metadata tree.")
+                nonempty.edge(call(18, 4, a(args, 0), v(root_id), root))
+                child = nonempty.declare(call(14, 3, root, c(1)), "Route to the singleton metadata record.")
+                nonempty.edge(call(18, 4, a(args, 0), v(child), leaf))
+                nonempty.require(le(c(0), call(13, 2, leaf, c(1))), state)
+                nonempty.require(eq(call(13, 3, leaf, c(1)), c(72)), state)
+                nonempty.edge(call(13, 4, leaf, c(1), envelope, c(0)))
+                nonempty.require(eq(call(23, 3, envelope), c(0)), state)
+                nonempty.edge(call(23, 6, envelope, c(0), record, c(0), c(40)))
+                entry_flag = nonempty.declare(call(36, 3, record), "Read the entry presence.")
+                entry = nonempty.declare(call(36, 6, record), "Read the entry ID.")
+                language_flag = nonempty.declare(call(36, 4, record), "Read the language presence.")
+                language = nonempty.declare(call(36, 7, record), "Read the language version.")
+                library_flag = nonempty.declare(call(36, 5, record), "Read the library presence.")
+                library = nonempty.declare(call(36, 8, record), "Read the library ID.")
+                offset = nonempty.declare(c(0), "Track the next update.")
+                updates = nonempty.loop(op("less", v(offset), v(length)))
+                updates.require(op("less", v(count), a(args, 4)), state)
+                updates.require(le(c(16), op("subtract", v(length), v(offset))), state)
+                category = updates.declare(call(9, 14, a(args, 3), v(offset)), "Read the update category.")
+                value = updates.declare(call(9, 14, a(args, 3), op("add", v(offset), c(8))), "Read the value.")
+                updates.require(le(v(category), c(1)), state)
+                update_entry, update_library = updates.branch(eq(v(category), c(0)))
+                update_entry.edge(g.assign(entry, v(value)))
+                update_entry.edge(g.assign(entry_flag, eq(eq(v(value), c(0)), c(0))))
+                update_library.require(op("less", c(0), v(value)), state)
+                update_library.edge(g.assign(library_flag, c(1)))
+                update_library.edge(g.assign(library, v(value)))
+                updates.edge(g.assign(offset, op("add", v(offset), c(16))))
+                updates.edge(g.assign(count, op("add", v(count), c(1))))
+                result = nonempty.declare(g.call(stage_metadata_fields_fn, stage_metadata_fields_args,
+                    (a(args, 0), v(root_id), v(entry_flag), v(entry), v(language_flag), v(language),
+                     v(library_flag), v(library), record, root, leaf, work, envelope)),
+                    "Encode and replace the singleton metadata.")
+                nonempty.require(eq(v(result), c(0)), state)
+                nonempty.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
+                steps.edge(g.call(draft_scoped_function, draft_scoped_args,
+                    (a(args, 0), a(args, 1), a(args, 2), a(args, 7), a(args, 5), a(args, 8), a(args, 9),
+                     a(args, 10))))
+                return
+            handle = steps.declare(g.native_call(6, 10, c(sizes[depth])),
+                                   f"Allocate metadata-update workspace {depth + 1}.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, depth + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, 0, ())
+        return v(count), s.position
+
+    g.function(72, ("int64",) * 11, "int64",
+               "Stage ordered metadata updates with experimental draft validation.",
+               update_metadata_draft,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct 16-byte entries: u63 category (0 entry, 1 library ID), value. "
+                                     "An entry value of zero means absent.", "Nonnegative maximum updates.",
+                                     "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                                     "Nonnegative maximum total catalog records.",
+                                     "Nonnegative maximum total catalog record bytes.",
+                                     "Nonnegative per-tree logical footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count."),
+               result_intention="Number of updates; the final entry must exist. Caller validates ownership and mapping; "
+                                "discard private set and output on failure. No indexed changes, splitting, "
+                                "overflow reclamation or publication.",
+               return_argument_intention="Number of staged metadata updates.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68
