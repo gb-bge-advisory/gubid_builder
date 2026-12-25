@@ -138,6 +138,7 @@
                           record_limit, byte_limit, footprint_limit, totals) -> update count
 73: update_constants_draft(set, directory, table_count, updates, operation_limit, value_limit, staged_limit,
                            record_limit, byte_limit, footprint_limit, totals, update_byte_limit) -> update count
+74: resolve_string_constant_table(set, directory, table_count, node_id, value_limit) -> table ID
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -224,6 +225,7 @@ Operation 70 resolves ordered partial edge updates and composes operation 68.
 Operation 71 stages ordered node intention and activation updates with draft checks.
 Operation 72 stages ordered entry and library ID updates with draft checks.
 Operation 73 stages ordered integer, text and byte constant fields with draft checks.
+Operation 74 resolves a text or byte constant node's table.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -4309,6 +4311,80 @@ def build():
                                 "and output on failure. No indexed changes, splitting, overflow reclamation "
                                 "or publication.",
                return_argument_intention="Number of staged constant updates.")
+
+    def resolve_string_constant_table(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
+        s.require(op("less", c(0), a(args, 3)), state)
+        s.require(le(c(0), a(args, 4)), state)
+        s.require(eq(op("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        table = s.declare(c(0), "Select the text or byte constant table.")
+        sizes = (4096, 4096, 4096)
+
+        def allocate(steps, depth, scratch):
+            if depth == len(sizes):
+                root, leaf, overflow = scratch
+                root_id = steps.declare(call(70, 4, a(args, 1), c(2)), "Locate the node tree.")
+                steps.edge(call(18, 4, a(args, 0), v(root_id), root))
+                child = steps.declare(call(14, 3, root, a(args, 3)), "Route to the node.")
+                steps.edge(call(18, 4, a(args, 0), v(child), leaf))
+                steps.require(le(c(0), call(13, 2, leaf, a(args, 3))), state)
+                length = steps.declare(call(13, 3, leaf, a(args, 3)), "Measure the node envelope.")
+                envelope = steps.declare(g.native_call(6, 10, v(length)), "Allocate the node envelope.")
+                read, release_envelope = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+                read.edge(call(13, 4, leaf, a(args, 3), v(envelope), c(0)))
+                record_size = read.declare(call(23, 4, v(envelope)), "Measure the node record.")
+                read.require(le(v(record_size), a(args, 4)), state)
+                record = read.declare(g.native_call(6, 10, v(record_size)), "Allocate the node record.")
+                body, release_record = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+                envelope_kind = body.declare(call(23, 3, v(envelope)), "Select inline or overflow reading.")
+                inline, external = body.branch(eq(v(envelope_kind), c(0)))
+                inline.edge(call(23, 6, v(envelope), c(0), v(record), c(0), v(record_size)))
+                first = external.declare(call(23, 5, v(envelope)), "Read the first overflow page.")
+                external.require(eq(call(21, 5, a(args, 0), v(first), overflow, v(record), c(0)),
+                                    v(record_size)), state)
+                node_kind = body.declare(call(27, 3, v(record)), "Read the constant node kind.")
+                text, other = body.branch(eq(v(node_kind), c(int(K.TEXT_CONSTANT))))
+                text.edge(g.assign(table, c(5)))
+                other.require(eq(v(node_kind), c(int(K.BYTES_CONSTANT))), state)
+                other.require(eq(a(args, 2), c(10)), state)
+                other.edge(g.assign(table, c(10)))
+                release_record.edge(g.native_call(6, 17, v(record)))
+                read.edge(g.call(BUILTINS["scoped_cleanup"],
+                                 (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                 (body.block, release_record.block)))
+                release_envelope.edge(g.native_call(6, 17, v(envelope)))
+                steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                                  (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                  (read.block, release_envelope.block)))
+                return
+            handle = steps.declare(g.native_call(6, 10, c(sizes[depth])),
+                                   f"Allocate constant-kind workspace {depth + 1}.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, depth + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, 0, ())
+        return v(table), s.position
+
+    g.function(74, ("int64",) * 5, "int64",
+               "Resolve the constant table for an existing text or byte node.",
+               resolve_string_constant_table,
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.",
+                                     "Catalog table count, nine or ten.", "Positive existing node ID.",
+                                     "Nonnegative maximum node record bytes."),
+               result_intention="Table 5 for text or 10 for bytes. Caller validates ownership, mapping and the "
+                                "full draft; scratch is scoped and no data is staged.",
+               return_argument_intention="Text or byte constant table ID.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

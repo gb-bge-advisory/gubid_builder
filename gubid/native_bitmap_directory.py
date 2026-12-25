@@ -4453,13 +4453,11 @@ def stage_rooted_bitmap_constant_updates_gubid_draft(
         max_total_bytes, max_operations, max_update_bytes):
     """Experimentally stage ordered constant updates without SQLite.
 
-    Python resolves string constant kinds and packs fields; GUBID encodes
-    records and validates the draft. This unindexed path cannot publish or split.
+    Python packs fields; GUBID resolves kinds, encodes records and validates
+    the draft. This unindexed path cannot publish or split.
     """
     import re
-    from .catalog_interchange import decode_catalog_record
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number, _signed
-    from .spec import NodeKind
 
     for number, name in ((max_operations, "operation limit"), (max_update_bytes, "update byte limit")):
         if type(number) is not int or not 0 <= number < 2**63:
@@ -4486,19 +4484,20 @@ def stage_rooted_bitmap_constant_updates_gubid_draft(
             sign, magnitude = _signed(value)
             table, data, record_size = 4, b"", 24
         elif isinstance(value, str):
-            record = _get_validated_rooted_bitmap_value(runtime, write_set, 2, node, max_value_bytes=max_value_bytes)
-            if record is None:
-                raise ValueError("Constant node does not exist")
-            kind = decode_catalog_record(2, node, record, table_count=table_count)[1]["kind"]
+            with ExitStack() as resources:
+                directory = _invoke(runtime, 6, 10, 4096)
+                resources.callback(_invoke, runtime, 6, 17, directory)
+                _invoke(runtime, 18, 4, write_set, 1, directory)
+                table = _invoke(runtime, 68, 74, write_set, directory, table_count, node, max_value_bytes)
             sign, magnitude = 0, _number(0)
-            if kind == NodeKind.TEXT_CONSTANT:
-                table, data = 5, value.encode("utf-8")
-            elif kind == NodeKind.BYTES_CONSTANT:
+            if table == 5:
+                data = value.encode("utf-8")
+            elif table == 10:
                 if re.fullmatch(r"(?:[0-9a-fA-F]{2})*", value) is None:
                     raise ValueError("Bytes constant must be an even-length hexadecimal string")
-                table, data = 10, bytes.fromhex(value)
+                data = bytes.fromhex(value)
             else:
-                raise ValueError("Node is not a supported string constant")
+                raise ValueError("Invalid string constant table")
             record_size = 16 + len(data)
         else:
             raise ValueError("Invalid constant value")
