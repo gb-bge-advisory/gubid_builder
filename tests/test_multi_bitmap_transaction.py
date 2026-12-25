@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 78)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 79)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -4388,7 +4388,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_property_batch_gubid_draft(
                 runtime, property_direct, property_updates, **text_limits, max_operations=7,
                 max_intention_bytes=2, max_constant_bytes=42), {"updates": 7})
-        self.assertEqual(sum(call.args[1:3] == (68, 77) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (68, 78) for call in native.call_args_list), 1)
         scan = dict(max_value_bytes=100, max_records=8, max_total_bytes=400)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, property_normal, range(1, 10), **scan)) as a, \
@@ -5009,6 +5009,37 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(68, 77, *empty_group_args), (0, 0))
         empty_group_args[4] = empty_group_args[3]
         self.assertNotEqual(self.call(68, 77, *empty_group_args)[0], 0)
+        def property_entry(family, data):
+            return family.to_bytes(8, "little") + len(data).to_bytes(8, "little") + data
+
+        mixed = (property_entry(2, metadata_fields) + property_entry(0, node_fields) +
+                 property_entry(1, constant_fields))
+        source = self.buffer(len(mixed))
+        self.write(source, mixed)
+        batch_args = [group_private, raw_directory, 9, source, 3, 100, 23, 5, 250, 500000,
+                      self.buffer(16), 0, 24]
+        self.assertEqual(self.call(6, 15, removal_start, 0, group_private, 0, size), (0, 0))
+        self.assertEqual(self.call(68, 78, *batch_args), (0, 3))
+        for invalid in (b"\x00" * 15, property_entry(3, metadata_fields),
+                        property_entry(2, metadata_fields + metadata_fields),
+                        property_entry(0, node_fields + b"x"),
+                        property_entry(1, constant_fields[:-1]),
+                        mixed[:-1]):
+            invalid_source = self.buffer(len(invalid))
+            self.write(invalid_source, invalid)
+            invalid_args = batch_args.copy()
+            invalid_args[3] = invalid_source
+            self.assertNotEqual(self.call(68, 78, *invalid_args)[0], 0)
+        invalid_args = batch_args.copy()
+        invalid_args[4] = 2
+        self.assertNotEqual(self.call(68, 78, *invalid_args)[0], 0)
+        invalid_args = batch_args.copy()
+        invalid_args[3] = invalid_args[10]
+        self.assertNotEqual(self.call(68, 78, *invalid_args)[0], 0)
+        empty_batch_args = batch_args.copy()
+        empty_batch_args[3], empty_batch_args[4], empty_batch_args[11], empty_batch_args[12] = (
+            self.buffer(0), 2**63 - 1, 2**63 - 1, 2**63 - 1)
+        self.assertEqual(self.call(68, 78, *empty_batch_args), (0, 0))
         self.assertEqual(self.contents(raw_removal, size), removal_before)
         prefix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 0, 1, 0))
         invalid_suffix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 2, 0, 0))

@@ -145,6 +145,9 @@
 77: stage_property_groups_draft(set, directory, table_count, nodes, constants, metadata, operation_limit,
                                 value_limit, staged_limit, record_limit, byte_limit, footprint_limit, totals,
                                 intention_byte_limit, constant_byte_limit) -> update count
+78: plan_property_batch_draft(set, directory, table_count, updates, operation_limit, value_limit, staged_limit,
+                              record_limit, byte_limit, footprint_limit, totals, intention_byte_limit,
+                              constant_byte_limit) -> update count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -235,6 +238,7 @@ Operation 74 resolves a text or byte constant node's table.
 Operation 75 decodes bounded hexadecimal byte constant input.
 Operation 76 resolves and stages ordered logical constant updates.
 Operation 77 stages independent node, constant and metadata update groups.
+Operation 78 groups and stages an ordered logical property batch.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -4591,7 +4595,7 @@ def build():
                       (body.block, cleanup.block)))
         return v(count), s.position
 
-    g.function(77, ("int64",) * 15, "int64",
+    stage_property_groups_fn, stage_property_groups_args = g.function(77, ("int64",) * 15, "int64",
                "Stage independent ordered property update groups with draft validation.",
                stage_property_groups_draft,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -4609,6 +4613,120 @@ def build():
                result_intention="Total staged updates. Groups are independent and ordered within each stream. "
                                 "Caller validates ownership and mapping; discard private set and output on failure. "
                                 "No indexed changes, splitting, overflow reclamation or publication.",
+               return_argument_intention="Number of staged property updates.")
+
+    def plan_property_batch_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
+        for index in (4, 5, 6, 7, 8, 9, 11, 12):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 10))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the logical property stream.")
+        headers = s.declare(v(length), "Bound entry headers without multiplication overflow.")
+        bounded, _ = s.branch(le(a(args, 4), op("divide", v(length), c(56))))
+        bounded.edge(g.assign(headers, op("multiply", a(args, 4), c(56))))
+        payload = s.declare(op("subtract", v(length), v(headers)), "Bound possible input payload.")
+        fits_intention, exceeds_intention = s.branch(le(v(payload), a(args, 11)))
+        fits_intention.edge(g.assign(payload, c(0)))
+        exceeds_intention.edge(g.assign(payload, op("subtract", v(payload), a(args, 11))))
+        minimum_constant = op("add", op("divide", v(payload), c(2)), op("remainder", v(payload), c(2)))
+        s.require(le(minimum_constant, a(args, 12)), state)
+        count = s.declare(c(0), "Count grouped property updates.")
+        sizes = (v(length), v(length), v(length))
+
+        def allocate(steps, depth, scratch):
+            if depth == len(sizes):
+                node_buffer, constant_buffer, metadata_buffer = scratch
+                offset = steps.declare(c(0), "Track the next property entry.")
+                node_bytes = steps.declare(c(0), "Track packed node bytes.")
+                constant_bytes = steps.declare(c(0), "Track packed constant bytes.")
+                metadata_bytes = steps.declare(c(0), "Track packed metadata bytes.")
+                updates = steps.loop(op("less", v(offset), v(length)))
+                updates.require(op("less", v(count), a(args, 4)), state)
+                updates.require(le(c(16), op("subtract", v(length), v(offset))), state)
+                family = updates.declare(call(9, 14, a(args, 3), v(offset)), "Read the property family.")
+                entry_length = updates.declare(call(9, 14, a(args, 3), op("add", v(offset), c(8))),
+                                               "Read the packed entry length.")
+                updates.edge(g.assign(offset, op("add", v(offset), c(16))))
+                updates.require(le(v(family), c(2)), state)
+                updates.require(le(v(entry_length), op("subtract", v(length), v(offset))), state)
+                nodes, other = updates.branch(eq(v(family), c(0)))
+                nodes.require(le(c(32), v(entry_length)), state)
+                nodes.require(eq(call(9, 14, a(args, 3), op("add", v(offset), c(24))),
+                                 op("subtract", v(entry_length), c(32))), state)
+                nodes.edge(g.native_call(6, 15, a(args, 3), v(offset), node_buffer, v(node_bytes),
+                                         v(entry_length)))
+                nodes.edge(g.assign(node_bytes, op("add", v(node_bytes), v(entry_length))))
+                constants, metadata = other.branch(eq(v(family), c(1)))
+                constants.require(le(c(40), v(entry_length)), state)
+                constants.require(eq(call(9, 14, a(args, 3), op("add", v(offset), c(32))),
+                                     op("subtract", v(entry_length), c(40))), state)
+                constants.edge(g.native_call(6, 15, a(args, 3), v(offset), constant_buffer, v(constant_bytes),
+                                             v(entry_length)))
+                constants.edge(g.assign(constant_bytes, op("add", v(constant_bytes), v(entry_length))))
+                metadata.require(eq(v(entry_length), c(16)), state)
+                metadata.edge(g.native_call(6, 15, a(args, 3), v(offset), metadata_buffer, v(metadata_bytes),
+                                            v(entry_length)))
+                metadata.edge(g.assign(metadata_bytes, op("add", v(metadata_bytes), v(entry_length))))
+                updates.edge(g.assign(offset, op("add", v(offset), v(entry_length))))
+                updates.edge(g.assign(count, op("add", v(count), c(1))))
+                exact_sizes = (v(node_bytes), v(constant_bytes), v(metadata_bytes))
+                sources = (node_buffer, constant_buffer, metadata_buffer)
+
+                def exact(current, index, outputs):
+                    if index == len(exact_sizes):
+                        result = current.declare(g.call(stage_property_groups_fn, stage_property_groups_args,
+                            (a(args, 0), a(args, 1), a(args, 2), *outputs, a(args, 4), a(args, 5), a(args, 6),
+                             a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11), a(args, 12))),
+                            "Stage the grouped property updates.")
+                        current.require(eq(v(result), v(count)), state)
+                        return
+                    handle = current.declare(g.native_call(6, 10, exact_sizes[index]),
+                                             f"Allocate exact property group {index + 1}.")
+                    body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+                    body.edge(g.native_call(6, 15, sources[index], c(0), v(handle), c(0), exact_sizes[index]))
+                    exact(body, index + 1, (*outputs, v(handle)))
+                    cleanup.edge(g.native_call(6, 17, v(handle)))
+                    current.edge(g.call(BUILTINS["scoped_cleanup"],
+                                        (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                        (body.block, cleanup.block)))
+
+                exact(steps, 0, ())
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[depth]),
+                                   f"Allocate property grouping buffer {depth + 1}.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, depth + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, 0, ())
+        return v(count), s.position
+
+    g.function(78, ("int64",) * 13, "int64",
+               "Group and stage an ordered logical property batch with draft validation.",
+               plan_property_batch_draft,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct entries: u63 family (0 node, 1 constant, 2 metadata), packed entry "
+                                     "length and one entry in the corresponding operation 77 stream format.",
+                                     "Nonnegative maximum total updates.", "Nonnegative maximum record bytes.",
+                                     "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                                     "Nonnegative maximum total catalog bytes.",
+                                     "Nonnegative per-tree logical footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count.",
+                                     "Nonnegative maximum cumulative intention bytes.",
+                                     "Nonnegative maximum cumulative encoded constant bytes."),
+               result_intention="Total staged updates; grouping preserves order within independent families. "
+                                "Scratch is bounded by the operation and byte limits. Caller validates ownership "
+                                "and mapping; discard private set and output on failure. No indexed changes, "
+                                "splitting, overflow reclamation or publication.",
                return_argument_intention="Number of staged property updates.")
 
     document = g.document()

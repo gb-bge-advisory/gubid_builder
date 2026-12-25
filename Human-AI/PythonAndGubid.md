@@ -75,6 +75,7 @@ operation 74 resolves text and byte constant node kinds;
 operation 75 decodes hexadecimal byte constant input;
 operation 76 composes logical constant update planning and staging;
 operation 77 composes independent property update groups;
+operation 78 groups a mixed property stream before staging;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in

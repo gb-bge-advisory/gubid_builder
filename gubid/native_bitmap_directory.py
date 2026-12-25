@@ -4603,10 +4603,10 @@ def stage_rooted_bitmap_property_batch_gubid_draft(
         max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes):
     """Experimentally stage node, constant and metadata updates without SQLite.
 
-    These independent property families are grouped while preserving order
-    within each family. GUBID stages them on a private copy without publishing.
+    Python packs fields in input order. GUBID groups independent property
+    families, preserving order within each, and stages without publishing.
     """
-    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number
 
     for number, name in ((max_operations, "operation limit"), (max_intention_bytes, "intention byte limit"),
                          (max_constant_bytes, "constant byte limit")):
@@ -4614,22 +4614,32 @@ def stage_rooted_bitmap_property_batch_gubid_draft(
             raise ValueError(f"Invalid graph {name}")
     if not isinstance(operations, (tuple, list)) or len(operations) > max_operations:
         raise ValueError("Graph operation limit exceeded")
-    groups = {"node": [], "constant": [], "metadata": []}
+    packed = bytearray()
+    intention_bytes = constant_minimum = 0
     for operation in operations:
         if type(operation) is not dict:
             raise ValueError("Invalid property update")
         name = operation.get("op")
         if name in ("intention", "activation"):
-            groups["node"].append(operation)
+            family = 0
+            entry = _pack_node_updates([operation], 1, max_intention_bytes)
+            intention_bytes += len(entry) - 32
+            if intention_bytes > max_intention_bytes:
+                raise ValueError("Graph update byte limit exceeded")
         elif name == "constant":
-            groups["constant"].append(operation)
+            family = 1
+            entry = _pack_constant_updates([operation], 1, max_constant_bytes)
+            constant_minimum += 24 if type(operation["value"]) is int else 16 + (len(entry) - 40) // 2
+            if constant_minimum > max_constant_bytes:
+                raise ValueError("Graph update byte limit exceeded")
         elif name in ("entry", "library_id"):
-            groups["metadata"].append(operation)
+            family = 2
+            entry = _pack_metadata_updates([operation], 1)
         else:
             raise ValueError("Invalid property update")
-    packed_nodes = _pack_node_updates(groups["node"], max_operations, max_intention_bytes)
-    packed_constants = _pack_constant_updates(groups["constant"], max_operations, max_constant_bytes)
-    packed_metadata = _pack_metadata_updates(groups["metadata"], max_operations)
+        if len(packed) > (2**63 - 1) - 16 - len(entry):
+            raise ValueError("Graph property update stream exceeds limit")
+        packed.extend(_number(family) + _number(len(entry)) + entry)
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
     size = _invoke(runtime, 6, 11, write_set)
@@ -4644,15 +4654,12 @@ def stage_rooted_bitmap_property_batch_gubid_draft(
             resources.callback(_invoke, runtime, 6, 17, handle)
             return handle
 
-        private, directory, nodes, constants, metadata, totals = (
-            buffer(length) for length in (size, 4096, len(packed_nodes), len(packed_constants),
-                                           len(packed_metadata), 16))
+        private, directory, source, totals = (buffer(length) for length in (size, 4096, len(packed), 16))
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
         _rooted_catalog_tables(runtime, private, **validation)
         _invoke(runtime, 18, 4, private, 1, directory)
-        for handle, data in ((nodes, packed_nodes), (constants, packed_constants), (metadata, packed_metadata)):
-            runtime.write_buffer(handle, bytes(data))
-        count = _invoke(runtime, 68, 77, private, directory, table_count, nodes, constants, metadata, max_operations,
+        runtime.write_buffer(source, bytes(packed))
+        count = _invoke(runtime, 68, 78, private, directory, table_count, source, max_operations,
                         max_value_bytes, max_staged_pages, max_records, max_total_bytes,
                         ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, max_intention_bytes, max_constant_bytes)
         if count != len(operations):
