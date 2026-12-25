@@ -189,6 +189,9 @@
                                        byte_limit, footprint_limit, totals, summary, intention_byte_limit,
                                        constant_byte_limit, update_compaction_limit) -> operation count
 92: stage_inline_replacing_compact(set, root_id, key, value, root, leaf, work, envelope, table, staged_limit) -> result
+93: update_nodes_replacing_compact(set, directory, table_count, updates, operation_limit, value_limit,
+                                   staged_limit, record_limit, byte_limit, footprint_limit, totals,
+                                   intention_byte_limit) -> update count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -294,6 +297,7 @@ Operation 89 compacts update targets before updates and removals.
 Operation 90 composes creation and update target compaction across phases.
 Operation 91 combines explicit precompaction with automatic update targets.
 Operation 92 can replace an existing inline record using a compacted private leaf.
+Operation 93 retries ordered node updates using compacted replacement.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -4030,7 +4034,7 @@ def build():
                                 "updates, overflow reclamation or publication.",
                return_argument_intention="Number of updated edges.")
 
-    def update_node_fields_draft(block, args):
+    def update_node_fields_draft(block, args, *, compact_replacement=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
         for index in (4, 5, 6, 7, 8, 9, 11):
@@ -4109,6 +4113,11 @@ def build():
                     (a(args, 0), v(root_id), v(node), v(kind), v(active), v(text), v(text_offset), v(text_length),
                      v(new_record), root, leaf, work, v(new_envelope), a(args, 2))),
                     "Encode and replace the existing inline node.")
+                if compact_replacement:
+                    retry, _ = stage.branch(eq(v(result), c(-1)))
+                    retry.edge(g.assign(result, g.call(inline_replacing_fn, inline_replacing_args,
+                        (a(args, 0), v(root_id), v(node), v(new_record), root, leaf, work, v(new_envelope),
+                         c(2), a(args, 6)))))
                 stage.require(eq(v(result), c(0)), state)
                 stage.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
                 release_new_envelope.edge(g.native_call(6, 17, v(new_envelope)))
@@ -5669,7 +5678,7 @@ def build():
         success.edge(g.assign(result, c(0)))
         return v(result), s.position
 
-    g.function(92, ("int64",) * 10, "int64",
+    inline_replacing_fn, inline_replacing_args = g.function(92, ("int64",) * 10, "int64",
                "Stage an inline replacement after compacting away its old leaf record.",
                stage_inline_replacing_compact,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -5684,6 +5693,24 @@ def build():
                                 "Caller validates ownership, mapping and graph semantics and coordinates old "
                                 "overflow reclamation. Discard private set on failure. No split or publication.",
                return_argument_intention="Insertion result or minus one on leaf bounds failure.")
+
+    g.function(93, ("int64",) * 12, "int64",
+               "Stage ordered node updates with compacted replacement retries.",
+               lambda block, args: update_node_fields_draft(block, args, compact_replacement=True),
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct stable entries: u63 category (0 intention, 1 activation), node ID, "
+                                     "value, payload length and UTF-8 payload.",
+                                     "Nonnegative maximum updates.", "Nonnegative maximum record bytes.",
+                                     "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                                     "Nonnegative maximum catalog record bytes.", "Nonnegative per-tree footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count.",
+                                     "Nonnegative maximum cumulative intention bytes."),
+               result_intention="Number of ordered updates. Failed growth may retry by compacting away the old "
+                                "inline node record; map slot identity may change. Caller validates ownership and "
+                                "mapping, keeps input stable and discards private set and output on failure. "
+                                "No overflow-backed updates, split or publication.",
+               return_argument_intention="Number of staged node updates.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

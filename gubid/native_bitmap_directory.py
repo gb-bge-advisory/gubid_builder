@@ -4457,14 +4457,17 @@ def _pack_node_updates(operations, max_operations, max_update_bytes):
 def stage_rooted_bitmap_node_updates_gubid_draft(
         runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
         max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
-        max_total_bytes, max_operations, max_update_bytes):
+        max_total_bytes, max_operations, max_update_bytes, reclaim_replaced_inline=False):
     """Experimentally stage node intention and activation updates without SQLite.
 
     Every node must exist. The unindexed private-copy path cannot edit
-    overflow-backed values, allocate, split or publish.
+    overflow-backed values, allocate, split or publish. Opt-in compacted
+    replacement may change the map slot.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
 
+    if type(reclaim_replaced_inline) is not bool:
+        raise ValueError("Invalid inline replacement compaction flag")
     packed = _pack_node_updates(operations, max_operations, max_update_bytes)
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
@@ -4485,7 +4488,8 @@ def stage_rooted_bitmap_node_updates_gubid_draft(
         _rooted_catalog_tables(runtime, private, **validation)
         _invoke(runtime, 18, 4, private, 1, directory)
         runtime.write_buffer(source, bytes(packed))
-        count = _invoke(runtime, 68, 71, private, directory, table_count, source, max_operations,
+        count = _invoke(runtime, 68, 93 if reclaim_replaced_inline else 71,
+                        private, directory, table_count, source, max_operations,
                         max_value_bytes, max_staged_pages, max_records, max_total_bytes,
                         ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, max_update_bytes)
         if count != len(operations):

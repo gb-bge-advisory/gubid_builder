@@ -3844,6 +3844,12 @@ identity. `stage_rooted_bitmap_inline_compact` and
 `reclaim_replaced_inline` opt-in, separate from overflow-page reclamation.
 Python coordinates any requested overflow reclamation and verifies ownership.
 Failure requires discarding the private set; no split or publication occurs.
+Operation 93 applies that replacement retry within an ordered node intention
+and activation update stream. The node-update draft wrapper exposes it with
+`reclaim_replaced_inline`, disabled by default. Each update sees preceding
+updates, including repeated growth of one node. The same ownership, validation
+and private-discard requirements apply; overflow-backed node updates, splits,
+indexes and publication remain unsupported.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
