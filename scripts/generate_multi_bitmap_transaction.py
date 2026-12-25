@@ -67,6 +67,7 @@
 37: stage_node_overflow_linked(set, sequence, descriptor, ids, verify, kind, active, source, offset, length,
                                record, pages, overflow, bitmap, target, indexes, images, table_count,
                                root_id, node_id, root, leaf, work, envelope)
+38: choose_split_pivot(set, root_id, key, new_envelope_size, root, leaf) -> pivot or zero
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -115,6 +116,7 @@ Operation 34 encodes those fields and stages their overflow pages.
 Operation 35 stages a caller-validated overflow reference in a tree.
 Operation 36 composes constant overflow-page staging and reference linking.
 Operation 37 composes node overflow-page staging and reference linking.
+Operation 38 chooses a size-balanced pivot for a caller-validated rooted leaf.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -153,7 +155,7 @@ def build():
                                       (39, 2, 1), (39, 3, 1), (39, 4, 1), (39, 6, 1),
                                       (66, 2, 7), (67, 1, 6), (67, 2, 7),
                                       (39, 1, 3), (39, 5, 5), (36, 1, 7), (32, 3, 4), (32, 7, 4),
-                                      (23, 2, 3)):
+                                      (23, 2, 3), (14, 4, 2)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
         prototype, definitions = g.prototype(("int64",) * count, "int64")
         g.edge(function, prototype, 1, 0)
@@ -1756,6 +1758,93 @@ def build():
                                 "reclaims any old overflow chain. Discard the private set on every failure, "
                                 "including minus one, because pages may already be staged.",
                return_argument_intention="Insertion result or minus one on leaf bounds failure.")
+
+    def choose_split_pivot(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, key, value size and scratch.")
+        s.require(op("less", c(0), a(args, 2)), state)
+        s.require(le(c(0), a(args, 3)), state)
+        s.require(le(a(args, 3), c(4064)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 4), a(args, 5))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        for index in (4, 5):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(4096)), state)
+        s.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 4)))
+        child = s.declare(call(14, 3, a(args, 4), a(args, 2)), "Route to the target leaf.")
+        children = s.declare(call(14, 2, a(args, 4)), "Count rooted leaf routes.")
+        index = s.declare(c(0), "Locate the routed leaf.")
+        search = s.loop(op("less", v(index), v(children)))
+        found, _ = search.branch(eq(call(14, 5, a(args, 4), v(index)), v(child)))
+        found.edge(g.assign(children, v(index)))
+        missing, _ = search.branch(eq(eq(call(14, 5, a(args, 4), v(index)), v(child)), c(0)))
+        missing.edge(g.assign(index, op("add", v(index), c(1))))
+        lower = s.declare(c(0), "Use zero below the first route.")
+        later, _ = s.branch(op("less", c(0), v(index)))
+        later.edge(g.assign(lower, call(14, 4, a(args, 4), op("subtract", v(index), c(1)))))
+        upper = s.declare(call(14, 4, a(args, 4), v(index)), "Read the inclusive route upper bound.")
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 5)))
+        cursor = s.declare(call(13, 7, a(args, 5), c(0)), "Locate any existing target record.")
+        extra = s.declare(op("add", c(24), a(args, 3)), "Count an inserted envelope and leaf entry.")
+        records = s.loop(op("less", c(0), v(cursor)))
+        same, _ = records.branch(eq(v(cursor), a(args, 2)))
+        old = same.declare(call(13, 3, a(args, 5), v(cursor)), "Measure the current envelope.")
+        same.edge(g.assign(extra, c(0)))
+        grows, _ = same.branch(op("less", v(old), a(args, 3)))
+        grows.edge(g.assign(extra, op("add", c(8), a(args, 3))))
+        records.edge(g.assign(cursor, call(13, 7, a(args, 5), v(cursor))))
+        best = s.declare(c(0), "Retain the lowest pivot among the best balanced choices.")
+        best_size = s.declare(c(0), "Retain its largest resulting leaf size.")
+
+        def evaluate(parent, candidate):
+            candidate_value = parent.declare(candidate, "Retain the candidate split key.")
+            candidate = v(candidate_value)
+            in_range, _ = parent.branch(op("multiply", op("less", v(lower), candidate),
+                                         op("less", candidate, v(upper))))
+            left = in_range.declare(c(32), "Count the prospective left leaf.")
+            right = in_range.declare(c(32), "Count the prospective right leaf.")
+            item = in_range.declare(call(13, 7, a(args, 5), c(0)), "Visit every existing entry.")
+            entries = in_range.loop(op("less", c(0), v(item)))
+            cost = entries.declare(op("add", c(24), call(13, 3, a(args, 5), v(item))),
+                                   "Count the entry and envelope.")
+            on_left, on_right = entries.branch(le(v(item), candidate))
+            on_left.edge(g.assign(left, op("add", v(left), v(cost))))
+            on_right.edge(g.assign(right, op("add", v(right), v(cost))))
+            entries.edge(g.assign(item, call(13, 7, a(args, 5), v(item))))
+            on_left, on_right = in_range.branch(le(a(args, 2), candidate))
+            on_left.edge(g.assign(left, op("add", v(left), v(extra))))
+            on_right.edge(g.assign(right, op("add", v(right), v(extra))))
+            fits, _ = in_range.branch(op("multiply", le(v(left), c(4096)), le(v(right), c(4096))))
+            largest = fits.declare(v(left), "Measure the larger leaf.")
+            right_larger, _ = fits.branch(op("less", v(largest), v(right)))
+            right_larger.edge(g.assign(largest, v(right)))
+            better = op("add", eq(v(best), c(0)),
+                        op("add", op("less", v(largest), v(best_size)),
+                           op("multiply", eq(v(largest), v(best_size)), op("less", candidate, v(best)))))
+            chosen, _ = fits.branch(op("less", c(0), better))
+            chosen.edge(g.assign(best, candidate))
+            chosen.edge(g.assign(best_size, v(largest)))
+
+        evaluate(s, op("add", v(lower), c(1)))
+        evaluate(s, a(args, 2))
+        s.edge(g.assign(cursor, call(13, 7, a(args, 5), c(0))))
+        candidates = s.loop(op("less", c(0), v(cursor)))
+        evaluate(candidates, v(cursor))
+        candidates.edge(g.assign(cursor, call(13, 7, a(args, 5), v(cursor))))
+        return v(best), s.position
+
+    g.function(38, ("int64",) * 6, "int64",
+               "Choose a size-balanced split pivot for a caller-validated staged tree.",
+               choose_split_pivot,
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated tree root page ID.", "Positive target record key.",
+                                     "Nonnegative new envelope size at most 4064 bytes.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch."),
+               result_intention="Lowest pivot minimizing the larger fitted leaf, or zero when no pivot fits. "
+                                "Caller validates ownership, chooses and reserves the new page, and stages the split.",
+               return_argument_intention="Fitting split pivot, or zero when none exists.")
 
     def scan_all_edge_trees(block, args):
         s = Steps(block)

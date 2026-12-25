@@ -3683,6 +3683,12 @@ Operation 37 composes node-field encoding, overflow-page staging and linking
 with the same private-set discard rule, including on a minus-one leaf-bounds
 result. The caller proves the pages are free and unreserved, checks graph
 references and reclaims any replaced overflow chain.
+Operation 38 chooses the lowest size-balanced fitting pivot for a staged
+rooted leaf, considering existing entries and the requested replacement or
+insertion envelope. The rooted automatic split helpers now use it instead of
+scanning and selecting pivots in Python. It does not allocate or reserve a
+page, split the leaf, establish ownership or validate graph semantics; the
+stable exclusively locked view remains the caller's responsibility.
 
 `validate_rooted_bitmap_catalog_gubid_draft` experimentally composes the
 ownership, record, reference, kind, export and graph checks without SQLite.

@@ -3687,6 +3687,8 @@ def plan_rooted_bitmap_pages(runtime, write_set, count, *, other_pages=(),
 
 
 def _choose_rooted_bitmap_pivot(runtime, write_set, table, key, new_size):
+    if new_size > 4064:
+        raise ValueError("Bitmap directory has no fitting leaf split")
     with ExitStack() as resources:
         def buffer(length):
             handle = _invoke(runtime, 6, 10, length)
@@ -3696,39 +3698,10 @@ def _choose_rooted_bitmap_pivot(runtime, write_set, table, key, new_size):
         directory, root_page, leaf = (buffer(4096) for _ in range(3))
         _invoke(runtime, 18, 4, write_set, 1, directory)
         root = _invoke(runtime, 70, 4, directory, table)
-        _invoke(runtime, 18, 4, write_set, root, root_page)
-        leaf_id = _invoke(runtime, 14, 3, root_page, key)
-        count = _invoke(runtime, 14, 2, root_page)
-        index = next(i for i in range(count) if _invoke(runtime, 14, 5, root_page, i) == leaf_id)
-        lower = _invoke(runtime, 14, 4, root_page, index - 1) if index else 0
-        upper = _invoke(runtime, 14, 4, root_page, index)
-        _invoke(runtime, 18, 4, write_set, leaf_id, leaf)
-        entries = []
-        cursor = 0
-        while True:
-            cursor = _invoke(runtime, 13, 7, leaf, cursor)
-            if not cursor:
-                break
-            entries.append((cursor, _invoke(runtime, 13, 3, leaf, cursor)))
-        old_size = next((length for existing, length in entries if existing == key), None)
-        extra = (16 + 8 + new_size if old_size is None else
-                 8 + new_size if new_size > old_size else 0)
-        candidates = {lower + 1, key, *(existing for existing, _ in entries)}
-        choices = []
-        for pivot in candidates:
-            if not lower < pivot < upper:
-                continue
-            left = 32 + sum(16 + 8 + length for existing, length in entries if existing <= pivot)
-            right = 32 + sum(16 + 8 + length for existing, length in entries if existing > pivot)
-            if key <= pivot:
-                left += extra
-            else:
-                right += extra
-            if left <= 4096 and right <= 4096:
-                choices.append((max(left, right), pivot))
-        if not choices:
+        pivot = _invoke(runtime, 68, 38, write_set, root, key, new_size, root_page, leaf)
+        if not pivot:
             raise ValueError("Bitmap directory has no fitting leaf split")
-        return min(choices)[1]
+        return pivot
 
 
 def stage_rooted_bitmap_inline_auto(runtime, write_set, table, key, value, *, other_pages=(),

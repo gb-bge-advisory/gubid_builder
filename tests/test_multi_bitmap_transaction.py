@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 38)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 39)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -6091,6 +6091,60 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(18, 2, ws), (0, 0))
             self.assertEqual(self.call(11, 2, cache), (0, 0))
             self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
+
+    def test_gubid_split_pivot_matches_reference(self):
+        _, before, file_id, _, ws, runtime, page, leaf, limits, _ = self.rooted_overflow_fixture()
+        limits["max_owned_pages"] = 6
+        size = self.call(6, 11, ws)[1]
+        edit_limits = limits | {"max_write_set_bytes": size, "max_staged_pages": 10, "max_value_bytes": 1100}
+        for key in (10, 20, 30):
+            self.assertEqual(stage_rooted_bitmap_inline_auto(runtime, ws, 1, key, b"a" * 1000, **edit_limits),
+                             (1, 0))
+        rng = random.Random(8462)
+        root_scratch, leaf_scratch = self.buffer(), self.buffer()
+        for split in (False, True):
+            if split:
+                split_rooted_bitmap_leaf(runtime, ws, 1, 25, 4,
+                                         **(limits | {"max_write_set_bytes": size, "max_staged_pages": 10}))
+            saved = self.contents(ws, size)
+            for _ in range(90):
+                key = rng.choice((1, 10, 20, 25, 30, 42, 43, 2**63 - 2, 2**63 - 1, rng.randrange(1, 100)))
+                new_size = rng.choice((0, 32, 500, 1032, 2000, 4008, 4064))
+                self.assertEqual(self.call(18, 4, ws, 2, page)[0], 0)
+                child = self.call(14, 3, page, key)[1]
+                count = self.call(14, 2, page)[1]
+                index = next(i for i in range(count) if self.call(14, 5, page, i)[1] == child)
+                lower = self.call(14, 4, page, index - 1)[1] if index else 0
+                upper = self.call(14, 4, page, index)[1]
+                self.assertEqual(self.call(18, 4, ws, child, leaf)[0], 0)
+                entries, cursor = [], 0
+                while True:
+                    cursor = self.call(13, 7, leaf, cursor)[1]
+                    if not cursor:
+                        break
+                    entries.append((cursor, self.call(13, 3, leaf, cursor)[1]))
+                old = next((length for existing, length in entries if existing == key), None)
+                extra = 24 + new_size if old is None else 8 + new_size if new_size > old else 0
+                choices = []
+                for pivot in {lower + 1, key, *(existing for existing, _ in entries)}:
+                    if not lower < pivot < upper:
+                        continue
+                    left = 32 + sum(24 + length for existing, length in entries if existing <= pivot)
+                    right = 32 + sum(24 + length for existing, length in entries if existing > pivot)
+                    if key <= pivot:
+                        left += extra
+                    else:
+                        right += extra
+                    if left <= 4096 and right <= 4096:
+                        choices.append((max(left, right), pivot))
+                expected = min(choices)[1] if choices else 0
+                self.assertEqual(self.call(68, 38, ws, 2, key, new_size, root_scratch, leaf_scratch), (0, expected))
+            for args in ((ws, 2, 0, 32, root_scratch, leaf_scratch),
+                         (ws, 2, 1, 4065, root_scratch, leaf_scratch),
+                         (ws, 2, 1, 32, root_scratch, root_scratch)):
+                self.assertNotEqual(self.call(68, 38, *args)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.read_locked(file_id), before)
 
     def test_auto_split_and_insert_is_atomic(self):
         path, before, file_id, cache, ws, runtime, page, leaf, limits, expected = self.rooted_overflow_fixture()
