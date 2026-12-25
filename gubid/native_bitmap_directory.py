@@ -4199,6 +4199,67 @@ def stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
         return outcome
 
 
+def stage_rooted_bitmap_remove_batch_gubid_draft(
+        runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
+        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
+        max_total_bytes, max_operations):
+    """Experimentally remove explicit graph nodes and edges without SQLite.
+
+    Node constants are removed with their node; callers must remove remaining
+    references and bindings in the same or earlier valid batch. Operations
+    require existing IDs and node IDs above the reserved range. Inline-only,
+    unindexed and private-copy restrictions apply; publication is separate.
+    """
+    from .migration import _number, encode_catalog_key
+    from .spec import RESERVED_NODE_ID_MAX
+
+    if type(max_operations) is not int or not 0 <= max_operations < 2**63:
+        raise ValueError("Invalid graph operation limit")
+    if not isinstance(operations, (tuple, list)) or len(operations) > max_operations:
+        raise ValueError("Graph operation limit exceeded")
+    if len(operations) > (2**63 - 1) // 4:
+        raise ValueError("Graph edit count exceeds limit")
+    edits, required = [], []
+    for operation in operations:
+        if type(operation) is not dict:
+            raise ValueError("Invalid graph removal")
+        if operation.keys() == {"op", "node"} and operation["op"] == "remove_node":
+            node = operation["node"]
+            _number(node, positive=True)
+            if node <= RESERVED_NODE_ID_MAX:
+                raise ValueError("Cannot remove a reserved node")
+            required.append(len(edits))
+            edits.extend(("delete", table, node) for table in (2, 4, 5))
+            if table_count == 10:
+                edits.append(("delete", 10, node))
+        elif operation.keys() == {"op", "id"} and operation["op"] == "remove_edge":
+            table, key = encode_catalog_key("edges", operation["id"], table_count=table_count)
+            required.append(len(edits))
+            edits.append(("delete", table, key))
+        else:
+            raise ValueError("Invalid graph removal")
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    with ExitStack() as resources:
+        private = _invoke(runtime, 6, 10, size)
+        resources.callback(_invoke, runtime, 6, 17, private)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        results = stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
+            runtime, private, edits, table_count=table_count, max_directory_pages=max_directory_pages,
+            max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+            max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+            max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
+            max_edits=len(edits), max_edit_bytes=0)
+        if any(results[index] != 1 for index in required):
+            raise ValueError("Graph removal target does not exist")
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+    return {"nodes": sum(item["op"] == "remove_node" for item in operations),
+            "edges": sum(item["op"] == "remove_edge" for item in operations)}
+
+
 def _stage_rooted_bitmap_catalog_edits(runtime, write_set, edits, *, validator, validator_options, table_count,
                                        other_pages, max_directory_pages, max_ranges, max_file_pages,
                                        max_owned_pages, max_write_set_bytes, max_staged_pages,
