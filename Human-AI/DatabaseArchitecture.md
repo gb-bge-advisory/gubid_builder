@@ -3670,6 +3670,11 @@ wrapper provides for operation 46.
 `stage_rooted_bitmap_node` uses operation 14 with that boundary to create a
 non-constant node; constant kinds use the separate node-and-value interfaces.
 All three interfaces require a new node ID and do not split or publish.
+`stage_rooted_bitmap_edge` stages a new signed-ID edge with operation 13,
+checking the initial and final SQLite-backed draft catalogs on a private copy.
+It supports only unindexed catalogs with no external page reservations:
+ownership validation must account for every allocated page through the rooted
+catalog. It does not update adjacency indexes, split leaves or publish.
 Operation 29 encodes a signed integer value and stages its inline constant
 record in a caller-supplied tree. The caller must establish ownership, handle
 any old overflow value, and validate the referenced node and its kind. It

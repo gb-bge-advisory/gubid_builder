@@ -3912,6 +3912,58 @@ def _stage_rooted_bitmap_new_node(runtime, write_set, node_id, value, encoded, *
     return 1
 
 
+def stage_rooted_bitmap_edge(runtime, write_set, edge_id, source, target, kind, position, *,
+                             table_count, max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                             max_write_set_bytes, max_staged_pages, max_value_bytes, max_records, max_total_bytes):
+    """Stage a new edge atomically in an unindexed catalog.
+
+    All ordinary pages must belong to the rooted catalog: external reservations,
+    including separately located adjacency indexes, are not supported. The
+    caller owns the locked stable view. No split, allocation or commit occurs.
+    """
+    if (any(type(value) is not int or not -(2**63) <= value < 2**63 for value in (edge_id, position)) or
+            type(source) is not int or not 0 <= source < 2**63 or
+            type(target) is not int or not 1 <= target < 2**63 or
+            type(kind) is not int or kind not in (1, 2)):
+        raise ValueError("Invalid edge fields")
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+        raise ValueError("Invalid bitmap directory staged-page limit")
+    if type(max_value_bytes) is not int or not 56 <= max_value_bytes < 2**63:
+        raise ValueError("Edge record exceeds value byte limit")
+    limits = dict(max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    validation = dict(limits, table_count=table_count, max_value_bytes=max_value_bytes,
+                      max_records=max_records, max_total_bytes=max_total_bytes)
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory = buffer(size), buffer(4096)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        validate_rooted_bitmap_catalog(runtime, private, **validation)
+        if _invoke(runtime, 18, 3, private) > max_staged_pages:
+            raise ValueError("Bitmap directory staged-page limit exceeded")
+        _invoke(runtime, 18, 4, private, 1, directory)
+        roots = tuple(_invoke(runtime, 70, 4, directory, table) for table in (3, 8, 9))
+        record, root, leaf, work, envelope = (buffer(length) for length in (56, 4096, 4096, 4096, 88))
+        inserted = _invoke(runtime, 68, 13, private, *roots, edge_id, source, target, kind, position,
+                           record, root, leaf, work, envelope)
+        if inserted != 1:
+            raise ValueError("Edge already exists or does not fit its leaf")
+        if _invoke(runtime, 18, 3, private) > max_staged_pages:
+            raise ValueError("Bitmap directory staged-page limit exceeded")
+        validate_rooted_bitmap_catalog(runtime, private, **validation)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+    return 1
+
+
 def stage_rooted_bitmap_catalog_edits(runtime, write_set, edits, *, table_count, profile="draft",
                                       other_pages=(), max_directory_pages, max_ranges, max_file_pages,
                                       max_owned_pages, max_write_set_bytes, max_staged_pages,

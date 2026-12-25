@@ -39,14 +39,14 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The newest pinned Windows launcher
-`Windows-Validation/20261224-gubid-constant-nodes/validate.ps1` includes
-experimental integer, text and byte-node staging and earlier work.
+`Windows-Validation/20261224-gubid-graph-staging/validate.ps1` includes
+experimental single-node and unindexed edge staging and earlier work.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced
 documents. Native Windows snapshot `a079882` passed 950 tests with 131 skipped,
 including the snapshot fix. Native Windows snapshot `d6741c1` later passed
 953 tests with 131 skipped; snapshot `84ee387` passed 986 tests with 131
-skipped. Native validation of the newer constant-node
+skipped. Native validation of the newer graph-staging
 snapshot is pending. POSIX-only publication and recovery remain
 skipped or unsupported on Windows.
 Native Windows snapshot `0176b5c` passed 943 tests with 130 skipped, including

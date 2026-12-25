@@ -905,6 +905,9 @@ disposable private set; byte constants require a ten-table catalog.
 SQLite-backed validation and private-copy boundary as the integer wrapper.
 `stage_rooted_bitmap_node` uses operation 14 with that boundary for a new
 non-constant node; it does not split, update indexes or commit.
+`stage_rooted_bitmap_edge` stages one new edge on a private copy with SQLite
+draft validation, only for unindexed catalogs with no external reservations.
+It never maintains adjacency indexes, splits or commits.
 Source library 69 encodes individual checksummed bitmap-directory pages with
 locally validated descriptors and a next-page ID. It does not traverse chains,
 validate cross-page ordering or ownership, or integrate with the catalog.
