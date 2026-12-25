@@ -10,10 +10,12 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import zlib
 
 from gubid.build import build, build_library
 from gubid.example import create_binary_example, create_consumer_example, create_example
-from gubid.intention import describe_node, graph, read_library, set_intention
+from gubid.intention import (COMPRESSED_MAGIC, MAX_LEGACY_METADATA, describe_node, graph, metadata_source,
+                             read_library, set_intention)
 from gubid.library import export_function, set_library_id
 from gubid.native_catalog import inspect_native_intention_graph
 from gubid.spec import NodeKind, RESERVED_NODE_ID_MAX
@@ -204,6 +206,63 @@ class IntentionTests(unittest.TestCase):
         binary.write_bytes(b"\x00GUBID.INTENTIONS.V1\x00\x02")
         with self.assertRaisesRegex(ValueError, "Truncated"):
             read_library(binary)
+
+    @unittest.skipUnless(CC and AR, "C compiler and archiver required")
+    def test_compressed_metadata_is_published_and_inspected(self):
+        with patch("gubid.intention.MAX_LEGACY_METADATA", 0):
+            _, _, library, _ = build_library(self.db, "compressed", cc=CC, ar=AR,
+                                              output_root=self.root / "build", linkage="shared")
+        document = read_library(library)
+        self.assertEqual(document["exports"][0]["external_id"], 42)
+        native = ctypes.CDLL(str(library))
+        function = native.gubid_lib_300_intentions_v2
+        function.argtypes = [ctypes.POINTER(ctypes.c_size_t)]
+        function.restype = ctypes.POINTER(ctypes.c_ubyte)
+        size = ctypes.c_size_t()
+        blob = ctypes.string_at(function(ctypes.byref(size)), size.value)
+        self.assertTrue(blob.startswith(COMPRESSED_MAGIC))
+        if os.name == "nt":
+            import _ctypes
+            _ctypes.FreeLibrary(native._handle)
+            native._handle = 0
+        result = subprocess.run([sys.executable, "-m", "gubid", "library-intentions", str(library)],
+                                capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(result.stdout), document)
+
+    def test_compressed_metadata_rejects_malformed_and_oversized_streams(self):
+        binary = self.root / "compressed.dll"
+        document = {"format": "gubid-library-intentions", "version": 1, "library_id": 300,
+                    "implementation": "native", "exports": [], "nodes": [], "edges": [], "imports": []}
+        payload = json.dumps(document).encode()
+        compressed = zlib.compress(payload)
+
+        def write(data):
+            binary.write_bytes(b"x" * (1024 * 1024 - 5) + COMPRESSED_MAGIC + len(data).to_bytes(8, "little") + data)
+
+        write(compressed)
+        self.assertEqual(read_library(binary), document)
+        for bad in (b"not zlib", compressed[:-1], compressed + b"trailing", compressed + compressed):
+            write(bad)
+            with self.assertRaisesRegex(ValueError, "compressed"):
+                read_library(binary)
+        write(zlib.compress(b"x" * 257))
+        with patch("gubid.intention.MAX_METADATA", 256), self.assertRaisesRegex(ValueError, "compressed"):
+            read_library(binary)
+        binary.write_bytes(COMPRESSED_MAGIC + (257).to_bytes(8, "little"))
+        with patch("gubid.intention.MAX_METADATA", 256), self.assertRaisesRegex(ValueError, "length"):
+            read_library(binary)
+
+    def test_metadata_larger_than_legacy_limit_round_trips(self):
+        document = {"format": "gubid-library-intentions", "version": 1, "library_id": 300,
+                    "implementation": "native", "exports": [], "nodes": [], "edges": [], "imports": [],
+                    "description": "x" * MAX_LEGACY_METADATA}
+        source = metadata_source(document)
+        initializer = source.split("{", 1)[1].split("}", 1)[0]
+        data = bytes(int(value) for value in initializer.split(","))
+        self.assertTrue(data.startswith(COMPRESSED_MAGIC))
+        binary = self.root / "large.dll"
+        binary.write_bytes(data)
+        self.assertEqual(read_library(binary), document)
 
     @unittest.skipUnless(CC and AR, "C compiler and archiver required")
     def test_caller_resolves_standard_gubid_function_and_only_its_graph(self):

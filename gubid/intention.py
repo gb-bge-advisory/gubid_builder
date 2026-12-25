@@ -5,12 +5,15 @@ from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
+import zlib
 
 from .database import _check_version, _uri
 
 
 MAGIC = b"\x00GUBID.INTENTIONS.V1\x00"
-MAX_METADATA = 16 * 1024 * 1024
+COMPRESSED_MAGIC = b"\x00GUBID.INTENTIONS.V2\x00"
+MAX_LEGACY_METADATA = 16 * 1024 * 1024
+MAX_METADATA = 64 * 1024 * 1024
 
 
 def _validate_intention_limits(max_nodes, max_edges):
@@ -151,12 +154,19 @@ def metadata_source(document):
     payload = json.dumps(document, ensure_ascii=True, sort_keys=True,
                          separators=(",", ":")).encode("ascii")
     if len(payload) > MAX_METADATA:
-        raise ValueError("Library intention metadata exceeds 16 MiB")
-    data = MAGIC + len(payload).to_bytes(8, "little") + payload
+        raise ValueError("Library intention metadata exceeds 64 MiB")
+    if len(payload) > MAX_LEGACY_METADATA:
+        payload = zlib.compress(payload)
+        if len(payload) > MAX_METADATA:
+            raise ValueError("Compressed library intention metadata exceeds 64 MiB")
+        magic, version = COMPRESSED_MAGIC, 2
+    else:
+        magic, version = MAGIC, 1
+    data = magic + len(payload).to_bytes(8, "little") + payload
     rows = [",".join(str(byte) for byte in data[i:i + 32]) for i in range(0, len(data), 32)]
     initializer = ",\n".join(rows)
     return (f"\nstatic const unsigned char gubid_intention_metadata[] = {{\n{initializer}\n}};\n"
-            f"const unsigned char *gubid_lib_{document['library_id']}_intentions_v1"
+            f"const unsigned char *gubid_lib_{document['library_id']}_intentions_v{version}"
             "(size_t *length) {\n"
             "    if (length) *length = sizeof(gubid_intention_metadata);\n"
             "    return gubid_intention_metadata;\n}\n")
@@ -170,20 +180,30 @@ def read_library(path):
             if not chunk:
                 raise ValueError("Library has no published GUBID intention metadata")
             data = previous + chunk
-            offset = data.find(MAGIC)
-            if offset >= 0:
-                binary.seek(binary.tell() - len(data) + offset + len(MAGIC))
+            found = [(offset, magic) for magic in (MAGIC, COMPRESSED_MAGIC)
+                     if (offset := data.find(magic)) >= 0]
+            if found:
+                offset, magic = min(found)
+                binary.seek(binary.tell() - len(data) + offset + len(magic))
                 break
-            previous = data[-(len(MAGIC) - 1):]
+            previous = data[-(max(len(MAGIC), len(COMPRESSED_MAGIC)) - 1):]
         header = binary.read(8)
         if len(header) != 8:
             raise ValueError("Truncated library intention metadata")
         length = int.from_bytes(header, "little")
-        if length > MAX_METADATA:
+        if length > (MAX_LEGACY_METADATA if magic == MAGIC else MAX_METADATA):
             raise ValueError("Invalid library intention metadata length")
         payload = binary.read(length)
         if len(payload) != length:
             raise ValueError("Invalid library intention metadata length")
+    if magic == COMPRESSED_MAGIC:
+        try:
+            decoder = zlib.decompressobj()
+            payload = decoder.decompress(payload, MAX_METADATA + 1)
+            if len(payload) > MAX_METADATA or not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+                raise ValueError("Invalid compressed library intention metadata")
+        except zlib.error as error:
+            raise ValueError("Invalid compressed library intention metadata") from error
     try:
         document = json.loads(payload.decode("utf-8"))
     except (UnicodeDecodeError, ValueError, RecursionError) as error:

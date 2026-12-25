@@ -40,7 +40,7 @@ library metadata, output bytes, SQLite sorting or native full-catalog staging.
 
 ## Library publication
 
-Building a GUBID library embeds a version-1 JSON intention graph in the
+Building a GUBID library embeds a JSON intention graph in the
 library artifact from the same database snapshot used for compilation. It
 starts at all published functions and follows their reachable nodes, including
 private helper functions. Other, unreachable nodes are excluded. Exported
@@ -48,11 +48,21 @@ function external IDs map to their local node IDs. The graph deliberately
 omits integer and text constant-table values; intentions may describe values
 when the author chooses. Empty comments remain visibly empty.
 
-The exported C symbol `gubid_lib_<library-id>_intentions_v1` accepts a
+For JSON up to 16 MiB, the exported C symbol `gubid_lib_<library-id>_intentions_v1` accepts a
 `size_t *` and returns a pointer to a static read-only envelope and its byte
 length. The envelope contains the marker `\0GUBID.INTENTIONS.V1\0`, an
 unsigned 64-bit little-endian JSON byte length, then UTF-8 JSON. This is a
 provisional metadata ABI, independent of the function-call ABI.
+
+Larger graphs, up to 64 MiB uncompressed, use
+`gubid_lib_<library-id>_intentions_v2` with the marker
+`\0GUBID.INTENTIONS.V2\0`, a little-endian 64-bit compressed byte length,
+and a zlib-compressed UTF-8 JSON document. The compressed input and
+decompressed output are each limited to 64 MiB. The reader rejects truncated,
+oversized and trailing compressed data. Older readers cannot inspect the V2
+envelope; libraries small enough for V1 retain their existing envelope and
+symbol. Compression reduces artifact size but does not bound graph collection
+or JSON parsing memory, and neither envelope authenticates its contents.
 
 To inspect a library without loading or executing its machine code:
 
