@@ -130,6 +130,8 @@
 68: update_edges_draft(set, directory, table_count, fields, edge_limit, value_limit, staged_limit,
                        record_limit, byte_limit, footprint_limit, totals) -> edge count
 69: check_edge_update_positions(set, directory, fields, record_limit) -> edge update count
+70: update_partial_edges_draft(set, directory, table_count, updates, edge_limit, value_limit, staged_limit,
+                               record_limit, byte_limit, footprint_limit, totals) -> edge count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -212,6 +214,7 @@ Operation 67 plans bounded logical node, signed-edge and binding removals in
 GUBID and stages them with operation 66.
 Operation 68 encodes full logical edge updates and stages them with draft checks.
 Operation 69 checks edge update existence and sequential source-position conflicts.
+Operation 70 resolves ordered partial edge updates and composes operation 68.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -3794,7 +3797,7 @@ def build():
         allocate(s, 0, ())
         return v(count), s.position
 
-    g.function(68, ("int64",) * 11, "int64",
+    update_edges_function, update_edges_args = g.function(68, ("int64",) * 11, "int64",
                "Encode and stage full edge updates with experimental draft validation.",
                update_edges_draft,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -3808,6 +3811,144 @@ def build():
                result_intention="Number of updated edges; every ID must already exist and overflow-backed "
                                 "values are rejected. Caller validates ownership and mapping before and after. "
                                 "Discard the private set and output on failure. No indexed updates or publication.",
+               return_argument_intention="Number of updated edges.")
+
+    def update_partial_edges_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, packed updates and distinct output.")
+        s.require(le(c(0), a(args, 4)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 10))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure partial edge updates.")
+        count = s.declare(op("divide", v(length), c(64)), "Count complete partial updates.")
+        s.require(eq(op("multiply", v(count), c(64)), v(length)), state)
+        s.require(le(v(count), a(args, 4)), state)
+        s.require(le(v(count), c((2**63 - 1) // 56)), state)
+        roots = [s.declare(call(70, 4, a(args, 1), c(table)), f"Locate edge table {table}.")
+                 for table in (3, 8, 9)]
+        sizes = (4096, 4096, 4096, 32, 88, 56, 0, 0)
+
+        def allocate(steps, depth, scratch):
+            if depth == len(sizes):
+                root, leaf, overflow, envelope32, envelope88, record, empty_physical, empty_rows = scratch
+                edge_count = steps.declare(g.call(all_edges_function, all_edges_args,
+                    (a(args, 0), *(v(item) for item in roots), a(args, 7), c(0), empty_physical, empty_rows,
+                     root, leaf, overflow, envelope32, envelope88, record)), "Count bounded staged edges.")
+                steps.require(le(v(edge_count), c((2**63 - 1) // 72)), state)
+                dynamic_sizes = (op("multiply", v(edge_count), c(72)), op("multiply", v(edge_count), c(40)),
+                                 op("multiply", v(count), c(56)))
+
+                def allocate_dynamic(current, level, buffers):
+                    if level == len(dynamic_sizes):
+                        physical, rows, resolved = buffers
+                        actual = current.declare(g.call(all_edges_function, all_edges_args,
+                            (a(args, 0), *(v(item) for item in roots), a(args, 7), c(1), physical, rows,
+                             root, leaf, overflow, envelope32, envelope88, record)), "Collect the stable edge view.")
+                        current.require(eq(v(actual), v(edge_count)), state)
+                        index = current.declare(c(0), "Resolve updates in their original order.")
+                        updates = current.loop(op("less", v(index), v(count)))
+                        offset = op("multiply", v(index), c(64))
+                        fields = [updates.declare(call(9, 14, a(args, 3), op("add", offset, c(i * 8))),
+                                                  f"Read partial edge field {i + 1}.") for i in range(8)]
+                        updates.require(le(v(fields[0]), c(1)), state)
+                        updates.require(op("less", c(0), v(fields[2])), state)
+                        updates.require(le(v(fields[2]), c(15)), state)
+                        found = updates.declare(c(0), "Track whether the target edge exists.")
+                        target = updates.declare(c(0), "Track the matching physical record.")
+                        row = updates.declare(c(0), "Scan current edge records.")
+                        scan = updates.loop(op("less", v(row), v(edge_count)))
+                        base = op("multiply", v(row), c(72))
+                        same = op("multiply",
+                                  eq(g.native_call(6, 12, physical, op("add", base, c(24))), v(fields[0])),
+                                  eq(call(9, 14, physical, op("add", base, c(32))), v(fields[1])))
+                        matching, _ = scan.branch(eq(same, c(1)))
+                        matching.require(eq(v(found), c(0)), state)
+                        matching.edge(g.assign(found, c(1)))
+                        matching.edge(g.assign(target, v(row)))
+                        scan.edge(g.assign(row, op("add", v(row), c(1))))
+                        updates.require(eq(v(found), c(1)), state)
+                        record_offset = op("add", op("multiply", v(target), c(72)), c(16))
+                        updates.edge(g.native_call(6, 15, physical, record_offset, record, c(0), c(56)))
+                        source = updates.declare(call(9, 14, record, c(24)), "Read the current source.")
+                        endpoint = updates.declare(call(9, 14, record, c(32)), "Read the current target.")
+                        kind = updates.declare(call(9, 14, record, c(40)), "Read the current kind.")
+                        position_sign = updates.declare(g.native_call(6, 12, record, c(9)), "Read the current position sign.")
+                        position_magnitude = updates.declare(call(9, 14, record, c(48)),
+                                                             "Read the current position magnitude.")
+                        for bit, local, field in ((1, source, fields[3]), (2, endpoint, fields[4]),
+                                                  (4, kind, fields[5])):
+                            present, missing = updates.branch(
+                                eq(op("remainder", op("divide", v(fields[2]), c(bit)), c(2)), c(1)))
+                            present.edge(g.assign(local, v(field)))
+                            missing.require(eq(v(field), c(0)), state)
+                        present, missing = updates.branch(
+                            eq(op("remainder", op("divide", v(fields[2]), c(8)), c(2)), c(1)))
+                        present.require(le(v(fields[6]), c(1)), state)
+                        present.edge(g.assign(position_sign, v(fields[6])))
+                        present.edge(g.assign(position_magnitude, v(fields[7])))
+                        missing.require(eq(v(fields[6]), c(0)), state)
+                        missing.require(eq(v(fields[7]), c(0)), state)
+                        edge_id = updates.declare(v(fields[1]), "Decode the signed edge identifier.")
+                        position = updates.declare(v(position_magnitude), "Decode the signed position.")
+                        negative_id, _ = updates.branch(eq(v(fields[0]), c(1)))
+                        negative_id.edge(g.assign(edge_id, op("subtract", c(-1), v(fields[1]))))
+                        negative_position, _ = updates.branch(eq(v(position_sign), c(1)))
+                        negative_position.edge(g.assign(position, op("subtract", c(-1), v(position_magnitude))))
+                        updates.edge(call(27, 6, v(edge_id), v(source), v(endpoint), v(kind), v(position), record))
+                        updates.edge(g.native_call(6, 15, record, c(0), physical, record_offset, c(56)))
+                        destination = op("multiply", v(index), c(56))
+                        for i, field in enumerate((v(fields[0]), v(fields[1]), v(source), v(endpoint),
+                                                   v(kind), v(position_sign), v(position_magnitude))):
+                            updates.edge(call(9, 15, resolved, op("add", destination, c(i * 8)), field))
+                        updates.edge(g.assign(index, op("add", v(index), c(1))))
+                        staged = current.declare(g.call(update_edges_function, update_edges_args,
+                            (a(args, 0), a(args, 1), a(args, 2), resolved, a(args, 4), a(args, 5), a(args, 6),
+                             a(args, 7), a(args, 8), a(args, 9), a(args, 10))),
+                            "Stage resolved updates with sequential conflict and final draft checks.")
+                        current.require(eq(v(staged), v(count)), state)
+                        return
+                    handle = current.declare(g.native_call(6, 10, dynamic_sizes[level]),
+                                             f"Allocate partial-update buffer {level + 1}.")
+                    body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+                    allocate_dynamic(body, level + 1, (*buffers, v(handle)))
+                    cleanup.edge(g.native_call(6, 17, v(handle)))
+                    current.edge(g.call(BUILTINS["scoped_cleanup"],
+                                        (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                        (body.block, cleanup.block)))
+
+                allocate_dynamic(steps, 0, ())
+                return
+            handle = steps.declare(g.native_call(6, 10, c(sizes[depth])),
+                                   f"Allocate partial-update workspace {depth + 1}.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, depth + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, 0, ())
+        return v(count), s.position
+
+    g.function(70, ("int64",) * 11, "int64",
+               "Resolve and stage ordered partial edge updates with experimental draft validation.",
+               update_partial_edges_draft,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct 64-byte entries: edge sign, magnitude, field mask, source, target, "
+                                     "kind, position sign, position magnitude. Mask bits 1, 2, 4 and 8 select fields; "
+                                     "absent fields are zero.", "Nonnegative maximum updates.",
+                                     "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                                     "Nonnegative maximum total catalog records.",
+                                     "Nonnegative maximum total catalog record bytes.",
+                                     "Nonnegative per-tree logical footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count."),
+               result_intention="Number of updated edges. Earlier partial updates feed later ones. Caller checks "
+                                "ownership and mapping; discard private set and output on failure. No indexed "
+                                "updates, overflow reclamation or publication.",
                return_argument_intention="Number of updated edges.")
 
     document = g.document()

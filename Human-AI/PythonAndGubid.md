@@ -67,6 +67,7 @@ without allocation, splitting, overflow reclamation or full graph validation;
 operation 66 composes those edits with draft checks;
 operation 67 plans logical node, signed-edge, export and import removals;
 operations 68–69 encode full edge updates and check sequential position conflicts;
+operation 70 resolves ordered partial edge updates;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in
@@ -120,9 +121,10 @@ experimental components, not yet a complete independent database engine.
 - An experimental logical removal wrapper packs explicit node, signed-edge
   and binding IDs for GUBID operation 67. Python still checks ownership and
   mapping; this is not the general graph batch or an indexed operation.
-- An experimental full-field edge-update wrapper delegates encoding,
-  sequential position checks and draft validation to GUBID. Python packs
-  fields and checks ownership; it remains unindexed and cannot publish.
+- Experimental full-field and partial edge-update wrappers delegate field
+  resolution, encoding, sequential position checks and draft validation to
+  GUBID. Python packs fields and checks ownership; they remain unindexed and
+  cannot publish.
 - Python reference implementations and SQLite comparisons are useful as
   independent test oracles. They can remain development tools, but a working
   GUBID database must not require them for normal graph storage and edits.

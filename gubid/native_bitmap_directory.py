@@ -4277,7 +4277,7 @@ def stage_rooted_bitmap_edge_updates_gubid_draft(
     Every edge ID must exist. The unindexed private-copy path cannot edit
     overflow-backed values, allocate, split or publish.
     """
-    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number, _signed
+    from .migration import _number, _signed
 
     if type(max_operations) is not int or not 0 <= max_operations < 2**63:
         raise ValueError("Invalid graph operation limit")
@@ -4296,6 +4296,61 @@ def stage_rooted_bitmap_edge_updates_gubid_draft(
         packed.extend(_number(edge_sign) + edge_magnitude + _number(operation["source"]) +
                       _number(operation["target"], positive=True) + _number(operation["kind"]) +
                       _number(position_sign) + position_magnitude)
+    return _stage_rooted_bitmap_edge_update_fields_gubid_draft(
+        runtime, write_set, packed, len(operations), 68, table_count=table_count,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+        max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes, max_operations=max_operations)
+
+
+def stage_rooted_bitmap_partial_edge_updates_gubid_draft(
+        runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
+        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
+        max_total_bytes, max_operations):
+    """Experimentally stage ordered partial edge updates without SQLite.
+
+    Earlier updates supply omitted fields to later updates of the same edge.
+    The private path is unindexed, inline-only and does not publish.
+    """
+    from .migration import _number, _signed
+
+    if type(max_operations) is not int or not 0 <= max_operations < 2**63:
+        raise ValueError("Invalid graph operation limit")
+    if not isinstance(operations, (tuple, list)) or len(operations) > max_operations:
+        raise ValueError("Graph operation limit exceeded")
+    if len(operations) > (2**63 - 1) // 64:
+        raise ValueError("Graph edge stream exceeds limit")
+    packed = bytearray()
+    fields = {"source", "target", "kind", "position"}
+    for operation in operations:
+        if (type(operation) is not dict or not {"op", "id"} <= operation.keys() or
+                operation.keys() - {"op", "id"} - fields or operation["op"] != "update_edge" or
+                not fields.intersection(operation)):
+            raise ValueError("Invalid partial edge update")
+        sign, magnitude = _signed(operation["id"])
+        mask = sum(bit for name, bit in (("source", 1), ("target", 2), ("kind", 4), ("position", 8))
+                   if name in operation)
+        position_sign, position_magnitude = _signed(operation["position"]) if "position" in operation else (0, bytes(8))
+        packed.extend(_number(sign) + magnitude + _number(mask) +
+                      (_number(operation["source"]) if "source" in operation else bytes(8)) +
+                      (_number(operation["target"], positive=True) if "target" in operation else bytes(8)) +
+                      (_number(operation["kind"]) if "kind" in operation else bytes(8)) +
+                      _number(position_sign) + position_magnitude)
+    return _stage_rooted_bitmap_edge_update_fields_gubid_draft(
+        runtime, write_set, packed, len(operations), 70, table_count=table_count,
+        max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+        max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+        max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes, max_operations=max_operations)
+
+
+def _stage_rooted_bitmap_edge_update_fields_gubid_draft(
+        runtime, write_set, packed, expected_count, operation, *, table_count, max_directory_pages,
+        max_ranges, max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages,
+        max_value_bytes, max_records, max_total_bytes, max_operations):
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
+
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
     size = _invoke(runtime, 6, 11, write_set)
@@ -4315,10 +4370,10 @@ def stage_rooted_bitmap_edge_updates_gubid_draft(
         _rooted_catalog_tables(runtime, private, **validation)
         _invoke(runtime, 18, 4, private, 1, directory)
         runtime.write_buffer(source, bytes(packed))
-        count = _invoke(runtime, 68, 68, private, directory, table_count, source, max_operations,
+        count = _invoke(runtime, 68, operation, private, directory, table_count, source, max_operations,
                         max_value_bytes, max_staged_pages, max_records, max_total_bytes,
                         ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals)
-        if count != len(operations):
+        if count != expected_count:
             raise ValueError("Graph edge update count changed during staging")
         _rooted_catalog_tables(runtime, private, **validation)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)

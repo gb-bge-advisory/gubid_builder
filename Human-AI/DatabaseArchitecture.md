@@ -3722,9 +3722,12 @@ draft checks. Operation 69 checks that each edge exists and simulates prior
 updates to reject source-position collisions in sequence; endpoint existence
 is checked on the final draft, allowing transient missing endpoints. It
 scans the bounded edge view and may take work proportional to edges times
-updates. `stage_rooted_bitmap_edge_updates_gubid_draft` packs fields and checks
-ownership and table mapping in Python; partial-field updates are unsupported.
-It is unindexed and inline-only and does not authorize publication or a switch.
+updates. Operation 70 resolves ordered partial updates in GUBID against a
+bounded staged edge view, then invokes operation 68. The experimental
+`stage_rooted_bitmap_edge_updates_gubid_draft` and
+`stage_rooted_bitmap_partial_edge_updates_gubid_draft` interfaces pack fields
+and check ownership and table mapping in Python. They are unindexed and
+inline-only and do not authorize publication or a switch.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
