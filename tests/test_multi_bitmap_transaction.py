@@ -4732,6 +4732,60 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
                 runtime, mixed_direct, [], **removal_limits, max_operations=0,
                 max_intention_bytes=0, max_constant_bytes=0), {"updates": 0})
+        rng = random.Random(689079)
+        mixed_batches = [mixed_updates, [{"op": "update_edge", "id": 999, "position": 0}]]
+        for _ in range(10):
+            batch = []
+            for _ in range(rng.randrange(1, 5)):
+                choice = rng.randrange(4)
+                if choice == 0:
+                    batch.append({"op": "intention", "node": rng.choice((remove_node, 999)),
+                                  "value": rng.choice(("", "x", "\u00e9"))})
+                elif choice == 1:
+                    batch.append({"op": "constant", "node": remove_node,
+                                  "value": rng.choice((-(2**63), 0, 2**63 - 1))})
+                elif choice == 2:
+                    batch.append({"op": "entry", "node": rng.choice((None, remove_node, 999))})
+                else:
+                    batch.append({"op": "update_edge", "id": rng.choice((-1, 999)),
+                                  "position": rng.choice((-(2**63), 0, 2**63 - 1))})
+            mixed_batches.append(batch)
+        accepted = rejected = 0
+        for trial, batch in enumerate(mixed_batches):
+            normal, direct = self.buffer(size), self.buffer(size)
+            for target in (normal, direct):
+                self.assertEqual(self.call(6, 15, removal_start, 0, target, 0, size), (0, 0))
+            try:
+                stage_rooted_bitmap_graph_batch(
+                    runtime, normal, {"format": "gubid-graph-batch", "version": 1, "operations": batch},
+                    **removal_limits, max_operations=7, max_touched_rows=5, max_edits=5, max_edit_bytes=250)
+                normal_ok = True
+            except (ValueError, sqlite3.IntegrityError):
+                normal_ok = False
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                try:
+                    bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+                        runtime, direct, batch, **removal_limits, max_operations=7,
+                        max_intention_bytes=20, max_constant_bytes=100)
+                    direct_ok = True
+                except ValueError:
+                    direct_ok = False
+            with self.subTest(trial=trial, mixed_updates=batch):
+                self.assertEqual(direct_ok, normal_ok)
+                if normal_ok:
+                    accepted += 1
+                    with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                            runtime, normal, range(1, 10), **scan)) as a, \
+                         closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                            runtime, direct, range(1, 10), **scan)) as b:
+                        self.assertEqual(list(a), list(b))
+                else:
+                    rejected += 1
+                    self.assertEqual(self.contents(normal, size), removal_before)
+                    self.assertEqual(self.contents(direct, size), removal_before)
+                self.assertEqual(self.contents(removal_start, size), removal_before)
+        self.assertGreater(accepted, 0)
+        self.assertGreater(rejected, 0)
         partial_before = self.contents(partial, size)
         for invalid in ([{"op": "update_edge", "id": -1}],
                         [{"op": "update_edge", "id": 7, "position": 0}],
@@ -7519,6 +7573,60 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, mixed_direct, range(1, 11), **scan)) as b:
             self.assertEqual(list(a), list(b))
+        rng = random.Random(68907910)
+        mixed_batches = [mixed_updates, [{"op": "update_edge", "id": 999, "position": 0}]]
+        for _ in range(8):
+            batch = []
+            for _ in range(rng.randrange(1, 5)):
+                choice = rng.randrange(4)
+                if choice == 0:
+                    batch.append({"op": "intention", "node": rng.choice((remove_id, 999)),
+                                  "value": rng.choice(("", "x", "\u00e9"))})
+                elif choice == 1:
+                    batch.append({"op": "constant", "node": remove_id, "value": rng.choice(("", "00", "aabb"))})
+                elif choice == 2:
+                    batch.append({"op": "entry", "node": rng.choice((None, remove_id, 999))})
+                else:
+                    batch.append({"op": "update_edge", "id": rng.choice((0, -(2**63), 999)),
+                                  "position": rng.choice((-(2**63), 0, 2**63 - 1))})
+            mixed_batches.append(batch)
+        removal_before = self.contents(removal_start, size)
+        accepted = rejected = 0
+        for trial, batch in enumerate(mixed_batches):
+            normal, direct = self.buffer(size), self.buffer(size)
+            for target in (normal, direct):
+                self.assertEqual(self.call(6, 15, removal_start, 0, target, 0, size), (0, 0))
+            try:
+                stage_rooted_bitmap_graph_batch(
+                    runtime, normal, {"format": "gubid-graph-batch", "version": 1, "operations": batch},
+                    **removal_limits, max_operations=4, max_touched_rows=5, max_edits=5, max_edit_bytes=250)
+                normal_ok = True
+            except (ValueError, sqlite3.IntegrityError):
+                normal_ok = False
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                try:
+                    bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+                        runtime, direct, batch, **removal_limits, max_operations=4,
+                        max_intention_bytes=20, max_constant_bytes=100)
+                    direct_ok = True
+                except ValueError:
+                    direct_ok = False
+            with self.subTest(trial=trial, mixed_updates=batch):
+                self.assertEqual(direct_ok, normal_ok)
+                if normal_ok:
+                    accepted += 1
+                    with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                            runtime, normal, range(1, 11), **scan)) as a, \
+                         closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                            runtime, direct, range(1, 11), **scan)) as b:
+                        self.assertEqual(list(a), list(b))
+                else:
+                    rejected += 1
+                    self.assertEqual(self.contents(normal, size), removal_before)
+                    self.assertEqual(self.contents(direct, size), removal_before)
+                self.assertEqual(self.contents(removal_start, size), removal_before)
+        self.assertGreater(accepted, 0)
+        self.assertGreater(rejected, 0)
         self.assertEqual(self.call(6, 15, removal_start, 0, sqlite_remove, 0, size), (0, 0))
         removals = [{"op": "remove_edge", "id": 0}, {"op": "remove_edge", "id": -(2**63)},
                     {"op": "remove_node", "node": remove_id}]
