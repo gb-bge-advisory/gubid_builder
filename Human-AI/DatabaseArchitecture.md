@@ -3673,6 +3673,12 @@ The caller proves the chain and ownership, validates its value and graph
 semantics, and reclaims any replaced chain. A leaf bounds failure returns
 minus one without staging that leaf; the caller must discard the private set
 after an error. This operation does not allocate, split or commit.
+Operation 36 composes text/byte record encoding, overflow-page staging and
+reference linking on one private write set. The caller supplies and proves
+free the complete overflow chain, validates node references and kinds, and
+reclaims any old chain. Discard the private write set on every error **or
+minus-one leaf-bounds result**, since overflow pages may already be staged.
+There is no automatic split, graph transaction or commit.
 
 `validate_rooted_bitmap_catalog_gubid_draft` experimentally composes the
 ownership, record, reference, kind, export and graph checks without SQLite.
