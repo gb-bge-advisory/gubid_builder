@@ -908,10 +908,10 @@ non-constant node; it does not split, update indexes or commit.
 `stage_rooted_bitmap_edge` stages one new edge on a private copy with SQLite
 draft validation, only for unindexed catalogs with no external reservations.
 It never maintains adjacency indexes, splits or commits.
-`stage_rooted_bitmap_create_batch` coordinates ordered explicit-ID creations
-using those wrappers on a private copy, only without indexes or external
-reservations. Each intermediate view undergoes SQLite draft validation; this
-is not the general graph-batch interface.
+`stage_rooted_bitmap_create_batch` coordinates explicit-ID creations using
+those wrappers on a private copy, staging nodes before edges to allow forward
+references, only without indexes or external reservations. Each intermediate
+view undergoes SQLite draft validation; this is not the general graph batch.
 Source library 69 encodes individual checksummed bitmap-directory pages with
 locally validated descriptors and a next-page ID. It does not traverse chains,
 validate cross-page ordering or ownership, or integrate with the catalog.

@@ -5042,6 +5042,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
             runtime, integrated, operations, **batch_options), {"nodes": 3, "edges": 1})
         self.assertEqual(self.contents(integrated, size), self.contents(reference, size))
+        self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
+            runtime, integrated, [operations[-1], *operations[:-1]], **batch_options), {"nodes": 3, "edges": 1})
+        self.assertEqual(self.contents(integrated, size), self.contents(reference, size))
         for invalid in (
             operations + [operations[0]], operations[:1] + [operations[0]],
             operations[:3] + [operations[3] | {"target": 999}],

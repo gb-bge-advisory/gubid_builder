@@ -3968,11 +3968,11 @@ def stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, table_co
                                      max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                      max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
                                      max_total_bytes, max_operations):
-    """Stage ordered explicit-ID node and edge creations in an unindexed catalog.
+    """Stage explicit-ID node and edge creations in an unindexed catalog.
 
-    Every operation must leave a valid draft catalog. This experimental
-    interface uses SQLite validation and does not split, allocate or commit.
-    No external reservations, including adjacency indexes, are permitted.
+    Nodes are staged before edges, allowing edges to refer to later nodes.
+    Each intermediate catalog is draft-validated with SQLite. This does not
+    split, allocate or commit; external reservations are not permitted.
     """
     if type(max_operations) is not int or not 0 <= max_operations < 2**63:
         raise ValueError("Invalid graph operation limit")
@@ -4014,17 +4014,18 @@ def stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, table_co
         nodes = edges = 0
         for operation in operations:
             category = operation["op"]
-            if category == "edge":
-                stage_rooted_bitmap_edge(runtime, private, operation["id"], operation["source"],
-                                         operation["target"], operation["kind"], operation["position"], **options)
-                edges += 1
-            else:
+            if category != "edge":
                 function = {"node": stage_rooted_bitmap_node, "integer": stage_rooted_bitmap_integer_node,
                             "constant": stage_rooted_bitmap_constant_node}[category]
                 field = "kind" if category == "node" else "value"
                 function(runtime, private, operation["id"], operation[field], operation["intention"],
                          active=operation.get("active", 1), **options)
                 nodes += 1
+        for operation in operations:
+            if operation["op"] == "edge":
+                stage_rooted_bitmap_edge(runtime, private, operation["id"], operation["source"],
+                                         operation["target"], operation["kind"], operation["position"], **options)
+                edges += 1
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
     return {"nodes": nodes, "edges": edges}
 
