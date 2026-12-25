@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 37)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 38)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -854,6 +854,64 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(20, 4, overflow, 0, output, 4060, 1), (0, 1))
         self.assertEqual(self.contents(output, 4061), expected)
         self.assertEqual(self.contents(text, 4029), b"x" * 4029)
+        self.assertEqual(self.read_locked(file_id), before)
+
+    def test_gubid_stages_and_links_node_overflow_fields(self):
+        _, before, file_id, _, ws, _, _, _, _, _ = self.rooted_overflow_fixture(20)
+        sequence, descriptor, ids = self.work([(2, 5, 7), (7, 6, 3)])
+        verify, overflow, bitmap, target = (self.buffer() for _ in range(4))
+        pages, indexes, images, output = self.buffer(16), self.buffer(16), self.buffer(8192), self.buffer(4061)
+        self.write(pages, (4).to_bytes(8, "little") + (8).to_bytes(8, "little"))
+        size = self.call(6, 11, ws)[1]
+        saved = self.contents(ws, size)
+        for kind, count in ((NodeKind.BLOCK, 9), (NodeKind.BYTES_CONSTANT, 10)):
+            private, source, record = self.buffer(size), self.buffer(4029), self.buffer(4061)
+            root, leaf, work, envelope = self.buffer(), self.buffer(), self.buffer(), self.buffer(32)
+            self.write(source, b"x" * 4029)
+            self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+            args = [private, sequence, descriptor, ids, verify, int(kind), 1, source, 0, 4029,
+                    record, pages, overflow, bitmap, target, indexes, images, count, 2, 43,
+                    root, leaf, work, envelope]
+            for index, value in ((19, 0), (20, source), (17, 8), (6, 2), (8, -1)):
+                invalid = args.copy()
+                invalid[index] = value
+                self.assertNotEqual(self.call(68, 37, *invalid)[0], 0)
+                self.assertEqual(self.contents(private, size), saved)
+            if kind == NodeKind.BYTES_CONSTANT:
+                invalid = args.copy()
+                invalid[17] = 9
+                self.assertNotEqual(self.call(68, 37, *invalid)[0], 0)
+                self.assertEqual(self.contents(private, size), saved)
+            self.write(source, b"\xff" + b"x" * 4028)
+            self.assertNotEqual(self.call(68, 37, *args)[0], 0)
+            self.assertEqual(self.contents(private, size), saved)
+            self.write(source, b"x" * 4029)
+            _, _, expected = encode_catalog_row(
+                "raw_nodes", {"id": 43, "kind": int(kind), "intention": "x" * 4029, "activated": 1},
+                table_count=count)
+            self.assertEqual(self.call(68, 37, *args), (0, 1))
+            self.assertEqual(self.contents(record, 4061), expected)
+            self.assertEqual(self.call(18, 4, private, 5, leaf), (0, 1))
+            self.assertEqual(self.call(13, 4, leaf, 43, envelope, 0), (0, 32))
+            self.assertEqual(self.call(23, 4, envelope), (0, len(expected)))
+            self.assertEqual(self.call(23, 5, envelope), (0, 4))
+            self.assertEqual(self.call(21, 5, private, 4, overflow, output, 0), (0, len(expected)))
+            self.assertEqual(self.contents(output, len(expected)), expected)
+            if count == 10:
+                full = self.buffer(size)
+                self.assertEqual(self.call(6, 15, ws, 0, full, 0, size), (0, 0))
+                link = [full, 2, 0, 6, 6, root, leaf, work, envelope]
+                for key in range(100, 200):
+                    link[2] = key
+                    if self.call(68, 35, *link) == (0, -1):
+                        break
+                else:
+                    self.fail("Expected the leaf to reach its capacity")
+                full_before = self.contents(full, size)
+                args[0] = full
+                self.assertEqual(self.call(68, 37, *args), (0, -1))
+                self.assertNotEqual(self.contents(full, size), full_before)
+        self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
 
     def test_gubid_encodes_constant_fields_to_overflow_pages(self):

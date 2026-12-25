@@ -3679,6 +3679,10 @@ free the complete overflow chain, validates node references and kinds, and
 reclaims any old chain. Discard the private write set on every error **or
 minus-one leaf-bounds result**, since overflow pages may already be staged.
 There is no automatic split, graph transaction or commit.
+Operation 37 composes node-field encoding, overflow-page staging and linking
+with the same private-set discard rule, including on a minus-one leaf-bounds
+result. The caller proves the pages are free and unreserved, checks graph
+references and reclaims any replaced overflow chain.
 
 `validate_rooted_bitmap_catalog_gubid_draft` experimentally composes the
 ownership, record, reference, kind, export and graph checks without SQLite.

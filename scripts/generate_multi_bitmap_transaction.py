@@ -64,6 +64,9 @@
 36: stage_constant_overflow_linked(set, sequence, descriptor, ids, verify, source, offset, length,
                                     record, pages, overflow, bitmap, target, indexes, images, table, table_count,
                                     root_id, key, root, leaf, work, envelope)
+37: stage_node_overflow_linked(set, sequence, descriptor, ids, verify, kind, active, source, offset, length,
+                               record, pages, overflow, bitmap, target, indexes, images, table_count,
+                               root_id, node_id, root, leaf, work, envelope)
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -111,6 +114,7 @@ Operation 33 encodes and stages inline text or byte constant fields.
 Operation 34 encodes those fields and stages their overflow pages.
 Operation 35 stages a caller-validated overflow reference in a tree.
 Operation 36 composes constant overflow-page staging and reference linking.
+Operation 37 composes node overflow-page staging and reference linking.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -778,7 +782,7 @@ def build():
         return g.call(overflow_function, overflow_args,
                       tuple(a(args, i) for i in (0, 1, 2, 3, 4, 10, 11, 12, 13, 14, 15, 16))), s.position
 
-    g.function(15, ("int64",) * 18, "int64",
+    node_overflow_fn, node_overflow_args = g.function(15, ("int64",) * 18, "int64",
                "Encode validated node fields and stage their overflow pages on a disposable private "
                "write set. Caller proves pages free and unreserved, keeps the exclusive view stable, "
                "and separately updates the owning record and validates graph references.",
@@ -1705,6 +1709,51 @@ def build():
                result_intention="One for insertion, zero for replacement, or minus one on leaf bounds. "
                                 "Caller proves pages free and unreserved, validates the referenced node and kind, "
                                 "and reclaims any old overflow chain. Discard the private set on every failure, "
+                                "including minus one, because pages may already be staged.",
+               return_argument_intention="Insertion result or minus one on leaf bounds failure.")
+
+    def stage_node_overflow_linked(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the node ID and all byte handles before staging.")
+        s.require(op("less", c(0), a(args, 19)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (1, 2, 4, 7, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.edge(g.call(node_overflow_fn, node_overflow_args,
+                      tuple(a(args, index) for index in range(18))))
+        first = s.declare(call(9, 14, a(args, 11), c(0)), "Read the first validated staged overflow page.")
+        length = s.declare(g.native_call(6, 11, a(args, 10)), "Measure the encoded node record.")
+        return g.call(overflow_reference_fn, overflow_reference_args,
+                      (a(args, 0), a(args, 18), a(args, 19), v(length), v(first),
+                       *(a(args, index) for index in range(20, 24)))), s.position
+
+    g.function(37, ("int64",) * 24, "int64",
+               "Encode node fields, stage overflow pages and link the record in a private tree.",
+               stage_node_overflow_linked,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Complete stable bitmap descriptor sequence.",
+                                     "Distinct 32-byte descriptor scratch buffer.", "Numeric vector for bitmap IDs.",
+                                     "Distinct 4096-byte verification scratch buffer.", "Signed node kind.",
+                                     "Activation flag, zero or one.", "Distinct UTF-8 intention source buffer.",
+                                     "Nonnegative source offset.", "Nonnegative source byte length.",
+                                     "Distinct record scratch, exactly 32 bytes longer than the intention.",
+                                     "Distinct packed eight-byte overflow page IDs in chain order.",
+                                     "Distinct 4096-byte overflow image scratch buffer.",
+                                     "Distinct 4096-byte bitmap scratch buffer.",
+                                     "Distinct 4096-byte target scratch buffer.",
+                                     "Distinct 16-byte index batch scratch buffer.",
+                                     "Distinct 8192-byte image batch scratch buffer.",
+                                     "Catalog table count, either nine or ten.",
+                                     "Caller-validated node tree root page ID.", "Positive node ID.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                                     "Distinct 4096-byte leaf workspace.",
+                                     "Distinct 32-byte overflow envelope scratch."),
+               result_intention="One for insertion, zero for replacement, or minus one on leaf bounds. "
+                                "Caller proves pages free and unreserved, validates graph references and "
+                                "reclaims any old overflow chain. Discard the private set on every failure, "
                                 "including minus one, because pages may already be staged.",
                return_argument_intention="Insertion result or minus one on leaf bounds failure.")
 
