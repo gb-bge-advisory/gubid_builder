@@ -151,6 +151,9 @@
 79: stage_graph_updates_draft(set, directory, table_count, properties, edges, operation_limit, value_limit,
                                staged_limit, record_limit, byte_limit, footprint_limit, totals,
                                intention_byte_limit, constant_byte_limit) -> update count
+80: plan_graph_updates_draft(set, directory, table_count, updates, operation_limit, value_limit, staged_limit,
+                             record_limit, byte_limit, footprint_limit, totals, intention_byte_limit,
+                             constant_byte_limit) -> update count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -243,6 +246,7 @@ Operation 76 resolves and stages ordered logical constant updates.
 Operation 77 stages independent node, constant and metadata update groups.
 Operation 78 groups and stages an ordered logical property batch.
 Operation 79 composes property batches with ordered partial edge updates.
+Operation 80 groups one mixed property and partial edge update stream.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -4759,7 +4763,7 @@ def build():
         s.require(eq(v(updated), v(edges)), state)
         return op("add", v(properties), v(edges)), s.position
 
-    g.function(79, ("int64",) * 14, "int64",
+    graph_updates_fn, graph_updates_args = g.function(79, ("int64",) * 14, "int64",
                "Stage property and partial edge updates with experimental draft validation.",
                stage_graph_updates_draft,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -4776,6 +4780,103 @@ def build():
                                 "preserves its order; all required references must exist in the final draft. "
                                 "Caller validates ownership and mapping; discard private set and output on "
                                 "failure. No indexed changes, splitting, overflow reclamation or publication.",
+               return_argument_intention="Number of staged graph updates.")
+
+    def plan_graph_updates_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
+        for index in (4, 5, 6, 7, 8, 9, 11, 12):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 10))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the logical update stream.")
+        headers = s.declare(v(length), "Bound entry headers without multiplication overflow.")
+        bounded, _ = s.branch(le(a(args, 4), op("divide", v(length), c(80))))
+        bounded.edge(g.assign(headers, op("multiply", a(args, 4), c(80))))
+        payload = s.declare(op("subtract", v(length), v(headers)), "Bound possible input payload.")
+        fits_intention, exceeds_intention = s.branch(le(v(payload), a(args, 11)))
+        fits_intention.edge(g.assign(payload, c(0)))
+        exceeds_intention.edge(g.assign(payload, op("subtract", v(payload), a(args, 11))))
+        minimum_constant = op("add", op("divide", v(payload), c(2)), op("remainder", v(payload), c(2)))
+        s.require(le(minimum_constant, a(args, 12)), state)
+        count = s.declare(c(0), "Count grouped graph updates.")
+        offset = s.declare(c(0), "Track the next update entry.")
+        property_size = s.declare(c(0), "Count mixed property stream bytes.")
+        edge_size = s.declare(c(0), "Count partial edge stream bytes.")
+        scan = s.loop(op("less", v(offset), v(length)))
+        scan.require(op("less", v(count), a(args, 4)), state)
+        scan.require(le(c(16), op("subtract", v(length), v(offset))), state)
+        family = scan.declare(call(9, 14, a(args, 3), v(offset)), "Read the update family.")
+        entry_length = scan.declare(call(9, 14, a(args, 3), op("add", v(offset), c(8))),
+                                    "Read the packed entry length.")
+        scan.edge(g.assign(offset, op("add", v(offset), c(16))))
+        scan.require(le(v(family), c(3)), state)
+        scan.require(le(v(entry_length), op("subtract", v(length), v(offset))), state)
+        edge, prop = scan.branch(eq(v(family), c(3)))
+        edge.require(eq(v(entry_length), c(64)), state)
+        edge.edge(g.assign(edge_size, op("add", v(edge_size), c(64))))
+        prop.edge(g.assign(property_size, op("add", v(property_size), op("add", c(16), v(entry_length)))))
+        scan.edge(g.assign(offset, op("add", v(offset), v(entry_length))))
+        scan.edge(g.assign(count, op("add", v(count), c(1))))
+        sizes = (v(property_size), v(edge_size))
+
+        def allocate(steps, depth, scratch):
+            if depth == len(sizes):
+                property_buffer, edge_buffer = scratch
+                position = steps.declare(c(0), "Track the next entry to group.")
+                property_offset = steps.declare(c(0), "Track grouped property bytes.")
+                edge_offset = steps.declare(c(0), "Track grouped edge bytes.")
+                group = steps.loop(op("less", v(position), v(length)))
+                group_family = group.declare(call(9, 14, a(args, 3), v(position)), "Read the update family.")
+                group_length = group.declare(call(9, 14, a(args, 3), op("add", v(position), c(8))),
+                                             "Read the packed entry length.")
+                edges, properties = group.branch(eq(v(group_family), c(3)))
+                edges.edge(g.native_call(6, 15, a(args, 3), op("add", v(position), c(16)),
+                                         edge_buffer, v(edge_offset), c(64)))
+                edges.edge(g.assign(edge_offset, op("add", v(edge_offset), c(64))))
+                properties.edge(g.native_call(6, 15, a(args, 3), v(position), property_buffer,
+                                              v(property_offset), op("add", c(16), v(group_length))))
+                properties.edge(g.assign(property_offset, op("add", v(property_offset),
+                                                              op("add", c(16), v(group_length)))))
+                group.edge(g.assign(position, op("add", v(position), op("add", c(16), v(group_length)))))
+                result = steps.declare(g.call(graph_updates_fn, graph_updates_args,
+                    (a(args, 0), a(args, 1), a(args, 2), property_buffer, edge_buffer, a(args, 4),
+                     a(args, 5), a(args, 6), a(args, 7), a(args, 8), a(args, 9), a(args, 10),
+                     a(args, 11), a(args, 12))), "Stage the grouped graph updates.")
+                steps.require(eq(v(result), v(count)), state)
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[depth]),
+                                   f"Allocate grouped graph update buffer {depth + 1}.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, depth + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, 0, ())
+        return v(count), s.position
+
+    g.function(80, ("int64",) * 13, "int64",
+               "Group and stage a mixed logical graph update batch.",
+               plan_graph_updates_draft,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct entries: u63 family (0-2 property, 3 edge), payload length and "
+                                     "one packed update as in operations 78 and 70.", "Nonnegative shared operation limit.",
+                                     "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                                     "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                                     "Nonnegative per-tree footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count.",
+                                     "Nonnegative maximum cumulative intention bytes.",
+                                     "Nonnegative maximum cumulative encoded constant bytes."),
+               result_intention="Total staged graph updates. Grouping preserves order within independent "
+                                "families; caller validates ownership and mapping and keeps input stable. "
+                                "Discard private set and output on failure. No indexed changes, splitting, "
+                                "overflow reclamation or publication.",
                return_argument_intention="Number of staged graph updates.")
 
     document = g.document()

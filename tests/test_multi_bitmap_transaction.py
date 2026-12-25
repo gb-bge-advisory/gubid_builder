@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 80)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 81)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -4707,7 +4707,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
                 runtime, mixed_direct, mixed_updates, **removal_limits, max_operations=7,
                 max_intention_bytes=5, max_constant_bytes=24), {"updates": 7})
-        self.assertEqual(sum(call.args[1:3] == (68, 79) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (68, 80) for call in native.call_args_list), 1)
         scan = dict(max_value_bytes=100, max_records=5, max_total_bytes=250)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, mixed_normal, range(1, 10), **scan)) as a, \
@@ -5142,6 +5142,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         combined_args[3], combined_args[4], combined_args[5], combined_args[13] = (
             self.buffer(0), self.buffer(0), 0, 0)
         self.assertEqual(self.call(68, 79, *combined_args), (0, 0))
+        graph_args = batch_args.copy()
+        for invalid in (b"\x00" * 15, property_entry(4, b""),
+                        property_entry(3, b"\x00" * 63), mixed[:-1]):
+            invalid_source = self.buffer(len(invalid))
+            self.write(invalid_source, invalid)
+            graph_args[3] = invalid_source
+            self.assertNotEqual(self.call(68, 80, *graph_args)[0], 0)
+        graph_args[3], graph_args[4] = source, 2
+        self.assertNotEqual(self.call(68, 80, *graph_args)[0], 0)
+        graph_args[3], graph_args[4], graph_args[11], graph_args[12] = (
+            self.buffer(0), 2**63 - 1, 2**63 - 1, 2**63 - 1)
+        self.assertEqual(self.call(68, 80, *graph_args), (0, 0))
         self.assertEqual(self.contents(raw_removal, size), removal_before)
         prefix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 0, 1, 0))
         invalid_suffix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 2, 0, 0))

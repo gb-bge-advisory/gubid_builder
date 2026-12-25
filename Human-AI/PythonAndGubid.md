@@ -77,6 +77,7 @@ operation 76 composes logical constant update planning and staging;
 operation 77 composes independent property update groups;
 operation 78 groups a mixed property stream before staging;
 operation 79 composes property batches with partial edge updates;
+operation 80 groups a mixed property and edge update stream;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in
