@@ -4253,6 +4253,58 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, overflow_constant, constant_updates[:1], **(removal_limits | {"max_owned_pages": 20}),
                 max_operations=1, max_update_bytes=24)
         self.assertEqual(self.contents(overflow_constant, size), overflow_before)
+        text_seed_before = self.contents(text_seed, size)
+        constant_rng = random.Random(689072)
+        constant_batches = [[], constant_updates, text_updates]
+        for _ in range(12):
+            batch = []
+            for _ in range(constant_rng.randrange(1, 4)):
+                choice = constant_rng.randrange(4)
+                if choice == 0:
+                    batch.append({"op": "constant", "node": remove_node,
+                                  "value": constant_rng.choice((-(2**63), 0, 2**63 - 1))})
+                elif choice == 1:
+                    batch.append({"op": "constant", "node": remove_node + 1,
+                                  "value": constant_rng.choice(("", "x", "\u00e9"))})
+                else:
+                    batch.append({"op": "constant", "node": remove_node + (2 if choice == 2 else 3), "value": 1})
+            constant_batches.append(batch)
+        accepted = rejected = 0
+        for trial, batch in enumerate(constant_batches):
+            normal, direct = self.buffer(size), self.buffer(size)
+            for target in (normal, direct):
+                self.assertEqual(self.call(6, 15, text_seed, 0, target, 0, size), (0, 0))
+            try:
+                stage_rooted_bitmap_graph_batch(
+                    runtime, normal, {"format": "gubid-graph-batch", "version": 1, "operations": batch},
+                    **text_limits, max_operations=3, max_touched_rows=4, max_edits=4, max_edit_bytes=150)
+                normal_ok = True
+            except (ValueError, sqlite3.IntegrityError):
+                normal_ok = False
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                try:
+                    bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+                        runtime, direct, batch, **text_limits, max_operations=3, max_update_bytes=150)
+                    direct_ok = True
+                except ValueError:
+                    direct_ok = False
+            with self.subTest(trial=trial, constant_updates=batch):
+                self.assertEqual(direct_ok, normal_ok)
+                if normal_ok:
+                    accepted += 1
+                    scan = dict(max_value_bytes=100, max_records=8, max_total_bytes=400)
+                    with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                            runtime, normal, range(1, 10), **scan)) as a, \
+                         closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                            runtime, direct, range(1, 10), **scan)) as b:
+                        self.assertEqual(list(a), list(b))
+                else:
+                    rejected += 1
+                    self.assertEqual(self.contents(normal, size), text_seed_before)
+                    self.assertEqual(self.contents(direct, size), text_seed_before)
+                self.assertEqual(self.contents(text_seed, size), text_seed_before)
+        self.assertGreater(accepted, 0)
+        self.assertGreater(rejected, 0)
         node_updates = [{"op": "intention", "node": remove_node, "value": "\u00e9"},
                         {"op": "activation", "node": remove_node, "value": 0},
                         {"op": "intention", "node": remove_node, "value": ""},
@@ -6727,6 +6779,50 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, constant_direct, [{"op": "constant", "node": 101, "value": invalid}],
                     **node_update_limits, max_operations=1, max_update_bytes=100)
             self.assertEqual(self.contents(constant_direct, size), constant_before)
+        constant_seed = self.contents(ws, size)
+        constant_rng = random.Random(681072)
+        constant_batches = [[], constant_updates, [{"op": "constant", "node": 999, "value": "00"}]]
+        for _ in range(12):
+            batch = [{"op": "constant", "node": constant_rng.choice((101, 101, 999)),
+                      "value": constant_rng.choice(("", "00", "Ff80", "0", "zz"))}
+                     for _ in range(constant_rng.randrange(1, 4))]
+            constant_batches.append(batch)
+        accepted = rejected = 0
+        for trial, batch in enumerate(constant_batches):
+            normal, direct = self.buffer(size), self.buffer(size)
+            for target in (normal, direct):
+                self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+            try:
+                stage_rooted_bitmap_graph_batch(
+                    runtime, normal, {"format": "gubid-graph-batch", "version": 1, "operations": batch},
+                    **node_update_limits, max_operations=3, max_touched_rows=3, max_edits=3, max_edit_bytes=100)
+                normal_ok = True
+            except (ValueError, sqlite3.IntegrityError):
+                normal_ok = False
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                try:
+                    bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+                        runtime, direct, batch, **node_update_limits, max_operations=3, max_update_bytes=100)
+                    direct_ok = True
+                except ValueError:
+                    direct_ok = False
+            with self.subTest(trial=trial, constant_updates=batch):
+                self.assertEqual(direct_ok, normal_ok)
+                if normal_ok:
+                    accepted += 1
+                    scan = dict(max_value_bytes=100, max_records=3, max_total_bytes=200)
+                    with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                            runtime, normal, range(1, 11), **scan)) as a, \
+                         closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                            runtime, direct, range(1, 11), **scan)) as b:
+                        self.assertEqual(list(a), list(b))
+                else:
+                    rejected += 1
+                    self.assertEqual(self.contents(normal, size), constant_seed)
+                    self.assertEqual(self.contents(direct, size), constant_seed)
+                self.assertEqual(self.contents(ws, size), constant_seed)
+        self.assertGreater(accepted, 0)
+        self.assertGreater(rejected, 0)
         node_operations = [{"op": "intention", "node": 101, "value": "\u00e9"},
                            {"op": "activation", "node": 101, "value": 0}]
         node_direct, node_normal = self.buffer(size), self.buffer(size)
