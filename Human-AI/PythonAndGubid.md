@@ -115,6 +115,7 @@ operations 183–190 add a preceding inline creation phase;
 operations 191–206 combine three-phase update allocation with target compaction;
 operations 207–209 retire overflow chains when deleting physical and graph records;
 operations 210–225 compose overflow-aware removals with update phases;
+operations 226–241 add inline creation before overflow-aware updates and removals;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in

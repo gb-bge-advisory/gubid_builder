@@ -4915,7 +4915,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
         max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes, compactions=(), max_compactions=0,
         auto_compact_creations=False, auto_compact_updates=False, max_update_compactions=0,
-        reclaim_replaced_inline=False, reclaim_overflow=False, allocate_overflow=False):
+        reclaim_replaced_inline=False, reclaim_overflow=False, allocate_overflow=False,
+        reclaim_removed_overflow=False):
     """Stage explicit creations, updates and removals in three valid draft phases.
 
     Creation stages nodes before edges, followed by updates and then removals.
@@ -4924,9 +4925,9 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     Alternatively, auto_compact_creations selects creation-target leaves.
     auto_compact_updates can select update targets after creation independently.
     Updates can opt into overflow allocation independently of replacement-chain
-    reclamation; creation must fit inline and overflow-backed removal is
-    unsupported. Compacted replacement may change map slots. This path cannot
-    split or publish.
+    reclamation; removal-chain reclamation has its own default-off flag.
+    Creation must fit inline, and overflow-aware removal cannot yet be combined
+    with target compaction. This path cannot split or publish.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number
 
@@ -4944,12 +4945,16 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         raise ValueError("Invalid overflow reclamation flag")
     if type(allocate_overflow) is not bool:
         raise ValueError("Invalid overflow allocation flag")
+    if type(reclaim_removed_overflow) is not bool:
+        raise ValueError("Invalid removed overflow reclamation flag")
     if type(max_update_compactions) is not int or not 0 <= max_update_compactions < 2**63:
         raise ValueError("Invalid graph update compaction limit")
     if not isinstance(compactions, (tuple, list)) or len(compactions) > max_compactions:
         raise ValueError("Graph compaction limit exceeded")
     if auto_compact_creations and compactions:
         raise ValueError("Choose explicit or automatic graph compactions")
+    if reclaim_removed_overflow and (compactions or auto_compact_creations or auto_compact_updates):
+        raise ValueError("Overflow-aware removal cannot yet be combined with target compaction")
     if len(compactions) > (2**63 - 1) // 16:
         raise ValueError("Graph compaction stream exceeds limit")
     packed_compactions = bytearray()
@@ -5003,14 +5008,16 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
             operation, inputs = 83, (private, directory, table_count, creation_source, update_source, removal_source)
         if reclaim_replaced_inline:
             operation = {83: 104, 85: 105, 87: 106, 90: 107, 91: 108}[operation]
-        if reclaim_overflow or allocate_overflow:
+        if reclaim_overflow or allocate_overflow or reclaim_removed_overflow:
             head = _invoke(runtime, 70, 8, directory)
             descriptors, _ = read_bitmap_directory(
                 runtime, private, head, max_pages=max_directory_pages, max_ranges=max_ranges)
             sequence = buffer(len(descriptors))
             runtime.write_buffer(sequence, descriptors)
             extra = (sequence, max_owned_pages)
-            if allocate_overflow:
+            if reclaim_removed_overflow:
+                operation = 234 + 4 * allocate_overflow + 2 * reclaim_overflow + reclaim_replaced_inline
+            elif allocate_overflow:
                 operation = ({83: 187, 104: 187, 85: 191, 105: 191, 87: 195, 106: 195,
                               90: 199, 107: 199, 91: 203, 108: 203}[operation] +
                              2 * reclaim_overflow + reclaim_replaced_inline)

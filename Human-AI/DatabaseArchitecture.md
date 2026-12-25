@@ -3961,9 +3961,11 @@ record. Python validates ownership before and after the private draft, and
 failures discard it. Operations 210–225 combine this deletion with separately
 validated update/removal phases, including optional update allocation,
 replacement-chain retirement and target compaction. The update/removal wrapper
-exposes `reclaim_removed_overflow` independently, defaulting off. Three-phase
-wrappers do not yet use overflow-aware removals. No splitting, index maintenance
-or publication occurs.
+exposes `reclaim_removed_overflow` independently, defaulting off. Operations
+226–241 add inline creation before overflow-aware updates and removals. The
+three-phase wrapper exposes the same separate default-off removal flag, which
+cannot yet be combined with selected or automatic target compaction. No
+splitting, index maintenance or publication occurs.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
