@@ -4191,6 +4191,32 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                           "kind": 1, "position": 0}],
                 **removal_limits, max_operations=2), {"nodes": 1, "edges": 1})
         removal_before = self.contents(removal_start, size)
+        largest = [{"op": "constant", "id": remove_node, "value": "v" * (4008 - 16),
+                    "intention": "i" * (4008 - 32)}]
+        largest_normal, largest_direct = self.buffer(size), self.buffer(size)
+        for target in (largest_normal, largest_direct):
+            self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+        large_limits = removal_limits | {"max_value_bytes": 4008, "max_total_bytes": 9000}
+        bitmap_directory.stage_rooted_bitmap_create_batch(
+            runtime, largest_normal, largest, **large_limits, max_operations=1)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, largest_direct, largest, [], [], **large_limits, max_operations=1,
+                max_intention_bytes=0, max_constant_bytes=0),
+                {"created_nodes": 1, "created_edges": 0, "updates": 0,
+                 "removed_nodes": 0, "removed_edges": 0, "removed_bindings": 0})
+        large_scan = dict(max_value_bytes=4008, max_records=5, max_total_bytes=9000)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, largest_normal, range(1, 10), **large_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, largest_direct, range(1, 10), **large_scan)) as b:
+            self.assertEqual(list(a), list(b))
+        largest_before = self.contents(largest_direct, size)
+        with self.assertRaises(ValueError):
+            bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, largest_direct, [largest[0] | {"intention": "i" * (4008 - 31)}], [], [],
+                **large_limits, max_operations=1, max_intention_bytes=0, max_constant_bytes=0)
+        self.assertEqual(self.contents(largest_direct, size), largest_before)
         creations = [{"op": "integer", "id": remove_node, "value": -1, "intention": ""},
                      {"op": "edge", "id": -1, "source": 0, "target": remove_node, "kind": 1, "position": 0}]
         updates = [{"op": "constant", "node": remove_node, "value": 7},
