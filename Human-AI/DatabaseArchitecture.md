@@ -3699,6 +3699,10 @@ Operation 51 composes node-keyed reference and constant-kind checks for all
 applicable catalog trees. It requires a caller-validated directory and stable
 view; ownership, canonical records, metadata, edges and indexes remain
 separate checks.
+Operation 52 collects staged physical edge records and validates endpoints
+and containment cycles in one call. The caller sizes the output and cycle
+workspaces from a prior bounded count and validates ownership, complete roots,
+other catalog semantics and indexes separately.
 Operation 29 encodes a signed integer value and stages its inline constant
 record in a caller-supplied tree. The caller must establish ownership, handle
 any old overflow value, and validate the referenced node and its kind. It

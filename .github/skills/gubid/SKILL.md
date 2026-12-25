@@ -917,6 +917,9 @@ Operation 51 composes bounded node-keyed reference and constant-kind checks
 across the catalog trees; ownership, records and other graph checks remain
 separate. The experimental draft validator calls it without replacing the
 SQLite-backed publication validation.
+Operation 52 collects staged physical edges and checks their endpoints and
+containment cycles in one call after a bounded sizing scan; ownership, other
+catalog checks and indexes remain separate.
 Source library 69 encodes individual checksummed bitmap-directory pages with
 locally validated descriptors and a next-page ID. It does not traverse chains,
 validate cross-page ordering or ownership, or integrate with the catalog.

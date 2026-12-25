@@ -1733,13 +1733,10 @@ def _validate_rooted_catalog_gubid(runtime, write_set, *, table_count, max_recor
         if edge_count > (2**63 - 1) // 72:
             raise ValueError("Rooted edge scan output exceeds limit")
         physical, rows = buffer(edge_count * 72), buffer(edge_count * 40)
-        actual = _invoke(runtime, 68, 19, *edge_args, 1, physical, rows, *scratch)
+        actual = _invoke(runtime, 68, 52, write_set, directory, max_records, physical, rows,
+                         *scratch, buffer(edge_count * 34))
         if actual != edge_count:
-            raise ValueError("Rooted edge view changed during scan")
-        if _invoke(runtime, 68, 20, write_set, node_root, physical, node_page, node_leaf, record) != edge_count:
-            raise ValueError("Rooted edge view changed during endpoint validation")
-        if _invoke(runtime, 68, 24, physical, record, buffer(edge_count * 34)) != edge_count:
-            raise ValueError("Rooted edge view changed during containment validation")
+            raise ValueError("Rooted edge view changed during graph validation")
     return native_count, native_total
 
 

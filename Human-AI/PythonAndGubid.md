@@ -51,7 +51,8 @@ metadata entry references, export ID uniqueness and containment cycles over
 supplied physical edges, and scans all rooted catalog trees for canonical records
 under shared record and byte limits;
 operation 51 composes the node-keyed reference and constant-kind checks across
-the catalog trees;
+the catalog trees, and operation 52 composes edge collection, endpoint and
+containment-cycle checks after a bounded sizing scan;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in

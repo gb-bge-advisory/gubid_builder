@@ -94,6 +94,8 @@
                          value_limit, staged_limit, root, leaf, work, record, envelope) -> total count
 51: validate_node_keyed_trees(set, directory, table_count, record_limit, value_limit,
                               node_root, node_leaf, reference_root, reference_leaf, overflow) -> 1
+52: validate_graph_edges(set, directory, limit, physical, rows, root, leaf, overflow,
+                         envelope32, envelope88, record, cycle_workspace) -> edge count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -156,6 +158,7 @@ Operation 48 stages bounded packed signed-edge records on a private set.
 Operation 49 stages bounded packed inline node and constant records on a private set.
 Operation 50 composes bounded node and edge record staging on a private set.
 Operation 51 validates node-keyed reference trees and constant node kinds.
+Operation 52 collects staged edges and validates their endpoints and containment cycles.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -1018,7 +1021,7 @@ def build():
         rows.edge(g.assign(index, op("add", v(index), c(1))))
         return v(count), s.position
 
-    g.function(20, ("int64",) * 6, "int64",
+    endpoint_function, endpoint_args = g.function(20, ("int64",) * 6, "int64",
                "Validate physical edge endpoints against a caller-validated staged node tree.",
                validate_edge_endpoints,
                parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -1277,7 +1280,7 @@ def build():
         scan.edge(g.assign(index, op("add", v(index), c(1))))
         return v(edges), s.position
 
-    g.function(24, ("int64",) * 3, "int64",
+    cycle_function, cycle_args = g.function(24, ("int64",) * 3, "int64",
                "Detect containment cycles in a complete list of canonical physical edge records.",
                validate_containment_cycles,
                parameter_intentions=("Distinct input buffer of 72-byte physical edge records.",
@@ -2170,7 +2173,7 @@ def build():
         counting.require(eq(g.native_call(6, 11, a(args, 7)), c(0)), state)
         return v(count), s.position
 
-    g.function(19, ("int64",) * 14, "int64",
+    all_edges_function, all_edges_args = g.function(19, ("int64",) * 14, "int64",
                "Count or collect all staged signed-edge partitions and extract primary index rows.",
                scan_all_edge_trees,
                parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -2551,6 +2554,45 @@ def build():
                result_intention="One on success. Caller validates ownership, canonical records, metadata, "
                                 "edge semantics and indexes separately. Scratch may change on failure.",
                return_argument_intention="One when all node-keyed trees pass.")
+
+    def validate_graph_edges(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), *(a(args, i) for i in range(3, 12)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 1)), c(4096)), state)
+        node = s.declare(call(70, 4, a(args, 1), c(2)), "Locate the node tree.")
+        roots = [s.declare(call(70, 4, a(args, 1), c(table)), f"Locate edge table {table}.")
+                 for table in (3, 8, 9)]
+        count = s.declare(g.call(all_edges_function, all_edges_args,
+                                 (a(args, 0), *(v(root) for root in roots), a(args, 2), c(1),
+                                  *(a(args, i) for i in range(3, 11)))),
+                          "Collect and validate all physical edges and primary rows.")
+        s.require(eq(g.call(endpoint_function, endpoint_args,
+                            (a(args, 0), v(node), a(args, 3), a(args, 5), a(args, 6), a(args, 10))),
+                     v(count)), state)
+        s.require(eq(g.call(cycle_function, cycle_args, (a(args, 3), a(args, 10), a(args, 11))),
+                     v(count)), state)
+        return v(count), s.position
+
+    g.function(52, ("int64",) * 12, "int64",
+               "Collect and validate staged graph edge endpoints and containment cycles.",
+               validate_graph_edges,
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.",
+                                     "Nonnegative maximum total edge records.",
+                                     "Distinct exact 72-byte-per-edge physical output.",
+                                     "Distinct exact 40-byte-per-edge primary-row output.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                                     "Distinct 4096-byte overflow scratch.", "Distinct 32-byte envelope scratch.",
+                                     "Distinct 88-byte envelope scratch.", "Distinct 56-byte edge-record scratch.",
+                                     "Distinct exact 34-byte-per-edge cycle workspace."),
+               result_intention="Number of edges checked; caller validates ownership, complete roots, "
+                                "other catalog semantics and indexes separately. Discard outputs on failure.",
+               return_argument_intention="Number of edges with valid endpoints and no containment cycles.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68
