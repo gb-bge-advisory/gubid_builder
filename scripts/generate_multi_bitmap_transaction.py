@@ -157,6 +157,10 @@
 81: stage_updates_and_removals_draft(set, directory, table_count, updates, removals, operation_limit,
                                      value_limit, staged_limit, record_limit, byte_limit, footprint_limit,
                                      totals, summary, intention_byte_limit, constant_byte_limit) -> operation count
+82: stage_create_edit_remove_draft(set, directory, table_count, nodes, edges, updates, removals,
+                                    operation_limit, value_limit, staged_limit, record_limit, byte_limit,
+                                    footprint_limit, totals, summary, intention_byte_limit,
+                                    constant_byte_limit) -> operation count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -251,6 +255,7 @@ Operation 78 groups and stages an ordered logical property batch.
 Operation 79 composes property batches with ordered partial edge updates.
 Operation 80 groups one mixed property and partial edge update stream.
 Operation 81 stages updates before a separate removal phase.
+Operation 82 composes creation, updates and removals as separately validated phases.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -3352,7 +3357,7 @@ def build():
         allocate(s, 0, ())
         return v(inserted), s.position
 
-    g.function(64, ("int64",) * 13, "int64",
+    create_draft_fn, create_draft_args = g.function(64, ("int64",) * 13, "int64",
                "Stage logical graph creation with initial and final experimental draft checks.",
                create_validated_draft,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -4906,7 +4911,7 @@ def build():
         s.require(eq(v(removed), v(removal_count)), state)
         return op("add", v(updated), v(removed)), s.position
 
-    g.function(81, ("int64",) * 15, "int64",
+    updates_removals_fn, updates_removals_args = g.function(81, ("int64",) * 15, "int64",
                "Stage graph updates followed by removals on a disposable draft.",
                stage_updates_and_removals_draft,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -4925,6 +4930,76 @@ def build():
                                 "and mapping; discard private set and outputs on failure. No indexed changes, "
                                 "splitting, overflow reclamation or publication.",
                return_argument_intention="Number of staged graph operations.")
+
+    def stage_create_edit_remove_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
+        for index in (7, 8, 9, 10, 11, 12, 15, 16):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), *(a(args, i) for i in (3, 4, 5, 6, 13, 14)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        node_length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure logical node creations.")
+        edge_length = s.declare(g.native_call(6, 11, a(args, 4)), "Measure logical edge creations.")
+        edges = s.declare(op("divide", v(edge_length), c(56)), "Count complete edge creations.")
+        s.require(eq(op("multiply", v(edges), c(56)), v(edge_length)), state)
+        s.require(le(v(edges), a(args, 7)), state)
+        nodes = s.declare(c(0), "Count logical node creations.")
+        physical = s.declare(v(edges), "Count resulting physical creation records.")
+        position = s.declare(c(0), "Track the next node creation.")
+        scan = s.loop(op("less", v(position), v(node_length)))
+        scan.require(op("less", v(nodes), op("subtract", a(args, 7), v(edges))), state)
+        scan.require(le(c(16), op("subtract", v(node_length), v(position))), state)
+        category = scan.declare(call(9, 14, a(args, 3), v(position)), "Read the node creation category.")
+        length = scan.declare(call(9, 14, a(args, 3), op("add", v(position), c(8))),
+                              "Read the node creation payload length.")
+        scan.edge(g.assign(position, op("add", v(position), c(16))))
+        scan.require(le(v(category), c(2)), state)
+        scan.require(le(v(length), op("subtract", v(node_length), v(position))), state)
+        records = scan.declare(c(1), "Count node and optional constant records.")
+        constant, _ = scan.branch(op("less", c(0), v(category)))
+        constant.edge(g.assign(records, c(2)))
+        scan.require(le(v(physical), op("subtract", c(2**63 - 1), v(records))), state)
+        scan.edge(g.assign(physical, op("add", v(physical), v(records))))
+        scan.edge(g.assign(position, op("add", v(position), v(length))))
+        scan.edge(g.assign(nodes, op("add", v(nodes), c(1))))
+        created = s.declare(g.call(create_draft_fn, create_draft_args,
+            (a(args, 0), a(args, 1), a(args, 2), a(args, 3), a(args, 4), v(nodes), v(edges),
+             a(args, 8), a(args, 9), a(args, 10), a(args, 11), a(args, 12), a(args, 13))),
+            "Stage creations and validate the intermediate draft.")
+        s.require(eq(v(created), v(physical)), state)
+        creations = s.declare(op("add", v(nodes), v(edges)), "Count logical creations.")
+        edited = s.declare(g.call(updates_removals_fn, updates_removals_args,
+            (a(args, 0), a(args, 1), a(args, 2), a(args, 5), a(args, 6),
+             op("subtract", a(args, 7), v(creations)), a(args, 8), a(args, 9), a(args, 10), a(args, 11),
+             a(args, 12), a(args, 13), a(args, 14), a(args, 15), a(args, 16))),
+            "Stage updates and then removals with intermediate draft validation.")
+        return op("add", v(creations), v(edited)), s.position
+
+    g.function(82, ("int64",) * 17, "int64",
+               "Stage explicit creations, updates and removals in three validated phases.",
+               stage_create_edit_remove_draft,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct node creation stream as in operation 64.",
+                                     "Distinct edge creation stream as in operation 64.",
+                                     "Distinct update stream as in operation 80.",
+                                     "Distinct removal stream as in operation 67.",
+                                     "Nonnegative shared logical operation limit.",
+                                     "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                                     "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                                     "Nonnegative per-tree footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count.",
+                                     "Distinct 16-byte output receiving removed node and edge counts.",
+                                     "Nonnegative maximum cumulative update intention bytes.",
+                                     "Nonnegative maximum cumulative encoded constant update bytes."),
+               result_intention="Total logical operations. Creations, updates and removals run in that order; "
+                                "each phase must leave a valid draft. Caller validates ownership and mapping "
+                                "and discards private set and outputs on failure. No indexed changes, splitting, "
+                                "overflow reclamation or publication.",
+               return_argument_intention="Number of staged logical operations.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

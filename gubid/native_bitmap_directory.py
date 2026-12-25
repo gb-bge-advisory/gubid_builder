@@ -3960,11 +3960,8 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
         max_total_bytes=max_total_bytes, max_operations=max_operations)
 
 
-def _stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, validator, gubid_draft, table_count,
-                                      max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
-                                      max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
-                                      max_total_bytes, max_operations):
-    from .migration import LEAF_HEADER, MAX_INLINE, PAGE_SIZE, ROUTING_CAPACITY, _number, _signed
+def _pack_graph_creations(operations, max_operations, max_value_bytes, table_count):
+    from .migration import MAX_INLINE, _number, _signed
     from .spec import NodeKind
 
     if type(max_operations) is not int or not 0 <= max_operations < 2**63:
@@ -3983,6 +3980,74 @@ def _stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, validat
         shape = shapes.get(operation["op"])
         if shape is None or not shape[0] <= operation.keys() or operation.keys() - shape[0] - shape[1]:
             raise ValueError("Invalid direct graph operation")
+    nodes = physical_nodes = 0
+    packed_nodes = bytearray()
+    for operation in operations:
+        category = operation["op"]
+        if category != "edge":
+            if not isinstance(operation["intention"], str):
+                raise ValueError("Invalid node intention")
+            intention = operation["intention"].encode("utf-8")
+            if len(intention) + 32 > min(MAX_INLINE, max_value_bytes):
+                raise ValueError("Graph node record exceeds inline or value byte limit")
+            node_id = _number(operation["id"], positive=True)
+            active = _number(operation.get("active", 1))
+            if category == "node":
+                kind = operation["kind"]
+                if (type(kind) is not int or kind not in {int(item) for item in NodeKind} or
+                        kind in (int(NodeKind.INTEGER_CONSTANT), int(NodeKind.TEXT_CONSTANT),
+                                 int(NodeKind.BYTES_CONSTANT))):
+                    raise ValueError("Invalid non-constant node fields")
+                tag = 0
+                payload = node_id + _number(kind) + active + _number(len(intention)) + intention
+            elif category == "integer":
+                tag = 1
+                sign, magnitude = _signed(operation["value"])
+                if max_value_bytes < 24:
+                    raise ValueError("Graph integer record exceeds value byte limit")
+                payload = (node_id + active + _number(sign) + magnitude +
+                           _number(len(intention)) + intention)
+            elif isinstance(operation["value"], str):
+                tag = 2
+                value, table = operation["value"].encode("utf-8"), 5
+            elif isinstance(operation["value"], bytes) and table_count == 10:
+                tag = 2
+                value, table = operation["value"], 10
+            else:
+                raise ValueError("Invalid constant node value")
+            if tag == 2:
+                if len(value) + 16 > min(MAX_INLINE, max_value_bytes):
+                    raise ValueError("Graph constant record exceeds inline or value byte limit")
+                payload = (node_id + active + _number(table) + _number(len(intention)) +
+                           _number(len(value)) + intention + value)
+            if len(packed_nodes) > (2**63 - 1) - 16 - len(payload):
+                raise ValueError("Graph node field stream exceeds limit")
+            packed_nodes.extend(_number(tag) + _number(len(payload)) + payload)
+            physical_nodes += 1 if tag == 0 else 2
+            nodes += 1
+    edge_operations = [operation for operation in operations if operation["op"] == "edge"]
+    edges = len(edge_operations)
+    packed_edges = bytearray()
+    if edges:
+        if max_value_bytes < 56 or edges > (2**63 - 1) // 56:
+            raise ValueError("Graph edge record limit exceeded")
+        for operation in edge_operations:
+            edge_sign, edge_magnitude = _signed(operation["id"])
+            position_sign, position_magnitude = _signed(operation["position"])
+            packed_edges.extend(_number(edge_sign) + edge_magnitude + _number(operation["source"]) +
+                                _number(operation["target"], positive=True) + _number(operation["kind"]) +
+                                _number(position_sign) + position_magnitude)
+    return packed_nodes, packed_edges, nodes, edges, physical_nodes
+
+
+def _stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, validator, gubid_draft, table_count,
+                                      max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                      max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
+                                      max_total_bytes, max_operations):
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
+
+    packed_nodes, packed_edges, nodes, edges, physical_nodes = _pack_graph_creations(
+        operations, max_operations, max_value_bytes, table_count)
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
     if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
@@ -4007,64 +4072,6 @@ def _stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, validat
             validator(runtime, private, **validation)
         if _invoke(runtime, 18, 3, private) > max_staged_pages:
             raise ValueError("Bitmap directory staged-page limit exceeded")
-        nodes = 0
-        physical_nodes = 0
-        packed_nodes = bytearray()
-        for operation in operations:
-            category = operation["op"]
-            if category != "edge":
-                if not isinstance(operation["intention"], str):
-                    raise ValueError("Invalid node intention")
-                intention = operation["intention"].encode("utf-8")
-                if len(intention) + 32 > min(MAX_INLINE, max_value_bytes):
-                    raise ValueError("Graph node record exceeds inline or value byte limit")
-                node_id = _number(operation["id"], positive=True)
-                active = _number(operation.get("active", 1))
-                if category == "node":
-                    kind = operation["kind"]
-                    if (type(kind) is not int or kind not in {int(item) for item in NodeKind} or
-                            kind in (int(NodeKind.INTEGER_CONSTANT), int(NodeKind.TEXT_CONSTANT),
-                                     int(NodeKind.BYTES_CONSTANT))):
-                        raise ValueError("Invalid non-constant node fields")
-                    tag = 0
-                    payload = node_id + _number(kind) + active + _number(len(intention)) + intention
-                elif category == "integer":
-                    tag = 1
-                    sign, magnitude = _signed(operation["value"])
-                    if max_value_bytes < 24:
-                        raise ValueError("Graph integer record exceeds value byte limit")
-                    payload = (node_id + active + _number(sign) + magnitude +
-                               _number(len(intention)) + intention)
-                elif isinstance(operation["value"], str):
-                    tag = 2
-                    value, table = operation["value"].encode("utf-8"), 5
-                elif isinstance(operation["value"], bytes) and table_count == 10:
-                    tag = 2
-                    value, table = operation["value"], 10
-                else:
-                    raise ValueError("Invalid constant node value")
-                if tag == 2:
-                    if len(value) + 16 > min(MAX_INLINE, max_value_bytes):
-                        raise ValueError("Graph constant record exceeds inline or value byte limit")
-                    payload = (node_id + active + _number(table) + _number(len(intention)) +
-                               _number(len(value)) + intention + value)
-                if len(packed_nodes) > (2**63 - 1) - 16 - len(payload):
-                    raise ValueError("Graph node field stream exceeds limit")
-                packed_nodes.extend(_number(tag) + _number(len(payload)) + payload)
-                physical_nodes += 1 if tag == 0 else 2
-                nodes += 1
-        edge_operations = [operation for operation in operations if operation["op"] == "edge"]
-        edges = len(edge_operations)
-        packed_edges = bytearray()
-        if edges:
-            if max_value_bytes < 56 or edges > (2**63 - 1) // 56:
-                raise ValueError("Graph edge record limit exceeded")
-            for operation in edge_operations:
-                edge_sign, edge_magnitude = _signed(operation["id"])
-                position_sign, position_magnitude = _signed(operation["position"])
-                packed_edges.extend(_number(edge_sign) + edge_magnitude + _number(operation["source"]) +
-                                    _number(operation["target"], positive=True) + _number(operation["kind"]) +
-                                    _number(position_sign) + position_magnitude)
         if nodes or edges:
             directory, node_source, edge_source = buffer(4096), buffer(len(packed_nodes)), buffer(len(packed_edges))
             runtime.write_buffer(node_source, bytes(packed_nodes))
@@ -4738,6 +4745,68 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
                     "bindings": sum(item["op"] in ("remove_export", "remove_import") for item in removals)}
         if count != len(updates) + len(removals) or outcome != expected:
             raise ValueError("Graph update or removal count changed during staging")
+        _rooted_catalog_tables(runtime, private, **validation)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+    return outcome
+
+
+def stage_rooted_bitmap_create_edit_remove_gubid_draft(
+        runtime, write_set, creations, updates, removals, *, table_count, max_directory_pages, max_ranges,
+        max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
+        max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes):
+    """Stage explicit creations, updates and removals in three valid draft phases.
+
+    Creation stages nodes before edges, followed by updates and then removals.
+    Each phase must leave a valid draft. This unindexed path cannot publish,
+    split or reclaim overflow.
+    """
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
+
+    nodes, edges, node_count, edge_count, _ = _pack_graph_creations(
+        creations, max_operations, max_value_bytes, table_count)
+    packed_updates = _pack_property_updates(updates, max_operations, max_intention_bytes, max_constant_bytes,
+                                            allow_edges=True)
+    packed_removals = _pack_graph_removals(removals, max_operations)
+    if len(creations) + len(updates) + len(removals) > max_operations:
+        raise ValueError("Graph operation limit exceeded")
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    validation = dict(table_count=table_count, other_pages=(), max_directory_pages=max_directory_pages,
+                      max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory, node_source, edge_source, update_source, removal_source, totals, summary = (
+            buffer(length) for length in (size, 4096, len(nodes), len(edges), len(packed_updates),
+                                           len(packed_removals), 16, 16))
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        _rooted_catalog_tables(runtime, private, **validation)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        for handle, data in ((node_source, nodes), (edge_source, edges), (update_source, packed_updates),
+                             (removal_source, packed_removals)):
+            runtime.write_buffer(handle, bytes(data))
+        count = _invoke(runtime, 68, 82, private, directory, table_count, node_source, edge_source, update_source,
+                        removal_source, max_operations, max_value_bytes, max_staged_pages, max_records,
+                        max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
+                        max_intention_bytes, max_constant_bytes)
+        data = runtime.read_buffer(summary, 16)
+        removed_nodes, removed_edges = int.from_bytes(data[:8], "little"), int.from_bytes(data[8:], "little")
+        outcome = {"created_nodes": node_count, "created_edges": edge_count, "updates": len(updates),
+                   "removed_nodes": removed_nodes, "removed_edges": removed_edges,
+                   "removed_bindings": len(removals) - removed_nodes - removed_edges}
+        expected = {"created_nodes": node_count, "created_edges": edge_count, "updates": len(updates),
+                    "removed_nodes": sum(item["op"] == "remove_node" for item in removals),
+                    "removed_edges": sum(item["op"] == "remove_edge" for item in removals),
+                    "removed_bindings": sum(item["op"] in ("remove_export", "remove_import") for item in removals)}
+        if count != len(creations) + len(updates) + len(removals) or outcome != expected:
+            raise ValueError("Graph phase counts changed during staging")
         _rooted_catalog_tables(runtime, private, **validation)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
     return outcome

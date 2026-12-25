@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 82)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 83)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -4191,6 +4191,46 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                           "kind": 1, "position": 0}],
                 **removal_limits, max_operations=2), {"nodes": 1, "edges": 1})
         removal_before = self.contents(removal_start, size)
+        creations = [{"op": "integer", "id": remove_node, "value": -1, "intention": ""},
+                     {"op": "edge", "id": -1, "source": 0, "target": remove_node, "kind": 1, "position": 0}]
+        updates = [{"op": "constant", "node": remove_node, "value": 7},
+                   {"op": "update_edge", "id": -1, "position": 1}, {"op": "library_id", "value": 9}]
+        removals = [{"op": "remove_edge", "id": -1}, {"op": "remove_node", "node": remove_node}]
+        phased_normal, phased_direct = self.buffer(size), self.buffer(size)
+        for target in (phased_normal, phased_direct):
+            self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+        bitmap_directory.stage_rooted_bitmap_create_batch(
+            runtime, phased_normal, creations, **removal_limits, max_operations=2)
+        stage_rooted_bitmap_graph_batch(
+            runtime, phased_normal, {"format": "gubid-graph-batch", "version": 1,
+                                     "operations": updates + removals},
+            **removal_limits, max_operations=5, max_touched_rows=5, max_edits=5, max_edit_bytes=250)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, phased_direct, creations, updates, removals, **removal_limits, max_operations=7,
+                max_intention_bytes=0, max_constant_bytes=24),
+                {"created_nodes": 1, "created_edges": 1, "updates": 3,
+                 "removed_nodes": 1, "removed_edges": 1, "removed_bindings": 0})
+        self.assertEqual(sum(call.args[1:3] == (68, 82) for call in native.call_args_list), 1)
+        scan = dict(max_value_bytes=100, max_records=5, max_total_bytes=250)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, phased_normal, range(1, 10), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, phased_direct, range(1, 10), **scan)) as b:
+            self.assertEqual(list(a), list(b))
+        phased_before = self.contents(phased_direct, size)
+        for create, change, delete, limit in (
+                (creations, updates, removals, 6),
+                (creations, [{"op": "entry", "node": 999}], [], 3),
+                (creations, [{"op": "library_id", "value": 1}],
+                 [{"op": "remove_node", "node": 999}], 4)):
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                with self.assertRaises(ValueError):
+                    bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                        runtime, phased_direct, create, change, delete, **removal_limits, max_operations=limit,
+                        max_intention_bytes=0, max_constant_bytes=24)
+            self.assertEqual(self.contents(phased_direct, size), phased_before)
         metadata_updates = [{"op": "entry", "node": 999}, {"op": "library_id", "value": 2**63 - 1},
                             {"op": "entry", "node": remove_node}, {"op": "library_id", "value": 1}]
         metadata_normal, metadata_direct = self.buffer(size), self.buffer(size)
@@ -5271,6 +5311,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertNotEqual(self.call(68, 81, *invalid_phase)[0], 0)
         invalid_phase[4] = self.buffer(24)
         self.assertNotEqual(self.call(68, 81, *invalid_phase)[0], 0)
+        create_phase_args = [group_private, raw_directory, 9, self.buffer(0), self.buffer(0),
+                             self.buffer(0), self.buffer(0), 0, 100, 23, 5, 250, 500000,
+                             self.buffer(16), self.buffer(16), 0, 0]
+        self.assertEqual(self.call(68, 82, *create_phase_args), (0, 0))
+        invalid_create = create_phase_args.copy()
+        invalid_create[4] = invalid_create[3]
+        self.assertNotEqual(self.call(68, 82, *invalid_create)[0], 0)
+        invalid_create = create_phase_args.copy()
+        invalid_create[3] = self.buffer(15)
+        self.assertNotEqual(self.call(68, 82, *invalid_create)[0], 0)
+        invalid_create[3], invalid_create[7] = self.buffer(16), 1
+        self.write(invalid_create[3], (3).to_bytes(8, "little") + bytes(8))
+        self.assertNotEqual(self.call(68, 82, *invalid_create)[0], 0)
         self.assertEqual(self.contents(raw_removal, size), removal_before)
         prefix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 0, 1, 0))
         invalid_suffix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 2, 0, 0))
@@ -7660,6 +7713,31 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
                 runtime, removal_start, create, **removal_limits, max_operations=3), {"nodes": 1, "edges": 2})
+        create_updates = [{"op": "constant", "node": remove_id, "value": "aabb"},
+                          {"op": "update_edge", "id": 0, "position": 1}]
+        create_removals = [{"op": "remove_edge", "id": 0}, {"op": "remove_edge", "id": -(2**63)},
+                           {"op": "remove_node", "node": remove_id}]
+        phased_normal, phased_direct = self.buffer(size), self.buffer(size)
+        for target in (phased_normal, phased_direct):
+            self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+        bitmap_directory.stage_rooted_bitmap_create_batch(
+            runtime, phased_normal, create, **removal_limits, max_operations=3)
+        stage_rooted_bitmap_graph_batch(
+            runtime, phased_normal, {"format": "gubid-graph-batch", "version": 1,
+                                     "operations": create_updates + create_removals},
+            **removal_limits, max_operations=5, max_touched_rows=6, max_edits=6, max_edit_bytes=250)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, phased_direct, create, create_updates, create_removals, **removal_limits,
+                max_operations=8, max_intention_bytes=0, max_constant_bytes=18),
+                {"created_nodes": 1, "created_edges": 2, "updates": 2,
+                 "removed_nodes": 1, "removed_edges": 2, "removed_bindings": 0})
+        scan = dict(max_value_bytes=100, max_records=8, max_total_bytes=400)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, phased_normal, range(1, 11), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, phased_direct, range(1, 11), **scan)) as b:
+            self.assertEqual(list(a), list(b))
         edge_updates = [{"op": "update_edge", "id": 0, "source": 0, "target": remove_id, "kind": 1,
                          "position": 2**63 - 1},
                         {"op": "update_edge", "id": -(2**63), "source": remove_id, "target": 101, "kind": 2,

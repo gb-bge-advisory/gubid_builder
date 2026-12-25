@@ -79,6 +79,7 @@ operation 78 groups a mixed property stream before staging;
 operation 79 composes property batches with partial edge updates;
 operation 80 groups a mixed property and edge update stream;
 operation 81 composes an update phase with a subsequent removal phase;
+operation 82 composes creation, update and removal phases;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in
