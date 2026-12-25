@@ -4231,6 +4231,50 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                         runtime, phased_direct, create, change, delete, **removal_limits, max_operations=limit,
                         max_intention_bytes=0, max_constant_bytes=24)
             self.assertEqual(self.contents(phased_direct, size), phased_before)
+        phased_cases = [
+            (creations, updates, removals),
+            (creations, [{"op": "entry", "node": remove_node}], []),
+            (creations, [{"op": "entry", "node": 999}], []),
+            (creations, [{"op": "library_id", "value": 2}], [{"op": "remove_node", "node": remove_node}]),
+            (creations, [{"op": "update_edge", "id": 999, "position": 0}], []),
+            ([creations[0], creations[0]], [], []),
+        ]
+        initial_before = self.contents(ws, size)
+        for trial, (create, change, delete) in enumerate(phased_cases):
+            normal, direct = self.buffer(size), self.buffer(size)
+            for target in (normal, direct):
+                self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+            try:
+                bitmap_directory.stage_rooted_bitmap_create_batch(
+                    runtime, normal, create, **removal_limits, max_operations=7)
+                stage_rooted_bitmap_graph_batch(
+                    runtime, normal, {"format": "gubid-graph-batch", "version": 1, "operations": change},
+                    **removal_limits, max_operations=7, max_touched_rows=5, max_edits=5, max_edit_bytes=250)
+                stage_rooted_bitmap_graph_batch(
+                    runtime, normal, {"format": "gubid-graph-batch", "version": 1, "operations": delete},
+                    **removal_limits, max_operations=7, max_touched_rows=5, max_edits=5, max_edit_bytes=250)
+                normal_ok = True
+            except (ValueError, sqlite3.IntegrityError):
+                normal_ok = False
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                try:
+                    bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                        runtime, direct, create, change, delete, **removal_limits, max_operations=7,
+                        max_intention_bytes=10, max_constant_bytes=100)
+                    direct_ok = True
+                except ValueError:
+                    direct_ok = False
+            with self.subTest(trial=trial, creations=create, updates=change, removals=delete):
+                self.assertEqual(direct_ok, normal_ok)
+                if normal_ok:
+                    with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                            runtime, normal, range(1, 10), **scan)) as a, \
+                         closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                            runtime, direct, range(1, 10), **scan)) as b:
+                        self.assertEqual(list(a), list(b))
+                else:
+                    self.assertEqual(self.contents(direct, size), initial_before)
+                self.assertEqual(self.contents(ws, size), initial_before)
         metadata_updates = [{"op": "entry", "node": 999}, {"op": "library_id", "value": 2**63 - 1},
                             {"op": "entry", "node": remove_node}, {"op": "library_id", "value": 1}]
         metadata_normal, metadata_direct = self.buffer(size), self.buffer(size)
