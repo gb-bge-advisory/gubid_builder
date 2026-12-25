@@ -4453,8 +4453,8 @@ def stage_rooted_bitmap_constant_updates_gubid_draft(
         max_total_bytes, max_operations, max_update_bytes):
     """Experimentally stage ordered constant updates without SQLite.
 
-    Python resolves node kinds and packs fields; GUBID encodes records and
-    validates the draft. This unindexed path cannot publish or split.
+    Python resolves string constant kinds and packs fields; GUBID encodes
+    records and validates the draft. This unindexed path cannot publish or split.
     """
     import re
     from .catalog_interchange import decode_catalog_record
@@ -4481,28 +4481,27 @@ def stage_rooted_bitmap_constant_updates_gubid_draft(
             raise ValueError("Invalid constant update")
         node = operation["node"]
         _number(node, positive=True)
-        record = _get_validated_rooted_bitmap_value(runtime, write_set, 2, node, max_value_bytes=max_value_bytes)
-        if record is None:
-            raise ValueError("Constant node does not exist")
-        kind = decode_catalog_record(2, node, record, table_count=table_count)[1]["kind"]
         value = operation["value"]
-        if kind == NodeKind.INTEGER_CONSTANT:
+        if type(value) is int:
             sign, magnitude = _signed(value)
             table, data, record_size = 4, b"", 24
-        elif kind == NodeKind.TEXT_CONSTANT:
-            if not isinstance(value, str):
-                raise ValueError("Text constant must be a string")
+        elif isinstance(value, str):
+            record = _get_validated_rooted_bitmap_value(runtime, write_set, 2, node, max_value_bytes=max_value_bytes)
+            if record is None:
+                raise ValueError("Constant node does not exist")
+            kind = decode_catalog_record(2, node, record, table_count=table_count)[1]["kind"]
             sign, magnitude = 0, _number(0)
-            table, data = 5, value.encode("utf-8")
-            record_size = 16 + len(data)
-        elif kind == NodeKind.BYTES_CONSTANT:
-            if not isinstance(value, str) or re.fullmatch(r"(?:[0-9a-fA-F]{2})*", value) is None:
-                raise ValueError("Bytes constant must be an even-length hexadecimal string")
-            sign, magnitude = 0, _number(0)
-            table, data = 10, bytes.fromhex(value)
+            if kind == NodeKind.TEXT_CONSTANT:
+                table, data = 5, value.encode("utf-8")
+            elif kind == NodeKind.BYTES_CONSTANT:
+                if re.fullmatch(r"(?:[0-9a-fA-F]{2})*", value) is None:
+                    raise ValueError("Bytes constant must be an even-length hexadecimal string")
+                table, data = 10, bytes.fromhex(value)
+            else:
+                raise ValueError("Node is not a supported string constant")
             record_size = 16 + len(data)
         else:
-            raise ValueError("Node is not a supported constant")
+            raise ValueError("Invalid constant value")
         total += record_size
         if total > max_update_bytes:
             raise ValueError("Graph update byte limit exceeded")

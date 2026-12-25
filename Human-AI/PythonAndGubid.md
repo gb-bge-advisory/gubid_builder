@@ -132,9 +132,10 @@ experimental components, not yet a complete independent database engine.
   activation updates and draft validation to GUBID. Python packs updates and
   checks ownership and mapping; the path remains unindexed, inline-only and
   cannot publish.
-- An experimental constant-update wrapper resolves node kinds and packs
-  constant fields in Python before GUBID encodes them and checks the draft.
-  It does not use SQLite, but remains unindexed, inline-only and non-publishing.
+- An experimental constant-update wrapper resolves string node kinds and
+  packs fields in Python before GUBID encodes them and checks the draft,
+  including integer node kinds. It does not use SQLite, but remains unindexed,
+  inline-only and non-publishing.
 - An experimental metadata-update wrapper packs ordered entry and library-ID
   updates and delegates field resolution, encoding and draft checks to GUBID.
   Python checks ownership; it remains unindexed and non-publishing.

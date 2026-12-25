@@ -4304,6 +4304,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             runtime, constant_normal, {"format": "gubid-graph-batch", "version": 1, "operations": constant_updates},
             **removal_limits, max_operations=2, max_touched_rows=2, max_edits=2, max_edit_bytes=100)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_get_validated_rooted_bitmap_value",
+                          side_effect=AssertionError("Python must not resolve integer node kinds")), \
              patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
                 runtime, constant_direct, constant_updates, **removal_limits, max_operations=2, max_update_bytes=48),
