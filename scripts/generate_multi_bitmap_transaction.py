@@ -98,6 +98,8 @@
                          envelope32, envelope88, record, cycle_workspace) -> edge count
 53: validate_metadata_exports(set, directory, limit, node_root, node_leaf, root, leaf, overflow,
                               envelope32, envelope72, metadata, envelope56, export) -> present ID count
+54: validate_graph_edges_bounded(set, directory, limit, root, leaf, overflow,
+                                 envelope32, envelope88, record) -> edge count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -162,6 +164,7 @@ Operation 50 composes bounded node and edge record staging on a private set.
 Operation 51 validates node-keyed reference trees and constant node kinds.
 Operation 52 collects staged edges and validates their endpoints and containment cycles.
 Operation 53 validates metadata and public-export ID uniqueness.
+Operation 54 counts and validates graph edges with scoped temporary buffers.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -2582,7 +2585,7 @@ def build():
                      v(count)), state)
         return v(count), s.position
 
-    g.function(52, ("int64",) * 12, "int64",
+    graph_edges_function, graph_edges_args = g.function(52, ("int64",) * 12, "int64",
                "Collect and validate staged graph edge endpoints and containment cycles.",
                validate_graph_edges,
                parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -2649,6 +2652,73 @@ def build():
                result_intention="Number of present export IDs. Caller validates ownership, canonical "
                                 "records, other graph semantics and indexes separately.",
                return_argument_intention="Number of unique non-null public export IDs.")
+
+    def validate_graph_edges_bounded(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct workspaces.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), *(a(args, i) for i in range(3, 9)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 1)), c(4096)), state)
+        roots = [s.declare(call(70, 4, a(args, 1), c(table)), f"Locate edge table {table}.")
+                 for table in (3, 8, 9)]
+        count = s.declare(c(0), "Count all bounded physical edges.")
+        empty_physical = s.declare(g.native_call(6, 10, c(0)), "Allocate the empty physical output.")
+        first, release_first = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        empty_rows = first.declare(g.native_call(6, 10, c(0)), "Allocate the empty primary output.")
+        second, release_second = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        second.edge(g.assign(count, g.call(all_edges_function, all_edges_args,
+            (a(args, 0), *(v(root) for root in roots), a(args, 2), c(0), v(empty_physical), v(empty_rows),
+             *(a(args, i) for i in range(3, 9))))))
+        release_second.edge(g.native_call(6, 17, v(empty_rows)))
+        first.edge(g.call(BUILTINS["scoped_cleanup"],
+                          (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                          (second.block, release_second.block)))
+        release_first.edge(g.native_call(6, 17, v(empty_physical)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (first.block, release_first.block)))
+        s.require(le(v(count), c((2**63 - 1) // 72)), state)
+        physical = s.declare(g.native_call(6, 10, op("multiply", v(count), c(72))), "Allocate physical edges.")
+        first, release_first = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        rows = first.declare(g.native_call(6, 10, op("multiply", v(count), c(40))), "Allocate primary rows.")
+        second, release_second = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        cycle = second.declare(g.native_call(6, 10, op("multiply", v(count), c(34))),
+                               "Allocate the containment workspace.")
+        third, release_third = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        actual = third.declare(g.call(graph_edges_function, graph_edges_args,
+            (a(args, 0), a(args, 1), a(args, 2), v(physical), v(rows),
+             *(a(args, i) for i in range(3, 9)), v(cycle))),
+            "Collect edges and validate endpoints and containment.")
+        third.require(eq(v(actual), v(count)), state)
+        release_third.edge(g.native_call(6, 17, v(cycle)))
+        second.edge(g.call(BUILTINS["scoped_cleanup"],
+                           (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                           (third.block, release_third.block)))
+        release_second.edge(g.native_call(6, 17, v(rows)))
+        first.edge(g.call(BUILTINS["scoped_cleanup"],
+                          (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                          (second.block, release_second.block)))
+        release_first.edge(g.native_call(6, 17, v(physical)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (first.block, release_first.block)))
+        return v(count), s.position
+
+    g.function(54, ("int64",) * 9, "int64",
+               "Count and validate bounded staged graph edges using scoped workspaces.",
+               validate_graph_edges_bounded,
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.",
+                                     "Nonnegative maximum total edge records.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                                     "Distinct 4096-byte overflow scratch.", "Distinct 32-byte envelope scratch.",
+                                     "Distinct 88-byte envelope scratch.", "Distinct 56-byte edge-record scratch."),
+               result_intention="Number of checked edges; caller validates ownership, complete roots, "
+                                "other catalog semantics and indexes separately.",
+               return_argument_intention="Number of edges with valid endpoints and no containment cycles.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

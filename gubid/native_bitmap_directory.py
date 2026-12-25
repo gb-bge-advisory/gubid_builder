@@ -1712,18 +1712,9 @@ def _validate_rooted_catalog_gubid(runtime, write_set, *, table_count, max_recor
         _invoke(runtime, 68, 53, write_set, directory, max_records, node_page, node_leaf,
                 reference_page, reference_leaf, overflow, buffer(32), buffer(72), buffer(40),
                 buffer(56), buffer(24))
-        edge_roots = tuple(_invoke(runtime, 70, 4, directory, table) for table in (3, 8, 9))
         short, inline, record = buffer(32), buffer(88), buffer(56)
-        edge_args = (write_set, *edge_roots, max_records)
         scratch = (node_page, node_leaf, overflow, short, inline, record)
-        edge_count = _invoke(runtime, 68, 19, *edge_args, 0, buffer(0), buffer(0), *scratch)
-        if edge_count > (2**63 - 1) // 72:
-            raise ValueError("Rooted edge scan output exceeds limit")
-        physical, rows = buffer(edge_count * 72), buffer(edge_count * 40)
-        actual = _invoke(runtime, 68, 52, write_set, directory, max_records, physical, rows,
-                         *scratch, buffer(edge_count * 34))
-        if actual != edge_count:
-            raise ValueError("Rooted edge view changed during graph validation")
+        _invoke(runtime, 68, 54, write_set, directory, max_records, *scratch)
     return native_count, native_total
 
 

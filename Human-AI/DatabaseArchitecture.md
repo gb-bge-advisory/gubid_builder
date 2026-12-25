@@ -3706,6 +3706,9 @@ other catalog semantics and indexes separately.
 Operation 53 validates singleton metadata and checks public-export ID
 uniqueness, using scoped temporary vectors for its two export scans.
 Ownership, canonical records, other graph semantics and indexes are separate.
+Operation 54 performs the bounded edge sizing scan and invokes operation 52
+with scoped temporary output and cycle buffers. It still requires a stable,
+caller-validated view and does not establish ownership or index parity.
 Operation 29 encodes a signed integer value and stages its inline constant
 record in a caller-supplied tree. The caller must establish ownership, handle
 any old overflow value, and validate the referenced node and its kind. It
