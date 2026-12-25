@@ -161,6 +161,9 @@
                                     operation_limit, value_limit, staged_limit, record_limit, byte_limit,
                                     footprint_limit, totals, summary, intention_byte_limit,
                                     constant_byte_limit) -> operation count
+83: plan_create_edit_remove_draft(set, directory, table_count, creations, updates, removals, operation_limit,
+                                   value_limit, staged_limit, record_limit, byte_limit, footprint_limit, totals,
+                                   summary, intention_byte_limit, constant_byte_limit) -> operation count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -256,6 +259,7 @@ Operation 79 composes property batches with ordered partial edge updates.
 Operation 80 groups one mixed property and partial edge update stream.
 Operation 81 stages updates before a separate removal phase.
 Operation 82 composes creation, updates and removals as separately validated phases.
+Operation 83 groups a single ordered creation stream before those phases.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -4978,7 +4982,7 @@ def build():
             "Stage updates and then removals with intermediate draft validation.")
         return op("add", v(creations), v(edited)), s.position
 
-    g.function(82, ("int64",) * 17, "int64",
+    create_edit_remove_fn, create_edit_remove_args = g.function(82, ("int64",) * 17, "int64",
                "Stage explicit creations, updates and removals in three validated phases.",
                stage_create_edit_remove_draft,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -4999,6 +5003,104 @@ def build():
                                 "each phase must leave a valid draft. Caller validates ownership and mapping "
                                 "and discards private set and outputs on failure. No indexed changes, splitting, "
                                 "overflow reclamation or publication.",
+               return_argument_intention="Number of staged logical operations.")
+
+    def plan_create_edit_remove_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
+        for index in (6, 7, 8, 9, 10, 11, 14, 15):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), *(a(args, i) for i in (3, 4, 5, 12, 13)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure logical creations.")
+        count = s.declare(c(0), "Count logical creations.")
+        position = s.declare(c(0), "Track the next creation entry.")
+        node_bytes = s.declare(c(0), "Count packed node creation bytes.")
+        edge_bytes = s.declare(c(0), "Count packed edge creation bytes.")
+        scan = s.loop(op("less", v(position), v(length)))
+        scan.require(op("less", v(count), a(args, 6)), state)
+        scan.require(le(c(16), op("subtract", v(length), v(position))), state)
+        family = scan.declare(call(9, 14, a(args, 3), v(position)), "Read the creation family.")
+        entry_length = scan.declare(call(9, 14, a(args, 3), op("add", v(position), c(8))),
+                                    "Read the packed entry length.")
+        scan.edge(g.assign(position, op("add", v(position), c(16))))
+        scan.require(le(v(family), c(1)), state)
+        scan.require(le(v(entry_length), op("subtract", v(length), v(position))), state)
+        scan.require(le(v(entry_length), c(8192)), state)
+        nodes, edges = scan.branch(eq(v(family), c(0)))
+        nodes.require(le(c(16), v(entry_length)), state)
+        nodes.require(eq(call(9, 14, a(args, 3), op("add", v(position), c(8))),
+                         op("subtract", v(entry_length), c(16))), state)
+        nodes.edge(g.assign(node_bytes, op("add", v(node_bytes), v(entry_length))))
+        edges.require(eq(v(entry_length), c(56)), state)
+        edges.edge(g.assign(edge_bytes, op("add", v(edge_bytes), c(56))))
+        scan.edge(g.assign(position, op("add", v(position), v(entry_length))))
+        scan.edge(g.assign(count, op("add", v(count), c(1))))
+        sizes = (v(node_bytes), v(edge_bytes))
+
+        def allocate(steps, depth, scratch):
+            if depth == len(sizes):
+                node_buffer, edge_buffer = scratch
+                offset = steps.declare(c(0), "Track the next creation to group.")
+                node_offset = steps.declare(c(0), "Track grouped node bytes.")
+                edge_offset = steps.declare(c(0), "Track grouped edge bytes.")
+                group = steps.loop(op("less", v(offset), v(length)))
+                group_family = group.declare(call(9, 14, a(args, 3), v(offset)), "Read the creation family.")
+                group_length = group.declare(call(9, 14, a(args, 3), op("add", v(offset), c(8))),
+                                             "Read the packed entry length.")
+                group.edge(g.assign(offset, op("add", v(offset), c(16))))
+                nodes, edges = group.branch(eq(v(group_family), c(0)))
+                nodes.edge(g.native_call(6, 15, a(args, 3), v(offset), node_buffer, v(node_offset),
+                                         v(group_length)))
+                nodes.edge(g.assign(node_offset, op("add", v(node_offset), v(group_length))))
+                edges.edge(g.native_call(6, 15, a(args, 3), v(offset), edge_buffer, v(edge_offset), c(56)))
+                edges.edge(g.assign(edge_offset, op("add", v(edge_offset), c(56))))
+                group.edge(g.assign(offset, op("add", v(offset), v(group_length))))
+                result = steps.declare(g.call(create_edit_remove_fn, create_edit_remove_args,
+                    (a(args, 0), a(args, 1), a(args, 2), node_buffer, edge_buffer, a(args, 4), a(args, 5),
+                     a(args, 6), a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11), a(args, 12),
+                     a(args, 13), a(args, 14), a(args, 15))), "Stage the grouped creation and edit phases.")
+                steps.require(le(v(count), v(result)), state)
+                steps.edge(g.assign(total, v(result)))
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[depth]),
+                                   f"Allocate grouped creation buffer {depth + 1}.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, depth + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        total = s.declare(c(0), "Return the total logical operation count.")
+        allocate(s, 0, ())
+        return v(total), s.position
+
+    g.function(83, ("int64",) * 16, "int64",
+               "Group logical creations and stage three validated draft phases.",
+               plan_create_edit_remove_draft,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct entries: u63 family (0 node, 1 edge), payload length and one "
+                                     "node or edge creation in operation 82 format.",
+                                     "Distinct update stream as in operation 80.",
+                                     "Distinct removal stream as in operation 67.",
+                                     "Nonnegative shared logical operation limit.",
+                                     "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                                     "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                                     "Nonnegative per-tree footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count.",
+                                     "Distinct 16-byte output receiving removed node and edge counts.",
+                                     "Nonnegative maximum cumulative update intention bytes.",
+                                     "Nonnegative maximum cumulative encoded constant update bytes."),
+               result_intention="Total logical operations. Creations group nodes before edges, followed by "
+                                "updates and removals; each phase must leave a valid draft. Creation entries "
+                                "are bounded by 8192 bytes and scratch by the input length. Caller keeps input "
+                                "stable, validates ownership and mapping, and discards private set and outputs "
+                                "on failure. No indexed changes, splitting, overflow reclamation or publication.",
                return_argument_intention="Number of staged logical operations.")
 
     document = g.document()

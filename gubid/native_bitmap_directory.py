@@ -4040,6 +4040,27 @@ def _pack_graph_creations(operations, max_operations, max_value_bytes, table_cou
     return packed_nodes, packed_edges, nodes, edges, physical_nodes
 
 
+def _pack_ordered_graph_creations(operations, max_operations, max_value_bytes, table_count):
+    from .migration import _number
+
+    if type(max_operations) is not int or not 0 <= max_operations < 2**63:
+        raise ValueError("Invalid graph operation limit")
+    if not isinstance(operations, (tuple, list)) or len(operations) > max_operations:
+        raise ValueError("Graph operation limit exceeded")
+    packed = bytearray()
+    nodes = edges = 0
+    for operation in operations:
+        node_fields, edge_fields, node_count, edge_count, _ = _pack_graph_creations(
+            [operation], 1, max_value_bytes, table_count)
+        family, entry = (0, node_fields) if node_count else (1, edge_fields)
+        if len(packed) > (2**63 - 1) - 16 - len(entry):
+            raise ValueError("Graph creation stream exceeds limit")
+        packed.extend(_number(family) + _number(len(entry)) + entry)
+        nodes += node_count
+        edges += edge_count
+    return packed, nodes, edges
+
+
 def _stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, validator, gubid_draft, table_count,
                                       max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                       max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
@@ -4762,7 +4783,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
 
-    nodes, edges, node_count, edge_count, _ = _pack_graph_creations(
+    packed_creations, node_count, edge_count = _pack_ordered_graph_creations(
         creations, max_operations, max_value_bytes, table_count)
     packed_updates = _pack_property_updates(updates, max_operations, max_intention_bytes, max_constant_bytes,
                                             allow_edges=True)
@@ -4783,16 +4804,16 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
             resources.callback(_invoke, runtime, 6, 17, handle)
             return handle
 
-        private, directory, node_source, edge_source, update_source, removal_source, totals, summary = (
-            buffer(length) for length in (size, 4096, len(nodes), len(edges), len(packed_updates),
+        private, directory, creation_source, update_source, removal_source, totals, summary = (
+            buffer(length) for length in (size, 4096, len(packed_creations), len(packed_updates),
                                            len(packed_removals), 16, 16))
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
         _rooted_catalog_tables(runtime, private, **validation)
         _invoke(runtime, 18, 4, private, 1, directory)
-        for handle, data in ((node_source, nodes), (edge_source, edges), (update_source, packed_updates),
+        for handle, data in ((creation_source, packed_creations), (update_source, packed_updates),
                              (removal_source, packed_removals)):
             runtime.write_buffer(handle, bytes(data))
-        count = _invoke(runtime, 68, 82, private, directory, table_count, node_source, edge_source, update_source,
+        count = _invoke(runtime, 68, 83, private, directory, table_count, creation_source, update_source,
                         removal_source, max_operations, max_value_bytes, max_staged_pages, max_records,
                         max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
                         max_intention_bytes, max_constant_bytes)

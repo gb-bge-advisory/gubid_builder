@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 83)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 84)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -4208,11 +4208,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
              patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
-                runtime, phased_direct, creations, updates, removals, **removal_limits, max_operations=7,
+                runtime, phased_direct, list(reversed(creations)), updates, removals, **removal_limits, max_operations=7,
                 max_intention_bytes=0, max_constant_bytes=24),
                 {"created_nodes": 1, "created_edges": 1, "updates": 3,
                  "removed_nodes": 1, "removed_edges": 1, "removed_bindings": 0})
-        self.assertEqual(sum(call.args[1:3] == (68, 82) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (68, 83) for call in native.call_args_list), 1)
         scan = dict(max_value_bytes=100, max_records=5, max_total_bytes=250)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, phased_normal, range(1, 10), **scan)) as a, \
@@ -5368,6 +5368,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         invalid_create[3], invalid_create[7] = self.buffer(16), 1
         self.write(invalid_create[3], (3).to_bytes(8, "little") + bytes(8))
         self.assertNotEqual(self.call(68, 82, *invalid_create)[0], 0)
+        packed_create_args = [group_private, raw_directory, 9, self.buffer(0), self.buffer(0), self.buffer(0),
+                              0, 100, 23, 5, 250, 500000, self.buffer(16), self.buffer(16), 0, 0]
+        self.assertEqual(self.call(68, 83, *packed_create_args), (0, 0))
+        invalid_create = packed_create_args.copy()
+        invalid_create[4] = invalid_create[3]
+        self.assertNotEqual(self.call(68, 83, *invalid_create)[0], 0)
+        for invalid in (b"\x00" * 15, property_entry(2, b""), property_entry(1, b"x" * 55),
+                        property_entry(0, b"\x00" * 17)):
+            invalid_create = packed_create_args.copy()
+            invalid_create[3], invalid_create[6] = self.buffer(len(invalid)), 1
+            self.write(invalid_create[3], invalid)
+            self.assertNotEqual(self.call(68, 83, *invalid_create)[0], 0)
         self.assertEqual(self.contents(raw_removal, size), removal_before)
         prefix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 0, 1, 0))
         invalid_suffix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 2, 0, 0))
@@ -7772,7 +7784,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             **removal_limits, max_operations=5, max_touched_rows=6, max_edits=6, max_edit_bytes=250)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
-                runtime, phased_direct, create, create_updates, create_removals, **removal_limits,
+                runtime, phased_direct, list(reversed(create)), create_updates, create_removals, **removal_limits,
                 max_operations=8, max_intention_bytes=0, max_constant_bytes=18),
                 {"created_nodes": 1, "created_edges": 2, "updates": 2,
                  "removed_nodes": 1, "removed_edges": 2, "removed_bindings": 0})

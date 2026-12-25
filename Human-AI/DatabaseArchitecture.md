@@ -3779,8 +3779,10 @@ draft must both validate. It is not an arbitrary interleaved graph batch and
 inherits the same restrictions.
 Operation 82 adds a preceding explicit-ID creation phase, with nodes staged
 before edges, then updates and removals. Each intermediate draft must validate;
-`stage_rooted_bitmap_create_edit_remove_gubid_draft` packs the separate phases
-and checks ownership and table mapping in Python. Its update-byte limits apply
+Operation 83 groups a single bounded creation stream into node and edge
+streams before invoking operation 82. The caller must keep it stable during
+both passes. `stage_rooted_bitmap_create_edit_remove_gubid_draft` packs the
+separate phases and checks ownership and table mapping in Python. Its update-byte limits apply
 to updates, while creation records are bounded individually by the value and
 inline limits. This is not a general ordered graph transaction.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
