@@ -3891,9 +3891,12 @@ Operations 119–124 compose overflow retirement with mixed graph updates and
 optional automatic update-target compaction. The graph-update draft wrapper
 exposes the same independent default-off flag. Partial edge updates and
 property groups still require final catalog validation, and a failure
-requires discarding the private draft. The phased wrappers do not yet expose
-overflow reclamation; replacements must fit inline, and these operations do
-not allocate overflow pages, split leaves, maintain indexes or publish.
+requires discarding the private draft. Operations 125–128 combine overflow-aware graph
+updates with a subsequent, separately validated removal phase, optionally
+precompacting update targets. Their wrapper exposes the same independent
+default-off flag. The create/update/remove wrapper does not yet expose it.
+Replacements must fit inline, and these operations do not allocate overflow
+pages, split leaves, maintain indexes or publish.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

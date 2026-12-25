@@ -4780,13 +4780,14 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
         runtime, write_set, updates, removals, *, table_count, max_directory_pages, max_ranges, max_file_pages,
         max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
         max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes, auto_compact_updates=False,
-        max_compactions=0, reclaim_replaced_inline=False):
+        max_compactions=0, reclaim_replaced_inline=False, reclaim_overflow=False):
     """Stage an update phase followed by removals on an unindexed private draft.
 
     The intermediate updated draft must be valid; removals must leave a valid
     final draft. Optional update-target compaction does not guarantee fit.
-    Opt-in compacted node and constant replacement may change map slots.
-    This experimental path cannot split, reclaim overflow or publish.
+    Opt-in overflow reclamation retires replaced node and constant chains;
+    compacted replacement may change map slots. This experimental path cannot
+    allocate, split or publish.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
 
@@ -4794,6 +4795,8 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
         raise ValueError("Invalid automatic graph compaction flag")
     if type(reclaim_replaced_inline) is not bool:
         raise ValueError("Invalid inline replacement compaction flag")
+    if type(reclaim_overflow) is not bool:
+        raise ValueError("Invalid overflow reclamation flag")
     if type(max_compactions) is not int or not 0 <= max_compactions < 2**63:
         raise ValueError("Invalid graph compaction limit")
     packed_updates = _pack_property_updates(updates, max_operations, max_intention_bytes, max_constant_bytes,
@@ -4822,13 +4825,25 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
         _invoke(runtime, 18, 4, private, 1, directory)
         runtime.write_buffer(source, bytes(packed_updates))
         runtime.write_buffer(removal_source, bytes(packed_removals))
-        operation = (102 if auto_compact_updates else 101) if reclaim_replaced_inline else (
-            89 if auto_compact_updates else 81)
+        if reclaim_overflow:
+            head = _invoke(runtime, 70, 8, directory)
+            descriptors, _ = read_bitmap_directory(
+                runtime, private, head, max_pages=max_directory_pages, max_ranges=max_ranges)
+            sequence = buffer(len(descriptors))
+            runtime.write_buffer(sequence, descriptors)
+            extra = (sequence, max_owned_pages)
+            operation = ((128 if reclaim_replaced_inline else 127) if auto_compact_updates else
+                         (126 if reclaim_replaced_inline else 125))
+        else:
+            extra = ()
+            operation = (102 if auto_compact_updates else 101) if reclaim_replaced_inline else (
+                89 if auto_compact_updates else 81)
         count = _invoke(runtime, 68, operation,
                         private, directory, table_count, source, removal_source, max_operations,
                         max_value_bytes, max_staged_pages, max_records, max_total_bytes,
                         ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
-                        max_intention_bytes, max_constant_bytes, *((max_compactions,) if auto_compact_updates else ()))
+                        max_intention_bytes, max_constant_bytes, *((max_compactions,) if auto_compact_updates else ()),
+                        *extra)
         data = runtime.read_buffer(summary, 16)
         node_count, edge_count = int.from_bytes(data[:8], "little"), int.from_bytes(data[8:], "little")
         outcome = {"updates": len(updates), "nodes": node_count, "edges": edge_count,
