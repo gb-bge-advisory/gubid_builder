@@ -3675,6 +3675,13 @@ checking the initial and final SQLite-backed draft catalogs on a private copy.
 It supports only unindexed catalogs with no external page reservations:
 ownership validation must account for every allocated page through the rooted
 catalog. It does not update adjacency indexes, split leaves or publish.
+`stage_rooted_bitmap_create_batch` stages ordered explicit-ID node, integer,
+text/byte constant and edge creations on a private copy for the same unindexed,
+no-external-reservations case. Python coordinates the operations; SQLite draft
+validation runs initially and after each creation, so each intermediate view
+must be valid. A failure discards the batch; no aliases, split, allocation,
+indexed updates or commit are provided. The operation bound does not bound
+the cost of repeated whole-catalog validation.
 Operation 29 encodes a signed integer value and stages its inline constant
 record in a caller-supplied tree. The caller must establish ownership, handle
 any old overflow value, and validate the referenced node and its kind. It

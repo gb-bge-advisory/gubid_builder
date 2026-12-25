@@ -81,7 +81,9 @@ experimental components, not yet a complete independent database engine.
   GUBID for node and constant records but still use SQLite draft validation
   before and after each edit. A single-edge staging wrapper is restricted to
   unindexed catalogs without external reservations and uses the same
-  SQLite-backed validation.
+  SQLite-backed validation. A create-only explicit-ID batch coordinates these
+  wrappers in Python and validates each intermediate catalog using SQLite; it
+  is not a replacement for the general graph batch.
 - Python reference implementations and SQLite comparisons are useful as
   independent test oracles. They can remain development tools, but a working
   GUBID database must not require them for normal graph storage and edits.

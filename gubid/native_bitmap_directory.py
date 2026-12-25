@@ -3964,6 +3964,71 @@ def stage_rooted_bitmap_edge(runtime, write_set, edge_id, source, target, kind, 
     return 1
 
 
+def stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, table_count,
+                                     max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                     max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
+                                     max_total_bytes, max_operations):
+    """Stage ordered explicit-ID node and edge creations in an unindexed catalog.
+
+    Every operation must leave a valid draft catalog. This experimental
+    interface uses SQLite validation and does not split, allocate or commit.
+    No external reservations, including adjacency indexes, are permitted.
+    """
+    if type(max_operations) is not int or not 0 <= max_operations < 2**63:
+        raise ValueError("Invalid graph operation limit")
+    if not isinstance(operations, (tuple, list)) or len(operations) > max_operations:
+        raise ValueError("Graph operation limit exceeded")
+    shapes = {
+        "node": ({"op", "id", "kind", "intention"}, {"active"}),
+        "integer": ({"op", "id", "value", "intention"}, {"active"}),
+        "constant": ({"op", "id", "value", "intention"}, {"active"}),
+        "edge": ({"op", "id", "source", "target", "kind", "position"}, set()),
+    }
+    for operation in operations:
+        if type(operation) is not dict or type(operation.get("op")) is not str:
+            raise ValueError("Invalid direct graph operation")
+        shape = shapes.get(operation["op"])
+        if shape is None or not shape[0] <= operation.keys() or operation.keys() - shape[0] - shape[1]:
+            raise ValueError("Invalid direct graph operation")
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+        raise ValueError("Invalid bitmap directory staged-page limit")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    options = dict(table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                   max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                   max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+                   max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    validation = dict(table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                      max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    with ExitStack() as resources:
+        private = _invoke(runtime, 6, 10, size)
+        resources.callback(_invoke, runtime, 6, 17, private)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        validate_rooted_bitmap_catalog(runtime, private, **validation)
+        if _invoke(runtime, 18, 3, private) > max_staged_pages:
+            raise ValueError("Bitmap directory staged-page limit exceeded")
+        nodes = edges = 0
+        for operation in operations:
+            category = operation["op"]
+            if category == "edge":
+                stage_rooted_bitmap_edge(runtime, private, operation["id"], operation["source"],
+                                         operation["target"], operation["kind"], operation["position"], **options)
+                edges += 1
+            else:
+                function = {"node": stage_rooted_bitmap_node, "integer": stage_rooted_bitmap_integer_node,
+                            "constant": stage_rooted_bitmap_constant_node}[category]
+                field = "kind" if category == "node" else "value"
+                function(runtime, private, operation["id"], operation[field], operation["intention"],
+                         active=operation.get("active", 1), **options)
+                nodes += 1
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+    return {"nodes": nodes, "edges": edges}
+
+
 def stage_rooted_bitmap_catalog_edits(runtime, write_set, edits, *, table_count, profile="draft",
                                       other_pages=(), max_directory_pages, max_ranges, max_file_pages,
                                       max_owned_pages, max_write_set_bytes, max_staged_pages,

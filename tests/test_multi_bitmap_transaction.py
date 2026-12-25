@@ -3162,6 +3162,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     max_write_set_bytes=size, max_staged_pages=28)
         self.assertFalse(any(call.args[1:3] == (68, 13) for call in native.call_args_list))
         self.assertEqual(self.contents(empty_clone, size), indexed_before)
+        with self.assertRaises(ValueError):
+            bitmap_directory.stage_rooted_bitmap_create_batch(
+                runtime, empty_clone, [], **validation, max_operations=0,
+                max_write_set_bytes=size, max_staged_pages=28)
+        self.assertEqual(self.contents(empty_clone, size), indexed_before)
         self.assertEqual(self.call(6, 15, ws, 0, empty_clone, 0, size), (0, 0))
         empty_migration = bitmap_directory.stage_discoverable_rooted_bitmap_indexes(
             runtime, empty_clone, **validation, max_children=0, max_scanned_edges=0,
@@ -3171,6 +3176,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bitmap_directory.stage_rooted_bitmap_edge(
                 runtime, empty_clone, 1, 0, 1, 1, 0, **validation,
+                max_write_set_bytes=size, max_staged_pages=28)
+        self.assertEqual(self.contents(empty_clone, size), indexed_before)
+        with self.assertRaises(ValueError):
+            bitmap_directory.stage_rooted_bitmap_create_batch(
+                runtime, empty_clone, [], **validation, max_operations=0,
                 max_write_set_bytes=size, max_staged_pages=28)
         self.assertEqual(self.contents(empty_clone, size), indexed_before)
         batch = {"format": "gubid-graph-batch", "version": 1, "operations": [
@@ -5009,6 +5019,47 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
         expanded = validation | {"max_records": len(rows) + 2, "max_total_bytes": total + 100}
         options = expanded | {"max_write_set_bytes": size, "max_staged_pages": 23}
+        batch_options = options | {"max_records": len(rows) + 6, "max_total_bytes": total + 300,
+                                   "max_operations": 4}
+        operations = [
+            {"op": "node", "id": 104, "kind": int(NodeKind.BLOCK), "intention": "block"},
+            {"op": "integer", "id": 105, "value": 7, "intention": "int"},
+            {"op": "constant", "id": 106, "value": "ok", "intention": "text"},
+            {"op": "edge", "id": 2, "source": 104, "target": 105, "kind": 2, "position": 1},
+        ]
+        expected_rows = [
+            ("raw_nodes", {"id": 104, "kind": int(NodeKind.BLOCK), "intention": "block", "activated": 1}),
+            ("raw_nodes", {"id": 105, "kind": int(NodeKind.INTEGER_CONSTANT), "intention": "int", "activated": 1}),
+            ("integer_constants", {"node_id": 105, "value": 7}),
+            ("raw_nodes", {"id": 106, "kind": int(NodeKind.TEXT_CONSTANT), "intention": "text", "activated": 1}),
+            ("text_constants", {"node_id": 106, "value": "ok"}),
+            ("edges", {"id": 2, "source_id": 104, "target_id": 105, "kind": 2, "position": 1}),
+        ]
+        self.assertEqual(stage_rooted_bitmap_catalog_edits(
+            runtime, reference, [("put", *encode_catalog_row(name, row)) for name, row in expected_rows],
+            **(expanded | {"max_records": len(rows) + 6, "max_total_bytes": total + 300}),
+            max_write_set_bytes=size, max_staged_pages=23, max_edits=6, max_edit_bytes=300), [1] * 6)
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
+            runtime, integrated, operations, **batch_options), {"nodes": 3, "edges": 1})
+        self.assertEqual(self.contents(integrated, size), self.contents(reference, size))
+        for invalid in (
+            operations + [operations[0]], operations[:1] + [operations[0]],
+            operations[:3] + [operations[3] | {"target": 999}],
+            [{"op": "node", "id": 104}], [{"op": "node", "id": 104, "kind": 4, "intention": "", "extra": 0}],
+            [{"op": []}],
+        ):
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_create_batch(runtime, ws, invalid, **batch_options)
+            self.assertEqual(self.contents(ws, size), before)
+        for overrides in ({"max_records": len(rows) + 2}, {"max_staged_pages": 0}):
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_create_batch(runtime, ws, operations, **(batch_options | overrides))
+            self.assertEqual(self.contents(ws, size), before)
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
+            runtime, ws, [], **(batch_options | {"max_operations": 0})), {"nodes": 0, "edges": 0})
+        self.assertEqual(self.contents(ws, size), before)
+        for target in (integrated, reference):
+            self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
         for edge_id in (2, -2, 2**63 - 1):
             for target_set in (integrated, reference):
                 self.assertEqual(self.call(6, 15, ws, 0, target_set, 0, size), (0, 0))
@@ -5331,6 +5382,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "raw_nodes", {"id": 102, "kind": int(NodeKind.BLOCK), "intention": "\u00e9", "activated": 0},
             table_count=10)
         self.assertEqual(get_rooted_bitmap_value(runtime, integrated, 2, 102, **limits, max_value_bytes=100), node)
+        self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+        batch = [{"op": "constant", "id": 102, "value": b"\x00\xff", "intention": ""},
+                 {"op": "edge", "id": 0, "source": 0, "target": 102, "kind": 1, "position": 0}]
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
+            runtime, integrated, batch, **(expanded | {"max_records": 6, "max_total_bytes": 300}),
+            max_write_set_bytes=size, max_staged_pages=28, max_operations=2), {"nodes": 1, "edges": 1})
+        self.assertEqual(get_rooted_bitmap_value(runtime, integrated, 10, 102, **limits, max_value_bytes=100),
+                         expected_bytes)
         _, _, wrong_kind = encode_catalog_row(
             "raw_nodes", {"id": 101, "kind": int(NodeKind.BLOCK), "intention": "", "activated": 1},
             table_count=10)
