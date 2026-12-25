@@ -125,11 +125,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
                     libraries=[cls.all_manifests[linkage]["page"], utf8])
                 record_manifests.append(record_manifest)
+            _, _, root_artifact, root_manifest = build_library(
+                cls.root / "bitmap-root-directory.sqlite", f"transaction-root-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[cls.all_manifests[linkage]["page"]])
             deps = [cls.inventory_manifests[linkage], cls.ownership_manifests[linkage],
                     directory / f"sequence-vector-{linkage}.library.json",
                     directory / f"inventory-multi-{linkage}.library.json",
                     directory / f"verifier-write-set-{linkage}.library.json",
-                    cls.all_manifests[linkage]["cache"], graph_records, *record_manifests]
+                    cls.all_manifests[linkage]["cache"], graph_records, root_manifest, *record_manifests]
             _, _, artifact, manifest = build_library(
                 cls.root / "transaction.sqlite", f"transaction-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build",
@@ -144,11 +148,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                for name in ("vector", "bitmap", "descriptor", "sequence")]
                               + [cls.all_manifests["shared"]["page"]])
                 cls.loaded[69] = ctypes.CDLL(str(artifact))
-                _, _, artifact, root_manifest = build_library(
-                    cls.root / "bitmap-root-directory.sqlite", "transaction-root-shared",
-                    cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
-                    libraries=[cls.all_manifests["shared"]["page"]])
-                cls.loaded[70] = ctypes.CDLL(str(artifact))
+                cls.loaded[70] = ctypes.CDLL(str(root_artifact))
                 metadata_manifests = {}
                 for library, source, dependencies in (
                     (71, "adjacency-keys", []),
@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 45)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 46)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -4012,7 +4012,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, ws, **validation),
                              {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
         self.assertEqual(validate.call_count, 1)
-        self.assertEqual(sum(call.args[1:3] == (68, 28) for call in native.call_args_list), 9)
+        self.assertEqual(sum(call.args[1:3] == (68, 45) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (68, 19) for call in native.call_args_list), 2)
         self.assertEqual(sum(call.args[1:3] == (68, 20) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (68, 24) for call in native.call_args_list), 1)
@@ -4976,6 +4976,20 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                "max_total_bytes": total}
         before = self.contents(ws, size)
         expected = validate_rooted_bitmap_catalog(runtime, ws, **validation)
+        directory, scan_root, scan_leaf, scan_overflow = (self.buffer() for _ in range(4))
+        tree_totals, all_totals = self.buffer(16), self.buffer(16)
+        self.assertEqual(self.call(18, 4, ws, 1, directory)[0], 0)
+        scan_args = [ws, directory, 9, len(rows), 100, total, 4096 * 507,
+                     scan_root, scan_leaf, scan_overflow, tree_totals, all_totals]
+        self.assertEqual(self.call(68, 45, *scan_args), (0, len(rows)))
+        self.assertEqual(self.contents(all_totals, 16),
+                         total.to_bytes(8, "little") + len(rows).to_bytes(8, "little"))
+        for index, value in ((2, 8), (3, len(rows) - 1), (5, total - 1), (7, directory),
+                             (10, all_totals)):
+            invalid = scan_args.copy()
+            invalid[index] = value
+            self.assertNotEqual(self.call(68, 45, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), before)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, ws, **validation),
                              expected)
@@ -7080,9 +7094,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                            "verifier", "staging")),
                 ("utf8", ()), ("graph-records", ("page", "utf8")),
                 ("constant-records", ("page", "utf8")), ("metadata-records", ("page",)),
-                ("binding-records", ("page",)),
+                ("binding-records", ("page",)), ("bitmap-root-directory", ("page",)),
                 ("transaction", ("tree-inventory", "ownership", "vector", "write-set", "cache", "multi",
-                                 "graph-records", "constant-records", "metadata-records", "binding-records")),
+                                 "graph-records", "constant-records", "metadata-records", "binding-records",
+                                 "bitmap-root-directory")),
             ):
                 _, _, artifact, manifests[name] = build_library(
                     self.root / f"{name}.sqlite", f"transaction-{name}-windows-{linkage}",

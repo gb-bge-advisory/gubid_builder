@@ -889,6 +889,11 @@ validation with an optional fixed-size journal commit. Callers must establish
 complete roots and other reservations, validate graph semantics and observe
 library 18's recovery and uncertain-commit rules; Windows publication fails
 closed. It does not implement resizing or persistent bitmap routing.
+Operation 45 scans canonical records across nine or ten caller-validated
+catalog trees under shared record and byte limits and a per-tree footprint
+limit. It does not establish ownership, table completeness or graph semantics;
+discard outputs and scratch on failure. SQLite-backed validation remains
+authoritative for the existing publication path.
 Source library 69 encodes individual checksummed bitmap-directory pages with
 locally validated descriptors and a next-page ID. It does not traverse chains,
 validate cross-page ordering or ownership, or integrate with the catalog.

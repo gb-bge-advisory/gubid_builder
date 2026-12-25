@@ -47,7 +47,8 @@ bounded rooted-leaf split-pivot selection, split/merge staging, multi-merge comp
 signed-edge deletion, node overflow-page staging and staged node-tree checks for edge endpoints,
 node-keyed references, constant node kinds and
 metadata entry references, export ID uniqueness and containment cycles over
-supplied physical edges, and scans rooted catalog trees for canonical records;
+supplied physical edges, and scans all rooted catalog trees for canonical records
+under shared record and byte limits;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in

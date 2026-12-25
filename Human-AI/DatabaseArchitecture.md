@@ -3643,10 +3643,14 @@ Operation 27 additionally bounds and reports cumulative record bytes in a
 distinct eight-byte output. Operation 28 also bounds and reports the logical
 leaf footprint used by SQLite migration preflight: 56 bytes per record plus
 its length when at most 4008 bytes, regardless of its physical storage. Rooted
-catalog validation uses operation 28 for each table, enforces the reference
+catalog validation uses operation 45 to apply operation 28 across all required
+tables with global record and byte budgets, enforces the per-tree reference
 routing capacity and compares record counts and bytes with the SQLite scan.
 This footprint is a reference-model lower-bound calculation, not a measurement
 of actual allocated pages or a performance guarantee.
+Operation 45 requires a caller-validated directory and owned stable trees; it
+does not validate their mapping, ownership, cross-record references or graph
+semantics. Discard its outputs and scratch on failure.
 Operation 29 encodes a signed integer value and stages its inline constant
 record in a caller-supplied tree. The caller must establish ownership, handle
 any old overflow value, and validate the referenced node and its kind. It

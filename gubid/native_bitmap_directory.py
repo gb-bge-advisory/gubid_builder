@@ -1663,7 +1663,7 @@ def validate_rooted_bitmap_catalog(runtime, write_set, *, table_count, profile="
         else:
             _validate_catalog_semantics(stream, profile, table_count=table_count, multi_bitmap=True)
     native_count, native_total = _validate_rooted_catalog_gubid(
-        runtime, write_set, tables, table_count=table_count, max_records=max_records,
+        runtime, write_set, table_count=table_count, max_records=max_records,
         max_value_bytes=max_value_bytes, max_total_bytes=max_total_bytes)
     if (native_count, native_total) != (count, total):
         raise ValueError("Rooted catalog view changed during record validation")
@@ -1679,18 +1679,18 @@ def validate_rooted_bitmap_catalog_gubid_draft(runtime, write_set, *, table_coun
     The exclusive view and complete external reservations must remain stable.
     This does not validate executable/library semantics or authorize a switch.
     """
-    tables = _rooted_catalog_tables(
+    _rooted_catalog_tables(
         runtime, write_set, table_count=table_count, other_pages=other_pages,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
         max_total_bytes=max_total_bytes)
     count, total = _validate_rooted_catalog_gubid(
-        runtime, write_set, tables, table_count=table_count, max_records=max_records,
+        runtime, write_set, table_count=table_count, max_records=max_records,
         max_value_bytes=max_value_bytes, max_total_bytes=max_total_bytes)
     return {"table_count": table_count, "record_count": count, "record_bytes": total, "profile": "draft"}
 
 
-def _validate_rooted_catalog_gubid(runtime, write_set, tables, *, table_count, max_records,
+def _validate_rooted_catalog_gubid(runtime, write_set, *, table_count, max_records,
                                    max_value_bytes, max_total_bytes):
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
     from .spec import NodeKind
@@ -1709,15 +1709,11 @@ def _validate_rooted_catalog_gubid(runtime, write_set, tables, *, table_count, m
         directory, node_page, node_leaf, reference_page, reference_leaf, overflow = (buffer() for _ in range(6))
         _invoke(runtime, 18, 4, write_set, 1, directory)
         node_root = _invoke(runtime, 70, 4, directory, 2)
-        native_count, native_total = 0, 0
         totals = buffer(16)
-        for table in tables:
-            root = _invoke(runtime, 70, 4, directory, table)
-            native_count += _invoke(runtime, 68, 28, write_set, root, table_count, table,
-                                    max_records - native_count, max_value_bytes,
-                                    reference_page, reference_leaf, overflow, max_total_bytes - native_total,
-                                    totals, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER))
-            native_total += int.from_bytes(runtime.read_buffer(totals, 16)[:8], "little")
+        native_count = _invoke(runtime, 68, 45, write_set, directory, table_count, max_records,
+                               max_value_bytes, max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
+                               reference_page, reference_leaf, overflow, buffer(16), totals)
+        native_total = int.from_bytes(runtime.read_buffer(totals, 16)[:8], "little")
         kinds = {4: NodeKind.INTEGER_CONSTANT, 5: NodeKind.TEXT_CONSTANT, 10: NodeKind.BYTES_CONSTANT}
         for table in (4, 5, 6, 7, *((10,) if table_count == 10 else ())):
             root = _invoke(runtime, 70, 4, directory, table)

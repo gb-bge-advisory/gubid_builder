@@ -78,6 +78,8 @@
 44: compact_rooted_leaves(set, root_id, start_index, pair_limit, merge_limit, staged_limit,
                           sequence, descriptor, ids, verify, root, left, right, merged,
                           bitmap, target, indexes, images, selection, released, result) -> merge count
+45: validate_catalog_trees(set, directory, table_count, record_limit, value_limit, byte_limit,
+                           footprint_limit, root, leaf, overflow, tree_totals, totals) -> record count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -133,6 +135,7 @@ Operation 41 splits a rooted leaf and stages the supplied new leaf.
 Operation 42 merges adjacent rooted leaves and releases the right page.
 Operation 43 finds a mergeable adjacent pair within a bounded scan.
 Operation 44 composes bounded pair selection and private-set leaf merges.
+Operation 45 validates all catalog trees under shared record and byte limits.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -1447,7 +1450,7 @@ def build():
                result_intention="Number of validated records; discard scratch and byte output on failure.",
                return_argument_intention="Number of canonical records scanned.")
 
-    g.function(28, ("int64",) * 12, "int64",
+    validate_catalog_tree_fn, validate_catalog_tree_args = g.function(28, ("int64",) * 12, "int64",
                "Validate bounded catalog records and their reference-model leaf footprint.",
                lambda block, args: validate_catalog_tree(block, args, True, True),
                parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -2163,6 +2166,61 @@ def build():
                                      "Distinct 88-byte envelope scratch.", "Distinct 56-byte edge-record scratch."),
                result_intention="Number of validated edges; discard outputs and scratch on failure.",
                return_argument_intention="Number of physical edges scanned.")
+    function = g.node(K.EXTERNAL_FUNCTION, "Call source library 70:4.")
+    prototype, definitions = g.prototype(("int64",) * 2, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 70,
+                      "external_id": 4, "source": 0, "bundle_version": None})
+    imports[70, 4] = function, definitions
+
+    def validate_catalog_trees(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the catalog limits and distinct caller workspaces.")
+        s.require(eq(op("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
+        for index in (3, 4, 5, 6):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the stable cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), *(a(args, i) for i in range(7, 12)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        for index in (10, 11):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(16)), state)
+        table = s.declare(c(1), "Visit each required physical table in order.")
+        count = s.declare(c(0), "Count records across all tables.")
+        total = s.declare(c(0), "Count record bytes across all tables.")
+        loop = s.loop(le(v(table), a(args, 2)))
+        root = loop.declare(call(70, 4, a(args, 1), v(table)), "Locate the checked table root.")
+        found = loop.declare(g.call(validate_catalog_tree_fn, validate_catalog_tree_args,
+                                    (a(args, 0), v(root), a(args, 2), v(table),
+                                     op("subtract", a(args, 3), v(count)), a(args, 4),
+                                     a(args, 7), a(args, 8), a(args, 9),
+                                     op("subtract", a(args, 5), v(total)), a(args, 10), a(args, 6))),
+                             "Validate one table under the remaining global budgets.")
+        loop.edge(g.assign(count, op("add", v(count), v(found))))
+        loop.edge(g.assign(total, op("add", v(total), call(9, 14, a(args, 10), c(0)))))
+        loop.edge(g.assign(table, op("add", v(table), c(1))))
+        s.edge(call(9, 15, a(args, 11), c(0), v(total)))
+        s.edge(call(9, 15, a(args, 11), c(8), v(count)))
+        return v(count), s.position
+
+    g.function(45, ("int64",) * 12, "int64",
+               "Validate bounded canonical records across all physical catalog tables.",
+               validate_catalog_trees,
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page containing all required tables.",
+                                     "Catalog table count, either nine or ten.",
+                                     "Nonnegative maximum total records.", "Nonnegative maximum record bytes.",
+                                     "Nonnegative maximum total record bytes.",
+                                     "Nonnegative per-tree maximum logical leaf footprint.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                                     "Distinct 4096-byte overflow scratch.",
+                                     "Distinct 16-byte per-tree totals scratch.",
+                                     "Distinct 16-byte output receiving total bytes and records."),
+               result_intention="Number of validated records; discard scratch and outputs on failure. "
+                                "Caller validates ownership, complete table mapping and graph semantics.",
+               return_argument_intention="Number of canonical records scanned.")
+
     document = g.document()
     document["metadata"][0]["library_id"] = 68
     return document
