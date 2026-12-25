@@ -3686,7 +3686,9 @@ A failure discards the batch; no aliases, split, allocation,
 indexed updates or commit are provided. The operation bound does not bound
 the cost of repeated whole-catalog validation.
 `stage_rooted_bitmap_create_batch_gubid_draft` uses the same private-copy
-staging but experimentally validates initial and final views without SQLite.
+staging and GUBID operation 64 to experimentally validate initial and final
+draft views around creation without SQLite. Python checks rooted ownership
+and table mapping before and after the operation.
 It remains unqualified and does not authorize publication or a database
 switch; the SQLite-backed interface and publication checks are unchanged.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
@@ -3746,6 +3748,10 @@ Operation 63 stages logical nodes in input order before logical edges, using
 bounded tagged node payloads and scoped temporary buffers. It returns the
 physical record count and requires the caller to validate ownership, graph
 semantics and indexes and discard the private set on failure.
+Operation 64 composes the initial and final GUBID draft checks with logical
+graph creation on a disposable private set. Ownership and complete table
+mapping must be established before and after, and index parity separately;
+it does not authorize publication.
 Operation 29 encodes a signed integer value and stages its inline constant
 record in a caller-supplied tree. The caller must establish ownership, handle
 any old overflow value, and validate the referenced node and its kind. It

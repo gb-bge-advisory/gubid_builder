@@ -3934,7 +3934,8 @@ def stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, table_co
     allocate or commit; external reservations are not permitted.
     """
     return _stage_rooted_bitmap_create_batch(
-        runtime, write_set, operations, validator=validate_rooted_bitmap_catalog, table_count=table_count,
+        runtime, write_set, operations, validator=validate_rooted_bitmap_catalog, gubid_draft=False,
+        table_count=table_count,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
         max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
@@ -3952,18 +3953,18 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
     as the SQLite-backed create-batch interface.
     """
     return _stage_rooted_bitmap_create_batch(
-        runtime, write_set, operations, validator=validate_rooted_bitmap_catalog_gubid_draft,
+        runtime, write_set, operations, validator=validate_rooted_bitmap_catalog_gubid_draft, gubid_draft=True,
         table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
         max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
         max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
         max_total_bytes=max_total_bytes, max_operations=max_operations)
 
 
-def _stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, validator, table_count,
+def _stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, validator, gubid_draft, table_count,
                                       max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                       max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
                                       max_total_bytes, max_operations):
-    from .migration import MAX_INLINE, _number, _signed
+    from .migration import LEAF_HEADER, MAX_INLINE, PAGE_SIZE, ROUTING_CAPACITY, _number, _signed
     from .spec import NodeKind
 
     if type(max_operations) is not int or not 0 <= max_operations < 2**63:
@@ -4000,7 +4001,10 @@ def _stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, validat
 
         private = buffer(size)
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
-        validator(runtime, private, **validation)
+        if gubid_draft:
+            _rooted_catalog_tables(runtime, private, other_pages=(), **validation)
+        else:
+            validator(runtime, private, **validation)
         if _invoke(runtime, 18, 3, private) > max_staged_pages:
             raise ValueError("Bitmap directory staged-page limit exceeded")
         nodes = 0
@@ -4066,11 +4070,21 @@ def _stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, validat
             runtime.write_buffer(node_source, bytes(packed_nodes))
             runtime.write_buffer(edge_source, bytes(packed_edges))
             _invoke(runtime, 18, 4, private, 1, directory)
-            record, root, leaf, work, envelope = (buffer(length) for length in (56, 4096, 4096, 4096, 88))
-            if _invoke(runtime, 68, 63, private, directory, table_count, node_source, edge_source,
-                       nodes, edges, max_value_bytes, max_staged_pages,
-                       root, leaf, work, record, envelope) != physical_nodes + edges:
+            if gubid_draft:
+                count = _invoke(runtime, 68, 64, private, directory, table_count, node_source, edge_source,
+                                nodes, edges, max_value_bytes, max_staged_pages, max_records, max_total_bytes,
+                                ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), buffer(16))
+            else:
+                record, root, leaf, work, envelope = (buffer(length) for length in (56, 4096, 4096, 4096, 88))
+                count = _invoke(runtime, 68, 63, private, directory, table_count, node_source, edge_source,
+                                nodes, edges, max_value_bytes, max_staged_pages, root, leaf, work, record, envelope)
+            if count != physical_nodes + edges:
                 raise ValueError("Graph record count changed during staging")
+            if gubid_draft:
+                _rooted_catalog_tables(runtime, private, other_pages=(), **validation)
+            else:
+                validator(runtime, private, **validation)
+        elif gubid_draft:
             validator(runtime, private, **validation)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
     return {"nodes": nodes, "edges": edges}

@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 64)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 65)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -5375,6 +5375,30 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertNotEqual(self.contents(graph_direct, size), before)
             self.assertEqual(self.contents(invalid_source, len(invalid_bytes)), invalid_bytes)
             self.assertEqual(self.contents(ws, size), before)
+        final_totals = self.buffer(16)
+        validated_graph = [graph_direct, directory, 9, logical_nodes_source, logical_source,
+                           3, 1, 100, 23, len(rows) + 6, total + 300, 4096 * 507, final_totals]
+        self.assertEqual(self.call(6, 15, ws, 0, graph_direct, 0, size), (0, 0))
+        self.assertEqual(self.call(68, 64, *validated_graph), (0, 6))
+        self.assertEqual(self.contents(graph_direct, size), self.contents(reference, size))
+        self.assertEqual(int.from_bytes(self.contents(final_totals, 16)[8:], "little"), len(rows) + 6)
+        for index, replacement in ((4, logical_nodes_source), (7, 0), (9, len(rows) + 5),
+                                   (12, directory)):
+            self.assertEqual(self.call(6, 15, ws, 0, graph_direct, 0, size), (0, 0))
+            invalid_graph = validated_graph.copy()
+            invalid_graph[index] = replacement
+            self.assertNotEqual(self.call(68, 64, *invalid_graph)[0], 0)
+            self.assertEqual(self.contents(graph_direct, size) != before, index == 9)
+            self.assertEqual(self.contents(ws, size), before)
+        missing_edge = self.buffer(56)
+        self.write(missing_edge, b"".join(value.to_bytes(8, "little")
+                                         for value in (0, 2, 104, 999, 2, 0, 1)))
+        invalid_graph = validated_graph.copy()
+        invalid_graph[4] = missing_edge
+        self.assertEqual(self.call(6, 15, ws, 0, graph_direct, 0, size), (0, 0))
+        self.assertNotEqual(self.call(68, 64, *invalid_graph)[0], 0)
+        self.assertNotEqual(self.contents(graph_direct, size), before)
+        self.assertEqual(self.contents(ws, size), before)
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native, \
              patch("gubid.migration.encode_catalog_row", side_effect=AssertionError("Logical fields required")):
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
@@ -5388,7 +5412,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
                     runtime, experimental, [operations[-1], *operations[:-1]], **batch_options),
                     {"nodes": 3, "edges": 1})
-            self.assertEqual(sum(call.args[1:3] == (68, 56) for call in native.call_args_list), 2)
+            self.assertEqual(sum(call.args[1:3] == (68, 64) for call in native.call_args_list), 1)
             for invalid in ([operations[3] | {"target": 999}],
                             [{"op": "edge", "id": 2, "source": 102, "target": 101,
                               "kind": 1, "position": 0}],
@@ -5453,7 +5477,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
         def fail_after_graph_batch(runtime_arg, library, operation, *arguments):
             result = batch_invoke(runtime_arg, library, operation, *arguments)
-            if (library, operation) == (68, 63):
+            if library == 68 and operation in (63, 64):
                 raise ValueError("Injected graph batch failure")
             return result
 
@@ -5464,6 +5488,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Injected graph batch failure"):
                     bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
                         runtime, ws, operations, **batch_options)
+        self.assertEqual(self.contents(ws, size), before)
+        validate_tables = bitmap_directory._rooted_catalog_tables
+        ownership_calls = 0
+
+        def fail_final_ownership(*args, **kwargs):
+            nonlocal ownership_calls
+            ownership_calls += 1
+            if ownership_calls == 2:
+                raise ValueError("Injected final ownership failure")
+            return validate_tables(*args, **kwargs)
+
+        with patch.object(bitmap_directory, "_rooted_catalog_tables", side_effect=fail_final_ownership), \
+             patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            with self.assertRaisesRegex(ValueError, "Injected final ownership failure"):
+                bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                    runtime, ws, operations, **batch_options)
+        self.assertEqual(ownership_calls, 2)
         self.assertEqual(self.contents(ws, size), before)
         self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
             runtime, ws, [], **(batch_options | {"max_operations": 0})), {"nodes": 0, "edges": 0})

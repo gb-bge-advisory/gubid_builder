@@ -118,6 +118,9 @@
                              root, leaf, work) -> node count
 63: create_logical_graph(set, directory, table_count, nodes, edges, node_limit, edge_limit,
                          value_limit, staged_limit, root, leaf, work, record, envelope) -> total record count
+64: create_validated_draft(set, directory, table_count, nodes, edges, node_limit, edge_limit,
+                            value_limit, staged_limit, record_limit, byte_limit, footprint_limit, totals)
+    -> inserted record count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -192,6 +195,7 @@ Operation 60 encodes and stages bounded packed non-constant logical nodes.
 Operation 61 encodes and stages bounded packed logical integer nodes.
 Operation 62 encodes and stages bounded packed logical text or byte nodes.
 Operation 63 composes ordered logical node and edge creation.
+Operation 64 composes logical creation with initial and final draft validation.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -2814,7 +2818,7 @@ def build():
         allocate(s, 0, ())
         return v(count), s.position
 
-    g.function(56, ("int64",) * 8, "int64",
+    draft_scoped_function, draft_scoped_args = g.function(56, ("int64",) * 8, "int64",
                "Validate experimental draft catalog checks with scoped temporary workspaces.",
                validate_draft_scoped,
                parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -3237,7 +3241,7 @@ def build():
         s.require(le(v(records), op("subtract", c(2**63 - 1), v(edges))), state)
         return op("add", v(records), v(edges)), s.position
 
-    g.function(63, ("int64",) * 14, "int64",
+    logical_graph_function, logical_graph_args = g.function(63, ("int64",) * 14, "int64",
                "Stage ordered logical node fields and logical edges on a disposable private write set.",
                create_logical_graph,
                parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
@@ -3256,6 +3260,62 @@ def build():
                                 "graph semantics and indexes. Discard the private set on failure. "
                                 "No split or commit.",
                return_argument_intention="Total node, constant and logical edge records staged.")
+
+    def create_validated_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct input and output buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 4), a(args, 12))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        inserted = s.declare(c(0), "Return the number of inserted physical records.")
+        sizes = (16, 4096, 4096, 4096, 56, 88)
+
+        def allocate(steps, index, scratch):
+            if index == len(sizes):
+                initial = steps.declare(g.call(draft_scoped_function, draft_scoped_args,
+                    (a(args, 0), a(args, 1), a(args, 2), a(args, 9), a(args, 7), a(args, 10),
+                     a(args, 11), scratch[0])), "Validate the initial draft catalog.")
+                steps.edge(g.assign(inserted, g.call(logical_graph_function, logical_graph_args,
+                    (*(a(args, i) for i in range(9)), *scratch[1:]))))
+                final = steps.declare(g.call(draft_scoped_function, draft_scoped_args,
+                    (a(args, 0), a(args, 1), a(args, 2), a(args, 9), a(args, 7), a(args, 10),
+                     a(args, 11), a(args, 12))), "Validate the final draft catalog.")
+                steps.require(le(v(initial), op("subtract", c(2**63 - 1), v(inserted))), state)
+                steps.require(eq(v(final), op("add", v(initial), v(inserted))), state)
+                return
+            handle = steps.declare(g.native_call(6, 10, c(sizes[index])),
+                                   f"Allocate draft-creation workspace {index + 1}.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, index + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, 0, ())
+        return v(inserted), s.position
+
+    g.function(64, ("int64",) * 13, "int64",
+               "Stage logical graph creation with initial and final experimental draft checks.",
+               create_validated_draft,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.",
+                                     "Catalog table count, either nine or ten.",
+                                     "Distinct packed logical node stream for operation 63.",
+                                     "Distinct packed logical edge stream for operation 58.",
+                                     "Nonnegative maximum logical nodes.", "Nonnegative maximum edges.",
+                                     "Nonnegative maximum encoded record bytes.", "Nonnegative maximum staged pages.",
+                                     "Nonnegative maximum total catalog records.",
+                                     "Nonnegative maximum total catalog record bytes.",
+                                     "Nonnegative per-tree logical footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count."),
+               result_intention="Number of inserted records; caller validates ownership and complete table "
+                                "mapping before and after the call and validates indexes separately. "
+                                "Discard private set and output on failure. Experimental draft checks do "
+                                "not authorize publication or a database switch.",
+               return_argument_intention="Number of newly staged physical records.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68
