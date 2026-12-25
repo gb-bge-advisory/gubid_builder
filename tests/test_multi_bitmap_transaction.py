@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 48)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 49)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -5039,8 +5039,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             runtime, reference, [("put", *encode_catalog_row(name, row)) for name, row in expected_rows],
             **(expanded | {"max_records": len(rows) + 6, "max_total_bytes": total + 300}),
             max_write_set_bytes=size, max_staged_pages=23, max_edits=6, max_edit_bytes=300), [1] * 6)
-        self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
-            runtime, integrated, operations, **batch_options), {"nodes": 3, "edges": 1})
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
+                runtime, integrated, operations, **batch_options), {"nodes": 3, "edges": 1})
+        self.assertEqual(sum(call.args[1:3] == (68, 48) for call in native.call_args_list), 1)
         self.assertEqual(self.contents(integrated, size), self.contents(reference, size))
         self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
         self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
@@ -5059,11 +5061,39 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bitmap_directory.stage_rooted_bitmap_create_batch(runtime, ws, operations, **(batch_options | overrides))
             self.assertEqual(self.contents(ws, size), before)
+        duplicate_edge = {"op": "edge", "id": 2, "source": 101, "target": 103, "kind": 2, "position": 0}
+        with self.assertRaises(ValueError):
+            bitmap_directory.stage_rooted_bitmap_create_batch(
+                runtime, ws, [duplicate_edge, duplicate_edge], **batch_options)
+        self.assertEqual(self.contents(ws, size), before)
+        batch_invoke = bitmap_directory._invoke
+
+        def fail_after_edge_batch(runtime_arg, library, operation, *arguments):
+            result = batch_invoke(runtime_arg, library, operation, *arguments)
+            if (library, operation) == (68, 48):
+                raise ValueError("Injected edge batch failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_after_edge_batch):
+            with self.assertRaisesRegex(ValueError, "Injected edge batch failure"):
+                bitmap_directory.stage_rooted_bitmap_create_batch(runtime, ws, operations, **batch_options)
+        self.assertEqual(self.contents(ws, size), before)
         self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
             runtime, ws, [], **(batch_options | {"max_operations": 0})), {"nodes": 0, "edges": 0})
         self.assertEqual(self.contents(ws, size), before)
         for target in (integrated, reference):
             self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+        batch_edges = [
+            {"op": "edge", "id": 2, "source": 101, "target": 103, "kind": 2, "position": 0},
+            {"op": "edge", "id": -2, "source": 103, "target": 101, "kind": 2, "position": 1},
+        ]
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
+            runtime, integrated, batch_edges, **batch_options), {"nodes": 0, "edges": 2})
+        for edge in batch_edges:
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_edge(
+                runtime, reference, edge["id"], edge["source"], edge["target"], edge["kind"], edge["position"],
+                **(options | {"max_total_bytes": total + 150})), 1)
+        self.assertEqual(self.contents(integrated, size), self.contents(reference, size))
         for edge_id in (2, -2, 2**63 - 1):
             for target_set in (integrated, reference):
                 self.assertEqual(self.call(6, 15, ws, 0, target_set, 0, size), (0, 0))
@@ -5074,6 +5104,49 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_edge(
                 runtime, integrated, edge_id, 101, 103, 2, -(2**63), **options), 1)
             self.assertEqual(self.contents(integrated, size), self.contents(reference, size))
+        edge_rows = [{"id": edge_id, "source_id": 101, "target_id": 103, "kind": 2, "position": 0}
+                     for edge_id in (2, -2)]
+        encoded_edges = [encode_catalog_row("edges", edge) for edge in edge_rows]
+        packed = b"".join(table.to_bytes(8, "little") + key.to_bytes(8, "little") + record
+                          for table, key, record in encoded_edges)
+        edge_source = self.buffer(len(packed))
+        self.write(edge_source, packed)
+        roots = [self.call(70, 4, directory, table)[1] for table in (3, 8, 9)]
+        edge_args = [integrated, *roots, edge_source, 2, 23, self.buffer(56),
+                     self.buffer(), self.buffer(), self.buffer(), self.buffer(88)]
+        for target in (integrated, reference):
+            self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+        self.assertEqual(self.call(68, 48, *edge_args), (0, 2))
+        for edge in edge_rows:
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_edge(
+                runtime, reference, edge["id"], edge["source_id"], edge["target_id"],
+                edge["kind"], edge["position"], **(options | {"max_total_bytes": total + 150})), 1)
+        self.assertEqual(self.contents(integrated, size), self.contents(reference, size))
+        for index, replacement in ((2, roots[0]), (4, self.buffer(len(packed) - 1)),
+                                   (5, 1), (6, 0), (7, edge_source)):
+            self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+            invalid = edge_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 48, *invalid)[0], 0)
+            self.assertEqual(self.contents(integrated, size), before)
+        empty_args = edge_args.copy()
+        empty_args[4], empty_args[5] = self.buffer(0), 0
+        self.assertEqual(self.call(68, 48, *empty_args), (0, 0))
+        self.assertEqual(self.contents(integrated, size), before)
+        self.write(edge_source, packed[:72] * 2)
+        self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+        self.assertNotEqual(self.call(68, 48, *edge_args)[0], 0)
+        self.assertNotEqual(self.contents(integrated, size), before)
+        self.assertEqual(self.contents(ws, size), before)
+        self.write(edge_source, packed)
+        malformed = packed[:72] + (99).to_bytes(8, "little") + packed[80:]
+        self.write(edge_source, malformed)
+        self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+        self.assertNotEqual(self.call(68, 48, *edge_args)[0], 0)
+        self.assertNotEqual(self.contents(integrated, size), before)
+        self.assertEqual(self.contents(edge_source, len(packed)), malformed)
+        self.assertEqual(self.contents(ws, size), before)
+        self.write(edge_source, packed)
         for edge_id, source_id, target_id, edge_kind, position in (
             (1, 101, 103, 2, 0), (2, 999, 103, 2, 0), (2, 101, 999, 2, 0),
             (2, 102, 101, 1, 0), (True, 101, 103, 2, 0), (2, 0, 103, 2, 0),
@@ -5355,6 +5428,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                           "kind": 1, "position": 2**63 - 1}, table_count=10)
             self.assertEqual(get_rooted_bitmap_value(runtime, integrated, edge_table, edge_key,
                                                      **limits, max_value_bytes=100), edge_record)
+        special_edges = [encode_catalog_row(
+            "edges", {"id": edge_id, "source_id": 0, "target_id": 101, "kind": 1, "position": 0},
+            table_count=10) for edge_id in (0, -(2**63))]
+        packed = b"".join(table.to_bytes(8, "little") + key.to_bytes(8, "little") + record
+                          for table, key, record in special_edges)
+        source = self.buffer(len(packed))
+        self.write(source, packed)
+        self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+        roots = [self.call(70, 4, directory, table)[1] for table in (3, 8, 9)]
+        args = [integrated, *roots, source, 2, 28, self.buffer(56),
+                self.buffer(), self.buffer(), self.buffer(), self.buffer(88)]
+        self.assertEqual(self.call(68, 48, *args), (0, 2))
+        for table, key, record in special_edges:
+            self.assertEqual(get_rooted_bitmap_value(runtime, integrated, table, key,
+                                                     **limits, max_value_bytes=100), record)
         self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
         self.assertEqual(bitmap_directory.stage_rooted_bitmap_integer_node(
             runtime, integrated, 102, 2**63 - 1, "", active=0, **expanded,

@@ -3971,9 +3971,12 @@ def stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, table_co
     """Stage explicit-ID node and edge creations in an unindexed catalog.
 
     Nodes are staged before edges, allowing edges to refer to later nodes.
-    Each intermediate catalog is draft-validated with SQLite. This does not
-    split, allocate or commit; external reservations are not permitted.
+    SQLite validates the initial and final catalogs and each intermediate
+    node creation. This does not split, allocate or commit; external
+    reservations are not permitted.
     """
+    from .migration import encode_catalog_row
+
     if type(max_operations) is not int or not 0 <= max_operations < 2**63:
         raise ValueError("Invalid graph operation limit")
     if not isinstance(operations, (tuple, list)) or len(operations) > max_operations:
@@ -4021,11 +4024,32 @@ def stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, table_co
                 function(runtime, private, operation["id"], operation[field], operation["intention"],
                          active=operation.get("active", 1), **options)
                 nodes += 1
-        for operation in operations:
-            if operation["op"] == "edge":
-                stage_rooted_bitmap_edge(runtime, private, operation["id"], operation["source"],
-                                         operation["target"], operation["kind"], operation["position"], **options)
-                edges += 1
+        edge_operations = [operation for operation in operations if operation["op"] == "edge"]
+        edges = len(edge_operations)
+        if edges:
+            if max_value_bytes < 56 or edges > (2**63 - 1) // 72:
+                raise ValueError("Graph edge record limit exceeded")
+            packed = bytearray()
+            for operation in edge_operations:
+                table, key, record = encode_catalog_row("edges", {
+                    "id": operation["id"], "source_id": operation["source"], "target_id": operation["target"],
+                    "kind": operation["kind"], "position": operation["position"]}, table_count=table_count)
+                packed.extend(table.to_bytes(8, "little") + key.to_bytes(8, "little") + record)
+
+            def buffer(length):
+                handle = _invoke(runtime, 6, 10, length)
+                resources.callback(_invoke, runtime, 6, 17, handle)
+                return handle
+
+            directory, source = buffer(4096), buffer(len(packed))
+            runtime.write_buffer(source, bytes(packed))
+            _invoke(runtime, 18, 4, private, 1, directory)
+            roots = tuple(_invoke(runtime, 70, 4, directory, table) for table in (3, 8, 9))
+            record, root, leaf, work, envelope = (buffer(length) for length in (56, 4096, 4096, 4096, 88))
+            if _invoke(runtime, 68, 48, private, *roots, source, edges, max_staged_pages,
+                       record, root, leaf, work, envelope) != edges:
+                raise ValueError("Graph edge count changed during staging")
+            validate_rooted_bitmap_catalog(runtime, private, **validation)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
     return {"nodes": nodes, "edges": edges}
 

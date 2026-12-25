@@ -3678,12 +3678,16 @@ catalog. It does not update adjacency indexes, split leaves or publish.
 `stage_rooted_bitmap_create_batch` stages explicit-ID node, integer,
 text/byte constant and edge creations on a private copy for the same unindexed,
 no-external-reservations case. It stages nodes before edges, allowing an edge
-to refer to a node appearing later in the input. Python coordinates the
-operations; SQLite draft
-validation runs initially and after each creation, so each intermediate view
-must be valid. A failure discards the batch; no aliases, split, allocation,
+to refer to a node appearing later in the input. Python coordinates node
+operations and packs edges; GUBID operation 48 stages the bounded edge batch.
+SQLite draft validation runs initially, after each node and after the edges.
+A failure discards the batch; no aliases, split, allocation,
 indexed updates or commit are provided. The operation bound does not bound
 the cost of repeated whole-catalog validation.
+Operation 48 accepts packed 72-byte physical edge records, caller-validated
+roots and a staged-page budget. It rejects replacements, malformed records,
+aliases and overflowing limits. It does not establish ownership, endpoints,
+cycles or index parity; discard the private set on any failure.
 Operation 29 encodes a signed integer value and stages its inline constant
 record in a caller-supplied tree. The caller must establish ownership, handle
 any old overflow value, and validate the referenced node and its kind. It

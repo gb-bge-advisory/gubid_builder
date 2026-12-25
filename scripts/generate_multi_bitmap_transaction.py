@@ -86,6 +86,8 @@
 47: create_constant_node(set, node_root, constant_root, node_id, active, intention, intention_offset,
                          intention_length, value, value_offset, value_length, table, table_count,
                          node_record, constant_record, root, leaf, work, node_envelope, constant_envelope) -> 1
+48: create_edges(set, positive_root, negative_root, special_root, records, edge_limit, staged_limit,
+                 record, root, leaf, work, envelope) -> edge count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -144,6 +146,7 @@ Operation 44 composes bounded pair selection and private-set leaf merges.
 Operation 45 validates all catalog trees under shared record and byte limits.
 Operation 46 stages a new inline integer node and its constant on a private set.
 Operation 47 stages a new inline text or byte node and its constant on a private set.
+Operation 48 stages bounded packed signed-edge records on a private set.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -609,7 +612,7 @@ def build():
         check_edge(s, a(args, 8), a(args, 2), a(args, 3), state)
         return g.call(inline_function, inline_args, tuple(a(args, index) for index in range(8))), s.position
 
-    g.function(8, ("int64",) * 9, "int64",
+    stage_edge_fn, stage_edge_args = g.function(8, ("int64",) * 9, "int64",
                "Validate and stage an inline signed edge record on a private write set. The caller "
                "supplies the matching edge-tree root, proves ownership, coordinates overflow reclamation "
                "and validates graph references and indexes. Discard the private set on failure; no split or commit.",
@@ -2319,6 +2322,62 @@ def build():
                result_intention="One on success. Caller validates ownership, budgets and final graph semantics; "
                                 "discard the private set and scratch on any failure. No split or commit.",
                return_argument_intention="One when both records were inserted.")
+
+    def create_edges(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct workspaces.")
+        for index in (1, 2, 3):
+            s.require(op("less", c(1), a(args, index)), state)
+            for other in range(index + 1, 4):
+                s.require(eq(eq(a(args, index), a(args, other)), c(0)), state)
+        for index in (5, 6):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 4), *(a(args, i) for i in range(7, 12)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 4)), "Measure packed physical edge records.")
+        s.require(eq(op("remainder", v(length), c(72)), c(0)), state)
+        count = s.declare(op("divide", v(length), c(72)), "Count bounded edge records.")
+        s.require(le(v(count), a(args, 5)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 7)), c(56)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
+        index = s.declare(c(0), "Stage each supplied edge in order.")
+        loop = s.loop(op("less", v(index), v(count)))
+        offset = loop.declare(op("multiply", v(index), c(72)), "Locate the physical record.")
+        table = loop.declare(call(9, 14, a(args, 4), v(offset)), "Read the physical edge table.")
+        key = loop.declare(call(9, 14, a(args, 4), op("add", v(offset), c(8))), "Read the physical key.")
+        root = loop.declare(a(args, 1), "Select the supplied root for this edge.")
+        negative, _ = loop.branch(eq(v(table), c(8)))
+        negative.edge(g.assign(root, a(args, 2)))
+        special, _ = loop.branch(eq(v(table), c(9)))
+        special.edge(g.assign(root, a(args, 3)))
+        loop.edge(g.native_call(6, 15, a(args, 4), op("add", v(offset), c(16)), a(args, 7), c(0), c(56)))
+        inserted = loop.declare(g.call(stage_edge_fn, stage_edge_args,
+                                       (a(args, 0), v(root), v(key), a(args, 7),
+                                        a(args, 8), a(args, 9), a(args, 10), a(args, 11), v(table))),
+                                "Validate and insert one new edge.")
+        loop.require(eq(v(inserted), c(1)), state)
+        loop.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
+        loop.edge(g.assign(index, op("add", v(index), c(1))))
+        return v(count), s.position
+
+    g.function(48, ("int64",) * 12, "int64",
+               "Stage bounded new physical edge records on a disposable private write set.",
+               create_edges,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated positive-edge root page ID.",
+                                     "Caller-validated negative-edge root page ID.",
+                                     "Caller-validated special-edge root page ID.",
+                                     "Distinct packed records: eight-byte table, eight-byte key and 56-byte edge.",
+                                     "Nonnegative maximum number of edges.", "Nonnegative maximum staged pages.",
+                                     "Distinct 56-byte record scratch.", "Distinct 4096-byte root scratch.",
+                                     "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte leaf workspace.",
+                                     "Distinct 88-byte inline envelope scratch."),
+               result_intention="Number of inserted edges; caller validates ownership, graph semantics and indexes. "
+                                "Discard the private set and scratch on failure. No split or commit.",
+               return_argument_intention="Number of inserted edges.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68
