@@ -3743,7 +3743,7 @@ encoding, staging and draft validation for ordered logical constant updates.
 The experimental `stage_rooted_bitmap_constant_updates_gubid_draft` packs
 fields in Python without SQLite; GUBID checks integer node kinds in the final
 draft. Operation 76 allocates a planning buffer proportional to its input
-length; its encoded-byte limit does not independently bound that buffer.
+length, which it bounds using the operation and encoded-byte limits.
 Its update-byte limit counts encoded records, including headers. It is an
 unindexed, inline-only path and cannot allocate, split, reclaim overflow or
 publish.

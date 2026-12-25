@@ -4357,6 +4357,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
                     runtime, text_direct, [bad], **text_limits, max_operations=1, max_update_bytes=100)
             self.assertEqual(self.contents(text_direct, size), text_before)
+        with self.assertRaises(ValueError):
+            bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+                runtime, text_direct, [{"op": "constant", "node": remove_node + 1, "value": "\u00e9\u00e9\u00e9"}],
+                **text_limits, max_operations=1, max_update_bytes=19)
+        self.assertEqual(self.contents(text_direct, size), text_before)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
                 runtime, text_direct, [], **text_limits, max_operations=0, max_update_bytes=0), {"updates": 0})
@@ -4868,6 +4873,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.write(logical_args[3], logical_payload)
         logical_args[10] = raw_directory
         self.assertNotEqual(self.call(68, 76, *logical_args)[0], 0)
+        logical_args[3], logical_args[10], logical_args[11] = self.buffer(128), self.buffer(16), 0
+        self.write(logical_args[10], b"\xa5" * 16)
+        self.assertNotEqual(self.call(68, 76, *logical_args)[0], 0)
+        self.assertEqual(self.contents(logical_args[10], 16), b"\xa5" * 16)
         self.assertEqual(self.contents(raw_removal, size), removal_before)
         prefix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 0, 1, 0))
         invalid_suffix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 2, 0, 0))
@@ -7054,6 +7063,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(get_rooted_bitmap_value(runtime, constant_direct, 10, 101, **limits, max_value_bytes=100),
                          get_rooted_bitmap_value(runtime, constant_normal, 10, 101, **limits, max_value_bytes=100))
         constant_before = self.contents(constant_direct, size)
+        with self.assertRaises(ValueError):
+            bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+                runtime, constant_direct, constant_updates, **node_update_limits, max_operations=2,
+                max_update_bytes=34)
+        self.assertEqual(self.contents(constant_direct, size), constant_before)
         for invalid in ("0", "gg", "00 ff", b"\x00"):
             with self.assertRaises(ValueError):
                 bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(

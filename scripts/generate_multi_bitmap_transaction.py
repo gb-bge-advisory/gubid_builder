@@ -4440,6 +4440,13 @@ def build():
             for second in handles[index + 1:]:
                 s.require(eq(eq(first, second), c(0)), state)
         length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure logical constant updates.")
+        header_budget = s.declare(v(length), "Bound packed headers without multiplication overflow.")
+        bounded, _ = s.branch(le(a(args, 4), op("divide", v(length), c(40))))
+        bounded.edge(g.assign(header_budget, op("multiply", a(args, 4), c(40))))
+        payload_budget = s.declare(op("subtract", v(length), v(header_budget)), "Bound possible input payload.")
+        minimum_payload = op("add", op("divide", v(payload_budget), c(2)),
+                             op("remainder", v(payload_budget), c(2)))
+        s.require(le(minimum_payload, a(args, 11)), state)
         count = s.declare(c(0), "Count planned constant updates.")
         initial = s.declare(g.native_call(6, 10, c(16)), "Allocate initial draft totals.")
         initial_body, release_initial = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
@@ -4541,9 +4548,9 @@ def build():
                                      "Nonnegative per-tree logical footprint limit.",
                                      "Distinct 16-byte output receiving final record bytes and count.",
                                      "Nonnegative maximum cumulative encoded constant bytes."),
-               result_intention="Number of updates; caller validates ownership and mapping and discards private set "
-                                "and output on failure. No indexed changes, splitting, overflow reclamation "
-                                "or publication.",
+               result_intention="Number of updates; planner scratch is bounded by the operation and encoded-byte "
+                                "limits. Caller validates ownership and mapping and discards private set and output "
+                                "on failure. No indexed changes, splitting, overflow reclamation or publication.",
                return_argument_intention="Number of staged constant updates.")
 
     document = g.document()

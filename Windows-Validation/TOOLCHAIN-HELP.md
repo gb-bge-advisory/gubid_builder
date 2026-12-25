@@ -28,7 +28,7 @@ Remove-Item Env:GUBID_TOOLCHAIN_BIN -ErrorAction SilentlyContinue
 or pass the valid directory explicitly to the launcher:
 
 ```powershell
-.\Windows-Validation\20261224-gubid-constant-kinds\validate.ps1 -ToolchainBin 'C:\msys64\ucrt64\bin'
+.\Windows-Validation\20261224-gubid-constant-plan\validate.ps1 -ToolchainBin 'C:\msys64\ucrt64\bin'
 ```
 
 If the directory or tools are missing, install or locate an MSYS2 UCRT64
