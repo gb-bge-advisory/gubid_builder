@@ -4723,28 +4723,31 @@ def stage_rooted_bitmap_property_batch_gubid_draft(
         runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
         max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
         max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes, reclaim_replaced_inline=False,
-        reclaim_overflow=False):
+        reclaim_overflow=False, allocate_overflow=False):
     """Experimentally stage node, constant and metadata updates without SQLite.
 
     Python packs fields in input order. GUBID groups independent property
     families, preserving order within each, and stages without publishing.
-    Opt-in overflow reclamation retires replaced node and constant chains;
-    compacted replacement may change map slots.
+    Opt-in overflow allocation and reclamation are independent; compacted
+    replacement may change map slots. The draft is not published.
     """
     if type(reclaim_replaced_inline) is not bool:
         raise ValueError("Invalid inline replacement compaction flag")
     if type(reclaim_overflow) is not bool:
         raise ValueError("Invalid overflow reclamation flag")
+    if type(allocate_overflow) is not bool:
+        raise ValueError("Invalid overflow allocation flag")
     packed = _pack_property_updates(operations, max_operations, max_intention_bytes, max_constant_bytes)
-    operation = ((118 if reclaim_replaced_inline else 117) if reclaim_overflow else
-                 (97 if reclaim_replaced_inline else 78))
+    operation = (159 + 2 * reclaim_overflow + reclaim_replaced_inline if allocate_overflow else
+                 ((118 if reclaim_replaced_inline else 117) if reclaim_overflow else
+                  (97 if reclaim_replaced_inline else 78)))
     return _stage_rooted_bitmap_graph_updates_gubid_draft(
         runtime, write_set, packed, operation, len(operations), table_count=table_count,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
         max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
         max_total_bytes=max_total_bytes, max_operations=max_operations, max_intention_bytes=max_intention_bytes,
-        max_constant_bytes=max_constant_bytes, reclaim_overflow=reclaim_overflow)
+        max_constant_bytes=max_constant_bytes, reclaim_overflow=reclaim_overflow, allocate_overflow=allocate_overflow)
 
 
 def stage_rooted_bitmap_graph_updates_gubid_draft(
@@ -4994,7 +4997,7 @@ def _stage_rooted_bitmap_graph_updates_gubid_draft(
         runtime, write_set, packed, operation, expected_count, *, table_count, max_directory_pages,
         max_ranges, max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
         max_records, max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes, max_compactions=0,
-        reclaim_overflow=False):
+        reclaim_overflow=False, allocate_overflow=False):
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
 
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
@@ -5016,7 +5019,7 @@ def _stage_rooted_bitmap_graph_updates_gubid_draft(
         _rooted_catalog_tables(runtime, private, **validation)
         _invoke(runtime, 18, 4, private, 1, directory)
         runtime.write_buffer(source, bytes(packed))
-        if reclaim_overflow:
+        if reclaim_overflow or allocate_overflow:
             head = _invoke(runtime, 70, 8, directory)
             descriptors, _ = read_bitmap_directory(
                 runtime, private, head, max_pages=max_directory_pages, max_ranges=max_ranges)

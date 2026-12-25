@@ -3934,6 +3934,13 @@ exposes `allocate_overflow`, disabled by default. Without reclamation,
 updates to old overflow-backed constants still fail. New pages are selected
 before an old chain is retired, while later updates may reuse retired pages.
 These unindexed drafts do not split, resize or publish.
+Operations 155–162 compose allocation with grouped node, constant and metadata
+property updates. The property draft wrapper exposes `allocate_overflow`
+independently of reclamation and compacted replacement, all defaulting off.
+Groups validate independently; Python validates ownership before and after the
+private draft and discards it on failure. Free pages are planned before an old
+chain is retired. Mixed edge updates and phased drafts do not yet support
+allocation; no splitting, index maintenance or publication is performed.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
