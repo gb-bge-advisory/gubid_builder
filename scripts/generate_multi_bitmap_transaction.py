@@ -154,6 +154,9 @@
 80: plan_graph_updates_draft(set, directory, table_count, updates, operation_limit, value_limit, staged_limit,
                              record_limit, byte_limit, footprint_limit, totals, intention_byte_limit,
                              constant_byte_limit) -> update count
+81: stage_updates_and_removals_draft(set, directory, table_count, updates, removals, operation_limit,
+                                     value_limit, staged_limit, record_limit, byte_limit, footprint_limit,
+                                     totals, summary, intention_byte_limit, constant_byte_limit) -> operation count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -247,6 +250,7 @@ Operation 77 stages independent node, constant and metadata update groups.
 Operation 78 groups and stages an ordered logical property batch.
 Operation 79 composes property batches with ordered partial edge updates.
 Operation 80 groups one mixed property and partial edge update stream.
+Operation 81 stages updates before a separate removal phase.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -3631,7 +3635,7 @@ def build():
         allocate(s, 0, ())
         return v(count), s.position
 
-    g.function(67, ("int64",) * 12, "int64",
+    remove_graph_fn, remove_graph_args = g.function(67, ("int64",) * 12, "int64",
                "Plan and stage node, edge and binding removals with experimental draft validation.",
                remove_graph_draft,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -4858,7 +4862,7 @@ def build():
         allocate(s, 0, ())
         return v(count), s.position
 
-    g.function(80, ("int64",) * 13, "int64",
+    graph_update_batch_fn, graph_update_batch_args = g.function(80, ("int64",) * 13, "int64",
                "Group and stage a mixed logical graph update batch.",
                plan_graph_updates_draft,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -4876,6 +4880,51 @@ def build():
                                 "Discard private set and output on failure. No indexed changes, splitting, "
                                 "overflow reclamation or publication.",
                return_argument_intention="Number of staged graph updates.")
+
+    def stage_updates_and_removals_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
+        for index in (5, 6, 7, 8, 9, 10, 13, 14):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 4), a(args, 11), a(args, 12))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        removal_bytes = s.declare(g.native_call(6, 11, a(args, 4)), "Measure graph removals.")
+        removal_count = s.declare(op("divide", v(removal_bytes), c(24)), "Count complete graph removals.")
+        s.require(eq(op("multiply", v(removal_count), c(24)), v(removal_bytes)), state)
+        s.require(le(v(removal_count), a(args, 5)), state)
+        updated = s.declare(g.call(graph_update_batch_fn, graph_update_batch_args,
+            (a(args, 0), a(args, 1), a(args, 2), a(args, 3), op("subtract", a(args, 5), v(removal_count)),
+             a(args, 6), a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11), a(args, 13),
+             a(args, 14))), "Stage updates before the removal phase.")
+        removed = s.declare(g.call(remove_graph_fn, remove_graph_args,
+            (a(args, 0), a(args, 1), a(args, 2), a(args, 4), v(removal_count), a(args, 6), a(args, 7),
+             a(args, 8), a(args, 9), a(args, 10), a(args, 11), a(args, 12))),
+            "Stage removals and validate the final draft.")
+        s.require(eq(v(removed), v(removal_count)), state)
+        return op("add", v(updated), v(removed)), s.position
+
+    g.function(81, ("int64",) * 15, "int64",
+               "Stage graph updates followed by removals on a disposable draft.",
+               stage_updates_and_removals_draft,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct update stream as in operation 80.",
+                                     "Distinct removal stream as in operation 67.",
+                                     "Nonnegative shared operation limit.", "Nonnegative maximum record bytes.",
+                                     "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                                     "Nonnegative maximum catalog bytes.", "Nonnegative per-tree footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count.",
+                                     "Distinct 16-byte output receiving removed node and edge counts.",
+                                     "Nonnegative maximum cumulative intention bytes.",
+                                     "Nonnegative maximum cumulative encoded constant bytes."),
+               result_intention="Total staged operations. The updates phase precedes removals and must itself "
+                                "produce a valid draft; removal targets must exist. Caller validates ownership "
+                                "and mapping; discard private set and outputs on failure. No indexed changes, "
+                                "splitting, overflow reclamation or publication.",
+               return_argument_intention="Number of staged graph operations.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

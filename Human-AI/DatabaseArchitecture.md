@@ -3771,6 +3771,12 @@ stream in GUBID before operation 79 stages and validates the private draft.
 It preserves
 order within each family, not a global intermediate graph state. The same
 ownership, inline-only, unindexed and non-publication restrictions apply.
+Operation 81 composes the mixed update planner with a subsequent removal
+phase under one shared count limit.
+`stage_rooted_bitmap_updates_and_removals_gubid_draft` accepts these as
+separate phases: the updated intermediate draft and the final post-removal
+draft must both validate. It is not an arbitrary interleaved graph batch and
+inherits the same restrictions.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

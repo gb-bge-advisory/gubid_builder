@@ -4199,18 +4199,8 @@ def stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
         return outcome
 
 
-def stage_rooted_bitmap_remove_batch_gubid_draft(
-        runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
-        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
-        max_total_bytes, max_operations):
-    """Experimentally remove explicit graph nodes, edges and bindings without SQLite.
-
-    Node constants are removed with their node; callers must remove remaining
-    references and bindings in the same or earlier valid batch. Removal targets
-    must exist, and removed node IDs must be above the reserved range.
-    Inline-only, unindexed and private-copy restrictions apply; publication is separate.
-    """
-    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number, _signed
+def _pack_graph_removals(operations, max_operations):
+    from .migration import _number, _signed
 
     if type(max_operations) is not int or not 0 <= max_operations < 2**63:
         raise ValueError("Invalid graph operation limit")
@@ -4232,6 +4222,23 @@ def stage_rooted_bitmap_remove_batch_gubid_draft(
             packed.extend(_number(category) + _number(0) + _number(operation["node"], positive=True))
         else:
             raise ValueError("Invalid graph removal")
+    return packed
+
+
+def stage_rooted_bitmap_remove_batch_gubid_draft(
+        runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
+        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
+        max_total_bytes, max_operations):
+    """Experimentally remove explicit graph nodes, edges and bindings without SQLite.
+
+    Node constants are removed with their node; callers must remove remaining
+    references and bindings in the same or earlier valid batch. Removal targets
+    must exist, and removed node IDs must be above the reserved range.
+    Inline-only, unindexed and private-copy restrictions apply; publication is separate.
+    """
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
+
+    packed = _pack_graph_removals(operations, max_operations)
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
     size = _invoke(runtime, 6, 11, write_set)
@@ -4679,6 +4686,61 @@ def stage_rooted_bitmap_graph_updates_gubid_draft(
         max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
         max_total_bytes=max_total_bytes, max_operations=max_operations, max_intention_bytes=max_intention_bytes,
         max_constant_bytes=max_constant_bytes)
+
+
+def stage_rooted_bitmap_updates_and_removals_gubid_draft(
+        runtime, write_set, updates, removals, *, table_count, max_directory_pages, max_ranges, max_file_pages,
+        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
+        max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes):
+    """Stage an update phase followed by removals on an unindexed private draft.
+
+    The intermediate updated draft must be valid; removals must leave a valid
+    final draft. This experimental path cannot split, reclaim overflow or publish.
+    """
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
+
+    packed_updates = _pack_property_updates(updates, max_operations, max_intention_bytes, max_constant_bytes,
+                                            allow_edges=True)
+    packed_removals = _pack_graph_removals(removals, max_operations)
+    if len(updates) + len(removals) > max_operations:
+        raise ValueError("Graph operation limit exceeded")
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    validation = dict(table_count=table_count, other_pages=(), max_directory_pages=max_directory_pages,
+                      max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory, source, removal_source, totals, summary = (
+            buffer(length) for length in (size, 4096, len(packed_updates), len(packed_removals), 16, 16))
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        _rooted_catalog_tables(runtime, private, **validation)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        runtime.write_buffer(source, bytes(packed_updates))
+        runtime.write_buffer(removal_source, bytes(packed_removals))
+        count = _invoke(runtime, 68, 81, private, directory, table_count, source, removal_source, max_operations,
+                        max_value_bytes, max_staged_pages, max_records, max_total_bytes,
+                        ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
+                        max_intention_bytes, max_constant_bytes)
+        data = runtime.read_buffer(summary, 16)
+        node_count, edge_count = int.from_bytes(data[:8], "little"), int.from_bytes(data[8:], "little")
+        outcome = {"updates": len(updates), "nodes": node_count, "edges": edge_count,
+                   "bindings": len(removals) - node_count - edge_count}
+        expected = {"updates": len(updates), "nodes": sum(item["op"] == "remove_node" for item in removals),
+                    "edges": sum(item["op"] == "remove_edge" for item in removals),
+                    "bindings": sum(item["op"] in ("remove_export", "remove_import") for item in removals)}
+        if count != len(updates) + len(removals) or outcome != expected:
+            raise ValueError("Graph update or removal count changed during staging")
+        _rooted_catalog_tables(runtime, private, **validation)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+    return outcome
 
 
 def _stage_rooted_bitmap_graph_updates_gubid_draft(
