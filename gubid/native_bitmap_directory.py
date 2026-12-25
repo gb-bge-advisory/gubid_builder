@@ -4380,17 +4380,8 @@ def _stage_rooted_bitmap_edge_update_fields_gubid_draft(
     return {"edges": count}
 
 
-def stage_rooted_bitmap_node_updates_gubid_draft(
-        runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
-        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
-        max_total_bytes, max_operations, max_update_bytes):
-    """Experimentally stage node intention and activation updates without SQLite.
-
-    Every node must exist. The unindexed private-copy path cannot edit
-    overflow-backed values, allocate, split or publish.
-    """
-    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number
-
+def _pack_node_updates(operations, max_operations, max_update_bytes):
+    from .migration import _number
     for number, name in ((max_operations, "operation limit"), (max_update_bytes, "update byte limit")):
         if type(number) is not int or not 0 <= number < 2**63:
             raise ValueError(f"Invalid graph {name}")
@@ -4418,6 +4409,21 @@ def stage_rooted_bitmap_node_updates_gubid_draft(
         if len(packed) > (2**63 - 1) - 32 - len(data):
             raise ValueError("Graph node update stream exceeds limit")
         packed.extend(_number(category) + node + _number(value) + _number(len(data)) + data)
+    return packed
+
+
+def stage_rooted_bitmap_node_updates_gubid_draft(
+        runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
+        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
+        max_total_bytes, max_operations, max_update_bytes):
+    """Experimentally stage node intention and activation updates without SQLite.
+
+    Every node must exist. The unindexed private-copy path cannot edit
+    overflow-backed values, allocate, split or publish.
+    """
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
+
+    packed = _pack_node_updates(operations, max_operations, max_update_bytes)
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
     size = _invoke(runtime, 6, 11, write_set)
@@ -4447,30 +4453,13 @@ def stage_rooted_bitmap_node_updates_gubid_draft(
     return {"updates": count}
 
 
-def stage_rooted_bitmap_constant_updates_gubid_draft(
-        runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
-        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
-        max_total_bytes, max_operations, max_update_bytes):
-    """Experimentally stage ordered constant updates without SQLite.
-
-    Python packs fields; GUBID resolves kinds, encodes records and validates
-    the draft. This unindexed path cannot publish or split.
-    """
-    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number, _signed
-
+def _pack_constant_updates(operations, max_operations, max_update_bytes):
+    from .migration import _number, _signed
     for number, name in ((max_operations, "operation limit"), (max_update_bytes, "update byte limit")):
         if type(number) is not int or not 0 <= number < 2**63:
             raise ValueError(f"Invalid graph {name}")
     if not isinstance(operations, (tuple, list)) or len(operations) > max_operations:
         raise ValueError("Graph operation limit exceeded")
-    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
-        raise ValueError("Invalid bitmap directory write-set byte limit")
-    size = _invoke(runtime, 6, 11, write_set)
-    if size > max_write_set_bytes:
-        raise ValueError("Bitmap directory write-set byte limit exceeded")
-    limits = dict(table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
-                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
-                  max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
     packed, minimum_bytes = bytearray(), 0
     for operation in operations:
         if type(operation) is not dict or operation.keys() != {"op", "node", "value"} or operation["op"] != "constant":
@@ -4493,6 +4482,29 @@ def stage_rooted_bitmap_constant_updates_gubid_draft(
         if len(packed) > (2**63 - 1) - 40 - len(data):
             raise ValueError("Graph constant update stream exceeds limit")
         packed.extend(_number(node) + _number(category) + _number(sign) + magnitude + _number(len(data)) + data)
+    return packed
+
+
+def stage_rooted_bitmap_constant_updates_gubid_draft(
+        runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
+        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
+        max_total_bytes, max_operations, max_update_bytes):
+    """Experimentally stage ordered constant updates without SQLite.
+
+    Python packs fields; GUBID resolves kinds, encodes records and validates
+    the draft. This unindexed path cannot publish or split.
+    """
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
+
+    packed = _pack_constant_updates(operations, max_operations, max_update_bytes)
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    limits = dict(table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                  max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
     validation = limits | {"other_pages": ()}
     with ExitStack() as resources:
         def buffer(length):
@@ -4515,17 +4527,8 @@ def stage_rooted_bitmap_constant_updates_gubid_draft(
     return {"updates": count}
 
 
-def stage_rooted_bitmap_metadata_updates_gubid_draft(
-        runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
-        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
-        max_total_bytes, max_operations):
-    """Experimentally stage ordered entry and library ID changes without SQLite.
-
-    Python packs fields and GUBID resolves metadata and validates the draft.
-    Indexed catalogs and publication are unsupported.
-    """
-    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number
-
+def _pack_metadata_updates(operations, max_operations):
+    from .migration import _number
     if type(max_operations) is not int or not 0 <= max_operations < 2**63:
         raise ValueError("Invalid graph operation limit")
     if not isinstance(operations, (tuple, list)) or len(operations) > max_operations:
@@ -4550,6 +4553,21 @@ def stage_rooted_bitmap_metadata_updates_gubid_draft(
         else:
             raise ValueError("Invalid metadata update")
         packed.extend(_number(category) + _number(value))
+    return packed
+
+
+def stage_rooted_bitmap_metadata_updates_gubid_draft(
+        runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
+        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
+        max_total_bytes, max_operations):
+    """Experimentally stage ordered entry and library ID changes without SQLite.
+
+    Python packs fields and GUBID resolves metadata and validates the draft.
+    Indexed catalogs and publication are unsupported.
+    """
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
+
+    packed = _pack_metadata_updates(operations, max_operations)
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
     size = _invoke(runtime, 6, 11, write_set)
@@ -4586,8 +4604,10 @@ def stage_rooted_bitmap_property_batch_gubid_draft(
     """Experimentally stage node, constant and metadata updates without SQLite.
 
     These independent property families are grouped while preserving order
-    within each family. The unindexed private-copy path cannot publish.
+    within each family. GUBID stages them on a private copy without publishing.
     """
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
+
     for number, name in ((max_operations, "operation limit"), (max_intention_bytes, "intention byte limit"),
                          (max_constant_bytes, "constant byte limit")):
         if type(number) is not int or not 0 <= number < 2**63:
@@ -4607,30 +4627,39 @@ def stage_rooted_bitmap_property_batch_gubid_draft(
             groups["metadata"].append(operation)
         else:
             raise ValueError("Invalid property update")
+    packed_nodes = _pack_node_updates(groups["node"], max_operations, max_intention_bytes)
+    packed_constants = _pack_constant_updates(groups["constant"], max_operations, max_constant_bytes)
+    packed_metadata = _pack_metadata_updates(groups["metadata"], max_operations)
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
     size = _invoke(runtime, 6, 11, write_set)
     if size > max_write_set_bytes:
         raise ValueError("Bitmap directory write-set byte limit exceeded")
-    limits = dict(table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
-                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
-                  max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
-                  max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
-                  max_operations=max_operations)
+    validation = dict(table_count=table_count, other_pages=(), max_directory_pages=max_directory_pages,
+                      max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
     with ExitStack() as resources:
-        private = _invoke(runtime, 6, 10, size)
-        resources.callback(_invoke, runtime, 6, 17, private)
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory, nodes, constants, metadata, totals = (
+            buffer(length) for length in (size, 4096, len(packed_nodes), len(packed_constants),
+                                           len(packed_metadata), 16))
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
-        if groups["node"]:
-            stage_rooted_bitmap_node_updates_gubid_draft(
-                runtime, private, groups["node"], **limits, max_update_bytes=max_intention_bytes)
-        if groups["constant"]:
-            stage_rooted_bitmap_constant_updates_gubid_draft(
-                runtime, private, groups["constant"], **limits, max_update_bytes=max_constant_bytes)
-        if groups["metadata"] or not operations:
-            stage_rooted_bitmap_metadata_updates_gubid_draft(runtime, private, groups["metadata"], **limits)
+        _rooted_catalog_tables(runtime, private, **validation)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        for handle, data in ((nodes, packed_nodes), (constants, packed_constants), (metadata, packed_metadata)):
+            runtime.write_buffer(handle, bytes(data))
+        count = _invoke(runtime, 68, 77, private, directory, table_count, nodes, constants, metadata, max_operations,
+                        max_value_bytes, max_staged_pages, max_records, max_total_bytes,
+                        ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, max_intention_bytes, max_constant_bytes)
+        if count != len(operations):
+            raise ValueError("Graph property update count changed during staging")
+        _rooted_catalog_tables(runtime, private, **validation)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
-    return {"updates": len(operations)}
+    return {"updates": count}
 
 
 def _stage_rooted_bitmap_catalog_edits(runtime, write_set, edits, *, validator, validator_options, table_count,

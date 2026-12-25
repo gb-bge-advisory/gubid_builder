@@ -74,6 +74,7 @@ operation 73 stages ordered integer, text and byte constant updates;
 operation 74 resolves text and byte constant node kinds;
 operation 75 decodes hexadecimal byte constant input;
 operation 76 composes logical constant update planning and staging;
+operation 77 composes independent property update groups;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in
@@ -142,8 +143,8 @@ experimental components, not yet a complete independent database engine.
 - An experimental metadata-update wrapper packs ordered entry and library-ID
   updates and delegates field resolution, encoding and draft checks to GUBID.
   Python checks ownership; it remains unindexed and non-publishing.
-- An experimental mixed-property wrapper groups node, constant and metadata
-  updates and coordinates one outer private copy; GUBID stages each group.
+- An experimental mixed-property wrapper groups and packs node, constant and
+  metadata updates; one GUBID operation stages the groups on a private copy.
   Graph creation, removals, edge updates and publication remain separate.
 - Python reference implementations and SQLite comparisons are useful as
   independent test oracles. They can remain development tools, but a working

@@ -142,6 +142,9 @@
 75: decode_constant_hex(source, output) -> byte count
 76: plan_constant_updates_draft(set, directory, table_count, updates, operation_limit, value_limit, staged_limit,
                                 record_limit, byte_limit, footprint_limit, totals, update_byte_limit) -> update count
+77: stage_property_groups_draft(set, directory, table_count, nodes, constants, metadata, operation_limit,
+                                value_limit, staged_limit, record_limit, byte_limit, footprint_limit, totals,
+                                intention_byte_limit, constant_byte_limit) -> update count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -231,6 +234,7 @@ Operation 73 stages ordered integer, text and byte constant fields with draft ch
 Operation 74 resolves a text or byte constant node's table.
 Operation 75 decodes bounded hexadecimal byte constant input.
 Operation 76 resolves and stages ordered logical constant updates.
+Operation 77 stages independent node, constant and metadata update groups.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -4082,7 +4086,7 @@ def build():
         allocate(s, 0, ())
         return v(count), s.position
 
-    g.function(71, ("int64",) * 12, "int64",
+    update_node_fields_fn, update_node_fields_args = g.function(71, ("int64",) * 12, "int64",
                "Stage ordered node intention and activation updates with experimental draft validation.",
                update_node_fields_draft,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -4182,7 +4186,7 @@ def build():
         allocate(s, 0, ())
         return v(count), s.position
 
-    g.function(72, ("int64",) * 11, "int64",
+    update_metadata_fn, update_metadata_args = g.function(72, ("int64",) * 11, "int64",
                "Stage ordered metadata updates with experimental draft validation.",
                update_metadata_draft,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -4535,7 +4539,7 @@ def build():
                       (initial_body.block, release_initial.block)))
         return v(count), s.position
 
-    g.function(76, ("int64",) * 12, "int64",
+    plan_constant_updates_fn, plan_constant_updates_args = g.function(76, ("int64",) * 12, "int64",
                "Resolve and stage ordered logical constant updates.",
                plan_constant_updates_draft,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -4552,6 +4556,60 @@ def build():
                                 "limits. Caller validates ownership and mapping and discards private set and output "
                                 "on failure. No indexed changes, splitting, overflow reclamation or publication.",
                return_argument_intention="Number of staged constant updates.")
+
+    def stage_property_groups_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
+        for index in (6, 7, 8, 9, 10, 11, 13, 14):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 3, 4, 5, 12)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        count = s.declare(c(0), "Count staged property updates.")
+        scratch = s.declare(g.native_call(6, 10, c(16)), "Allocate intermediate draft totals.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        nodes = body.declare(g.call(update_node_fields_fn, update_node_fields_args,
+            (a(args, 0), a(args, 1), a(args, 2), a(args, 3), a(args, 6), a(args, 7), a(args, 8),
+             a(args, 9), a(args, 10), a(args, 11), v(scratch), a(args, 13))),
+            "Stage ordered node updates.")
+        remaining = body.declare(op("subtract", a(args, 6), v(nodes)), "Bound remaining operations.")
+        constants = body.declare(g.call(plan_constant_updates_fn, plan_constant_updates_args,
+            (a(args, 0), a(args, 1), a(args, 2), a(args, 4), v(remaining), a(args, 7), a(args, 8),
+             a(args, 9), a(args, 10), a(args, 11), v(scratch), a(args, 14))),
+            "Stage ordered constant updates.")
+        body.edge(g.assign(remaining, op("subtract", v(remaining), v(constants))))
+        metadata = body.declare(g.call(update_metadata_fn, update_metadata_args,
+            (a(args, 0), a(args, 1), a(args, 2), a(args, 5), v(remaining), a(args, 7), a(args, 8),
+             a(args, 9), a(args, 10), a(args, 11), a(args, 12))),
+            "Stage ordered metadata updates.")
+        body.edge(g.assign(count, op("add", v(nodes), op("add", v(constants), v(metadata)))))
+        cleanup.edge(g.native_call(6, 17, v(scratch)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(count), s.position
+
+    g.function(77, ("int64",) * 15, "int64",
+               "Stage independent ordered property update groups with draft validation.",
+               stage_property_groups_draft,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct node-update stream accepted by operation 71.",
+                                     "Distinct logical constant-update stream accepted by operation 76.",
+                                     "Distinct metadata-update stream accepted by operation 72.",
+                                     "Nonnegative maximum total updates.", "Nonnegative maximum record bytes.",
+                                     "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                                     "Nonnegative maximum total catalog bytes.",
+                                     "Nonnegative per-tree logical footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count.",
+                                     "Nonnegative maximum cumulative intention bytes.",
+                                     "Nonnegative maximum cumulative encoded constant bytes."),
+               result_intention="Total staged updates. Groups are independent and ordered within each stream. "
+                                "Caller validates ownership and mapping; discard private set and output on failure. "
+                                "No indexed changes, splitting, overflow reclamation or publication.",
+               return_argument_intention="Number of staged property updates.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

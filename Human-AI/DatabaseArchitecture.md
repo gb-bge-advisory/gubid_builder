@@ -3753,13 +3753,13 @@ stages metadata with initial and final draft checks.
 ownership and table mapping in Python without SQLite.
 References may be temporarily absent, but the final entry must exist. The
 unindexed, inline-only, no-publication restrictions apply.
-`stage_rooted_bitmap_property_batch_gubid_draft` groups independent node,
-constant and metadata property updates, preserves order within each family,
-and stages the groups on one outer private copy. It can combine transient
-metadata references with other property changes, but does not support graph
-creation, removal or edge mutations. Python coordinates groups and private
-copies; GUBID stages and validates them. The same experimental restrictions
-apply.
+Library 68 operation 77 composes the independent node, constant and metadata
+property groups, preserves order within each family and enforces a shared
+operation limit. `stage_rooted_bitmap_property_batch_gubid_draft` groups and
+packs fields in Python and invokes it on one private copy. It can combine
+transient metadata references with other property changes, but does not
+support graph creation, removal or edge mutations. The same experimental
+restrictions apply.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
