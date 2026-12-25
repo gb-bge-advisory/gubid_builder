@@ -4768,15 +4768,32 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
 def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         runtime, write_set, creations, updates, removals, *, table_count, max_directory_pages, max_ranges,
         max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
-        max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes):
+        max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes, compactions=(), max_compactions=0):
     """Stage explicit creations, updates and removals in three valid draft phases.
 
     Creation stages nodes before edges, followed by updates and then removals.
-    Each phase must leave a valid draft. This unindexed path cannot publish,
-    split or reclaim overflow.
+    Each phase must leave a valid draft. Optional (table, key) pairs compact
+    caller-selected leaves first; they do not guarantee that insertions fit.
+    This unindexed path cannot publish, split or reclaim overflow.
     """
-    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number
 
+    if type(table_count) is not int or table_count not in (9, 10):
+        raise ValueError("Invalid catalog table count")
+    if type(max_compactions) is not int or not 0 <= max_compactions < 2**63:
+        raise ValueError("Invalid graph compaction limit")
+    if not isinstance(compactions, (tuple, list)) or len(compactions) > max_compactions:
+        raise ValueError("Graph compaction limit exceeded")
+    if len(compactions) > (2**63 - 1) // 16:
+        raise ValueError("Graph compaction stream exceeds limit")
+    packed_compactions = bytearray()
+    for pair in compactions:
+        if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+            raise ValueError("Invalid graph compaction")
+        table, key = pair
+        if type(table) is not int or not 1 <= table <= table_count:
+            raise ValueError("Invalid graph compaction table")
+        packed_compactions.extend(_number(table) + _number(key, positive=True))
     packed_creations, node_count, edge_count = _pack_ordered_graph_creations(
         creations, max_operations, max_value_bytes, table_count)
     packed_updates = _pack_property_updates(updates, max_operations, max_intention_bytes, max_constant_bytes,
@@ -4807,8 +4824,14 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         for handle, data in ((creation_source, packed_creations), (update_source, packed_updates),
                              (removal_source, packed_removals)):
             runtime.write_buffer(handle, bytes(data))
-        count = _invoke(runtime, 68, 83, private, directory, table_count, creation_source, update_source,
-                        removal_source, max_operations, max_value_bytes, max_staged_pages, max_records,
+        if packed_compactions:
+            compaction_source = buffer(len(packed_compactions))
+            runtime.write_buffer(compaction_source, bytes(packed_compactions))
+            operation, inputs = 85, (private, directory, table_count, compaction_source, creation_source,
+                                     update_source, removal_source, max_compactions)
+        else:
+            operation, inputs = 83, (private, directory, table_count, creation_source, update_source, removal_source)
+        count = _invoke(runtime, 68, operation, *inputs, max_operations, max_value_bytes, max_staged_pages, max_records,
                         max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
                         max_intention_bytes, max_constant_bytes)
         data = runtime.read_buffer(summary, 16)

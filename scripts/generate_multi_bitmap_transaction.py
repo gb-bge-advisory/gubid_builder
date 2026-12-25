@@ -165,6 +165,10 @@
                                    value_limit, staged_limit, record_limit, byte_limit, footprint_limit, totals,
                                    summary, intention_byte_limit, constant_byte_limit) -> operation count
 84: compact_routed_leaf(set, directory, table, key, staged_limit) -> leaf page ID
+85: compact_and_plan_graph_draft(set, directory, table_count, compactions, creations, updates, removals,
+                                  compaction_limit, operation_limit, value_limit, staged_limit, record_limit,
+                                  byte_limit, footprint_limit, totals, summary, intention_byte_limit,
+                                  constant_byte_limit) -> operation count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -262,6 +266,7 @@ Operation 81 stages updates before a separate removal phase.
 Operation 82 composes creation, updates and removals as separately validated phases.
 Operation 83 groups a single ordered creation stream before those phases.
 Operation 84 compacts a routed leaf in a private write set.
+Operation 85 compacts caller-selected leaves before the graph draft phases.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -5081,7 +5086,7 @@ def build():
         allocate(s, 0, ())
         return v(total), s.position
 
-    g.function(83, ("int64",) * 16, "int64",
+    plan_create_edit_remove_fn, plan_create_edit_remove_args = g.function(83, ("int64",) * 16, "int64",
                "Group logical creations and stage three validated draft phases.",
                plan_create_edit_remove_draft,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -5150,7 +5155,7 @@ def build():
         allocate(s, 0, ())
         return v(leaf_id), s.position
 
-    g.function(84, ("int64",) * 5, "int64",
+    compact_leaf_fn, compact_leaf_args = g.function(84, ("int64",) * 5, "int64",
                "Compact a routed leaf in a disposable private write set.",
                compact_routed_leaf,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -5161,6 +5166,61 @@ def build():
                                 "exclusive view stable and discards the private set on failure. Compaction "
                                 "preserves logical contents but does not insert, split, reclaim or publish.",
                return_argument_intention="Compacted leaf page ID.")
+
+    def compact_and_plan_graph_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
+        for index in (7, 8, 9, 10, 11, 12, 13, 16, 17):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), *(a(args, i) for i in (3, 4, 5, 6, 14, 15)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure caller-selected leaf compactions.")
+        count = s.declare(op("divide", v(length), c(16)), "Count complete compaction entries.")
+        s.require(eq(op("multiply", v(count), c(16)), v(length)), state)
+        s.require(le(v(count), a(args, 7)), state)
+        index = s.declare(c(0), "Track the next selected leaf.")
+        compact = s.loop(op("less", v(index), v(count)))
+        offset = op("multiply", v(index), c(16))
+        table = compact.declare(call(9, 14, a(args, 3), offset), "Read the selected catalog table.")
+        key = compact.declare(call(9, 14, a(args, 3), op("add", offset, c(8))), "Read the routing key.")
+        compact.require(op("less", c(0), v(table)), state)
+        compact.require(le(v(table), a(args, 2)), state)
+        compact.require(op("less", c(0), v(key)), state)
+        compact.edge(g.call(compact_leaf_fn, compact_leaf_args,
+                            (a(args, 0), a(args, 1), v(table), v(key), a(args, 10))))
+        compact.edge(g.assign(index, op("add", v(index), c(1))))
+        result = s.declare(g.call(plan_create_edit_remove_fn, plan_create_edit_remove_args,
+            (a(args, 0), a(args, 1), a(args, 2), a(args, 4), a(args, 5), a(args, 6), a(args, 8),
+             a(args, 9), a(args, 10), a(args, 11), a(args, 12), a(args, 13), a(args, 14), a(args, 15),
+             a(args, 16), a(args, 17))), "Stage the graph phases after compaction.")
+        return v(result), s.position
+
+    g.function(85, ("int64",) * 18, "int64",
+               "Compact selected leaves before staging validated graph draft phases.",
+               compact_and_plan_graph_draft,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct packed u63 table ID and positive routing key pairs.",
+                                     "Distinct creation stream as in operation 83.",
+                                     "Distinct update stream as in operation 80.",
+                                     "Distinct removal stream as in operation 67.",
+                                     "Nonnegative maximum compaction entries.",
+                                     "Nonnegative shared logical graph operation limit.",
+                                     "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                                     "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                                     "Nonnegative per-tree footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count.",
+                                     "Distinct 16-byte output receiving removed node and edge counts.",
+                                     "Nonnegative maximum cumulative update intention bytes.",
+                                     "Nonnegative maximum cumulative encoded constant update bytes."),
+               result_intention="Number of logical graph operations, excluding compactions. Caller chooses "
+                                "the leaves and validates ownership and mapping; compaction does not guarantee "
+                                "later inserts fit. Discard private set and outputs on failure. No indexed "
+                                "changes, splitting, page allocation, overflow reclamation or publication.",
+               return_argument_intention="Number of staged logical graph operations.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68
