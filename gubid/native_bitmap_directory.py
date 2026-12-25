@@ -1703,18 +1703,11 @@ def _validate_rooted_catalog_gubid(runtime, write_set, *, table_count, max_recor
         directory, node_page, node_leaf, reference_page, reference_leaf, overflow = (buffer() for _ in range(6))
         _invoke(runtime, 18, 4, write_set, 1, directory)
         totals = buffer(16)
-        native_count = _invoke(runtime, 68, 45, write_set, directory, table_count, max_records,
+        native_count = _invoke(runtime, 68, 55, write_set, directory, table_count, max_records,
                                max_value_bytes, max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
-                               reference_page, reference_leaf, overflow, buffer(16), totals)
+                               node_page, node_leaf, reference_page, reference_leaf, overflow, buffer(16), totals,
+                               buffer(32), buffer(72), buffer(40), buffer(56), buffer(24), buffer(88))
         native_total = int.from_bytes(runtime.read_buffer(totals, 16)[:8], "little")
-        _invoke(runtime, 68, 51, write_set, directory, table_count, max_records, max_value_bytes,
-                node_page, node_leaf, reference_page, reference_leaf, overflow)
-        _invoke(runtime, 68, 53, write_set, directory, max_records, node_page, node_leaf,
-                reference_page, reference_leaf, overflow, buffer(32), buffer(72), buffer(40),
-                buffer(56), buffer(24))
-        short, inline, record = buffer(32), buffer(88), buffer(56)
-        scratch = (node_page, node_leaf, overflow, short, inline, record)
-        _invoke(runtime, 68, 54, write_set, directory, max_records, *scratch)
     return native_count, native_total
 
 

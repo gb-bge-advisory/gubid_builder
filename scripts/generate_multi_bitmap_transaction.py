@@ -100,6 +100,9 @@
                               envelope32, envelope72, metadata, envelope56, export) -> present ID count
 54: validate_graph_edges_bounded(set, directory, limit, root, leaf, overflow,
                                  envelope32, envelope88, record) -> edge count
+55: validate_draft_catalog(set, directory, table_count, record_limit, value_limit, byte_limit,
+                           footprint_limit, node_root, node_leaf, root, leaf, overflow, tree_totals,
+                           totals, envelope32, envelope72, metadata, envelope56, export, envelope88) -> count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -165,6 +168,7 @@ Operation 51 validates node-keyed reference trees and constant node kinds.
 Operation 52 collects staged edges and validates their endpoints and containment cycles.
 Operation 53 validates metadata and public-export ID uniqueness.
 Operation 54 counts and validates graph edges with scoped temporary buffers.
+Operation 55 composes canonical-record and draft graph checks for a rooted catalog.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -2234,7 +2238,7 @@ def build():
         s.edge(call(9, 15, a(args, 11), c(8), v(count)))
         return v(count), s.position
 
-    g.function(45, ("int64",) * 12, "int64",
+    catalog_trees_function, catalog_trees_args = g.function(45, ("int64",) * 12, "int64",
                "Validate bounded canonical records across all physical catalog tables.",
                validate_catalog_trees,
                parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -2545,7 +2549,7 @@ def build():
                             c(int(K.BYTES_CONSTANT)), *(a(args, i) for i in range(5, 10)))))
         return c(1), s.position
 
-    g.function(51, ("int64",) * 10, "int64",
+    node_keyed_function, node_keyed_args = g.function(51, ("int64",) * 10, "int64",
                "Validate bounded node-keyed catalog references and constant kinds.",
                validate_node_keyed_trees,
                parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -2638,7 +2642,7 @@ def build():
                       (body.block, cleanup.block)))
         return v(count), s.position
 
-    g.function(53, ("int64",) * 13, "int64",
+    metadata_exports_function, metadata_exports_args = g.function(53, ("int64",) * 13, "int64",
                "Validate singleton metadata and unique public-export identifiers.",
                validate_metadata_exports,
                parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -2707,7 +2711,7 @@ def build():
                       (first.block, release_first.block)))
         return v(count), s.position
 
-    g.function(54, ("int64",) * 9, "int64",
+    bounded_edges_function, bounded_edges_args = g.function(54, ("int64",) * 9, "int64",
                "Count and validate bounded staged graph edges using scoped workspaces.",
                validate_graph_edges_bounded,
                parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -2719,6 +2723,50 @@ def build():
                result_intention="Number of checked edges; caller validates ownership, complete roots, "
                                 "other catalog semantics and indexes separately.",
                return_argument_intention="Number of edges with valid endpoints and no containment cycles.")
+
+    def validate_draft_catalog(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct workspaces.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), *(a(args, i) for i in range(7, 20)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        count = s.declare(g.call(catalog_trees_function, catalog_trees_args,
+                                 (*(a(args, i) for i in range(7)),
+                                  a(args, 9), a(args, 10), a(args, 11), a(args, 12), a(args, 13))),
+                          "Validate all canonical catalog records and shared budgets.")
+        s.edge(g.call(node_keyed_function, node_keyed_args,
+                      (a(args, 0), a(args, 1), a(args, 2), a(args, 3), a(args, 4),
+                       *(a(args, i) for i in range(7, 12)))))
+        s.edge(g.call(metadata_exports_function, metadata_exports_args,
+                      (a(args, 0), a(args, 1), a(args, 3), *(a(args, i) for i in range(7, 12)),
+                       *(a(args, i) for i in range(14, 19)))))
+        s.edge(g.call(bounded_edges_function, bounded_edges_args,
+                      (a(args, 0), a(args, 1), a(args, 3), a(args, 7), a(args, 8), a(args, 11),
+                       a(args, 14), a(args, 19), a(args, 17))))
+        return v(count), s.position
+
+    g.function(55, ("int64",) * 20, "int64",
+               "Validate bounded canonical records and experimental draft graph semantics.",
+               validate_draft_catalog,
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.",
+                                     "Catalog table count, either nine or ten.",
+                                     "Nonnegative maximum total records.", "Nonnegative maximum record bytes.",
+                                     "Nonnegative maximum total record bytes.",
+                                     "Nonnegative per-tree logical footprint limit.",
+                                     "Distinct 4096-byte node-root scratch.", "Distinct 4096-byte node-leaf scratch.",
+                                     "Distinct 4096-byte reference-root scratch.", "Distinct 4096-byte reference-leaf scratch.",
+                                     "Distinct 4096-byte overflow scratch.", "Distinct 16-byte tree totals scratch.",
+                                     "Distinct 16-byte aggregate totals output.", "Distinct 32-byte envelope scratch.",
+                                     "Distinct 72-byte metadata envelope scratch.", "Distinct 40-byte metadata record scratch.",
+                                     "Distinct 56-byte export envelope and edge-record scratch.",
+                                     "Distinct 24-byte export record scratch.", "Distinct 88-byte edge envelope scratch."),
+               result_intention="Number of records; totals contains record bytes and count. Caller establishes "
+                                "ownership, complete table mapping and index parity. Not executable validation "
+                                "or publication authorization; discard scratch and outputs on failure.",
+               return_argument_intention="Number of validated canonical catalog records.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

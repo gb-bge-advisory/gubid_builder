@@ -925,6 +925,9 @@ checks with scoped temporary vectors. It does not validate ownership or
 replace the other catalog checks.
 Operation 54 counts and validates staged graph edges using scoped temporary
 buffers; ownership and index parity remain separate.
+Operation 55 composes canonical-record and draft graph checks. Python still
+establishes rooted ownership; this experimental path does not authorize
+publication, index parity or a database switch.
 Source library 69 encodes individual checksummed bitmap-directory pages with
 locally validated descriptors and a next-page ID. It does not traverse chains,
 validate cross-page ordering or ownership, or integrate with the catalog.

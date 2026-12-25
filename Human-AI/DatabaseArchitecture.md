@@ -3709,6 +3709,10 @@ Ownership, canonical records, other graph semantics and indexes are separate.
 Operation 54 performs the bounded edge sizing scan and invokes operation 52
 with scoped temporary output and cycle buffers. It still requires a stable,
 caller-validated view and does not establish ownership or index parity.
+Operation 55 composes canonical-record, node-keyed, metadata, export and edge
+checks for the experimental draft validator. It assumes complete,
+caller-validated roots and ownership; index parity, executable semantics and
+publication remain separate. Its outputs must be discarded on failure.
 Operation 29 encodes a signed integer value and stages its inline constant
 record in a caller-supplied tree. The caller must establish ownership, handle
 any old overflow value, and validate the referenced node and its kind. It

@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 55)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 56)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -3221,7 +3221,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, ws, **validation),
                              validate_rooted_bitmap_catalog(runtime, ws, **validation))
-        self.assertEqual(sum(call.args[1:3] == (68, 54) for call in native.call_args_list), 2)
+        self.assertEqual(sum(call.args[1:3] == (68, 55) for call in native.call_args_list), 2)
         for source_id in (9999, edge["target_id"]):
             invalid_set = self.buffer(size)
             self.assertEqual(self.call(6, 15, ws, 0, invalid_set, 0, size), (0, 0))
@@ -4079,9 +4079,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, ws, **validation),
                              {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
         self.assertEqual(validate.call_count, 1)
-        self.assertEqual(sum(call.args[1:3] == (68, 45) for call in native.call_args_list), 1)
-        self.assertEqual(sum(call.args[1:3] == (68, 54) for call in native.call_args_list), 1)
-        self.assertEqual(sum(call.args[1:3] == (68, 53) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (68, 55) for call in native.call_args_list), 1)
         with patch("gubid.migration.BITMAP_CAPACITY", 0):
             self.assertEqual(validate_rooted_bitmap_catalog(runtime, ws, **validation),
                              {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
@@ -5052,6 +5050,20 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             invalid[index] = value
             self.assertNotEqual(self.call(68, 51, *invalid)[0], 0)
             self.assertEqual(self.contents(ws, size), before)
+        draft_totals = self.buffer(16)
+        draft_args = [ws, directory, 9, len(rows), 100, total, 4096 * 507,
+                      *(self.buffer() for _ in range(5)), self.buffer(16), draft_totals,
+                      self.buffer(32), self.buffer(72), self.buffer(40), self.buffer(56),
+                      self.buffer(24), self.buffer(88)]
+        self.assertEqual(self.call(68, 55, *draft_args), (0, len(rows)))
+        self.assertEqual(self.contents(draft_totals, 16),
+                         total.to_bytes(8, "little") + len(rows).to_bytes(8, "little"))
+        for index, replacement in ((2, 8), (3, len(rows) - 1), (5, total - 1), (7, directory),
+                                   (19, draft_args[14])):
+            invalid = draft_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 55, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), before)
         scan_args = [ws, directory, 9, len(rows), 100, total, 4096 * 507,
                      scan_root, scan_leaf, scan_overflow, tree_totals, all_totals]
         self.assertEqual(self.call(68, 45, *scan_args), (0, len(rows)))
@@ -5468,7 +5480,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
                 self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
                     runtime, ws, **validation), expected)
-            self.assertEqual(sum(call.args[1:3] == (68, 51) for call in native.call_args_list), 1)
+            self.assertEqual(sum(call.args[1:3] == (68, 55) for call in native.call_args_list), 1)
         self.assertEqual(self.contents(ws, size), before)
         with patch("gubid.migration.ROUTING_CAPACITY", 0):
             for validator in (validate_rooted_bitmap_catalog,
