@@ -1,9 +1,14 @@
 # Windows toolchain error
 
-`Cannot prepare step validation: Toolchain bin directory does not exist`
-means validation stopped before creating a snapshot or running any tests.
+When the launcher itself exits with
+`Cannot prepare step validation: Toolchain bin directory does not exist`,
+validation stopped before creating a snapshot or running any tests.
 Adding a directory to `PATH` alone does not override an invalid
 `GUBID_TOOLCHAIN_BIN` environment variable or an invalid `-ToolchainBin` argument.
+Older snapshots may also print that message from a negative harness test.
+If the outer run ends with `Validation passed` and its `report.json` says
+`"native_windows": true` and `"status": "passed"`, that test output is not a
+toolchain failure. Newer harness tests capture the expected error.
 
 In PowerShell, check that the MSYS2 toolchain and its tools exist:
 
