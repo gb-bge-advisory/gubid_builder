@@ -96,6 +96,8 @@
                               node_root, node_leaf, reference_root, reference_leaf, overflow) -> 1
 52: validate_graph_edges(set, directory, limit, physical, rows, root, leaf, overflow,
                          envelope32, envelope88, record, cycle_workspace) -> edge count
+53: validate_metadata_exports(set, directory, limit, node_root, node_leaf, root, leaf, overflow,
+                              envelope32, envelope72, metadata, envelope56, export) -> present ID count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -159,6 +161,7 @@ Operation 49 stages bounded packed inline node and constant records on a private
 Operation 50 composes bounded node and edge record staging on a private set.
 Operation 51 validates node-keyed reference trees and constant node kinds.
 Operation 52 collects staged edges and validates their endpoints and containment cycles.
+Operation 53 validates metadata and public-export ID uniqueness.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -182,7 +185,8 @@ def build():
                           "source": 1, "bundle_version": 7})
         g.native[6, operation] = function, definitions
     imports = {}
-    for library, operation, count in ((7, 2, 1), (7, 3, 2), (7, 4, 3), (7, 26, 1), (9, 14, 2), (9, 15, 3),
+    for library, operation, count in ((7, 1, 1), (7, 2, 1), (7, 3, 2), (7, 4, 3), (7, 10, 1),
+                                      (7, 26, 1), (9, 14, 2), (9, 15, 3),
                                       (11, 6, 1), (13, 2, 2), (13, 3, 2), (13, 4, 4), (13, 5, 6),
                                       (13, 6, 2), (13, 7, 2), (14, 2, 1), (14, 3, 2), (14, 5, 2),
                                       (18, 4, 3), (18, 5, 3), (18, 6, 2), (18, 9, 1),
@@ -1187,7 +1191,7 @@ def build():
         has_entry.require(le(c(0), call(13, 2, a(args, 4), v(entry))), state, "binary_format_exception")
         return v(present), s.position
 
-    g.function(23, ("int64",) * 11, "int64",
+    metadata_function, metadata_args = g.function(23, ("int64",) * 11, "int64",
                "Validate the staged singleton metadata record and its optional entry node.",
                validate_metadata_entry,
                parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -1348,7 +1352,7 @@ def build():
         duplicates.edge(g.assign(index, op("add", v(index), c(1))))
         return v(ids), s.position
 
-    g.function(25, ("int64",) * 11, "int64",
+    exports_function, exports_args = g.function(25, ("int64",) * 11, "int64",
                "Count or validate unique non-null external IDs in a staged public export tree.",
                validate_export_ids,
                parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -2593,6 +2597,58 @@ def build():
                result_intention="Number of edges checked; caller validates ownership, complete roots, "
                                 "other catalog semantics and indexes separately. Discard outputs on failure.",
                return_argument_intention="Number of edges with valid endpoints and no containment cycles.")
+
+    def validate_metadata_exports(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct workspaces.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), *(a(args, i) for i in range(3, 13)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 1)), c(4096)), state)
+        node = s.declare(call(70, 4, a(args, 1), c(2)), "Locate the node tree.")
+        metadata = s.declare(call(70, 4, a(args, 1), c(1)), "Locate the metadata tree.")
+        exports = s.declare(call(70, 4, a(args, 1), c(6)), "Locate the public-export tree.")
+        s.edge(g.call(metadata_function, metadata_args,
+                      (a(args, 0), v(node), v(metadata), *(a(args, i) for i in range(3, 11)))))
+        count = s.declare(c(0), "Count non-null public export IDs.")
+        empty = s.declare(call(7, 1, c(0)), "Allocate the empty count vector.")
+        count_body, count_cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        count_body.edge(g.assign(count, g.call(exports_function, exports_args,
+            (a(args, 0), v(exports), a(args, 2), c(0), v(empty),
+             a(args, 5), a(args, 6), a(args, 7), a(args, 8), a(args, 11), a(args, 12)))))
+        count_cleanup.edge(call(7, 10, v(empty)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (count_body.block, count_cleanup.block)))
+        ids = s.declare(call(7, 1, v(count)), "Allocate the exact ID vector.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        actual = body.declare(g.call(exports_function, exports_args,
+            (a(args, 0), v(exports), a(args, 2), c(1), v(ids),
+             a(args, 5), a(args, 6), a(args, 7), a(args, 8), a(args, 11), a(args, 12))),
+            "Check public export ID uniqueness.")
+        body.require(eq(v(actual), v(count)), state)
+        cleanup.edge(call(7, 10, v(ids)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(count), s.position
+
+    g.function(53, ("int64",) * 13, "int64",
+               "Validate singleton metadata and unique public-export identifiers.",
+               validate_metadata_exports,
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.",
+                                     "Nonnegative maximum public export records.",
+                                     "Distinct 4096-byte node-root scratch.", "Distinct 4096-byte node-leaf scratch.",
+                                     "Distinct 4096-byte reference-root scratch.", "Distinct 4096-byte reference-leaf scratch.",
+                                     "Distinct 4096-byte overflow scratch.", "Distinct 32-byte envelope scratch.",
+                                     "Distinct 72-byte metadata envelope scratch.", "Distinct 40-byte metadata record scratch.",
+                                     "Distinct 56-byte export envelope scratch.", "Distinct 24-byte export record scratch."),
+               result_intention="Number of present export IDs. Caller validates ownership, canonical "
+                                "records, other graph semantics and indexes separately.",
+               return_argument_intention="Number of unique non-null public export IDs.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

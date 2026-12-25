@@ -920,6 +920,9 @@ SQLite-backed publication validation.
 Operation 52 collects staged physical edges and checks their endpoints and
 containment cycles in one call after a bounded sizing scan; ownership, other
 catalog checks and indexes remain separate.
+Operation 53 composes metadata validation and public-export ID uniqueness
+checks with scoped temporary vectors. It does not validate ownership or
+replace the other catalog checks.
 Source library 69 encodes individual checksummed bitmap-directory pages with
 locally validated descriptors and a next-page ID. It does not traverse chains,
 validate cross-page ordering or ownership, or integrate with the catalog.

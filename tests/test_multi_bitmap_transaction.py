@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 53)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 54)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -3966,6 +3966,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         metadata_args = [ws, 6, 4, *(self.buffer() for _ in range(5)),
                          self.buffer(32), self.buffer(72), self.buffer(40)]
         self.assertNotEqual(self.call(68, 23, *metadata_args)[0], 0)
+        directory = self.buffer()
+        self.assertEqual(self.call(18, 4, ws, 1, directory)[0], 0)
+        combined = [ws, directory, 4, *metadata_args[3:], self.buffer(56), self.buffer(24)]
+        self.assertNotEqual(self.call(68, 53, *combined)[0], 0)
         self.assertEqual(self.contents(ws, empty_size), empty)
         _, _, metadata = encode_catalog_row(
             "metadata", {"singleton": 1, "entry_function_id": None, "language_version": 22, "library_id": None})
@@ -3974,6 +3978,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         size = self.call(6, 11, ws)[1]
         saved = self.contents(ws, size)
         self.assertEqual(self.call(68, 23, *metadata_args), (0, 0))
+        self.assertEqual(self.call(68, 53, *combined), (0, 0))
         record_args = [ws, 4, 9, 1, 1, 40, *(self.buffer() for _ in range(3))]
         self.assertEqual(self.call(68, 26, *record_args), (0, 1))
         byte_count = self.buffer(8)
@@ -4019,6 +4024,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(stage_rooted_bitmap_inline(runtime, export_set, 2, node_id, exported_node,
                                                         **edit_limits, max_value_bytes=100), 1)
         export_validation = validation | {"max_records": 9, "max_total_bytes": 264}
+        combined[0] = export_set
+        self.assertEqual(self.call(68, 53, *combined), (0, 2))
+        for index, replacement in ((2, 3), (3, directory), (12, combined[11])):
+            invalid = combined.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 53, *invalid)[0], 0)
         self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
             runtime, export_set, **export_validation),
             validate_rooted_bitmap_catalog(runtime, export_set, **export_validation))
@@ -4043,6 +4054,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             max_value_bytes=100), 0)
         duplicate_before = self.contents(export_set, size)
         self.assertNotEqual(self.call(68, 25, *export_args)[0], 0)
+        self.assertNotEqual(self.call(68, 53, *combined)[0], 0)
         self.assertEqual(self.contents(export_set, size), duplicate_before)
         for validator in (validate_rooted_bitmap_catalog, bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft):
             with self.assertRaises(ValueError):
@@ -4060,6 +4072,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(sum(call.args[1:3] == (68, 45) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (68, 19) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (68, 52) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (68, 53) for call in native.call_args_list), 1)
         with patch("gubid.migration.BITMAP_CAPACITY", 0):
             self.assertEqual(validate_rooted_bitmap_catalog(runtime, ws, **validation),
                              {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
