@@ -123,6 +123,8 @@
     -> inserted record count
 65: edit_inline_records(set, directory, table_count, edits, edit_limit, value_limit, staged_limit,
                         results, root, leaf, work) -> edit count
+66: edit_inline_draft(set, directory, table_count, edits, edit_limit, value_limit, staged_limit,
+                      results, record_limit, byte_limit, footprint_limit, totals) -> edit count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -200,6 +202,7 @@ Operation 63 composes ordered logical node and edge creation.
 Operation 64 composes logical creation with initial and final draft validation.
 Operation 65 stages bounded ordered physical inline puts and deletes on a
 private set. It rejects edits to overflow-backed values and does not split.
+Operation 66 composes those edits with initial and final draft validation.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -3401,7 +3404,7 @@ def build():
         entries.edge(g.assign(count, op("add", v(count), c(1))))
         return v(count), s.position
 
-    g.function(65, ("int64",) * 11, "int64",
+    inline_edits_function, inline_edits_args = g.function(65, ("int64",) * 11, "int64",
                "Stage ordered inline catalog record puts and deletes on a disposable private write set.",
                edit_inline_records,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -3417,6 +3420,57 @@ def build():
                                 "are unsupported. Caller validates ownership and initial/final draft semantics. "
                                 "Discard the private set and output on failure; no commit.",
                return_argument_intention="Number of staged edits.")
+
+    def edit_inline_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct input and output buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 7), a(args, 11))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        edited = s.declare(c(0), "Return the number of completed physical edits.")
+        sizes = (16, 4096, 4096, 4096)
+
+        def allocate(steps, index, scratch):
+            if index == len(sizes):
+                steps.edge(g.call(draft_scoped_function, draft_scoped_args,
+                    (a(args, 0), a(args, 1), a(args, 2), a(args, 8), a(args, 5), a(args, 9),
+                     a(args, 10), scratch[0])))
+                steps.edge(g.assign(edited, g.call(inline_edits_function, inline_edits_args,
+                    (*(a(args, i) for i in range(8)), *scratch[1:]))))
+                steps.edge(g.call(draft_scoped_function, draft_scoped_args,
+                    (a(args, 0), a(args, 1), a(args, 2), a(args, 8), a(args, 5), a(args, 9),
+                     a(args, 10), a(args, 11))))
+                return
+            handle = steps.declare(g.native_call(6, 10, c(sizes[index])),
+                                   f"Allocate draft-edit workspace {index + 1}.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, index + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, 0, ())
+        return v(edited), s.position
+
+    g.function(66, ("int64",) * 12, "int64",
+               "Stage ordered inline catalog edits with initial and final experimental draft checks.",
+               edit_inline_draft,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct packed inline edits for operation 65.", "Nonnegative maximum edits.",
+                                     "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                                     "Distinct output buffer with eight bytes per edit result.",
+                                     "Nonnegative maximum total catalog records.",
+                                     "Nonnegative maximum total catalog record bytes.",
+                                     "Nonnegative per-tree logical footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count."),
+               result_intention="Number of edited records; caller validates ownership and complete table mapping "
+                                "before and after the call and validates indexes separately. Discard the private "
+                                "set and outputs on failure. No split, allocation, overflow reclamation or commit.",
+               return_argument_intention="Number of staged physical edits.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

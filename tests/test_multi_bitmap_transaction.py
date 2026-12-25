@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 66)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 67)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -3183,6 +3183,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 bitmap_directory.stage_rooted_bitmap_catalog_edits_gubid_draft(
                     runtime, empty_clone, [], **validation, max_edits=0, max_edit_bytes=0,
                     max_write_set_bytes=size, max_staged_pages=28)
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
+                    runtime, empty_clone, [], **validation, max_edits=0, max_edit_bytes=0,
+                    max_write_set_bytes=size, max_staged_pages=28)
         self.assertEqual(self.contents(empty_clone, size), indexed_before)
         self.assertEqual(self.call(6, 15, ws, 0, empty_clone, 0, size), (0, 0))
         empty_migration = bitmap_directory.stage_discoverable_rooted_bitmap_indexes(
@@ -4149,6 +4153,32 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(clone, size), saved)
         self.assertEqual(stage_rooted_bitmap_catalog_edits(runtime, clone, edits, **batch_limits), [0, 1])
         staged = self.contents(clone, size)
+        composed = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, composed, 0, size), (0, 0))
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
+                runtime, composed, edits, **batch_limits), [0, 1])
+        self.assertEqual(self.contents(composed, size), staged)
+        for invalid in ([("delete", 2, node_id)], [("put", 1, 1, b"bad")]):
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                with self.assertRaises(ValueError):
+                    bitmap_directory.stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
+                        runtime, composed, invalid, **batch_limits)
+            self.assertEqual(self.contents(composed, size), staged)
+        for overrides in ({"max_edits": 1}, {"max_edit_bytes": 1}, {"max_staged_pages": 0}):
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
+                    runtime, composed, edits, **(batch_limits | overrides))
+            self.assertEqual(self.contents(composed, size), staged)
+        real_ownership = bitmap_directory._rooted_catalog_tables
+        with patch.object(bitmap_directory, "_rooted_catalog_tables",
+                          side_effect=[real_ownership(runtime, composed, other_pages=(),
+                                      **(validation | {"max_records": 2, "max_total_bytes": 100})),
+                                       ValueError("injected final ownership failure")]):
+            with self.assertRaisesRegex(ValueError, "injected final ownership failure"):
+                bitmap_directory.stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
+                    runtime, composed, [("put", 1, 1, metadata), ("delete", 2, node_id)], **batch_limits)
+        self.assertEqual(self.contents(composed, size), staged)
         def packed_edits(items):
             packed = bytearray()
             for operation, table, key, payload in items:
@@ -4204,6 +4234,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(stage_rooted_bitmap_catalog_edits(
             runtime, normal_delete, [("put", 1, 1, metadata), ("delete", 2, node_id)], **batch_limits), [0, 1])
         self.assertEqual(self.contents(draft, size), self.contents(normal_delete, size))
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
+                runtime, composed, [("put", 1, 1, metadata), ("delete", 2, node_id)], **batch_limits), [0, 1])
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
+                runtime, composed, [], **batch_limits), [])
+        self.assertEqual(self.contents(composed, size), self.contents(normal_delete, size))
         args = native_edit_args.copy()
         args[3] = packed_edits([(1, 1, 1, metadata), (0, 2, node_id, b"")])
         self.assertEqual(self.call(68, 65, *args), (0, 2))
@@ -4257,6 +4293,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         args[0] = long_clone
         args[3] = packed_edits([(0, 2, node_id, b"")])
         self.assertNotEqual(self.call(68, 65, *args)[0], 0)
+        self.assertEqual(self.contents(long_clone, size), overflow_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
+                    runtime, long_clone, [("delete", 2, node_id)], **long_limits)
         self.assertEqual(self.contents(long_clone, size), overflow_before)
         self.assertEqual(self.contents(clone, size), staged)
         text_clone = self.buffer(size)
@@ -4317,6 +4358,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             with self.assertRaises(ValueError):
                 bitmap_directory.stage_rooted_bitmap_catalog_edits_gubid_draft(
+                    runtime, invalid_text, [], **batch_limits)
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
                     runtime, invalid_text, [], **batch_limits)
         self.assertEqual(self.contents(invalid_text, size), invalid_before)
         _, _, bytes_node = encode_catalog_row(
@@ -6038,15 +6082,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                           "max_edits": 2, "max_edit_bytes": 100}
         _, _, replacement = encode_catalog_row(
             "bytes_constants", {"node_id": 101, "value": b"\xff\x00"}, table_count=10)
-        normal_edit, direct_edit = self.buffer(size), self.buffer(size)
-        for target in (normal_edit, direct_edit):
+        normal_edit, direct_edit, composed_edit = self.buffer(size), self.buffer(size), self.buffer(size)
+        for target in (normal_edit, direct_edit, composed_edit):
             self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
         for edit in ([("put", 10, 101, replacement)], [("delete", 10, 101), ("delete", 2, 101)]):
             normal_result = stage_rooted_bitmap_catalog_edits(runtime, normal_edit, edit, **edit_batch_limits)
             with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
                 self.assertEqual(bitmap_directory.stage_rooted_bitmap_catalog_edits_gubid_draft(
                     runtime, direct_edit, edit, **edit_batch_limits), normal_result)
+                self.assertEqual(bitmap_directory.stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
+                    runtime, composed_edit, edit, **edit_batch_limits), normal_result)
             self.assertEqual(self.contents(direct_edit, size), self.contents(normal_edit, size))
+            self.assertEqual(self.contents(composed_edit, size), self.contents(normal_edit, size))
         inline_edit = self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, inline_edit, 0, size), (0, 0))
         packed = b"".join(number.to_bytes(8, "little") for number in (1, 10, 101, len(replacement))) + replacement

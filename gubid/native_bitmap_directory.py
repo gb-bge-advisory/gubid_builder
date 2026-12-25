@@ -4127,6 +4127,78 @@ def stage_rooted_bitmap_catalog_edits_gubid_draft(runtime, write_set, edits, *, 
         max_edits=max_edits, max_edit_bytes=max_edit_bytes)
 
 
+def stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
+        runtime, write_set, edits, *, table_count, max_directory_pages, max_ranges, max_file_pages,
+        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
+        max_total_bytes, max_edits, max_edit_bytes):
+    """Experimentally stage inline physical edits with composed GUBID draft checks.
+
+    The unindexed private-copy path cannot edit overflow-backed values, split,
+    allocate or publish. Python packs fields and coordinates ownership.
+    """
+    from .migration import LEAF_HEADER, MAX_INLINE, PAGE_SIZE, ROUTING_CAPACITY, _number
+
+    for number, name in ((max_edits, "edit limit"), (max_edit_bytes, "edit byte limit"),
+                         (max_staged_pages, "staged-page limit")):
+        if type(number) is not int or not 0 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    if not isinstance(edits, (list, tuple)) or len(edits) > max_edits:
+        raise ValueError("Bitmap directory edit limit exceeded")
+    packed, total = bytearray(), 0
+    for edit in edits:
+        if not isinstance(edit, (list, tuple)) or not edit:
+            raise ValueError("Invalid bitmap directory catalog edit")
+        if edit[0] == "put" and len(edit) == 4 and isinstance(edit[3], bytes):
+            _, table, key, data = edit
+            category = 1
+            total += len(data)
+            if total > max_edit_bytes or len(data) > MAX_INLINE:
+                raise ValueError("Bitmap directory inline edit byte limit exceeded")
+        elif edit[0] == "delete" and len(edit) == 3:
+            _, table, key = edit
+            category, data = 0, b""
+        else:
+            raise ValueError("Invalid bitmap directory catalog edit")
+        if len(packed) > (2**63 - 1) - 32 - len(data):
+            raise ValueError("Bitmap directory edit stream exceeds limit")
+        packed.extend(_number(category) + _number(table, positive=True) + _number(key, positive=True) +
+                      _number(len(data)) + data)
+    if len(edits) > (2**63 - 1) // 8:
+        raise ValueError("Bitmap directory edit result limit exceeded")
+    validation = dict(table_count=table_count, other_pages=(), max_directory_pages=max_directory_pages,
+                      max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory, source, results, totals = (
+            buffer(length) for length in (size, 4096, len(packed), len(edits) * 8, 16))
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        _rooted_catalog_tables(runtime, private, **validation)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        runtime.write_buffer(source, bytes(packed))
+        count = _invoke(runtime, 68, 66, private, directory, table_count, source, max_edits,
+                        max_value_bytes, max_staged_pages, results, max_records, max_total_bytes,
+                        ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals)
+        if count != len(edits):
+            raise ValueError("Bitmap directory edit count changed during staging")
+        _rooted_catalog_tables(runtime, private, **validation)
+        data = runtime.read_buffer(results, len(edits) * 8)
+        outcome = [int.from_bytes(data[offset:offset + 8], "little") for offset in range(0, len(data), 8)]
+        if len(outcome) != len(edits) or any(result not in (0, 1) for result in outcome):
+            raise ValueError("Invalid bitmap directory edit results")
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return outcome
+
+
 def _stage_rooted_bitmap_catalog_edits(runtime, write_set, edits, *, validator, validator_options, table_count,
                                        other_pages, max_directory_pages, max_ranges, max_file_pages,
                                        max_owned_pages, max_write_set_bytes, max_staged_pages,

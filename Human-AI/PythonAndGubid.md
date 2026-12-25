@@ -64,6 +64,7 @@ operations 60–62 similarly handle packed non-constant, integer, text and byte
 nodes;
 operation 65 stages ordered physical inline puts and deletes on a private set,
 without allocation, splitting, overflow reclamation or full graph validation;
+operation 66 composes those edits with draft checks;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in
@@ -110,6 +111,10 @@ experimental components, not yet a complete independent database engine.
   without SQLite and stages ordered puts and deletes privately. Python still
   coordinates edits, allocation and ownership; it is unindexed and is not
   a logical graph API or a publication path.
+- A separate inline-only experimental variant packs physical edits in Python
+  and delegates the ordered batch and draft checks to GUBID operation 66.
+  Python still checks ownership and table mapping, and the variant cannot
+  edit overflow-backed values, allocate, split or publish.
 - Python reference implementations and SQLite comparisons are useful as
   independent test oracles. They can remain development tools, but a working
   GUBID database must not require them for normal graph storage and edits.

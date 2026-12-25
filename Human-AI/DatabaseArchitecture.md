@@ -3703,8 +3703,13 @@ catalog puts and deletes on a disposable private set. It validates each put,
 returns one result per edit, enforces edit, value and staged-page limits, and
 rejects edits of overflow-backed values. It cannot allocate, split, reclaim
 overflow, validate ownership or validate the full draft graph. Callers must
-validate the initial and final views and discard the private set on failure;
-the Python-coordinated catalog edit interfaces do not yet use this operation.
+validate the initial and final views and discard the private set on failure.
+Operation 66 composes operation 65 with initial and final GUBID draft checks
+and scoped scratch. `stage_rooted_bitmap_inline_catalog_edits_gubid_draft`
+packs physical edits and validates unindexed rooted ownership and table mapping
+before and after that operation on a private copy. It rejects overflow-backed
+edits and does not split, allocate, publish or authorize a database switch.
+The general catalog edit interfaces retain their existing behavior.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
