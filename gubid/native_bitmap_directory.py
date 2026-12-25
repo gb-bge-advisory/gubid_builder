@@ -3574,27 +3574,26 @@ def plan_rooted_bitmap_pages(runtime, write_set, count, *, other_pages=(),
             resources.callback(_invoke, runtime, 6, 17, handle)
             return handle
 
-        private, directory = buffer(size), buffer(4096)
-        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        directory = buffer(4096)
         view = validate_rooted_bitmap_directory(
-            runtime, private, other_pages=other_pages, max_directory_pages=max_directory_pages,
+            runtime, write_set, other_pages=other_pages, max_directory_pages=max_directory_pages,
             max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
         if count > max_owned_pages - view["ordinary_pages"]:
             raise ValueError("Bitmap directory ownership limit exceeded")
-        if _invoke(runtime, 18, 3, private) > max_staged_pages:
+        if _invoke(runtime, 18, 3, write_set) > max_staged_pages:
             raise ValueError("Bitmap directory staged-page limit exceeded")
         if not count:
             return ()
-        _invoke(runtime, 18, 4, private, 1, directory)
+        _invoke(runtime, 18, 4, write_set, 1, directory)
         descriptors, _ = read_bitmap_directory(
-            runtime, private, _invoke(runtime, 70, 8, directory),
+            runtime, write_set, _invoke(runtime, 70, 8, directory),
             max_pages=max_directory_pages, max_ranges=max_ranges)
         if count > (2**63 - 1) // 8:
             raise ValueError("Bitmap directory page count is too large")
         selected = buffer(count * 8)
         sequence = buffer(len(descriptors))
         runtime.write_buffer(sequence, descriptors)
-        found = _invoke(runtime, 64, 8, private, sequence, selected, max_staged_pages)
+        found = _invoke(runtime, 64, 9, write_set, sequence, selected, max_staged_pages)
         if found != count:
             raise ValueError("Bitmap directory has insufficient free pages")
         data = runtime.read_buffer(selected, count * 8)

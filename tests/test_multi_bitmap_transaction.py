@@ -2426,7 +2426,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(plan_rooted_bitmap_pages(runtime, ws, 0, **plan_limits), ())
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             pages = plan_rooted_bitmap_pages(runtime, ws, 2, **plan_limits)
-        self.assertEqual(sum(call.args[1:3] == (64, 8) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (64, 9) for call in native.call_args_list), 1)
         self.assertEqual(pages, (4, 8))
         self.assertEqual(plan_rooted_bitmap_pages(runtime, ws, 2, **plan_limits), pages)
         self.assertEqual(self.contents(ws, size), saved)

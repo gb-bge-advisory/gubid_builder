@@ -33,6 +33,7 @@ or unreserved. The caller must ensure this before claiming it as well.
 7: retire_vector(write_set, sequence, descriptor, vector, verify_page,
                  bitmap, target, indexes8, images4096, page_ids_vector) -> count
 8: find_claim_many_scoped(write_set, sequence, output, max_staged) -> number selected
+9: plan_free_pages(write_set, sequence, output, max_staged) -> number selected
 
 Find-claim selects the lowest free page, but fails rather than skipping it if
 it already has a staged image. All page and index buffers have exact sizes.
@@ -424,7 +425,7 @@ def build():
                       (body.block, release_vector.block)))
         return v(selected), s.position
 
-    g.function(8, ("int64",) * 4, "int64",
+    scoped_find_function, scoped_find_args = g.function(8, ("int64",) * 4, "int64",
                "Select and claim lowest free pages with internally scoped workspaces.",
                find_claim_many_scoped,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -434,6 +435,40 @@ def build():
                result_intention="Number selected, possibly short when free pages run out. Caller validates ownership "
                                 "and reservations and keeps the view stable. The private write set and output may "
                                 "change on failure or short selection and must then be discarded. No commit or resize.",
+               return_argument_intention="Number of selected page IDs.")
+
+    def plan_free_pages(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct caller-owned buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 2))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(eq(op("less", a(args, 3), c(0)), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the active write set.")
+        private = s.declare(g.native_call(6, 10, v(length)), "Allocate the disposable write-set copy.")
+        selected = s.declare(c(0), "Return the number selected on the private copy.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(call(6, 15, a(args, 0), c(0), v(private), c(0), v(length)))
+        body.edge(g.assign(selected, g.call(scoped_find_function, scoped_find_args,
+                                            (v(private), a(args, 1), a(args, 2), a(args, 3)))))
+        cleanup.edge(g.native_call(6, 17, v(private)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, cleanup.block)))
+        return v(selected), s.position
+
+    g.function(9, ("int64",) * 4, "int64", "Plan lowest free pages without changing the source write set.",
+               plan_free_pages,
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Distinct complete stable bitmap descriptor sequence.",
+                                     "Distinct packed eight-byte page-ID output; length sets requested count.",
+                                     "Nonnegative maximum staged-page count."),
+               result_intention="Number selected, possibly short when free pages run out. Caller validates ownership "
+                                "and reservations and keeps the view stable through actual claims. The source write "
+                                "set and file are unchanged; output may change on failure or short selection and "
+                                "must then be discarded. Planning does not reserve pages, commit or resize.",
                return_argument_intention="Number of selected page IDs.")
     document = g.document()
     document["metadata"][0]["library_id"] = 64
