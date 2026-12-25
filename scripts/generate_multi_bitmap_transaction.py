@@ -226,6 +226,7 @@
 119-124: graph update compositions that may retire replaced overflow chains.
 125-128: graph update and removal compositions that may retire replaced overflow chains.
 129-132: creation, update and removal phases that may retire replaced overflow chains.
+133-140: creation and update compaction compositions with overflow retirement.
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -5396,13 +5397,17 @@ def build():
                                 "preserves logical contents but does not insert, split, reclaim or publish.",
                return_argument_intention="Compacted leaf page ID.")
 
-    def compact_and_plan_graph_draft(block, args, *, compact_replacement=False):
+    def compact_and_plan_graph_draft(block, args, *, compact_replacement=False, reclaim_old_overflow=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
         for index in (7, 8, 9, 10, 11, 12, 13, 16, 17):
             s.require(le(c(0), a(args, index)), state)
+        if reclaim_old_overflow:
+            s.require(le(c(0), a(args, 19)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), a(args, 1), *(a(args, i) for i in (3, 4, 5, 6, 14, 15)))
+        if reclaim_old_overflow:
+            handles += (a(args, 18),)
         for index, first in enumerate(handles):
             for second in handles[index + 1:]:
                 s.require(eq(eq(first, second), c(0)), state)
@@ -5421,12 +5426,17 @@ def build():
         compact.edge(g.call(compact_leaf_fn, compact_leaf_args,
                             (a(args, 0), a(args, 1), v(table), v(key), a(args, 10))))
         compact.edge(g.assign(index, op("add", v(index), c(1))))
-        function, arguments = ((replace_plan_create_edit_remove_fn, replace_plan_create_edit_remove_args)
-                               if compact_replacement else (plan_create_edit_remove_fn, plan_create_edit_remove_args))
+        if reclaim_old_overflow:
+            function, arguments = ((compact_retire_plan_phases_fn, compact_retire_plan_phases_args)
+                                   if compact_replacement else (retire_plan_phases_fn, retire_plan_phases_args))
+        else:
+            function, arguments = ((replace_plan_create_edit_remove_fn, replace_plan_create_edit_remove_args)
+                                   if compact_replacement else (plan_create_edit_remove_fn, plan_create_edit_remove_args))
         result = s.declare(g.call(function, arguments,
             (a(args, 0), a(args, 1), a(args, 2), a(args, 4), a(args, 5), a(args, 6), a(args, 8),
              a(args, 9), a(args, 10), a(args, 11), a(args, 12), a(args, 13), a(args, 14), a(args, 15),
-             a(args, 16), a(args, 17))), "Stage the graph phases after compaction.")
+             a(args, 16), a(args, 17), *((a(args, 18), a(args, 19)) if reclaim_old_overflow else ()))),
+            "Stage the graph phases after compaction.")
         return v(result), s.position
 
     compact_selected_fn, compact_selected_args = g.function(85, ("int64",) * 18, "int64",
@@ -5502,14 +5512,18 @@ def build():
                                 "discard the private set on failure. No split, allocation or publication.",
                return_argument_intention="Insertion result or minus one on leaf bounds failure.")
 
-    def compact_creation_leaves_and_plan(block, args, *, compact_replacement=False):
+    def compact_creation_leaves_and_plan(block, args, *, compact_replacement=False, reclaim_old_overflow=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable input, catalog and compaction limit.")
         s.require(eq(op("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
         s.require(le(c(0), a(args, 6)), state)
         s.require(le(c(0), a(args, 16)), state)
+        if reclaim_old_overflow:
+            s.require(le(c(0), a(args, 18)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), a(args, 1), *(a(args, i) for i in (3, 4, 5, 12, 13)))
+        if reclaim_old_overflow:
+            handles += (a(args, 17),)
         for index, first in enumerate(handles):
             for second in handles[index + 1:]:
                 s.require(eq(eq(first, second), c(0)), state)
@@ -5572,10 +5586,15 @@ def build():
         compact(edges, v(edge_table), v(edge_key))
         entries.edge(g.assign(offset, op("add", v(offset), v(size))))
         entries.edge(g.assign(count, op("add", v(count), c(1))))
-        function, arguments = ((replace_plan_create_edit_remove_fn, replace_plan_create_edit_remove_args)
-                               if compact_replacement else (plan_create_edit_remove_fn, plan_create_edit_remove_args))
+        if reclaim_old_overflow:
+            function, arguments = ((compact_retire_plan_phases_fn, compact_retire_plan_phases_args)
+                                   if compact_replacement else (retire_plan_phases_fn, retire_plan_phases_args))
+        else:
+            function, arguments = ((replace_plan_create_edit_remove_fn, replace_plan_create_edit_remove_args)
+                                   if compact_replacement else (plan_create_edit_remove_fn, plan_create_edit_remove_args))
         return g.call(function, arguments,
-                      tuple(a(args, i) for i in range(16))), s.position
+                      tuple(a(args, i) for i in range(16)) +
+                      ((a(args, 17), a(args, 18)) if reclaim_old_overflow else ())), s.position
 
     compact_creation_fn, compact_creation_args = g.function(87, ("int64",) * 17, "int64",
                "Compact creation-target leaves before staging graph draft phases.",
@@ -5751,13 +5770,17 @@ def build():
                                 "discards private set and outputs on failure. No split or publication.",
                return_argument_intention="Number of staged graph operations.")
 
-    def compact_creation_and_update_phases(block, args, *, compact_replacement=False):
+    def compact_creation_and_update_phases(block, args, *, compact_replacement=False, reclaim_old_overflow=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
         for index in (6, 7, 8, 9, 10, 11, 14, 15, 16, 17):
             s.require(le(c(0), a(args, index)), state)
+        if reclaim_old_overflow:
+            s.require(le(c(0), a(args, 19)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), a(args, 1), *(a(args, i) for i in (3, 4, 5, 12, 13)))
+        if reclaim_old_overflow:
+            handles += (a(args, 18),)
         for index, first in enumerate(handles):
             for second in handles[index + 1:]:
                 s.require(eq(eq(first, second), c(0)), state)
@@ -5770,11 +5793,18 @@ def build():
             (a(args, 0), a(args, 1), a(args, 2), a(args, 3), v(first), v(second),
              *(a(args, i) for i in range(6, 17)))), "Compact and validate the creation phase.")
         phases.require(le(v(created), a(args, 6)), state)
-        function, arguments = ((replace_compact_updates_remove_fn, replace_compact_updates_remove_args)
-                               if compact_replacement else (compact_updates_remove_fn, compact_updates_remove_args))
+        if reclaim_old_overflow:
+            function, arguments = ((compact_targets_retire_removals_replace_fn,
+                                    compact_targets_retire_removals_replace_args)
+                                   if compact_replacement else
+                                   (compact_targets_retire_removals_fn, compact_targets_retire_removals_args))
+        else:
+            function, arguments = ((replace_compact_updates_remove_fn, replace_compact_updates_remove_args)
+                                   if compact_replacement else (compact_updates_remove_fn, compact_updates_remove_args))
         edited = phases.declare(g.call(function, arguments,
             (a(args, 0), a(args, 1), a(args, 2), a(args, 4), a(args, 5),
-             op("subtract", a(args, 6), v(created)), *(a(args, i) for i in range(7, 16)), a(args, 17))),
+             op("subtract", a(args, 6), v(created)), *(a(args, i) for i in range(7, 16)), a(args, 17),
+             *((a(args, 18), a(args, 19)) if reclaim_old_overflow else ()))),
             "Compact update targets after creations, then stage updates and removals.")
         phases.edge(g.assign(total, op("add", v(created), v(edited))))
         release_second.edge(g.native_call(6, 17, v(second)))
@@ -5811,13 +5841,17 @@ def build():
                                 "No split or publication.",
                return_argument_intention="Number of staged logical graph operations.")
 
-    def compact_selected_and_update_phases(block, args, *, compact_replacement=False):
+    def compact_selected_and_update_phases(block, args, *, compact_replacement=False, reclaim_old_overflow=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
         for index in (7, 8, 9, 10, 11, 12, 13, 16, 17, 18):
             s.require(le(c(0), a(args, index)), state)
+        if reclaim_old_overflow:
+            s.require(le(c(0), a(args, 20)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), a(args, 1), *(a(args, i) for i in (3, 4, 5, 6, 14, 15)))
+        if reclaim_old_overflow:
+            handles += (a(args, 19),)
         for index, first in enumerate(handles):
             for second in handles[index + 1:]:
                 s.require(eq(eq(first, second), c(0)), state)
@@ -5830,11 +5864,18 @@ def build():
             (a(args, 0), a(args, 1), a(args, 2), a(args, 3), a(args, 4), v(first), v(second),
              *(a(args, i) for i in range(7, 18)))), "Apply selected compactions and validate creations.")
         phases.require(le(v(created), a(args, 8)), state)
-        function, arguments = ((replace_compact_updates_remove_fn, replace_compact_updates_remove_args)
-                               if compact_replacement else (compact_updates_remove_fn, compact_updates_remove_args))
+        if reclaim_old_overflow:
+            function, arguments = ((compact_targets_retire_removals_replace_fn,
+                                    compact_targets_retire_removals_replace_args)
+                                   if compact_replacement else
+                                   (compact_targets_retire_removals_fn, compact_targets_retire_removals_args))
+        else:
+            function, arguments = ((replace_compact_updates_remove_fn, replace_compact_updates_remove_args)
+                                   if compact_replacement else (compact_updates_remove_fn, compact_updates_remove_args))
         edited = phases.declare(g.call(function, arguments,
             (a(args, 0), a(args, 1), a(args, 2), a(args, 5), a(args, 6),
-             op("subtract", a(args, 8), v(created)), *(a(args, i) for i in range(9, 18)), a(args, 18))),
+             op("subtract", a(args, 8), v(created)), *(a(args, i) for i in range(9, 18)), a(args, 18),
+             *((a(args, 19), a(args, 20)) if reclaim_old_overflow else ()))),
             "Compact update targets after creations, then stage updates and removals.")
         phases.edge(g.assign(total, op("add", v(created), v(edited))))
         release_second.edge(g.native_call(6, 17, v(second)))
@@ -6395,13 +6436,19 @@ def build():
                    block, args, compact_replacement=True, reclaim_old_overflow=True),
                parameter_intentions=phased_overflow_intentions + descriptor_intentions,
                result_intention=phased_result, return_argument_intention="Number of staged graph operations.")
-    for external, compact in ((127, False), (128, True)):
-        g.function(external, ("int64",) * 18, "int64", "Compact and stage overflow updates followed by removals.",
-                   lambda block, args, compact=compact: compact_updates_and_remove(
-                       block, args, compact_replacement=compact, reclaim_old_overflow=True),
-                   parameter_intentions=phased_overflow_intentions +
-                       ("Nonnegative update-target compaction limit, including duplicates.",) + descriptor_intentions,
-                   result_intention=phased_result, return_argument_intention="Number of staged graph operations.")
+    compact_phased_intentions = phased_overflow_intentions + (
+        "Nonnegative update-target compaction limit, including duplicates.",) + descriptor_intentions
+    compact_targets_retire_removals_fn, compact_targets_retire_removals_args = g.function(
+               127, ("int64",) * 18, "int64", "Compact and stage overflow updates followed by removals.",
+               lambda block, args: compact_updates_and_remove(block, args, reclaim_old_overflow=True),
+               parameter_intentions=compact_phased_intentions, result_intention=phased_result,
+               return_argument_intention="Number of staged graph operations.")
+    compact_targets_retire_removals_replace_fn, compact_targets_retire_removals_replace_args = g.function(
+               128, ("int64",) * 18, "int64", "Compact and stage overflow updates followed by removals.",
+               lambda block, args: compact_updates_and_remove(
+                   block, args, compact_replacement=True, reclaim_old_overflow=True),
+               parameter_intentions=compact_phased_intentions, result_intention=phased_result,
+               return_argument_intention="Number of staged graph operations.")
 
     creation_group_intentions = private_prefix + (
         "Distinct node creation stream as in operation 64.", "Distinct edge creation stream as in operation 64.",
@@ -6434,12 +6481,39 @@ def build():
         "Nonnegative per-tree footprint limit.", "Distinct 16-byte output receiving final record bytes and count.",
         "Distinct 16-byte output receiving removed node and edge counts.",
         "Nonnegative maximum cumulative intention bytes.", "Nonnegative maximum cumulative encoded constant bytes.")
-    for external, compact in ((131, False), (132, True)):
-        g.function(external, ("int64",) * 18, "int64", "Group graph phases with overflow retirement.",
-                   lambda block, args, compact=compact: plan_create_edit_remove_draft(
-                       block, args, compact_replacement=compact, reclaim_old_overflow=True),
-                   parameter_intentions=creation_batch_intentions + descriptor_intentions,
-                   result_intention=creation_result, return_argument_intention="Number of staged graph operations.")
+    retire_plan_phases_fn, retire_plan_phases_args = g.function(
+               131, ("int64",) * 18, "int64", "Group graph phases with overflow retirement.",
+               lambda block, args: plan_create_edit_remove_draft(block, args, reclaim_old_overflow=True),
+               parameter_intentions=creation_batch_intentions + descriptor_intentions, result_intention=creation_result,
+               return_argument_intention="Number of staged graph operations.")
+    compact_retire_plan_phases_fn, compact_retire_plan_phases_args = g.function(
+               132, ("int64",) * 18, "int64", "Group graph phases with compacted overflow replacement.",
+               lambda block, args: plan_create_edit_remove_draft(
+                   block, args, compact_replacement=True, reclaim_old_overflow=True),
+               parameter_intentions=creation_batch_intentions + descriptor_intentions, result_intention=creation_result,
+               return_argument_intention="Number of staged graph operations.")
+
+    selected_intentions = private_prefix + (
+        "Distinct packed caller-selected table and routing-key pairs.",) + creation_batch_intentions[3:6] + (
+        "Nonnegative selected compaction limit, including duplicates.",) + creation_batch_intentions[6:]
+    creation_compact_intentions = creation_batch_intentions + (
+        "Nonnegative creation-target compaction limit, including duplicates.",)
+    modes = (
+        (133, compact_and_plan_graph_draft, selected_intentions),
+        (135, compact_creation_leaves_and_plan, creation_compact_intentions),
+        (137, compact_creation_and_update_phases, creation_compact_intentions +
+         ("Nonnegative update-target compaction limit, including duplicates.",)),
+        (139, compact_selected_and_update_phases, selected_intentions +
+         ("Nonnegative update-target compaction limit, including duplicates.",)),
+    )
+    for external, function, intentions in modes:
+        for offset, compact in ((0, False), (1, True)):
+            g.function(external + offset, ("int64",) * (len(intentions) + 2), "int64",
+                       "Compact graph targets and stage phases with overflow retirement.",
+                       lambda block, args, function=function, compact=compact: function(
+                           block, args, compact_replacement=compact, reclaim_old_overflow=True),
+                       parameter_intentions=intentions + descriptor_intentions, result_intention=creation_result,
+                       return_argument_intention="Number of staged graph operations.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

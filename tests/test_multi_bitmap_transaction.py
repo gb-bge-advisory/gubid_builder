@@ -1,6 +1,7 @@
 import ctypes
 from contextlib import closing, redirect_stderr, redirect_stdout
 import io
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -224,9 +225,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 133)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 141)))
         intentions = read_library(self.loaded[68]._name)
-        self.assertEqual([item["external_id"] for item in intentions["exports"]], list(range(1, 133)))
+        self.assertEqual([item["external_id"] for item in intentions["exports"]], list(range(1, 141)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -6288,23 +6289,43 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 **creation_limits, max_operations=5, max_touched_rows=5, max_edits=5, max_edit_bytes=250)
         creation_count = bitmap_directory.validate_rooted_bitmap_directory(runtime, creation_normal, **graph_owner)[
             "ordinary_pages"]
-        for compact, operation in ((False, 131), (True, 132)):
+        compaction_modes = (
+            ({}, 131),
+            ({"compactions": [(2, text_id)], "max_compactions": 1}, 133),
+            ({"auto_compact_creations": True, "max_compactions": 1}, 135),
+            ({"auto_compact_creations": True, "max_compactions": 1,
+              "auto_compact_updates": True, "max_update_compactions": 5}, 137),
+            ({"auto_compact_updates": True, "max_update_compactions": 5}, 139),
+            ({"compactions": [(2, text_id)], "max_compactions": 1,
+              "auto_compact_updates": True, "max_update_compactions": 5}, 139),
+        )
+        for (mode, base_operation), compact in product(compaction_modes, (False, True)):
+            operation = base_operation + int(compact)
             target = self.buffer(size)
             self.assertEqual(self.call(6, 15, graph_seed, 0, target, 0, size), (0, 0))
             creation_before = self.contents(target, size)
             options = dict(creation_limits, max_operations=7, max_intention_bytes=5, max_constant_bytes=21,
-                           reclaim_replaced_inline=compact)
+                           reclaim_replaced_inline=compact, **mode)
             with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
                 for bad_removals, flag, extra in (
                         (removals, False, {}), (removals, 1, {}),
-                        ([{"op": "remove_edge", "id": 999}], True, {}),
-                        (removals, True, {"auto_compact_updates": True}),
-                        (removals, True, {"auto_compact_creations": True}),
-                        (removals, True, {"compactions": [(2, text_id)], "max_compactions": 1})):
+                        ([{"op": "remove_edge", "id": 999}], True, {})):
                     with self.assertRaises(ValueError):
                         bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
                             runtime, target, creations, graph_updates, bad_removals,
                             **options, reclaim_overflow=flag, **extra)
+                    self.assertEqual(self.contents(target, size), creation_before)
+                if mode.get("auto_compact_updates"):
+                    with self.assertRaises(ValueError):
+                        bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                            runtime, target, creations, graph_updates, removals,
+                            **(options | {"max_update_compactions": 4}), reclaim_overflow=True)
+                    self.assertEqual(self.contents(target, size), creation_before)
+                if mode.get("auto_compact_creations"):
+                    with self.assertRaises(ValueError):
+                        bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                            runtime, target, creations, graph_updates, removals,
+                            **(options | {"max_compactions": 0}), reclaim_overflow=True)
                     self.assertEqual(self.contents(target, size), creation_before)
                 with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
                     self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
@@ -8932,14 +8953,24 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 **creation_limits, max_operations=3, max_touched_rows=3, max_edits=3, max_edit_bytes=150)
         creation_count = bitmap_directory.validate_rooted_bitmap_directory(runtime, creation_normal, **owner)[
             "ordinary_pages"]
-        for compact in (False, True):
+        compaction_modes = (
+            {},
+            {"compactions": [(2, 101)], "max_compactions": 1},
+            {"auto_compact_creations": True, "max_compactions": 1},
+            {"auto_compact_creations": True, "max_compactions": 1,
+             "auto_compact_updates": True, "max_update_compactions": 3},
+            {"auto_compact_updates": True, "max_update_compactions": 3},
+            {"compactions": [(2, 101)], "max_compactions": 1,
+             "auto_compact_updates": True, "max_update_compactions": 3},
+        )
+        for mode, compact in product(compaction_modes, (False, True)):
             target = self.buffer(size)
             self.assertEqual(self.call(6, 15, graph_seed, 0, target, 0, size), (0, 0))
             with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
                 self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
                     runtime, target, creations, graph_updates, removals, **creation_limits, max_operations=5,
                     max_intention_bytes=0, max_constant_bytes=18, reclaim_replaced_inline=compact,
-                    reclaim_overflow=True),
+                    reclaim_overflow=True, **mode),
                     {"created_nodes": 0, "created_edges": 1, "updates": 3,
                      "removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0})
             scan = dict(max_value_bytes=100, max_records=5, max_total_bytes=300)

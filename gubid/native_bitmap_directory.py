@@ -4872,9 +4872,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     Alternatively, auto_compact_creations selects creation-target leaves.
     auto_compact_updates can select update targets after creation independently.
     Opt-in overflow reclamation retires replaced node and constant chains;
-    compacted replacement may change map slots. Overflow reclamation cannot
-    yet be combined with selected or automatic target compactions. This
-    unindexed path cannot allocate overflow pages, split or publish.
+    compacted replacement may change map slots. This unindexed path cannot
+    allocate overflow pages, split or publish.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number
 
@@ -4896,8 +4895,6 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         raise ValueError("Graph compaction limit exceeded")
     if auto_compact_creations and compactions:
         raise ValueError("Choose explicit or automatic graph compactions")
-    if reclaim_overflow and (compactions or auto_compact_creations or auto_compact_updates):
-        raise ValueError("Overflow reclamation with target compaction is not supported")
     if len(compactions) > (2**63 - 1) // 16:
         raise ValueError("Graph compaction stream exceeds limit")
     packed_compactions = bytearray()
@@ -4958,12 +4955,13 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
             sequence = buffer(len(descriptors))
             runtime.write_buffer(sequence, descriptors)
             extra = (sequence, max_owned_pages)
-            operation = 132 if reclaim_replaced_inline else 131
+            operation = {83: 131, 104: 132, 85: 133, 105: 134, 87: 135, 106: 136,
+                         90: 137, 107: 138, 91: 139, 108: 140}[operation]
         else:
             extra = ()
-        extra_limits = ((max_compactions, max_update_compactions) if operation in (90, 107) else
-                        (max_update_compactions,) if operation in (91, 108) else
-                        (max_compactions,) if operation in (87, 106) else ())
+        extra_limits = ((max_compactions, max_update_compactions) if operation in (90, 107, 137, 138) else
+                        (max_update_compactions,) if operation in (91, 108, 139, 140) else
+                        (max_compactions,) if operation in (87, 106, 135, 136) else ())
         count = _invoke(runtime, 68, operation, *inputs, max_operations, max_value_bytes, max_staged_pages, max_records,
                         max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
                         max_intention_bytes, max_constant_bytes, *extra_limits, *extra)
