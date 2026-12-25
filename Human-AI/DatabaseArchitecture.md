@@ -3820,6 +3820,10 @@ wrapper exposes this as an opt-in; its independent compaction limit counts
 every update, including duplicate targets. It does not cover updates following
 creations in operation 87, guarantee fit or split. The caller must keep inputs
 stable and discard the private set and output on failure.
+Operation 89 applies the same bounded update-target planning before an update
+phase followed by a removal phase. Its wrapper is opt-in; the intermediate and
+final drafts must each validate. Removal operations do not consume the separate
+compaction limit, and neither phase gains splitting or publication.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

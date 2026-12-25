@@ -86,6 +86,7 @@ operation 85 compacts caller-selected leaves before the graph draft phases;
 operation 86 retries a fragmented inline insertion in GUBID;
 operation 87 derives creation-target leaf compactions before graph draft phases;
 operation 88 derives update-target leaf compactions before graph update drafts;
+operation 89 composes update-target compaction with updates and removals;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in
