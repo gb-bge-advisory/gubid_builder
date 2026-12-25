@@ -3878,6 +3878,12 @@ edit cannot preserve an intention that is too large to fit. Retirement and
 all updates occur on a private draft, discarded on any failure. This does not
 allocate new overflow pages, split, maintain indexes or publish. Other graph
 update and phased wrappers do not yet expose this overflow-reclamation option.
+Operations 111–114 similarly stage inline integer, text or byte replacements
+before retiring old overflow constant chains. The standalone constant-update
+wrapper offers separate default-off `reclaim_overflow` and compacted
+replacement flags. The same ownership, bounded retirement and private-draft
+requirements apply; this does not allocate new overflow values, split,
+maintain indexes or publish.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

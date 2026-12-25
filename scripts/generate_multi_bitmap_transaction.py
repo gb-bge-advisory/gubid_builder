@@ -221,6 +221,7 @@
                                      intention_byte_limit, constant_byte_limit, compaction_limit) -> operation count
 103-108: creation, update and removal compositions with compacted replacement retries.
 109-110: ordered node updates that may retire replaced overflow chains.
+111-114: physical and logical constant updates that may retire replaced overflow chains.
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -333,6 +334,7 @@ Operations 98-100 compose these retries with graph updates and target compaction
 Operations 101-102 compose them with a subsequent removal phase.
 Operations 103-108 include them in creation, update and removal phases.
 Operations 109-110 optionally retire replaced overflow-backed node records.
+Operations 111-114 optionally retire replaced overflow-backed constants.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -4330,13 +4332,17 @@ def build():
                                 "overflow reclamation or publication.",
                return_argument_intention="Number of staged metadata updates.")
 
-    def update_constants_draft(block, args, *, compact_replacement=False):
+    def update_constants_draft(block, args, *, compact_replacement=False, reclaim_old_overflow=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
         for index in (4, 5, 6, 7, 8, 9, 11):
             s.require(le(c(0), a(args, index)), state)
+        if reclaim_old_overflow:
+            s.require(le(c(0), a(args, 13)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 10))
+        if reclaim_old_overflow:
+            handles += (a(args, 12),)
         for index, first in enumerate(handles):
             for second in handles[index + 1:]:
                 s.require(eq(eq(first, second), c(0)), state)
@@ -4385,8 +4391,23 @@ def build():
                 updates.edge(call(18, 4, a(args, 0), v(root_id), root))
                 child = updates.declare(call(14, 3, root, v(node)), "Route to the constant record.")
                 updates.edge(call(18, 4, a(args, 0), v(child), leaf))
+                if reclaim_old_overflow:
+                    first_page = updates.declare(c(0), "Track the replaced overflow chain, if any.")
                 exists, _ = updates.branch(le(c(0), call(13, 2, leaf, v(node))))
-                exists.require(op("less", c(32), call(13, 3, leaf, v(node))), state)
+                if reclaim_old_overflow:
+                    old_length = exists.declare(call(13, 3, leaf, v(node)), "Measure the current envelope.")
+                    old_envelope = exists.declare(g.native_call(6, 10, v(old_length)),
+                                                  "Allocate the current constant envelope.")
+                    read_old, release_old = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+                    read_old.edge(call(13, 4, leaf, v(node), v(old_envelope), c(0)))
+                    external, _ = read_old.branch(eq(call(23, 3, v(old_envelope)), c(1)))
+                    external.edge(g.assign(first_page, call(23, 5, v(old_envelope))))
+                    release_old.edge(g.native_call(6, 17, v(old_envelope)))
+                    exists.edge(g.call(BUILTINS["scoped_cleanup"],
+                                       (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                       (read_old.block, release_old.block)))
+                else:
+                    exists.require(op("less", c(32), call(13, 3, leaf, v(node))), state)
                 record = updates.declare(g.native_call(6, 10, v(record_length)), "Allocate the replacement record.")
                 encode, release_record = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
                 envelope = encode.declare(g.native_call(6, 10, op("add", v(record_length), c(32))),
@@ -4408,6 +4429,10 @@ def build():
                         (a(args, 0), v(root_id), v(node), v(record), root, leaf, work, v(envelope),
                          v(table), a(args, 6)))))
                 stage.require(le(c(0), v(result)), state)
+                if reclaim_old_overflow:
+                    retire, _ = stage.branch(op("less", c(0), v(first_page)))
+                    retire.edge(g.call(retire_overflow_scoped_fn, retire_overflow_scoped_args,
+                                       (a(args, 0), a(args, 12), v(first_page), a(args, 13))))
                 stage.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
                 release_envelope.edge(g.native_call(6, 17, v(envelope)))
                 encode.edge(g.call(BUILTINS["scoped_cleanup"],
@@ -4565,13 +4590,17 @@ def build():
                result_intention="Decoded byte count; discard output on invalid input or failure.",
                return_argument_intention="Number of decoded bytes.")
 
-    def plan_constant_updates_draft(block, args, *, compact_replacement=False):
+    def plan_constant_updates_draft(block, args, *, compact_replacement=False, reclaim_old_overflow=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
         for index in (4, 5, 6, 7, 8, 9, 11):
             s.require(le(c(0), a(args, index)), state)
+        if reclaim_old_overflow:
+            s.require(le(c(0), a(args, 13)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 10))
+        if reclaim_old_overflow:
+            handles += (a(args, 12),)
         for index, first in enumerate(handles):
             for second in handles[index + 1:]:
                 s.require(eq(eq(first, second), c(0)), state)
@@ -4652,11 +4681,16 @@ def build():
         exact = plan.declare(g.native_call(6, 10, v(written)), "Allocate the exact physical stream.")
         stage, release_exact = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
         stage.edge(g.native_call(6, 15, v(planned), c(0), v(exact), c(0), v(written)))
-        function, arguments = ((compact_constants_fn, compact_constants_args) if compact_replacement else
-                               (update_constants_fn, update_constants_args))
+        if reclaim_old_overflow:
+            function, arguments = ((compact_retire_constants_fn, compact_retire_constants_args)
+                                   if compact_replacement else (retire_constants_fn, retire_constants_args))
+        else:
+            function, arguments = ((compact_constants_fn, compact_constants_args) if compact_replacement else
+                                   (update_constants_fn, update_constants_args))
         result = stage.declare(g.call(function, arguments,
             (a(args, 0), a(args, 1), a(args, 2), v(exact), a(args, 4), a(args, 5), a(args, 6),
-             a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11))),
+             a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11),
+             *((a(args, 12), a(args, 13)) if reclaim_old_overflow else ()))),
              "Stage the planned constant updates.")
         stage.require(eq(v(result), v(count)), state)
         release_exact.edge(g.native_call(6, 17, v(exact)))
@@ -6107,6 +6141,38 @@ def build():
                                     "keeps inputs stable and discards private set and output on failure. "
                                     "No allocation, split, indexed changes or publication.",
                    return_argument_intention="Number of staged node updates.")
+
+    constant_overflow_intentions = (
+        "Disposable private active write set bound to a stable exclusively locked cache.",
+        "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+        "Distinct packed physical or logical constant-update stream as specified by the operation.",
+        "Nonnegative maximum updates.", "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+        "Nonnegative maximum catalog records.", "Nonnegative maximum catalog record bytes.",
+        "Nonnegative per-tree footprint limit.", "Distinct 16-byte output receiving final record bytes and count.",
+        "Nonnegative maximum cumulative encoded constant bytes.", "Distinct caller-validated bitmap descriptor sequence.",
+        "Nonnegative maximum retired overflow pages per replacement.")
+    constant_overflow_result = ("Number of staged updates. Existing inline and overflow constants are supported; "
+                                "replacement records must fit inline. Old overflow pages are retired only after "
+                                "staging a replacement. Caller proves ownership and descriptor mapping, keeps "
+                                "inputs stable and discards private set and output on failure. No allocation, "
+                                "split, indexed changes or publication.")
+    retire_constants_fn, retire_constants_args = g.function(
+               111, ("int64",) * 14, "int64", "Stage physical constant updates and retire old overflow chains.",
+               lambda block, args: update_constants_draft(block, args, reclaim_old_overflow=True),
+               parameter_intentions=constant_overflow_intentions, result_intention=constant_overflow_result,
+               return_argument_intention="Number of staged constant updates.")
+    compact_retire_constants_fn, compact_retire_constants_args = g.function(
+               112, ("int64",) * 14, "int64", "Compact constant replacements and retire old overflow chains.",
+               lambda block, args: update_constants_draft(block, args, compact_replacement=True,
+                                                          reclaim_old_overflow=True),
+               parameter_intentions=constant_overflow_intentions, result_intention=constant_overflow_result,
+               return_argument_intention="Number of staged constant updates.")
+    for external, compact in ((113, False), (114, True)):
+        g.function(external, ("int64",) * 14, "int64", "Plan logical constant updates and retire old overflow chains.",
+                   lambda block, args, compact=compact: plan_constant_updates_draft(
+                       block, args, compact_replacement=compact, reclaim_old_overflow=True),
+                   parameter_intentions=constant_overflow_intentions, result_intention=constant_overflow_result,
+                   return_argument_intention="Number of staged constant updates.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68
