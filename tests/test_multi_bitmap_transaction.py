@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 56)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 57)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -3221,7 +3221,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, ws, **validation),
                              validate_rooted_bitmap_catalog(runtime, ws, **validation))
-        self.assertEqual(sum(call.args[1:3] == (68, 55) for call in native.call_args_list), 2)
+        self.assertEqual(sum(call.args[1:3] == (68, 56) for call in native.call_args_list), 2)
         for source_id in (9999, edge["target_id"]):
             invalid_set = self.buffer(size)
             self.assertEqual(self.call(6, 15, ws, 0, invalid_set, 0, size), (0, 0))
@@ -4079,7 +4079,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, ws, **validation),
                              {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
         self.assertEqual(validate.call_count, 1)
-        self.assertEqual(sum(call.args[1:3] == (68, 55) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (68, 56) for call in native.call_args_list), 1)
         with patch("gubid.migration.BITMAP_CAPACITY", 0):
             self.assertEqual(validate_rooted_bitmap_catalog(runtime, ws, **validation),
                              {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
@@ -5058,6 +5058,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(68, 55, *draft_args), (0, len(rows)))
         self.assertEqual(self.contents(draft_totals, 16),
                          total.to_bytes(8, "little") + len(rows).to_bytes(8, "little"))
+        scoped_args = [*draft_args[:7], self.buffer(16)]
+        self.assertEqual(self.call(68, 56, *scoped_args), (0, len(rows)))
+        self.assertEqual(self.contents(scoped_args[7], 16), self.contents(draft_totals, 16))
+        for index, replacement in ((3, len(rows) - 1), (7, directory), (7, self.buffer(8))):
+            invalid = scoped_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 56, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), before)
+        self.assertEqual(self.call(68, 56, *scoped_args), (0, len(rows)))
         for index, replacement in ((2, 8), (3, len(rows) - 1), (5, total - 1), (7, directory),
                                    (19, draft_args[14])):
             invalid = draft_args.copy()
@@ -5480,7 +5489,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
                 self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
                     runtime, ws, **validation), expected)
-            self.assertEqual(sum(call.args[1:3] == (68, 55) for call in native.call_args_list), 1)
+            self.assertEqual(sum(call.args[1:3] == (68, 56) for call in native.call_args_list), 1)
         self.assertEqual(self.contents(ws, size), before)
         with patch("gubid.migration.ROUTING_CAPACITY", 0):
             for validator in (validate_rooted_bitmap_catalog,

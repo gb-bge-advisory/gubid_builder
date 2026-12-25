@@ -55,7 +55,8 @@ the catalog trees, operation 52 composes edge collection, endpoint and
 containment-cycle checks after a bounded sizing scan, and operation 53
 composes metadata and public-export ID checks. Operation 54 also handles the
 edge sizing scan and temporary edge workspaces in GUBID. Operation 55
-composes those draft catalog checks into one GUBID call;
+composes those draft catalog checks into one GUBID call, and operation 56
+manages their temporary scratch buffers;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in

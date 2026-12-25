@@ -103,6 +103,8 @@
 55: validate_draft_catalog(set, directory, table_count, record_limit, value_limit, byte_limit,
                            footprint_limit, node_root, node_leaf, root, leaf, overflow, tree_totals,
                            totals, envelope32, envelope72, metadata, envelope56, export, envelope88) -> count
+56: validate_draft_scoped(set, directory, table_count, record_limit, value_limit, byte_limit,
+                          footprint_limit, totals) -> count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -169,6 +171,7 @@ Operation 52 collects staged edges and validates their endpoints and containment
 Operation 53 validates metadata and public-export ID uniqueness.
 Operation 54 counts and validates graph edges with scoped temporary buffers.
 Operation 55 composes canonical-record and draft graph checks for a rooted catalog.
+Operation 56 supplies scoped workspaces to the composed draft catalog checks.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -2747,7 +2750,7 @@ def build():
                        a(args, 14), a(args, 19), a(args, 17))))
         return v(count), s.position
 
-    g.function(55, ("int64",) * 20, "int64",
+    draft_function, draft_args = g.function(55, ("int64",) * 20, "int64",
                "Validate bounded canonical records and experimental draft graph semantics.",
                validate_draft_catalog,
                parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -2766,6 +2769,43 @@ def build():
                result_intention="Number of records; totals contains record bytes and count. Caller establishes "
                                 "ownership, complete table mapping and index parity. Not executable validation "
                                 "or publication authorization; discard scratch and outputs on failure.",
+               return_argument_intention="Number of validated canonical catalog records.")
+
+    def validate_draft_scoped(block, args):
+        s = Steps(block)
+        count = s.declare(c(0), "Return the number of validated canonical records.")
+        sizes = (4096, 4096, 4096, 4096, 4096, 16, 32, 72, 40, 56, 24, 88)
+
+        def allocate(steps, index, handles):
+            if index == len(sizes):
+                steps.edge(g.assign(count, g.call(draft_function, draft_args,
+                    (*(a(args, i) for i in range(7)), *handles[:6], a(args, 7), *handles[6:]))))
+                return
+            handle = steps.declare(g.native_call(6, 10, c(sizes[index])),
+                                   f"Allocate draft-validation workspace {index + 1}.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, index + 1, (*handles, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, 0, ())
+        return v(count), s.position
+
+    g.function(56, ("int64",) * 8, "int64",
+               "Validate experimental draft catalog checks with scoped temporary workspaces.",
+               validate_draft_scoped,
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.",
+                                     "Catalog table count, either nine or ten.",
+                                     "Nonnegative maximum total records.", "Nonnegative maximum record bytes.",
+                                     "Nonnegative maximum total record bytes.",
+                                     "Nonnegative per-tree logical footprint limit.",
+                                     "Distinct 16-byte output receiving total bytes and records."),
+               result_intention="Number of records; discard totals on failure. Caller establishes ownership, "
+                                "complete table mapping and index parity. Not executable validation or "
+                                "publication authorization.",
                return_argument_intention="Number of validated canonical catalog records.")
 
     document = g.document()
