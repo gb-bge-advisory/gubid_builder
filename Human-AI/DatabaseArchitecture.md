@@ -3876,8 +3876,7 @@ exposes `reclaim_overflow`, disabled by default and independent of
 `reclaim_replaced_inline`. The replacement must fit inline; an activation-only
 edit cannot preserve an intention that is too large to fit. Retirement and
 all updates occur on a private draft, discarded on any failure. This does not
-allocate new overflow pages, split, maintain indexes or publish. Other graph
-update and phased wrappers do not yet expose this overflow-reclamation option.
+allocate new overflow pages, split, maintain indexes or publish.
 Operations 111–114 similarly stage inline integer, text or byte replacements
 before retiring old overflow constant chains. The standalone constant-update
 wrapper offers separate default-off `reclaim_overflow` and compacted
@@ -3888,7 +3887,13 @@ Operations 115–118 compose those node and constant retirements with grouped
 property updates. The property draft wrapper exposes the same default-off
 `reclaim_overflow` flag, independently of compacted replacement. Each group
 validates its draft; a later failure requires discarding the private set.
-Graph-update and phased wrappers do not yet expose overflow reclamation.
+Operations 119–124 compose overflow retirement with mixed graph updates and
+optional automatic update-target compaction. The graph-update draft wrapper
+exposes the same independent default-off flag. Partial edge updates and
+property groups still require final catalog validation, and a failure
+requires discarding the private draft. The phased wrappers do not yet expose
+overflow reclamation; replacements must fit inline, and these operations do
+not allocate overflow pages, split leaves, maintain indexes or publish.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

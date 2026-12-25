@@ -99,6 +99,8 @@ operations 103–108 include retries in creation, update and removal phases;
 operations 109–110 retire replaced overflow node chains after inline staging;
 operations 111–114 similarly retire overflow-backed constants;
 operations 115–118 compose overflow retirement with property updates;
+operations 119–124 compose overflow retirement with graph updates and optional
+update-target compaction;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in

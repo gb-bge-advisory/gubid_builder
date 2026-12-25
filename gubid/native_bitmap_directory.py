@@ -4742,31 +4742,38 @@ def stage_rooted_bitmap_graph_updates_gubid_draft(
         runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
         max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
         max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes, auto_compact_updates=False,
-        max_compactions=0, reclaim_replaced_inline=False):
+        max_compactions=0, reclaim_replaced_inline=False, reclaim_overflow=False):
     """Stage independent property and partial edge updates on an unindexed private draft.
 
     GUBID groups the input stream, preserving order within each family.
     Optional automatic target compaction does not guarantee that updates fit.
-    Opt-in compacted node and constant replacement may change map slots.
-    This experimental path cannot allocate, split, reclaim overflow or publish.
+    Opt-in overflow reclamation retires replaced node and constant chains;
+    compacted replacement may change map slots. This experimental path cannot
+    allocate, split or publish.
     """
     if type(auto_compact_updates) is not bool:
         raise ValueError("Invalid automatic graph compaction flag")
     if type(reclaim_replaced_inline) is not bool:
         raise ValueError("Invalid inline replacement compaction flag")
+    if type(reclaim_overflow) is not bool:
+        raise ValueError("Invalid overflow reclamation flag")
     if type(max_compactions) is not int or not 0 <= max_compactions < 2**63:
         raise ValueError("Invalid graph compaction limit")
     packed = _pack_property_updates(operations, max_operations, max_intention_bytes, max_constant_bytes,
                                     allow_edges=True)
-    operation = (100 if auto_compact_updates else 99) if reclaim_replaced_inline else (
-        88 if auto_compact_updates else 80)
+    if reclaim_overflow:
+        operation = ((124 if reclaim_replaced_inline else 123) if auto_compact_updates else
+                     (122 if reclaim_replaced_inline else 121))
+    else:
+        operation = (100 if auto_compact_updates else 99) if reclaim_replaced_inline else (
+            88 if auto_compact_updates else 80)
     return _stage_rooted_bitmap_graph_updates_gubid_draft(
         runtime, write_set, packed, operation, len(operations), table_count=table_count,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
         max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
         max_total_bytes=max_total_bytes, max_operations=max_operations, max_intention_bytes=max_intention_bytes,
-        max_constant_bytes=max_constant_bytes, max_compactions=max_compactions)
+        max_constant_bytes=max_constant_bytes, max_compactions=max_compactions, reclaim_overflow=reclaim_overflow)
 
 
 def stage_rooted_bitmap_updates_and_removals_gubid_draft(
@@ -4984,7 +4991,7 @@ def _stage_rooted_bitmap_graph_updates_gubid_draft(
                         max_operations, max_value_bytes, max_staged_pages,
                         max_records, max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals,
                         max_intention_bytes, max_constant_bytes,
-                        *((max_compactions,) if operation in (88, 100) else ()), *extra)
+                        *((max_compactions,) if operation in (88, 100, 123, 124) else ()), *extra)
         if count != expected_count:
             raise ValueError("Graph property update count changed during staging")
         _rooted_catalog_tables(runtime, private, **validation)
