@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 84)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 85)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -9533,7 +9533,16 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             stage_rooted_bitmap_inline_compact(runtime, ws, 2, 35, b"b" * 1200, **edit_limits)
         self.assertEqual(self.contents(ws, size), saved)
-        self.assertEqual(stage_rooted_bitmap_inline_compact(runtime, ws, 1, 35, b"b" * 1200, **edit_limits), 1)
+        private, directory = self.buffer(size), self.buffer()
+        self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+        self.assertEqual(self.call(18, 4, private, 1, directory)[0], 0)
+        for args in ((private, directory, 1, 0, 10), (private, private, 1, 35, 10),
+                     (private, directory, 1, 35, 0)):
+            self.assertNotEqual(self.call(68, 84, *args)[0], 0)
+            self.assertEqual(self.contents(private, size), saved)
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(stage_rooted_bitmap_inline_compact(runtime, ws, 1, 35, b"b" * 1200, **edit_limits), 1)
+        self.assertEqual(sum(call.args[1:3] == (68, 84) for call in native.call_args_list), 1)
         self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits), expected)
         self.assertEqual(self.read_locked(file_id), before)
         self.assertEqual(self.call(18, 4, ws, 5, leaf), (0, 1))

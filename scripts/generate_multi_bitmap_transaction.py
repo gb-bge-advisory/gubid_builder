@@ -164,6 +164,7 @@
 83: plan_create_edit_remove_draft(set, directory, table_count, creations, updates, removals, operation_limit,
                                    value_limit, staged_limit, record_limit, byte_limit, footprint_limit, totals,
                                    summary, intention_byte_limit, constant_byte_limit) -> operation count
+84: compact_routed_leaf(set, directory, table, key, staged_limit) -> leaf page ID
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -260,6 +261,7 @@ Operation 80 groups one mixed property and partial edge update stream.
 Operation 81 stages updates before a separate removal phase.
 Operation 82 composes creation, updates and removals as separately validated phases.
 Operation 83 groups a single ordered creation stream before those phases.
+Operation 84 compacts a routed leaf in a private write set.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -5102,6 +5104,63 @@ def build():
                                 "stable, validates ownership and mapping, and discards private set and outputs "
                                 "on failure. No indexed changes, splitting, overflow reclamation or publication.",
                return_argument_intention="Number of staged logical operations.")
+
+    function = g.node(K.EXTERNAL_FUNCTION, "Compact a checked page-map leaf.")
+    prototype, definitions = g.prototype(("int64",) * 2, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 13, "external_id": 8,
+                      "source": 0, "bundle_version": None})
+    imports[13, 8] = function, definitions
+
+    def compact_routed_leaf(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, key, limit and distinct buffers.")
+        s.require(op("less", c(0), a(args, 2)), state)
+        s.require(op("less", c(0), a(args, 3)), state)
+        s.require(le(c(0), a(args, 4)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 4)), state)
+        leaf_id = s.declare(c(0), "Return the compacted leaf page ID.")
+        sizes = (4096, 4096, 4096)
+
+        def allocate(steps, depth, scratch):
+            if depth == len(sizes):
+                root, leaf, work = scratch
+                root_id = steps.declare(call(70, 4, a(args, 1), a(args, 2)), "Locate the caller-owned tree.")
+                steps.edge(call(18, 4, a(args, 0), v(root_id), root))
+                steps.edge(g.assign(leaf_id, call(14, 3, root, a(args, 3))))
+                steps.edge(call(18, 4, a(args, 0), v(leaf_id), leaf))
+                steps.edge(call(13, 8, leaf, work))
+                steps.edge(call(18, 5, a(args, 0), v(leaf_id), leaf))
+                steps.require(le(call(18, 3, a(args, 0)), a(args, 4)), state)
+                return
+            handle = steps.declare(g.native_call(6, 10, c(sizes[depth])),
+                                   f"Allocate leaf-compaction workspace {depth + 1}.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, depth + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, 0, ())
+        return v(leaf_id), s.position
+
+    g.function(84, ("int64",) * 5, "int64",
+               "Compact a routed leaf in a disposable private write set.",
+               compact_routed_leaf,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.",
+                                     "Positive caller-owned table ID.", "Positive routing key.",
+                                     "Nonnegative maximum staged pages."),
+               result_intention="Compacted leaf page ID. Caller validates ownership and tree mapping, keeps the "
+                                "exclusive view stable and discards the private set on failure. Compaction "
+                                "preserves logical contents but does not insert, split, reclaim or publish.",
+               return_argument_intention="Compacted leaf page ID.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

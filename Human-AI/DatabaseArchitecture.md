@@ -3785,6 +3785,11 @@ both passes. `stage_rooted_bitmap_create_edit_remove_gubid_draft` packs the
 separate phases and checks ownership and table mapping in Python. Its update-byte limits apply
 to updates, while creation records are bounded individually by the value and
 inline limits. This is not a general ordered graph transaction.
+Operation 84 routes and compacts a caller-owned leaf on a disposable write
+set under a staged-page limit. `stage_rooted_bitmap_inline_compact` uses it
+before retrying a fragmented inline insertion. Python still validates rooted
+ownership, coordinates the private copy and retries; neither path splits,
+allocates, validates graph semantics or publishes.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

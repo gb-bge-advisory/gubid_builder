@@ -3309,16 +3309,10 @@ def stage_rooted_bitmap_inline_compact(runtime, write_set, table, key, value, *,
             resources.callback(_invoke, runtime, 6, 17, handle)
             return handle
 
-        private, directory, root_page, leaf, scratch = (
-            buffer(length) for length in (size, 4096, 4096, 4096, 4096))
+        private, directory = (buffer(length) for length in (size, 4096))
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
         _invoke(runtime, 18, 4, private, 1, directory)
-        root = _invoke(runtime, 70, 4, directory, table)
-        _invoke(runtime, 18, 4, private, root, root_page)
-        leaf_id = _invoke(runtime, 14, 3, root_page, key)
-        _invoke(runtime, 18, 4, private, leaf_id, leaf)
-        _invoke(runtime, 13, 8, leaf, scratch)
-        _invoke(runtime, 18, 5, private, leaf_id, leaf)
+        _invoke(runtime, 68, 84, private, directory, table, key, max_staged_pages)
         result = stage_rooted_bitmap_inline(runtime, private, table, key, value, **options)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
         return result

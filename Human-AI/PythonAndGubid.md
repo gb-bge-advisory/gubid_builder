@@ -81,6 +81,7 @@ operation 80 groups a mixed property and edge update stream;
 operation 81 composes an update phase with a subsequent removal phase;
 operation 82 composes creation, update and removal phases;
 operation 83 groups ordered creation entries before those phases;
+operation 84 routes and compacts a caller-owned leaf on a private set;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in
