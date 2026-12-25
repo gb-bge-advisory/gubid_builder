@@ -3933,8 +3933,8 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
     switch. It has the same unindexed, private-copy and no-split restrictions
     as the SQLite-backed create-batch interface. Optional automatic creation
     compaction does not guarantee that the new records fit. Opt-in overflow
-    creation uses a private inline skeleton followed by GUBID property updates;
-    both intermediate and final drafts must validate.
+    creation is staged directly in GUBID; automatic creation compaction still
+    uses a private inline skeleton followed by GUBID property updates.
     """
     if type(auto_compact_creations) is not bool:
         raise ValueError("Invalid automatic graph compaction flag")
@@ -3942,7 +3942,7 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
         raise ValueError("Invalid overflow allocation flag")
     if type(max_compactions) is not int or not 0 <= max_compactions < 2**63:
         raise ValueError("Invalid graph compaction limit")
-    if allocate_overflow:
+    if allocate_overflow and auto_compact_creations:
         from .migration import MAX_INLINE
 
         if type(max_operations) is not int or not 0 <= max_operations < 2**63:
@@ -4022,10 +4022,11 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
         table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
         max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
         max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
-        max_total_bytes=max_total_bytes, max_operations=max_operations)
+        max_total_bytes=max_total_bytes, max_operations=max_operations, allocate_overflow=allocate_overflow)
 
 
-def _pack_graph_creations(operations, max_operations, max_value_bytes, table_count):
+def _pack_graph_creations(operations, max_operations, max_value_bytes, table_count, *, allocate_overflow=False,
+                          max_total_bytes=None):
     from .migration import MAX_INLINE, _number, _signed
     from .spec import NodeKind
 
@@ -4033,6 +4034,8 @@ def _pack_graph_creations(operations, max_operations, max_value_bytes, table_cou
         raise ValueError("Invalid graph operation limit")
     if not isinstance(operations, (tuple, list)) or len(operations) > max_operations:
         raise ValueError("Graph operation limit exceeded")
+    if max_total_bytes is not None and (type(max_total_bytes) is not int or not 0 <= max_total_bytes < 2**63):
+        raise ValueError("Invalid graph creation byte limit")
     shapes = {
         "node": ({"op", "id", "kind", "intention"}, {"active"}),
         "integer": ({"op", "id", "value", "intention"}, {"active"}),
@@ -4045,7 +4048,7 @@ def _pack_graph_creations(operations, max_operations, max_value_bytes, table_cou
         shape = shapes.get(operation["op"])
         if shape is None or not shape[0] <= operation.keys() or operation.keys() - shape[0] - shape[1]:
             raise ValueError("Invalid direct graph operation")
-    nodes = physical_nodes = 0
+    nodes = physical_nodes = creation_bytes = 0
     packed_nodes = bytearray()
     for operation in operations:
         category = operation["op"]
@@ -4053,7 +4056,7 @@ def _pack_graph_creations(operations, max_operations, max_value_bytes, table_cou
             if not isinstance(operation["intention"], str):
                 raise ValueError("Invalid node intention")
             intention = operation["intention"].encode("utf-8")
-            if len(intention) + 32 > min(MAX_INLINE, max_value_bytes):
+            if len(intention) + 32 > (max_value_bytes if allocate_overflow else min(MAX_INLINE, max_value_bytes)):
                 raise ValueError("Graph node record exceeds inline or value byte limit")
             node_id = _number(operation["id"], positive=True)
             active = _number(operation.get("active", 1))
@@ -4081,10 +4084,14 @@ def _pack_graph_creations(operations, max_operations, max_value_bytes, table_cou
             else:
                 raise ValueError("Invalid constant node value")
             if tag == 2:
-                if len(value) + 16 > min(MAX_INLINE, max_value_bytes):
+                if len(value) + 16 > (max_value_bytes if allocate_overflow else min(MAX_INLINE, max_value_bytes)):
                     raise ValueError("Graph constant record exceeds inline or value byte limit")
                 payload = (node_id + active + _number(table) + _number(len(intention)) +
                            _number(len(value)) + intention + value)
+            if max_total_bytes is not None:
+                creation_bytes += 32 + len(intention) + (0 if tag == 0 else 24 if tag == 1 else 16 + len(value))
+                if creation_bytes > max_total_bytes:
+                    raise ValueError("Graph creation byte limit exceeded")
             if len(packed_nodes) > (2**63 - 1) - 16 - len(payload):
                 raise ValueError("Graph node field stream exceeds limit")
             packed_nodes.extend(_number(tag) + _number(len(payload)) + payload)
@@ -4096,6 +4103,8 @@ def _pack_graph_creations(operations, max_operations, max_value_bytes, table_cou
     if edges:
         if max_value_bytes < 56 or edges > (2**63 - 1) // 56:
             raise ValueError("Graph edge record limit exceeded")
+        if max_total_bytes is not None and edges > (max_total_bytes - creation_bytes) // 56:
+            raise ValueError("Graph creation byte limit exceeded")
         for operation in edge_operations:
             edge_sign, edge_magnitude = _signed(operation["id"])
             position_sign, position_magnitude = _signed(operation["position"])
@@ -4129,11 +4138,14 @@ def _pack_ordered_graph_creations(operations, max_operations, max_value_bytes, t
 def _stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, validator, gubid_draft, table_count,
                                       max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                       max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
-                                      max_total_bytes, max_operations):
+                                      max_total_bytes, max_operations, allocate_overflow=False):
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
 
+    if allocate_overflow and (type(max_value_bytes) is not int or not 0 <= max_value_bytes < 2**63):
+        raise ValueError("Invalid graph record byte limit")
     packed_nodes, packed_edges, nodes, edges, physical_nodes = _pack_graph_creations(
-        operations, max_operations, max_value_bytes, table_count)
+        operations, max_operations, max_value_bytes, table_count, allocate_overflow=allocate_overflow,
+        max_total_bytes=max_total_bytes if allocate_overflow else None)
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
     if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
@@ -4164,9 +4176,18 @@ def _stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, validat
             runtime.write_buffer(edge_source, bytes(packed_edges))
             _invoke(runtime, 18, 4, private, 1, directory)
             if gubid_draft:
-                count = _invoke(runtime, 68, 64, private, directory, table_count, node_source, edge_source,
+                if allocate_overflow:
+                    head = _invoke(runtime, 70, 8, directory)
+                    descriptors, _ = read_bitmap_directory(
+                        runtime, private, head, max_pages=max_directory_pages, max_ranges=max_ranges)
+                    sequence = buffer(len(descriptors))
+                    runtime.write_buffer(sequence, descriptors)
+                    operation, extra = 250, (sequence, max_owned_pages)
+                else:
+                    operation, extra = 64, ()
+                count = _invoke(runtime, 68, operation, private, directory, table_count, node_source, edge_source,
                                 nodes, edges, max_value_bytes, max_staged_pages, max_records, max_total_bytes,
-                                ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), buffer(16))
+                                ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), buffer(16), *extra)
             else:
                 record, root, leaf, work, envelope = (buffer(length) for length in (56, 4096, 4096, 4096, 88))
                 count = _invoke(runtime, 68, 63, private, directory, table_count, node_source, edge_source,

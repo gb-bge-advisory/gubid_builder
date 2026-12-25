@@ -918,12 +918,13 @@ SQLite validates the initial and final views; this is not the general graph batc
 validation variant with the same staging limits. GUBID operation 64 composes
 draft checks and creation; Python checks ownership and table mapping around
 it. It does not authorize publication or replace the SQLite-backed path.
-Its default-off `allocate_overflow` first creates an inline skeleton on an
-outer private copy, then uses GUBID property updates for oversized intentions
-and text or byte values. Both drafts must validate and the skeleton must fit;
-three-phase creation remains inline-only. Operation 246 separately stages
-new non-constant logical nodes directly, allocating overflow when needed.
-Its caller validates ownership and semantics and discards failed private sets.
+Its default-off `allocate_overflow` uses operation 250 for direct GUBID graph
+creation and draft validation. With automatic creation compaction it instead
+creates an inline skeleton before GUBID property updates; both drafts must
+validate and the skeleton must fit. Three-phase creation remains inline-only.
+Operations 246–248 separately stage new logical nodes and constants directly,
+and operation 249 composes them with edges. Callers validate ownership and
+semantics and discard failed private sets.
 Operation 51 composes bounded node-keyed reference and constant-kind checks
 across the catalog trees; ownership, records and other graph checks remain
 separate. The experimental draft validator calls it without replacing the

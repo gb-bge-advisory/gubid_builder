@@ -355,7 +355,8 @@ Operations 109-110 optionally retire replaced overflow-backed node records.
 Operations 111-114 optionally retire replaced overflow-backed constants.
 Operations 115-118 compose overflow retirement with property groups.
 Operations 119-124 compose overflow retirement with graph updates and target compaction.
-Operation 246 creates non-constant logical nodes with optional overflow allocation.
+Operations 246-248 create logical nodes, including constants, with overflow allocation.
+Operations 249-250 compose overflow-allocating graph creation and draft validation.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -3203,14 +3204,18 @@ def build():
                                 "discard the private set on failure. No split or commit.",
                return_argument_intention="Number of newly staged logical nodes.")
 
-    def create_logical_integers(block, args):
+    def create_logical_integers(block, args, *, allocate_new_overflow=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the catalog, limits and distinct workspaces.")
         s.require(eq(op("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
         for index in (4, 5, 6):
             s.require(le(c(0), a(args, index)), state)
+        if allocate_new_overflow:
+            s.require(le(c(0), a(args, 11)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), *(a(args, i) for i in range(7, 10)))
+        if allocate_new_overflow:
+            handles += (a(args, 10),)
         for index, first in enumerate(handles):
             for second in handles[index + 1:]:
                 s.require(eq(eq(first, second), c(0)), state)
@@ -3233,7 +3238,10 @@ def build():
         entries.edge(g.assign(offset, op("add", v(offset), c(40))))
         entries.require(le(v(fields[2]), c(1)), state)
         entries.require(le(v(fields[4]), op("subtract", v(length), v(offset))), state)
-        entries.require(le(v(fields[4]), c(4008 - 32)), state)
+        if allocate_new_overflow:
+            entries.require(le(v(fields[4]), c(2**63 - 33)), state)
+        else:
+            entries.require(le(v(fields[4]), c(4008 - 32)), state)
         entries.require(le(op("add", v(fields[4]), c(32)), a(args, 5)), state)
         entries.require(le(c(24), a(args, 5)), state)
         value = entries.declare(v(fields[3]), "Decode the signed integer value.")
@@ -3260,7 +3268,36 @@ def build():
                               (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
                               (body.block, cleanup.block)))
 
-        allocate(entries, 0, ())
+        if allocate_new_overflow:
+            overflow, inline = entries.branch(op("less", c(4008 - 32), v(fields[4])))
+            node = overflow.declare(g.call(auto_node_overflow_fn, auto_node_overflow_args,
+                (a(args, 0), a(args, 10), v(node_root), v(fields[0]), c(int(K.INTEGER_CONSTANT)),
+                 v(fields[1]), a(args, 3), v(offset), v(fields[4]), a(args, 2), a(args, 6), a(args, 11))),
+                "Allocate and stage the new integer node's overflow-backed intention.")
+            overflow.require(eq(v(node), c(1)), state)
+
+            def allocate_integer(steps, index, scratch):
+                if index == 2:
+                    inserted = steps.declare(g.call(stage_integer_fields_fn, stage_integer_fields_args,
+                        (a(args, 0), v(constant_root), v(fields[0]), v(value), scratch[0],
+                         a(args, 7), a(args, 8), a(args, 9), scratch[1])),
+                        "Stage the new node's integer constant.")
+                    steps.require(eq(v(inserted), c(1)), state)
+                    steps.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
+                    return
+                handle = steps.declare(g.native_call(6, 10, c((24, 56)[index])),
+                                       f"Allocate overflow integer workspace {index + 1}.")
+                body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+                allocate_integer(body, index + 1, (*scratch, v(handle)))
+                cleanup.edge(g.native_call(6, 17, v(handle)))
+                steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                                  (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                  (body.block, cleanup.block)))
+
+            allocate_integer(overflow, 0, ())
+        else:
+            inline = entries
+        allocate(inline, 0, ())
         entries.edge(g.assign(offset, op("add", v(offset), v(fields[4]))))
         entries.edge(g.assign(count, op("add", v(count), c(1))))
         return v(count), s.position
@@ -3281,14 +3318,18 @@ def build():
                                 "semantics; discard the private set on failure. No split or commit.",
                return_argument_intention="Number of newly staged integer nodes.")
 
-    def create_logical_constants(block, args):
+    def create_logical_constants(block, args, *, allocate_new_overflow=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the catalog, limits and distinct workspaces.")
         s.require(eq(op("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
         for index in (4, 5, 6):
             s.require(le(c(0), a(args, index)), state)
+        if allocate_new_overflow:
+            s.require(le(c(0), a(args, 11)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), *(a(args, i) for i in range(7, 10)))
+        if allocate_new_overflow:
+            handles += (a(args, 10),)
         for index, first in enumerate(handles):
             for second in handles[index + 1:]:
                 s.require(eq(eq(first, second), c(0)), state)
@@ -3312,15 +3353,20 @@ def build():
         entries.require(le(v(fields[3]), op("subtract", v(length), v(offset))), state)
         value_offset = entries.declare(op("add", v(offset), v(fields[3])), "Locate the constant value.")
         entries.require(le(v(fields[4]), op("subtract", v(length), v(value_offset))), state)
-        entries.require(le(v(fields[3]), c(4008 - 32)), state)
-        entries.require(le(v(fields[4]), c(4008 - 16)), state)
+        if allocate_new_overflow:
+            entries.require(le(v(fields[3]), c(2**63 - 33)), state)
+            entries.require(le(v(fields[4]), c(2**63 - 17)), state)
+        else:
+            entries.require(le(v(fields[3]), c(4008 - 32)), state)
+            entries.require(le(v(fields[4]), c(4008 - 16)), state)
         entries.require(le(op("add", v(fields[3]), c(32)), a(args, 5)), state)
         entries.require(le(op("add", v(fields[4]), c(16)), a(args, 5)), state)
         constant_root = entries.declare(call(70, 4, a(args, 1), v(fields[2])), "Locate the constant tree.")
         entries.require(op("less", c(1), v(constant_root)), state)
         entries.require(eq(eq(v(node_root), v(constant_root)), c(0)), state)
-        sizes = (v(fields[4]), op("add", v(fields[3]), c(32)), op("add", v(fields[4]), c(16)),
-                 op("add", v(fields[3]), c(64)), op("add", v(fields[4]), c(48)))
+        if not allocate_new_overflow:
+            sizes = (v(fields[4]), op("add", v(fields[3]), c(32)), op("add", v(fields[4]), c(16)),
+                     op("add", v(fields[3]), c(64)), op("add", v(fields[4]), c(48)))
 
         def allocate(steps, index, scratch):
             if index == len(sizes):
@@ -3342,7 +3388,54 @@ def build():
                               (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
                               (body.block, cleanup.block)))
 
-        allocate(entries, 0, ())
+        if allocate_new_overflow:
+            kind = entries.declare(c(int(K.TEXT_CONSTANT)), "Select the constant node kind.")
+            binary_kind, _ = entries.branch(eq(v(fields[2]), c(10)))
+            binary_kind.edge(g.assign(kind, c(int(K.BYTES_CONSTANT))))
+
+            def inline_stage(steps, sizes, function, arguments):
+                def scoped(inner, index, scratch):
+                    if index == len(sizes):
+                        signature, values = arguments(scratch)
+                        inserted = inner.declare(g.call(function, signature, values),
+                                                 "Stage one new inline catalog record.")
+                        inner.require(eq(v(inserted), c(1)), state)
+                        inner.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
+                        return
+                    handle = inner.declare(g.native_call(6, 10, sizes[index]),
+                                           f"Allocate inline creation workspace {index + 1}.")
+                    body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+                    scoped(body, index + 1, (*scratch, v(handle)))
+                    cleanup.edge(g.native_call(6, 17, v(handle)))
+                    inner.edge(g.call(BUILTINS["scoped_cleanup"],
+                                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                      (body.block, cleanup.block)))
+
+                scoped(steps, 0, ())
+
+            overflow_node, inline_node = entries.branch(op("less", c(4008 - 32), v(fields[3])))
+            node = overflow_node.declare(g.call(auto_node_overflow_fn, auto_node_overflow_args,
+                (a(args, 0), a(args, 10), v(node_root), v(fields[0]), v(kind), v(fields[1]), a(args, 3),
+                 v(offset), v(fields[3]), a(args, 2), a(args, 6), a(args, 11))),
+                "Allocate and stage the new constant node's intention.")
+            overflow_node.require(eq(v(node), c(1)), state)
+            inline_stage(inline_node, (op("add", v(fields[3]), c(32)), op("add", v(fields[3]), c(64))),
+                         stage_node_fields_fn, lambda scratch: (stage_node_fields_args,
+                         (a(args, 0), v(node_root), v(fields[0]), v(kind), v(fields[1]), a(args, 3),
+                          v(offset), v(fields[3]), scratch[0], a(args, 7), a(args, 8), a(args, 9),
+                          scratch[1], a(args, 2))))
+            overflow_value, inline_value = entries.branch(op("less", c(4008 - 16), v(fields[4])))
+            constant = overflow_value.declare(g.call(auto_constant_overflow_fn, auto_constant_overflow_args,
+                (a(args, 0), a(args, 10), v(constant_root), v(fields[0]), v(fields[2]), a(args, 3),
+                 v(value_offset), v(fields[4]), a(args, 2), a(args, 6), a(args, 11))),
+                "Allocate and stage the new text or byte constant.")
+            overflow_value.require(eq(v(constant), c(1)), state)
+            inline_stage(inline_value, (op("add", v(fields[4]), c(16)), op("add", v(fields[4]), c(48))),
+                         stage_constant_fields_fn, lambda scratch: (stage_constant_fields_args,
+                         (a(args, 0), v(constant_root), v(fields[0]), a(args, 3), v(value_offset), v(fields[4]),
+                          scratch[0], a(args, 7), a(args, 8), a(args, 9), scratch[1], v(fields[2]), a(args, 2))))
+        else:
+            allocate(entries, 0, ())
         entries.edge(g.assign(offset, op("add", v(value_offset), v(fields[4]))))
         entries.edge(g.assign(count, op("add", v(count), c(1))))
         return v(count), s.position
@@ -3363,15 +3456,19 @@ def build():
                                 "graph semantics; discard the private set on failure. No split or commit.",
                return_argument_intention="Number of newly staged text or byte nodes.")
 
-    def create_logical_graph(block, args):
+    def create_logical_graph(block, args, *, allocate_new_overflow=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct workspaces.")
         s.require(eq(op("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
         for index in (5, 6, 7, 8):
             s.require(le(c(0), a(args, index)), state)
+        if allocate_new_overflow:
+            s.require(le(c(0), a(args, 15)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 4),
                    *(a(args, i) for i in range(9, 14)))
+        if allocate_new_overflow:
+            handles += (a(args, 14),)
         for index, first in enumerate(handles):
             for second in handles[index + 1:]:
                 s.require(eq(eq(first, second), c(0)), state)
@@ -3387,7 +3484,13 @@ def build():
                                "Read the bounded node payload size.")
         entries.edge(g.assign(offset, op("add", v(offset), c(16))))
         entries.require(le(v(size), op("subtract", v(length), v(offset))), state)
-        entries.require(le(v(size), c(40 + (4008 - 32) + (4008 - 16))), state)
+        if allocate_new_overflow:
+            long_entry, _ = entries.branch(op("less", c(40), v(size)))
+            payload_bytes = long_entry.declare(op("subtract", v(size), c(40)), "Bound both logical fields.")
+            larger, _ = long_entry.branch(op("less", a(args, 7), v(payload_bytes)))
+            larger.require(le(op("subtract", v(payload_bytes), a(args, 7)), a(args, 7)), state)
+        else:
+            entries.require(le(v(size), c(40 + (4008 - 32) + (4008 - 16))), state)
         entries.require(le(v(category), c(2)), state)
         record_count = entries.declare(c(1), "Count the physical records for this node.")
         constant, _ = entries.branch(op("less", c(0), v(category)))
@@ -3398,11 +3501,20 @@ def build():
         body.edge(g.native_call(6, 15, a(args, 3), v(offset), v(payload), c(0), v(size)))
         common = (a(args, 0), a(args, 1), a(args, 2), v(payload), c(1),
                   a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11))
+        if allocate_new_overflow:
+            common += (a(args, 14), a(args, 15))
+            node_function, node_args = allocated_logical_nodes_fn, allocated_logical_nodes_args
+            integer_function, integer_args = allocated_logical_integers_fn, allocated_logical_integers_args
+            constant_function, constant_args = allocated_logical_constants_fn, allocated_logical_constants_args
+        else:
+            node_function, node_args = logical_nodes_function, logical_nodes_args
+            integer_function, integer_args = logical_integers_function, logical_integers_args
+            constant_function, constant_args = logical_constants_function, logical_constants_args
         nonconstant, other = body.branch(eq(v(category), c(0)))
-        nonconstant.require(eq(g.call(logical_nodes_function, logical_nodes_args, common), c(1)), state)
+        nonconstant.require(eq(g.call(node_function, node_args, common), c(1)), state)
         integer, text = other.branch(eq(v(category), c(1)))
-        integer.require(eq(g.call(logical_integers_function, logical_integers_args, common), c(1)), state)
-        text.require(eq(g.call(logical_constants_function, logical_constants_args, common), c(1)), state)
+        integer.require(eq(g.call(integer_function, integer_args, common), c(1)), state)
+        text.require(eq(g.call(constant_function, constant_args, common), c(1)), state)
         cleanup.edge(g.native_call(6, 17, v(payload)))
         entries.edge(g.call(BUILTINS["scoped_cleanup"],
                             (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
@@ -3437,11 +3549,14 @@ def build():
                                 "No split or commit.",
                return_argument_intention="Total node, constant and logical edge records staged.")
 
-    def create_validated_draft(block, args):
+    def create_validated_draft(block, args, *, allocate_new_overflow=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view and distinct input and output buffers.")
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 4), a(args, 12))
+        if allocate_new_overflow:
+            s.require(le(c(0), a(args, 14)), state)
+            handles += (a(args, 13),)
         for index, first in enumerate(handles):
             for second in handles[index + 1:]:
                 s.require(eq(eq(first, second), c(0)), state)
@@ -3453,8 +3568,11 @@ def build():
                 initial = steps.declare(g.call(draft_scoped_function, draft_scoped_args,
                     (a(args, 0), a(args, 1), a(args, 2), a(args, 9), a(args, 7), a(args, 10),
                      a(args, 11), scratch[0])), "Validate the initial draft catalog.")
-                steps.edge(g.assign(inserted, g.call(logical_graph_function, logical_graph_args,
-                    (*(a(args, i) for i in range(9)), *scratch[1:]))))
+                function, arguments = ((allocated_logical_graph_fn, allocated_logical_graph_args)
+                                       if allocate_new_overflow else (logical_graph_function, logical_graph_args))
+                steps.edge(g.assign(inserted, g.call(function, arguments,
+                    (*(a(args, i) for i in range(9)), *scratch[1:],
+                     *((a(args, 13), a(args, 14)) if allocate_new_overflow else ())))))
                 final = steps.declare(g.call(draft_scoped_function, draft_scoped_args,
                     (a(args, 0), a(args, 1), a(args, 2), a(args, 9), a(args, 7), a(args, 10),
                      a(args, 11), a(args, 12))), "Validate the final draft catalog.")
@@ -7224,7 +7342,7 @@ def build():
                                      "outputs on failure. No splitting, indexes or publication."),
                    return_argument_intention="Number of staged graph operations.")
 
-    g.function(
+    allocated_logical_nodes_fn, allocated_logical_nodes_args = g.function(
         246, ("int64",) * 12, "int64", "Stage new logical nodes with optional overflow allocation.",
         lambda block, args: create_logical_nodes(block, args, allocate_new_overflow=True),
         parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -7239,6 +7357,76 @@ def build():
                           "pages. Caller proves ownership and descriptor mapping, validates graph semantics and "
                           "discards the private set on failure. No split, indexed changes or publication."),
         return_argument_intention="Number of newly staged logical nodes.")
+    allocated_logical_integers_fn, allocated_logical_integers_args = g.function(
+        247, ("int64",) * 12, "int64", "Stage new integer nodes with optional overflow allocation.",
+        lambda block, args: create_logical_integers(block, args, allocate_new_overflow=True),
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct packed logical integer nodes as in operation 61.",
+                              "Nonnegative maximum nodes.", "Nonnegative maximum encoded record bytes.",
+                              "Nonnegative maximum staged pages.", "Distinct 4096-byte root scratch.",
+                              "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte leaf workspace.",
+                              "Distinct caller-validated complete bitmap descriptor sequence.",
+                              "Nonnegative maximum overflow pages per node."),
+        result_intention=("Number of newly inserted integer nodes and their constants. Oversized intentions "
+                          "allocate currently free overflow pages. Caller proves ownership and descriptor mapping, "
+                          "validates graph semantics and discards the private set on failure. No split, indexed "
+                          "changes or publication."),
+        return_argument_intention="Number of newly staged integer nodes.")
+    allocated_logical_constants_fn, allocated_logical_constants_args = g.function(
+        248, ("int64",) * 12, "int64", "Stage new text or byte nodes with optional overflow allocation.",
+        lambda block, args: create_logical_constants(block, args, allocate_new_overflow=True),
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct packed logical text or byte nodes as in operation 62.",
+                              "Nonnegative maximum nodes.", "Nonnegative maximum encoded record bytes.",
+                              "Nonnegative maximum staged pages.", "Distinct 4096-byte root scratch.",
+                              "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte leaf workspace.",
+                              "Distinct caller-validated complete bitmap descriptor sequence.",
+                              "Nonnegative maximum overflow pages per record."),
+        result_intention=("Number of newly inserted text or byte nodes and their constants. Oversized intentions "
+                          "and values allocate currently free overflow pages. Caller proves ownership and "
+                          "descriptor mapping, validates graph semantics and discards the private set on failure. "
+                          "No split, indexed changes or publication."),
+        return_argument_intention="Number of newly staged text or byte nodes.")
+    allocated_logical_graph_fn, allocated_logical_graph_args = g.function(
+        249, ("int64",) * 16, "int64", "Stage logical graph creation with overflow allocation.",
+        lambda block, args: create_logical_graph(block, args, allocate_new_overflow=True),
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct packed logical node stream as in operation 63.",
+                              "Distinct packed logical edge stream as in operation 58.",
+                              "Nonnegative maximum logical nodes.", "Nonnegative maximum edges.",
+                              "Nonnegative maximum encoded record bytes.", "Nonnegative maximum staged pages.",
+                              "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                              "Distinct 4096-byte leaf workspace.", "Distinct 56-byte edge-record scratch.",
+                              "Distinct 88-byte inline edge-envelope scratch.",
+                              "Distinct caller-validated complete bitmap descriptor sequence.",
+                              "Nonnegative maximum overflow pages per record."),
+        result_intention=("Number of inserted node, constant and edge records. Oversized intentions and text/byte "
+                          "values allocate currently free overflow pages. Caller validates ownership, complete "
+                          "mapping and graph semantics and discards the private set on failure. No split, indexed "
+                          "changes or publication."),
+        return_argument_intention="Number of newly staged physical records.")
+    g.function(
+        250, ("int64",) * 15, "int64", "Validate logical graph creation with overflow allocation.",
+        lambda block, args: create_validated_draft(block, args, allocate_new_overflow=True),
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct packed logical node stream as in operation 63.",
+                              "Distinct packed logical edge stream as in operation 58.",
+                              "Nonnegative maximum logical nodes.", "Nonnegative maximum edges.",
+                              "Nonnegative maximum encoded record bytes.", "Nonnegative maximum staged pages.",
+                              "Nonnegative maximum total catalog records.",
+                              "Nonnegative maximum total catalog record bytes.",
+                              "Nonnegative per-tree logical footprint limit.",
+                              "Distinct 16-byte output receiving final record bytes and count.",
+                              "Distinct caller-validated complete bitmap descriptor sequence.",
+                              "Nonnegative maximum overflow pages per record."),
+        result_intention=("Number of inserted physical records after initial and final draft validation. Caller "
+                          "validates ownership and complete mapping and discards the private set and output on "
+                          "failure. No split, indexed changes or publication."),
+        return_argument_intention="Number of newly staged physical records.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

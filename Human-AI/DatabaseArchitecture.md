@@ -3969,18 +3969,21 @@ three checked runtime flags select existing allocation, replacement-retirement
 and compacted-replacement modes without duplicating each compaction body. No
 splitting, index maintenance or publication occurs.
 The standalone GUBID-draft creation wrapper also offers default-off
-`allocate_overflow`: Python stages an inline skeleton on an outer private copy
-and then uses the existing GUBID property-update allocator for oversized node
-intentions and text or byte constants. Both the skeleton and the finished
-catalog are validated, and failure discards the outer copy. This transitional
-composition can require extra workspace and can fail if the intermediate
-inline records do not fit. It does not extend the three-phase creation path,
-split leaves, maintain indexes or publish.
-Operation 246 separately stages packed non-constant logical nodes directly in
-GUBID, allocating overflow pages for oversized intentions. The caller must
-validate ownership and graph semantics and discard the private write set on
-failure, including duplicate keys. It does not stage constants, edges or a
-validated complete creation batch.
+`allocate_overflow`. Without automatic creation compaction, operation 250
+performs the complete creation and initial/final draft validation directly in
+GUBID; Python checks ownership before and after the private draft. With
+automatic creation compaction, Python still stages an inline skeleton on an
+outer private copy and then uses GUBID property updates for oversized fields;
+both drafts must validate and the skeleton must fit. Neither mode extends the
+three-phase creation path, splits leaves, maintains indexes or publishes.
+Operations 246–248 separately stage packed non-constant, integer, text or byte
+logical nodes directly in GUBID, allocating overflow pages for oversized
+intentions and text/byte values. The caller must validate ownership and graph
+semantics and discard the private write set on failure, including duplicate
+keys. They do not stage edges or a validated complete creation batch.
+Operations 249–250 compose those nodes with logical edges and, respectively,
+with separately scoped initial and final draft validation. Record and input
+limits still apply; the caller checks ownership, complete mapping and indexes.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
