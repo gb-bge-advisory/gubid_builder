@@ -4227,6 +4227,52 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, metadata_overflow, [{"op": "library_id", "value": 1}],
                 **(removal_limits | {"max_owned_pages": 20}), max_operations=1)
         self.assertEqual(self.contents(metadata_overflow, size), overflow_metadata_before)
+        metadata_rng = random.Random(689073)
+        metadata_batches = [[], metadata_updates[-2:], [{"op": "entry", "node": 999}]]
+        for _ in range(12):
+            batch = []
+            for _ in range(metadata_rng.randrange(1, 4)):
+                if metadata_rng.randrange(2):
+                    batch.append({"op": "entry", "node": metadata_rng.choice((None, remove_node, 999))})
+                else:
+                    batch.append({"op": "library_id", "value": metadata_rng.choice((0, 1, 2**63 - 1))})
+            metadata_batches.append(batch)
+        accepted = rejected = 0
+        for trial, batch in enumerate(metadata_batches):
+            normal, direct = self.buffer(size), self.buffer(size)
+            for target in (normal, direct):
+                self.assertEqual(self.call(6, 15, removal_start, 0, target, 0, size), (0, 0))
+            try:
+                stage_rooted_bitmap_graph_batch(
+                    runtime, normal, {"format": "gubid-graph-batch", "version": 1, "operations": batch},
+                    **removal_limits, max_operations=3, max_touched_rows=2, max_edits=2, max_edit_bytes=100)
+                normal_ok = True
+            except (ValueError, sqlite3.IntegrityError):
+                normal_ok = False
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                try:
+                    bitmap_directory.stage_rooted_bitmap_metadata_updates_gubid_draft(
+                        runtime, direct, batch, **removal_limits, max_operations=3)
+                    direct_ok = True
+                except ValueError:
+                    direct_ok = False
+            with self.subTest(trial=trial, metadata_updates=batch):
+                self.assertEqual(direct_ok, normal_ok)
+                if normal_ok:
+                    accepted += 1
+                    scan = dict(max_value_bytes=100, max_records=5, max_total_bytes=250)
+                    with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                            runtime, normal, range(1, 10), **scan)) as a, \
+                         closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                            runtime, direct, range(1, 10), **scan)) as b:
+                        self.assertEqual(list(a), list(b))
+                else:
+                    rejected += 1
+                    self.assertEqual(self.contents(normal, size), removal_before)
+                    self.assertEqual(self.contents(direct, size), removal_before)
+                self.assertEqual(self.contents(removal_start, size), removal_before)
+        self.assertGreater(accepted, 0)
+        self.assertGreater(rejected, 0)
         constant_updates = [{"op": "constant", "node": remove_node, "value": -(2**63)},
                             {"op": "constant", "node": remove_node, "value": 2**63 - 1}]
         constant_normal, constant_direct = self.buffer(size), self.buffer(size)
@@ -6815,6 +6861,53 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, metadata_direct, metadata_operations, **node_update_limits, max_operations=3), {"updates": 3})
         self.assertEqual(get_rooted_bitmap_value(runtime, metadata_direct, 1, 1, **limits, max_value_bytes=100),
                          get_rooted_bitmap_value(runtime, metadata_normal, 1, 1, **limits, max_value_bytes=100))
+        metadata_seed = self.contents(ws, size)
+        metadata_rng = random.Random(681073)
+        metadata_batches = [[], metadata_operations, [{"op": "entry", "node": 999}]]
+        for _ in range(12):
+            batch = []
+            for _ in range(metadata_rng.randrange(1, 4)):
+                if metadata_rng.randrange(2):
+                    batch.append({"op": "entry", "node": metadata_rng.choice((None, 101, 999))})
+                else:
+                    batch.append({"op": "library_id", "value": metadata_rng.choice((0, 1, 2**63 - 1))})
+            metadata_batches.append(batch)
+        accepted = rejected = 0
+        for trial, batch in enumerate(metadata_batches):
+            normal, direct = self.buffer(size), self.buffer(size)
+            for target in (normal, direct):
+                self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+            try:
+                stage_rooted_bitmap_graph_batch(
+                    runtime, normal, {"format": "gubid-graph-batch", "version": 1, "operations": batch},
+                    **node_update_limits, max_operations=3, max_touched_rows=2, max_edits=2, max_edit_bytes=100)
+                normal_ok = True
+            except (ValueError, sqlite3.IntegrityError):
+                normal_ok = False
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                try:
+                    bitmap_directory.stage_rooted_bitmap_metadata_updates_gubid_draft(
+                        runtime, direct, batch, **node_update_limits, max_operations=3)
+                    direct_ok = True
+                except ValueError:
+                    direct_ok = False
+            with self.subTest(trial=trial, metadata_updates=batch):
+                self.assertEqual(direct_ok, normal_ok)
+                if normal_ok:
+                    accepted += 1
+                    scan = dict(max_value_bytes=100, max_records=3, max_total_bytes=200)
+                    with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                            runtime, normal, range(1, 11), **scan)) as a, \
+                         closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                            runtime, direct, range(1, 11), **scan)) as b:
+                        self.assertEqual(list(a), list(b))
+                else:
+                    rejected += 1
+                    self.assertEqual(self.contents(normal, size), metadata_seed)
+                    self.assertEqual(self.contents(direct, size), metadata_seed)
+                self.assertEqual(self.contents(ws, size), metadata_seed)
+        self.assertGreater(accepted, 0)
+        self.assertGreater(rejected, 0)
         constant_updates = [{"op": "constant", "node": 101, "value": ""},
                             {"op": "constant", "node": 101, "value": "00Ff80"}]
         constant_direct, constant_normal = self.buffer(size), self.buffer(size)
