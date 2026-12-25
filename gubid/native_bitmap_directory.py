@@ -4821,14 +4821,15 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
         runtime, write_set, updates, removals, *, table_count, max_directory_pages, max_ranges, max_file_pages,
         max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
         max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes, auto_compact_updates=False,
-        max_compactions=0, reclaim_replaced_inline=False, reclaim_overflow=False, allocate_overflow=False):
+        max_compactions=0, reclaim_replaced_inline=False, reclaim_overflow=False, allocate_overflow=False,
+        reclaim_removed_overflow=False):
     """Stage an update phase followed by removals on an unindexed private draft.
 
     The intermediate updated draft must be valid; removals must leave a valid
     final draft. Optional update-target compaction does not guarantee fit.
     Overflow allocation and replacement-chain reclamation are independent and
-    opt-in; removal of overflow-backed records is unsupported. Compacted
-    replacement may change map slots. This path cannot split or publish.
+    opt-in; removal-chain reclamation has a separate default-off flag.
+    Compacted replacement may change map slots. This path cannot split or publish.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
 
@@ -4840,6 +4841,8 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
         raise ValueError("Invalid overflow reclamation flag")
     if type(allocate_overflow) is not bool:
         raise ValueError("Invalid overflow allocation flag")
+    if type(reclaim_removed_overflow) is not bool:
+        raise ValueError("Invalid removed overflow reclamation flag")
     if type(max_compactions) is not int or not 0 <= max_compactions < 2**63:
         raise ValueError("Invalid graph compaction limit")
     packed_updates = _pack_property_updates(updates, max_operations, max_intention_bytes, max_constant_bytes,
@@ -4868,17 +4871,21 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
         _invoke(runtime, 18, 4, private, 1, directory)
         runtime.write_buffer(source, bytes(packed_updates))
         runtime.write_buffer(removal_source, bytes(packed_removals))
-        if reclaim_overflow or allocate_overflow:
+        if reclaim_overflow or allocate_overflow or reclaim_removed_overflow:
             head = _invoke(runtime, 70, 8, directory)
             descriptors, _ = read_bitmap_directory(
                 runtime, private, head, max_pages=max_directory_pages, max_ranges=max_ranges)
             sequence = buffer(len(descriptors))
             runtime.write_buffer(sequence, descriptors)
             extra = (sequence, max_owned_pages)
-            operation = (175 + 4 * auto_compact_updates + 2 * reclaim_overflow + reclaim_replaced_inline
-                         if allocate_overflow else
-                         ((128 if reclaim_replaced_inline else 127) if auto_compact_updates else
-                          (126 if reclaim_replaced_inline else 125)))
+            if reclaim_removed_overflow:
+                operation = (210 + 8 * auto_compact_updates + 4 * allocate_overflow +
+                             2 * reclaim_overflow + reclaim_replaced_inline)
+            else:
+                operation = (175 + 4 * auto_compact_updates + 2 * reclaim_overflow + reclaim_replaced_inline
+                             if allocate_overflow else
+                             ((128 if reclaim_replaced_inline else 127) if auto_compact_updates else
+                              (126 if reclaim_replaced_inline else 125)))
         else:
             extra = ()
             operation = (102 if auto_compact_updates else 101) if reclaim_replaced_inline else (

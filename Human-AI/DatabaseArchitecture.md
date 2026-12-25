@@ -3944,9 +3944,9 @@ and partial-edge updates, including optional bounded target compaction. Their
 wrapper exposes the same independent default-off allocation flag. Operations
 175–182 compose these updates with a separately validated removal phase,
 optionally compacting update targets. The update/removal wrapper exposes the
-same independent default-off flag. Removing an overflow-backed record remains
-unsupported, including a record just allocated by the update phase; failures
-discard the whole private draft. Operations 183–190 add a preceding,
+same independent default-off flag. Those operations reject removal of an
+overflow-backed record, including one just allocated by the update phase;
+failures discard the whole private draft. Operations 183–190 add a preceding,
 separately validated creation phase; creation records still must fit inline.
 The three-phase wrapper exposes update allocation independently of replacement
 reclamation and compacted replacement, all defaulting off. Operations 191–206
@@ -3958,8 +3958,12 @@ records are deleted and compose it with draft validation and graph removals.
 The physical-edit and standalone graph-removal wrappers expose a default-off
 `reclaim_overflow` flag. Physical puts still reject an existing overflow-backed
 record. Python validates ownership before and after the private draft, and
-failures discard it. Existing phased wrappers do not yet invoke these
-overflow-aware removals; no splitting, index maintenance or publication occurs.
+failures discard it. Operations 210–225 combine this deletion with separately
+validated update/removal phases, including optional update allocation,
+replacement-chain retirement and target compaction. The update/removal wrapper
+exposes `reclaim_removed_overflow` independently, defaulting off. Three-phase
+wrappers do not yet use overflow-aware removals. No splitting, index maintenance
+or publication occurs.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
