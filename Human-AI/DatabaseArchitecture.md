@@ -3850,6 +3850,12 @@ and activation update stream. The node-update draft wrapper exposes it with
 updates, including repeated growth of one node. The same ownership, validation
 and private-discard requirements apply; overflow-backed node updates, splits,
 indexes and publication remain unsupported.
+Operations 94 and 95 apply the same opt-in retry to ordered physical and
+logical constant updates. Logical string kinds and hexadecimal byte inputs
+are resolved in GUBID; the constant-update draft wrapper enables retries with
+`reclaim_replaced_inline`, disabled by default. This applies only to inline
+records, can change map slots, and does not reclaim overflow pages, split
+leaves, update indexes or publish. Callers must discard failed private drafts.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

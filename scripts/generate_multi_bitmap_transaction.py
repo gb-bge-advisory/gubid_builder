@@ -192,6 +192,12 @@
 93: update_nodes_replacing_compact(set, directory, table_count, updates, operation_limit, value_limit,
                                    staged_limit, record_limit, byte_limit, footprint_limit, totals,
                                    intention_byte_limit) -> update count
+94: update_physical_constants_replacing_compact(set, directory, table_count, updates, operation_limit, value_limit,
+                                                 staged_limit, record_limit, byte_limit, footprint_limit, totals,
+                                                 constant_byte_limit) -> update count
+95: update_constants_replacing_compact(set, directory, table_count, updates, operation_limit, value_limit,
+                                      staged_limit, record_limit, byte_limit, footprint_limit, totals,
+                                      constant_byte_limit) -> update count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -298,6 +304,7 @@ Operation 90 composes creation and update target compaction across phases.
 Operation 91 combines explicit precompaction with automatic update targets.
 Operation 92 can replace an existing inline record using a compacted private leaf.
 Operation 93 retries ordered node updates using compacted replacement.
+Operations 94-95 retry ordered physical and logical constant updates.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -4271,7 +4278,7 @@ def build():
                                 "overflow reclamation or publication.",
                return_argument_intention="Number of staged metadata updates.")
 
-    def update_constants_draft(block, args):
+    def update_constants_draft(block, args, *, compact_replacement=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
         for index in (4, 5, 6, 7, 8, 9, 11):
@@ -4343,6 +4350,11 @@ def build():
                 variable_stage.edge(g.assign(result, g.call(stage_constant_fields_fn, stage_constant_fields_args,
                     (a(args, 0), v(root_id), v(node), a(args, 3), v(offset), v(payload_length), v(record),
                      root, leaf, work, v(envelope), v(table), a(args, 2)))))
+                if compact_replacement:
+                    retry, _ = stage.branch(eq(v(result), c(-1)))
+                    retry.edge(g.assign(result, g.call(inline_replacing_fn, inline_replacing_args,
+                        (a(args, 0), v(root_id), v(node), v(record), root, leaf, work, v(envelope),
+                         v(table), a(args, 6)))))
                 stage.require(le(c(0), v(result)), state)
                 stage.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
                 release_envelope.edge(g.native_call(6, 17, v(envelope)))
@@ -4501,7 +4513,7 @@ def build():
                result_intention="Decoded byte count; discard output on invalid input or failure.",
                return_argument_intention="Number of decoded bytes.")
 
-    def plan_constant_updates_draft(block, args):
+    def plan_constant_updates_draft(block, args, *, compact_replacement=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
         for index in (4, 5, 6, 7, 8, 9, 11):
@@ -4588,7 +4600,9 @@ def build():
         exact = plan.declare(g.native_call(6, 10, v(written)), "Allocate the exact physical stream.")
         stage, release_exact = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
         stage.edge(g.native_call(6, 15, v(planned), c(0), v(exact), c(0), v(written)))
-        result = stage.declare(g.call(update_constants_fn, update_constants_args,
+        function, arguments = ((compact_constants_fn, compact_constants_args) if compact_replacement else
+                               (update_constants_fn, update_constants_args))
+        result = stage.declare(g.call(function, arguments,
             (a(args, 0), a(args, 1), a(args, 2), v(exact), a(args, 4), a(args, 5), a(args, 6),
              a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11))),
              "Stage the planned constant updates.")
@@ -5711,6 +5725,40 @@ def build():
                                 "mapping, keeps input stable and discards private set and output on failure. "
                                 "No overflow-backed updates, split or publication.",
                return_argument_intention="Number of staged node updates.")
+
+    compact_constants_fn, compact_constants_args = g.function(
+               94, ("int64",) * 12, "int64", "Stage ordered physical constant updates with compacted replacements.",
+               lambda block, args: update_constants_draft(block, args, compact_replacement=True),
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct stable packed physical constant updates as in operation 73.",
+                                     "Nonnegative maximum updates.", "Nonnegative maximum record bytes.",
+                                     "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                                     "Nonnegative maximum catalog record bytes.", "Nonnegative per-tree footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count.",
+                                     "Nonnegative maximum cumulative encoded constant bytes."),
+               result_intention="Number of ordered updates. Failed growth may retry by compacting away the old "
+                                "leaf record; map slot identity may change. Caller validates ownership and mapping "
+                                "and discards private set and output on failure. No indexed changes, overflow "
+                                "reclamation, split or publication.",
+               return_argument_intention="Number of staged constant updates.")
+
+    g.function(95, ("int64",) * 12, "int64",
+               "Plan ordered logical constant updates with compacted replacement retries.",
+               lambda block, args: plan_constant_updates_draft(block, args, compact_replacement=True),
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct stable logical constant updates as in operation 76.",
+                                     "Nonnegative maximum updates.", "Nonnegative maximum record bytes.",
+                                     "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                                     "Nonnegative maximum catalog record bytes.", "Nonnegative per-tree footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count.",
+                                     "Nonnegative maximum cumulative encoded constant bytes."),
+               result_intention="Number of ordered updates. String kinds are resolved in GUBID; failed growth may "
+                                "compact away the old leaf record and change its slot. Caller validates ownership "
+                                "and mapping and discards private set and output on failure. No indexed changes, "
+                                "overflow reclamation, split or publication.",
+               return_argument_intention="Number of staged constant updates.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

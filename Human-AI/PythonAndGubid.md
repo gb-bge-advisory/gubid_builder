@@ -91,6 +91,7 @@ operation 90 composes creation and update compaction across all draft phases;
 operation 91 composes selected precompaction with automatic update targets;
 operation 92 can compact away an old leaf record before inline replacement;
 operation 93 uses compacted replacement retries for ordered node updates;
+operations 94–95 use compacted replacement retries for ordered constants;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in
