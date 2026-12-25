@@ -7870,8 +7870,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                           {"op": "update_edge", "id": 0, "position": 1}]
         create_removals = [{"op": "remove_edge", "id": 0}, {"op": "remove_edge", "id": -(2**63)},
                            {"op": "remove_node", "node": remove_id}]
-        phased_normal, phased_direct = self.buffer(size), self.buffer(size)
-        for target in (phased_normal, phased_direct):
+        phased_normal, phased_direct, phased_compacted = self.buffer(size), self.buffer(size), self.buffer(size)
+        for target in (phased_normal, phased_direct, phased_compacted):
             self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
         bitmap_directory.stage_rooted_bitmap_create_batch(
             runtime, phased_normal, create, **removal_limits, max_operations=3)
@@ -7885,11 +7885,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 max_operations=8, max_intention_bytes=0, max_constant_bytes=18),
                 {"created_nodes": 1, "created_edges": 2, "updates": 2,
                  "removed_nodes": 1, "removed_edges": 2, "removed_bindings": 0})
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, phased_compacted, list(reversed(create)), create_updates, create_removals, **removal_limits,
+                max_operations=8, max_intention_bytes=0, max_constant_bytes=18,
+                compactions=[(2, remove_id), (10, remove_id), (9, 1), (2, remove_id)], max_compactions=4),
+                {"created_nodes": 1, "created_edges": 2, "updates": 2,
+                 "removed_nodes": 1, "removed_edges": 2, "removed_bindings": 0})
         scan = dict(max_value_bytes=100, max_records=8, max_total_bytes=400)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, phased_normal, range(1, 11), **scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, phased_direct, range(1, 11), **scan)) as b:
+            self.assertEqual(list(a), list(b))
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, phased_normal, range(1, 11), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, phased_compacted, range(1, 11), **scan)) as b:
             self.assertEqual(list(a), list(b))
         edge_updates = [{"op": "update_edge", "id": 0, "source": 0, "target": remove_id, "kind": 1,
                          "position": 2**63 - 1},
