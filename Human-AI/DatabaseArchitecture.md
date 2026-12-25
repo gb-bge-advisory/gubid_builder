@@ -3708,6 +3708,12 @@ Operation 43 scans a bounded sequence of adjacent pairs and returns the first
 fitting index plus the number examined. Rooted compaction uses it to select
 each pair; Python still validates ownership and orchestrates each merge.
 The stable view must not change during the scan.
+Operation 44 experimentally composes bounded pair selection and merges on a
+private write set, reporting released pages, examined pairs and the resulting
+route index. The caller must establish ownership before the call, validate the
+final view and graph semantics, and discard the private set and outputs on
+failure. Python still orchestrates production-path compaction merge by merge;
+the composed operation is not yet a replacement.
 
 `validate_rooted_bitmap_catalog_gubid_draft` experimentally composes the
 ownership, record, reference, kind, export and graph checks without SQLite.

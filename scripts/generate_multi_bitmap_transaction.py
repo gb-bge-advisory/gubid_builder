@@ -75,6 +75,9 @@
 42: merge_rooted_leaves(set, root_id, left_index, sequence, descriptor, ids, verify,
                         root, left, right, merged, bitmap, target, indexes, images)
 43: find_mergeable_pair(set, root_id, start_index, pair_limit, root, leaf, result) -> found
+44: compact_rooted_leaves(set, root_id, start_index, pair_limit, merge_limit, staged_limit,
+                          sequence, descriptor, ids, verify, root, left, right, merged,
+                          bitmap, target, indexes, images, selection, released, result) -> merge count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -129,6 +132,7 @@ Operation 40 locates a positive key's route index in a routing page.
 Operation 41 splits a rooted leaf and stages the supplied new leaf.
 Operation 42 merges adjacent rooted leaves and releases the right page.
 Operation 43 finds a mergeable adjacent pair within a bounded scan.
+Operation 44 composes bounded pair selection and private-set leaf merges.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -168,7 +172,7 @@ def build():
                                       (66, 2, 7), (67, 1, 6), (67, 2, 7),
                                       (39, 1, 3), (39, 5, 5), (36, 1, 7), (32, 3, 4), (32, 7, 4),
                                       (23, 2, 3), (14, 4, 2), (13, 11, 4), (14, 6, 4),
-                                      (13, 12, 3), (14, 7, 2)):
+                                      (13, 12, 3), (14, 7, 2), (18, 3, 1)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call source library {library}:{operation}.")
         prototype, definitions = g.prototype(("int64",) * count, "int64")
         g.edge(function, prototype, 1, 0)
@@ -1985,7 +1989,7 @@ def build():
         s.edge(call(18, 5, a(args, 0), a(args, 1), a(args, 7)))
         return v(right_id), s.position
 
-    g.function(42, ("int64",) * 15, "int64",
+    merge_rooted_fn, merge_rooted_args = g.function(42, ("int64",) * 15, "int64",
                "Merge adjacent rooted leaves and release the right page on a private write set.",
                merge_rooted_leaves,
                parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
@@ -2035,7 +2039,7 @@ def build():
         s.edge(call(9, 15, a(args, 6), c(8), v(checked)))
         return v(found), s.position
 
-    g.function(43, ("int64",) * 7, "int64",
+    find_pair_fn, find_pair_args = g.function(43, ("int64",) * 7, "int64",
                "Find the first mergeable adjacent leaf pair within a bounded stable rooted view.",
                find_mergeable_pair,
                parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -2046,6 +2050,75 @@ def build():
                result_intention="One when the returned index is mergeable, zero otherwise. "
                                 "Caller establishes ownership and performs the merge; discard output on error.",
                return_argument_intention="Whether a mergeable pair was found.")
+
+    def compact_rooted_leaves(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct caller-owned workspaces.")
+        for index in (2, 3, 4, 5):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 20)), c(16)), state)
+        released_size = s.declare(g.native_call(6, 11, a(args, 19)), "Measure released-page capacity.")
+        s.require(eq(op("remainder", v(released_size), c(8)), c(0)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 5)), state)
+        s.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 10)))
+        children = s.declare(call(14, 2, a(args, 10)), "Count rooted leaf routes.")
+        s.require(op("less", a(args, 2), v(children)), state)
+        possible = s.declare(op("subtract", v(children), c(1)), "Bound the number of possible releases.")
+        for limit in (3, 4):
+            smaller, _ = s.branch(op("less", a(args, limit), v(possible)))
+            smaller.edge(g.assign(possible, a(args, limit)))
+        s.require(le(v(possible), op("divide", v(released_size), c(8))), state)
+        index = s.declare(a(args, 2), "Track the first unexamined left leaf.")
+        checked = s.declare(c(0), "Count examined adjacent pairs.")
+        merged_count = s.declare(c(0), "Count successfully merged leaves.")
+        active = s.declare(c(1), "Stop when no mergeable pair remains.")
+        loop = s.loop(op("multiply", op("less", v(checked), a(args, 3)),
+                         op("multiply", op("less", v(merged_count), a(args, 4)), v(active))))
+        found = loop.declare(g.call(find_pair_fn, find_pair_args,
+                                    (a(args, 0), a(args, 1), v(index), op("subtract", a(args, 3), v(checked)),
+                                     a(args, 10), a(args, 11), a(args, 18))),
+                             "Find the next bounded mergeable pair.")
+        loop.edge(g.assign(index, call(9, 14, a(args, 18), c(0))))
+        loop.edge(g.assign(checked, op("add", v(checked), call(9, 14, a(args, 18), c(8)))))
+        yes, no = loop.branch(eq(v(found), c(1)))
+        released = yes.declare(g.call(merge_rooted_fn, merge_rooted_args,
+                                      (a(args, 0), a(args, 1), v(index),
+                                       *(a(args, i) for i in (6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)))),
+                               "Merge the pair and release the right leaf.")
+        yes.edge(call(9, 15, a(args, 19), op("multiply", v(merged_count), c(8)), v(released)))
+        yes.edge(g.assign(merged_count, op("add", v(merged_count), c(1))))
+        yes.require(le(call(18, 3, a(args, 0)), a(args, 5)), state)
+        no.edge(g.assign(active, c(0)))
+        s.edge(call(9, 15, a(args, 20), c(0), v(index)))
+        s.edge(call(9, 15, a(args, 20), c(8), v(checked)))
+        return v(merged_count), s.position
+
+    g.function(44, ("int64",) * 21, "int64",
+               "Compact bounded adjacent leaves on a disposable private write set.",
+               compact_rooted_leaves,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated tree root page ID.", "Zero-based starting leaf index.",
+                                     "Nonnegative maximum adjacent pairs to examine.",
+                                     "Nonnegative maximum leaf merges.", "Nonnegative maximum staged pages.",
+                                     "Complete stable bitmap descriptor sequence.",
+                                     "Distinct 32-byte descriptor scratch buffer.", "Numeric vector for bitmap IDs.",
+                                     "Distinct 4096-byte verification scratch buffer.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte left leaf scratch.",
+                                     "Distinct 4096-byte right leaf scratch.", "Distinct 4096-byte merged leaf scratch.",
+                                     "Distinct 4096-byte bitmap scratch.", "Distinct 4096-byte target scratch.",
+                                     "Distinct eight-byte index batch scratch.",
+                                     "Distinct 4096-byte image batch scratch.", "Distinct 16-byte selection scratch.",
+                                     "Distinct packed released-page output with capacity for possible merges.",
+                                     "Distinct 16-byte output for resulting index and pairs examined."),
+               result_intention="Number of merged leaves. Caller validates ownership before and after the call "
+                                "and graph semantics; discard private set and outputs on any failure. No commit.",
+               return_argument_intention="Number of merged leaves.")
 
     def scan_all_edge_trees(block, args):
         s = Steps(block)
