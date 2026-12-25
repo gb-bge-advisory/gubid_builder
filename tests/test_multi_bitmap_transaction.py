@@ -185,6 +185,152 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 self.vector([0] * (count + len(other))),
                 self.vector([0] * (count + len(other) + len(records)))]
 
+    def check_overflow_creation(self, runtime, seed, size, table_count, limits):
+        node_id = 1000001
+        intention = "i" * 3977
+        value = "x" * 3993 if table_count == 9 else bytes(range(255)) * 32
+        kind = NodeKind.TEXT_CONSTANT if table_count == 9 else NodeKind.BYTES_CONSTANT
+        name = "text_constants" if table_count == 9 else "bytes_constants"
+        node = encode_catalog_row("raw_nodes", {
+            "id": node_id, "kind": int(kind), "intention": intention, "activated": 1}, table_count=table_count)
+        constant = encode_catalog_row(name, {"node_id": node_id, "value": value}, table_count=table_count)
+        edge = encode_catalog_row("edges", {"id": 1, "source_id": 0, "target_id": node_id,
+                                             "kind": 1, "position": 0}, table_count=table_count)
+        operations = [{"op": "edge", "id": 1, "source": 0, "target": node_id, "kind": 1, "position": 0},
+                      {"op": "constant", "id": node_id, "value": value, "intention": intention}]
+        options = limits | {"table_count": table_count, "max_write_set_bytes": size,
+                            "max_staged_pages": 23 if table_count == 9 else 28,
+                            "max_value_bytes": len(constant[2]), "max_records": 4,
+                            "max_total_bytes": 40 + len(node[2]) + len(constant[2]) + len(edge[2]),
+                            "max_operations": 2}
+        reference = self.buffer(size)
+        self.assertEqual(self.call(6, 15, seed, 0, reference, 0, size), (0, 0))
+        edit_options = {key: value for key, value in options.items() if key != "max_operations"}
+        self.assertEqual(stage_rooted_bitmap_catalog_edits(
+            runtime, reference, [("put", *node), ("put", *constant), ("put", *edge)], **edit_options,
+            max_edits=3, max_edit_bytes=len(node[2]) + len(constant[2]) + len(edge[2])), [1, 1, 1])
+        before = self.contents(seed, size)
+        raw, directory = self.buffer(size), self.buffer()
+        self.assertEqual(self.call(6, 15, seed, 0, raw, 0, size), (0, 0))
+        self.assertEqual(self.call(18, 4, raw, 1, directory), (0, 1))
+        head = self.call(70, 8, directory)[1]
+        descriptors, _ = bitmap_directory.read_bitmap_directory(runtime, raw, head, max_pages=1, max_ranges=1)
+        sequence = self.buffer(len(descriptors))
+        self.write(sequence, descriptors)
+        fields = b"".join(number.to_bytes(8, "little")
+                          for number in (node_id, int(NodeKind.BLOCK), 1, len(intention))) + intention.encode()
+        source = self.buffer(len(fields))
+        self.write(source, fields)
+        args = [raw, directory, table_count, source, 1, options["max_value_bytes"],
+                options["max_staged_pages"], self.buffer(), self.buffer(), self.buffer(), sequence, 1]
+        for index, replacement in ((4, 0), (5, 4008), (10, source), (11, 0)):
+            invalid = args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 246, *invalid)[0], 0)
+            self.assertEqual(self.contents(raw, size), before)
+        self.assertEqual(self.call(68, 246, *args), (0, 1))
+        expected = encode_catalog_row("raw_nodes", {
+            "id": node_id, "kind": int(NodeKind.BLOCK), "intention": intention, "activated": 1},
+            table_count=table_count)[2]
+        self.assertEqual(get_rooted_bitmap_value(
+            runtime, raw, 2, node_id, **limits, max_value_bytes=options["max_value_bytes"]), expected)
+        self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
+            runtime, raw, **{key: options[key] for key in
+                             ("table_count", "max_directory_pages", "max_ranges", "max_file_pages",
+                              "max_owned_pages", "max_value_bytes", "max_records", "max_total_bytes")})["record_count"], 2)
+        duplicate = self.buffer(size)
+        self.assertEqual(self.call(6, 15, raw, 0, duplicate, 0, size), (0, 0))
+        invalid = args.copy()
+        invalid[0] = duplicate
+        self.assertNotEqual(self.call(68, 246, *invalid)[0], 0)
+        inline_fields = b"".join(number.to_bytes(8, "little")
+                                 for number in (node_id + 1, int(NodeKind.BLOCK), 1, 1)) + b"x"
+        inline_source = self.buffer(len(inline_fields))
+        self.write(inline_source, inline_fields)
+        args[3] = inline_source
+        self.assertEqual(self.call(68, 246, *args), (0, 1))
+        inline_record = encode_catalog_row("raw_nodes", {
+            "id": node_id + 1, "kind": int(NodeKind.BLOCK), "intention": "x", "activated": 1},
+            table_count=table_count)[2]
+        self.assertEqual(get_rooted_bitmap_value(
+            runtime, raw, 2, node_id + 1, **limits, max_value_bytes=options["max_value_bytes"]), inline_record)
+        for auto in (False, True):
+            target = self.buffer(size)
+            self.assertEqual(self.call(6, 15, seed, 0, target, 0, size), (0, 0))
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                for bad_options in ({"allocate_overflow": False}, {"allocate_overflow": 1},
+                                    {"allocate_overflow": True, "max_value_bytes": len(constant[2]) - 1},
+                                    {"allocate_overflow": True, "max_total_bytes": 40},
+                                    {"allocate_overflow": True,
+                                     "max_owned_pages": limits["max_owned_pages"] - 1}):
+                    with self.assertRaises(ValueError):
+                        bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                            runtime, target, operations, **(options | bad_options))
+                    self.assertEqual(self.contents(target, size), before)
+                with patch.object(bitmap_directory, "stage_rooted_bitmap_property_batch_gubid_draft",
+                                  side_effect=ValueError("injected post-creation failure")):
+                    with self.assertRaisesRegex(ValueError, "injected post-creation failure"):
+                        bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                            runtime, target, operations, **options, allocate_overflow=True)
+                self.assertEqual(self.contents(target, size), before)
+                self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                    runtime, target, operations, **options, allocate_overflow=True,
+                    auto_compact_creations=auto, max_compactions=3), {"nodes": 1, "edges": 1})
+            scan = dict(max_value_bytes=options["max_value_bytes"], max_records=4,
+                        max_total_bytes=options["max_total_bytes"])
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, reference, range(1, table_count + 1), **scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, target, range(1, table_count + 1), **scan)) as b:
+                self.assertEqual(list(a), list(b))
+            self.assertEqual(validate_rooted_bitmap_directory(runtime, reference, **limits),
+                             validate_rooted_bitmap_directory(runtime, target, **limits))
+        for operation, record_kind in (
+                ({"op": "node", "id": node_id, "kind": int(NodeKind.BLOCK), "intention": intention},
+                 NodeKind.BLOCK),
+                ({"op": "integer", "id": node_id, "value": -7, "intention": intention},
+                 NodeKind.INTEGER_CONSTANT)):
+            target = self.buffer(size)
+            self.assertEqual(self.call(6, 15, seed, 0, target, 0, size), (0, 0))
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                    runtime, target, [operation], **options, allocate_overflow=True), {"nodes": 1, "edges": 0})
+            expected = encode_catalog_row("raw_nodes", {
+                "id": node_id, "kind": int(record_kind), "intention": intention, "activated": 1},
+                table_count=table_count)[2]
+            self.assertEqual(get_rooted_bitmap_value(
+                runtime, target, 2, node_id, **limits, max_value_bytes=options["max_value_bytes"]), expected)
+        self.assertEqual(self.contents(seed, size), before)
+
+    def test_overflow_logical_creation(self):
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        for table_count, pages, owned in ((9, 25, 21), (10, 30, 25)):
+            with self.subTest(table_count=table_count):
+                ranges = [(2, pages - 2, 2)]
+                _, _, file_id, cache = self.database(
+                    pages, ranges, releases={2: tuple(range(3, pages))})
+                blank = self.buffer()
+                self.assertEqual(self.call(6, 14, blank, 0, PAGE_SIZE, 0), (0, 0))
+                self.assertEqual(self.call(9, 6, file_id, 1, blank), (0, 0))
+                self.assertEqual(self.call(11, 4, cache, blank), (0, 0))
+                _, ws = self.call(18, 1, cache, pages - 2)
+                source, _, _ = self.work(ranges)
+                descriptors = self.contents(source, 32)
+                tables = tuple((index, index * 2 + 2, index * 2 + 3)
+                               for index in range(1, table_count + 1))
+                limits = dict(max_directory_pages=1, max_ranges=1,
+                              max_file_pages=pages, max_owned_pages=owned)
+                size = self.call(6, 11, ws)[1]
+                edit_limits = limits | {"max_write_set_bytes": size, "max_staged_pages": pages - 2}
+                self.assertEqual(bootstrap_rooted_bitmap_directory(
+                    runtime, ws, descriptors, tables, (3,), **edit_limits), table_count)
+                _, _, metadata = encode_catalog_row(
+                    "metadata", {"singleton": 1, "entry_function_id": None,
+                                 "language_version": 22, "library_id": None}, table_count=table_count)
+                self.assertEqual(stage_rooted_bitmap_inline(
+                    runtime, ws, 1, 1, metadata, **edit_limits, max_value_bytes=100), 1)
+                self.check_overflow_creation(runtime, ws, size, table_count, limits)
+
     def test_inventory_and_rejections_preserve_inputs(self):
         records, before, file_id, _, trees = self.fixture()
         args = self.arguments(records, trees)
@@ -225,9 +371,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 246)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 247)))
         intentions = read_library(self.loaded[68]._name)
-        self.assertEqual([item["external_id"] for item in intentions["exports"]], list(range(1, 246)))
+        self.assertEqual([item["external_id"] for item in intentions["exports"]], list(range(1, 247)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()

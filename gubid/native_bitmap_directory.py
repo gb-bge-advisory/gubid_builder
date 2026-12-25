@@ -3926,18 +3926,88 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
                                                  max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                                  max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
                                                  max_total_bytes, max_operations, auto_compact_creations=False,
-                                                 max_compactions=0):
+                                                 max_compactions=0, allocate_overflow=False):
     """Experimentally stage a create batch without SQLite-backed validation.
 
     This unqualified draft path does not authorize publication or a database
     switch. It has the same unindexed, private-copy and no-split restrictions
     as the SQLite-backed create-batch interface. Optional automatic creation
-    compaction does not guarantee that the new records fit.
+    compaction does not guarantee that the new records fit. Opt-in overflow
+    creation uses a private inline skeleton followed by GUBID property updates;
+    both intermediate and final drafts must validate.
     """
     if type(auto_compact_creations) is not bool:
         raise ValueError("Invalid automatic graph compaction flag")
+    if type(allocate_overflow) is not bool:
+        raise ValueError("Invalid overflow allocation flag")
     if type(max_compactions) is not int or not 0 <= max_compactions < 2**63:
         raise ValueError("Invalid graph compaction limit")
+    if allocate_overflow:
+        from .migration import MAX_INLINE
+
+        if type(max_operations) is not int or not 0 <= max_operations < 2**63:
+            raise ValueError("Invalid graph operation limit")
+        if not isinstance(operations, (tuple, list)) or len(operations) > max_operations:
+            raise ValueError("Graph operation limit exceeded")
+        if any(type(n) is not int or not 0 <= n < 2**63 for n in (max_value_bytes, max_total_bytes)):
+            raise ValueError("Invalid graph record byte limit")
+        skeleton, updates = [], []
+        intention_bytes = constant_bytes = 0
+        for item in operations:
+            if type(item) is not dict:
+                raise ValueError("Invalid direct graph operation")
+            copy = item.copy()
+            if item.get("op") in ("node", "integer", "constant"):
+                intention = item.get("intention")
+                if isinstance(intention, str):
+                    length = len(intention.encode("utf-8"))
+                    if length + 32 > max_value_bytes:
+                        raise ValueError("Graph node record exceeds value byte limit")
+                    if length + 32 > MAX_INLINE:
+                        intention_bytes += length
+                        if intention_bytes + constant_bytes > max_total_bytes:
+                            raise ValueError("Graph creation byte limit exceeded")
+                        copy["intention"] = ""
+                        updates.append({"op": "intention", "node": item.get("id"), "value": intention})
+                value = item.get("value")
+                if item.get("op") == "constant" and isinstance(value, (str, bytes)):
+                    length = len(value.encode("utf-8")) if isinstance(value, str) else len(value)
+                    if length + 16 > max_value_bytes:
+                        raise ValueError("Graph constant record exceeds value byte limit")
+                    if length + 16 > MAX_INLINE:
+                        constant_bytes += length + 16
+                        if intention_bytes + constant_bytes > max_total_bytes:
+                            raise ValueError("Graph creation byte limit exceeded")
+                        copy["value"] = "" if isinstance(value, str) else b""
+                        updates.append({"op": "constant", "node": item.get("id"),
+                                        "value": value if isinstance(value, str) else value.hex()})
+            skeleton.append(copy)
+        if updates:
+            if len(updates) >= 2**63:
+                raise ValueError("Graph operation limit exceeded")
+            _pack_graph_creations(skeleton, max_operations, max_value_bytes, table_count)
+            if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+                raise ValueError("Invalid bitmap directory write-set byte limit")
+            size = _invoke(runtime, 6, 11, write_set)
+            if size > max_write_set_bytes:
+                raise ValueError("Bitmap directory write-set byte limit exceeded")
+            limits = dict(table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                          max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                          max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+                          max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+            with ExitStack() as resources:
+                private = _invoke(runtime, 6, 10, size)
+                resources.callback(_invoke, runtime, 6, 17, private)
+                _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+                result = stage_rooted_bitmap_create_batch_gubid_draft(
+                    runtime, private, skeleton, **limits, max_operations=max_operations,
+                    auto_compact_creations=auto_compact_creations, max_compactions=max_compactions)
+                stage_rooted_bitmap_property_batch_gubid_draft(
+                    runtime, private, updates, **limits, max_operations=len(updates),
+                    max_intention_bytes=intention_bytes, max_constant_bytes=constant_bytes,
+                    reclaim_replaced_inline=True, allocate_overflow=True)
+                _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+                return result
     if auto_compact_creations:
         result = stage_rooted_bitmap_create_edit_remove_gubid_draft(
             runtime, write_set, operations, [], [], table_count=table_count,

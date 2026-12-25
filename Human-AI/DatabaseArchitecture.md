@@ -3968,6 +3968,19 @@ Operations 242–245 combine it with selected or automatic target compaction;
 three checked runtime flags select existing allocation, replacement-retirement
 and compacted-replacement modes without duplicating each compaction body. No
 splitting, index maintenance or publication occurs.
+The standalone GUBID-draft creation wrapper also offers default-off
+`allocate_overflow`: Python stages an inline skeleton on an outer private copy
+and then uses the existing GUBID property-update allocator for oversized node
+intentions and text or byte constants. Both the skeleton and the finished
+catalog are validated, and failure discards the outer copy. This transitional
+composition can require extra workspace and can fail if the intermediate
+inline records do not fit. It does not extend the three-phase creation path,
+split leaves, maintain indexes or publish.
+Operation 246 separately stages packed non-constant logical nodes directly in
+GUBID, allocating overflow pages for oversized intentions. The caller must
+validate ownership and graph semantics and discard the private write set on
+failure, including duplicate keys. It does not stage constants, edges or a
+validated complete creation batch.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

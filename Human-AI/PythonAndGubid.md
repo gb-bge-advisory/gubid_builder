@@ -117,8 +117,13 @@ operations 207–209 retire overflow chains when deleting physical and graph rec
 operations 210–225 compose overflow-aware removals with update phases;
 operations 226–241 add inline creation before overflow-aware updates and removals;
 operations 242–245 add target compaction with shared runtime-selected overflow modes;
+operation 246 directly stages new non-constant nodes with overflow allocation;
 these are not yet complete graph
 mutations or index updates.
+The standalone creation wrapper can opt in to overflow through a Python-
+coordinated private inline skeleton and GUBID property updates. This is not
+yet direct GUBID overflow creation; the three-phase creation path remains
+inline-only.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are
