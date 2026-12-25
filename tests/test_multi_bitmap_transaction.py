@@ -3179,6 +3179,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
                     runtime, empty_clone, [], **validation, max_operations=0,
                     max_write_set_bytes=size, max_staged_pages=28)
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_catalog_edits_gubid_draft(
+                    runtime, empty_clone, [], **validation, max_edits=0, max_edit_bytes=0,
+                    max_write_set_bytes=size, max_staged_pages=28)
         self.assertEqual(self.contents(empty_clone, size), indexed_before)
         self.assertEqual(self.call(6, 15, ws, 0, empty_clone, 0, size), (0, 0))
         empty_migration = bitmap_directory.stage_discoverable_rooted_bitmap_indexes(
@@ -4140,8 +4144,39 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                  "max_value_bytes": 100, "max_records": 2, "max_total_bytes": 100,
                                  "max_edits": 2, "max_edit_bytes": 100}
         edits = [("put", 1, 1, entry), ("put", 2, node_id, node)]
+        with self.assertRaises(ValueError):
+            stage_rooted_bitmap_catalog_edits(runtime, clone, [], **(batch_limits | {"profile": None}))
+        self.assertEqual(self.contents(clone, size), saved)
         self.assertEqual(stage_rooted_bitmap_catalog_edits(runtime, clone, edits, **batch_limits), [0, 1])
         staged = self.contents(clone, size)
+        draft = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, draft, 0, size), (0, 0))
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_catalog_edits_gubid_draft(
+                runtime, draft, edits, **batch_limits), [0, 1])
+        self.assertEqual(self.contents(draft, size), staged)
+        for invalid in ([("delete", 2, node_id)], [("put", 1, 1, b"bad")]):
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                with self.assertRaises(ValueError):
+                    bitmap_directory.stage_rooted_bitmap_catalog_edits_gubid_draft(
+                        runtime, draft, invalid, **batch_limits)
+            self.assertEqual(self.contents(draft, size), staged)
+        real_validator = bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft
+        with patch.object(bitmap_directory, "validate_rooted_bitmap_catalog_gubid_draft",
+                          side_effect=[real_validator(runtime, draft, **(validation | {
+                              "max_records": 2, "max_total_bytes": 100})), ValueError("injected final failure")]):
+            with self.assertRaisesRegex(ValueError, "injected final failure"):
+                bitmap_directory.stage_rooted_bitmap_catalog_edits_gubid_draft(
+                    runtime, draft, [("put", 1, 1, metadata), ("delete", 2, node_id)], **batch_limits)
+        self.assertEqual(self.contents(draft, size), staged)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_catalog_edits_gubid_draft(
+                runtime, draft, [("put", 1, 1, metadata), ("delete", 2, node_id)], **batch_limits), [0, 1])
+        normal_delete = self.buffer(size)
+        self.assertEqual(self.call(6, 15, clone, 0, normal_delete, 0, size), (0, 0))
+        self.assertEqual(stage_rooted_bitmap_catalog_edits(
+            runtime, normal_delete, [("put", 1, 1, metadata), ("delete", 2, node_id)], **batch_limits), [0, 1])
+        self.assertEqual(self.contents(draft, size), self.contents(normal_delete, size))
         self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
             runtime, clone, **(validation | {"max_records": 2, "max_total_bytes": 100})),
             validate_rooted_bitmap_catalog(runtime, clone, **(validation | {"max_records": 2, "max_total_bytes": 100})))
@@ -4174,6 +4209,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                       "max_total_bytes": len(long_node) + 40, "max_edit_bytes": len(long_node)}
         self.assertEqual(stage_rooted_bitmap_catalog_edits(
             runtime, long_clone, [("put", 2, node_id, long_node)], **long_limits), [0])
+        long_draft = self.buffer(size)
+        self.assertEqual(self.call(6, 15, clone, 0, long_draft, 0, size), (0, 0))
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_catalog_edits_gubid_draft(
+                runtime, long_draft, [("put", 2, node_id, long_node)], **long_limits), [0])
+        self.assertEqual(self.contents(long_draft, size), self.contents(long_clone, size))
         self.assertEqual(self.contents(clone, size), staged)
         text_clone = self.buffer(size)
         self.assertEqual(self.call(6, 15, clone, 0, text_clone, 0, size), (0, 0))
@@ -4230,6 +4271,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validator(runtime, invalid_text, **(validation | {"max_records": 2, "max_total_bytes": 100}))
             self.assertEqual(self.contents(invalid_text, size), invalid_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_catalog_edits_gubid_draft(
+                    runtime, invalid_text, [], **batch_limits)
+        self.assertEqual(self.contents(invalid_text, size), invalid_before)
         _, _, bytes_node = encode_catalog_row(
             "raw_nodes", {"id": node_id, "kind": int(NodeKind.BYTES_CONSTANT), "intention": "", "activated": 1},
             table_count=10)
@@ -5945,6 +5991,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, ws, **validation),
                              expected)
+        edit_batch_limits = validation | {"max_write_set_bytes": size, "max_staged_pages": 28,
+                                          "max_edits": 2, "max_edit_bytes": 100}
+        _, _, replacement = encode_catalog_row(
+            "bytes_constants", {"node_id": 101, "value": b"\xff\x00"}, table_count=10)
+        normal_edit, direct_edit = self.buffer(size), self.buffer(size)
+        for target in (normal_edit, direct_edit):
+            self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+        for edit in ([("put", 10, 101, replacement)], [("delete", 10, 101), ("delete", 2, 101)]):
+            normal_result = stage_rooted_bitmap_catalog_edits(runtime, normal_edit, edit, **edit_batch_limits)
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                self.assertEqual(bitmap_directory.stage_rooted_bitmap_catalog_edits_gubid_draft(
+                    runtime, direct_edit, edit, **edit_batch_limits), normal_result)
+            self.assertEqual(self.contents(direct_edit, size), self.contents(normal_edit, size))
         private, directory, intention = self.buffer(size), self.buffer(), self.buffer(0)
         self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
         self.assertEqual(self.call(18, 4, ws, 1, directory)[0], 0)

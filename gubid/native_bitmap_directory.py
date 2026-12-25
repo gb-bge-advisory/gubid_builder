@@ -4099,6 +4099,38 @@ def stage_rooted_bitmap_catalog_edits(runtime, write_set, edits, *, table_count,
     Edits are ('put', table, key, record bytes) or ('delete', table, key).
     Both the original and final views must pass the selected catalog profile.
     """
+    return _stage_rooted_bitmap_catalog_edits(
+        runtime, write_set, edits, validator=validate_rooted_bitmap_catalog, validator_options={"profile": profile},
+        table_count=table_count, other_pages=other_pages, max_directory_pages=max_directory_pages,
+        max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+        max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
+        max_edits=max_edits, max_edit_bytes=max_edit_bytes)
+
+
+def stage_rooted_bitmap_catalog_edits_gubid_draft(runtime, write_set, edits, *, table_count,
+                                                   max_directory_pages, max_ranges, max_file_pages,
+                                                   max_owned_pages, max_write_set_bytes, max_staged_pages,
+                                                   max_value_bytes, max_records, max_total_bytes,
+                                                   max_edits, max_edit_bytes):
+    """Experimentally stage unindexed draft catalog edits without SQLite.
+
+    Python coordinates edits and ownership checks. This unqualified path does
+    not validate executable semantics or authorize publication or a switch.
+    """
+    return _stage_rooted_bitmap_catalog_edits(
+        runtime, write_set, edits, validator=validate_rooted_bitmap_catalog_gubid_draft, validator_options={},
+        table_count=table_count, other_pages=(), max_directory_pages=max_directory_pages,
+        max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+        max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
+        max_edits=max_edits, max_edit_bytes=max_edit_bytes)
+
+
+def _stage_rooted_bitmap_catalog_edits(runtime, write_set, edits, *, validator, validator_options, table_count,
+                                       other_pages, max_directory_pages, max_ranges, max_file_pages,
+                                       max_owned_pages, max_write_set_bytes, max_staged_pages,
+                                       max_value_bytes, max_records, max_total_bytes, max_edits, max_edit_bytes):
     from .migration import MAX_INLINE
 
     if type(table_count) is not int or table_count not in (9, 10):
@@ -4140,9 +4172,10 @@ def stage_rooted_bitmap_catalog_edits(runtime, write_set, edits, *, table_count,
         raise ValueError("Invalid bitmap directory staged-page limit")
     limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
-    validation = dict(limits, table_count=table_count, profile=profile, max_value_bytes=max_value_bytes,
+    validation = dict(limits, table_count=table_count, max_value_bytes=max_value_bytes,
                       max_records=max_records, max_total_bytes=max_total_bytes)
-    validate_rooted_bitmap_catalog(runtime, write_set, **validation)
+    validation.update(validator_options)
+    validator(runtime, write_set, **validation)
     size = _invoke(runtime, 6, 11, write_set)
     if size > max_write_set_bytes:
         raise ValueError("Bitmap directory write-set byte limit exceeded")
@@ -4168,7 +4201,7 @@ def stage_rooted_bitmap_catalog_edits(runtime, write_set, edits, *, table_count,
                     runtime, private, edit[1], edit[2], edit[3], **options,
                     max_value_bytes=max_value_bytes, reclaim_overflow=True, _catalog_table=edit[1])
                 results.append(inserted)
-        validate_rooted_bitmap_catalog(runtime, private, **validation)
+        validator(runtime, private, **validation)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
         return results
 

@@ -104,6 +104,10 @@ experimental components, not yet a complete independent database engine.
   The variant is unqualified,
   does not publish and does not change the authoritative database or the
   SQLite-backed publication validation.
+- An experimental physical catalog-edit variant also validates draft views
+  without SQLite and stages ordered puts and deletes privately. Python still
+  coordinates edits, allocation and ownership; it is unindexed and is not
+  a logical graph API or a publication path.
 - Python reference implementations and SQLite comparisons are useful as
   independent test oracles. They can remain development tools, but a working
   GUBID database must not require them for normal graph storage and edits.

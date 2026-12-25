@@ -3691,6 +3691,13 @@ draft views around creation without SQLite. Python checks rooted ownership
 and table mapping before and after the operation.
 It remains unqualified and does not authorize publication or a database
 switch; the SQLite-backed interface and publication checks are unchanged.
+`stage_rooted_bitmap_catalog_edits_gubid_draft` experimentally stages ordered
+physical catalog puts and deletes on a private copy without SQLite, checking
+the initial and final draft with the GUBID validator. Python coordinates
+each edit, allocation and ownership checks. It supports overflow records but
+requires an unindexed catalog with no external reservations. It does not
+provide logical graph edits, executable validation, publication or approval
+to switch databases; the SQLite-backed path remains authoritative.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
