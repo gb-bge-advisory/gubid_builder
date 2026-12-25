@@ -3946,8 +3946,12 @@ wrapper exposes the same independent default-off allocation flag. Operations
 optionally compacting update targets. The update/removal wrapper exposes the
 same independent default-off flag. Removing an overflow-backed record remains
 unsupported, including a record just allocated by the update phase; failures
-discard the whole private draft. Three-phase drafts do not yet support
-allocation; no splitting, index maintenance or publication is performed.
+discard the whole private draft. Operations 183–190 add a preceding,
+separately validated creation phase; creation records still must fit inline.
+The three-phase wrapper exposes update allocation independently of replacement
+reclamation and compacted replacement, all defaulting off. Allocation cannot
+yet be combined with selected or automatic target compactions. No splitting,
+index maintenance or publication is performed.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

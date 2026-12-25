@@ -4884,7 +4884,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
         max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes, compactions=(), max_compactions=0,
         auto_compact_creations=False, auto_compact_updates=False, max_update_compactions=0,
-        reclaim_replaced_inline=False, reclaim_overflow=False):
+        reclaim_replaced_inline=False, reclaim_overflow=False, allocate_overflow=False):
     """Stage explicit creations, updates and removals in three valid draft phases.
 
     Creation stages nodes before edges, followed by updates and then removals.
@@ -4892,9 +4892,10 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     caller-selected leaves first; they do not guarantee that insertions fit.
     Alternatively, auto_compact_creations selects creation-target leaves.
     auto_compact_updates can select update targets after creation independently.
-    Opt-in overflow reclamation retires replaced node and constant chains;
-    compacted replacement may change map slots. This unindexed path cannot
-    allocate overflow pages, split or publish.
+    Updates can opt into overflow allocation independently of replacement-chain
+    reclamation; creation must fit inline and overflow-backed removal is
+    unsupported. Allocation cannot yet be combined with target compaction.
+    Compacted replacement may change map slots. This path cannot split or publish.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number
 
@@ -4910,12 +4911,16 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         raise ValueError("Invalid inline replacement compaction flag")
     if type(reclaim_overflow) is not bool:
         raise ValueError("Invalid overflow reclamation flag")
+    if type(allocate_overflow) is not bool:
+        raise ValueError("Invalid overflow allocation flag")
     if type(max_update_compactions) is not int or not 0 <= max_update_compactions < 2**63:
         raise ValueError("Invalid graph update compaction limit")
     if not isinstance(compactions, (tuple, list)) or len(compactions) > max_compactions:
         raise ValueError("Graph compaction limit exceeded")
     if auto_compact_creations and compactions:
         raise ValueError("Choose explicit or automatic graph compactions")
+    if allocate_overflow and (compactions or auto_compact_creations or auto_compact_updates):
+        raise ValueError("Overflow allocation cannot yet be combined with target compaction")
     if len(compactions) > (2**63 - 1) // 16:
         raise ValueError("Graph compaction stream exceeds limit")
     packed_compactions = bytearray()
@@ -4969,15 +4974,16 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
             operation, inputs = 83, (private, directory, table_count, creation_source, update_source, removal_source)
         if reclaim_replaced_inline:
             operation = {83: 104, 85: 105, 87: 106, 90: 107, 91: 108}[operation]
-        if reclaim_overflow:
+        if reclaim_overflow or allocate_overflow:
             head = _invoke(runtime, 70, 8, directory)
             descriptors, _ = read_bitmap_directory(
                 runtime, private, head, max_pages=max_directory_pages, max_ranges=max_ranges)
             sequence = buffer(len(descriptors))
             runtime.write_buffer(sequence, descriptors)
             extra = (sequence, max_owned_pages)
-            operation = {83: 131, 104: 132, 85: 133, 105: 134, 87: 135, 106: 136,
-                         90: 137, 107: 138, 91: 139, 108: 140}[operation]
+            operation = (187 + 2 * reclaim_overflow + reclaim_replaced_inline if allocate_overflow else
+                         {83: 131, 104: 132, 85: 133, 105: 134, 87: 135, 106: 136,
+                          90: 137, 107: 138, 91: 139, 108: 140}[operation])
         else:
             extra = ()
         extra_limits = ((max_compactions, max_update_compactions) if operation in (90, 107, 137, 138) else
