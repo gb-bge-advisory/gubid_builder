@@ -5401,11 +5401,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         invalid_create[4] = invalid_create[3]
         self.assertNotEqual(self.call(68, 83, *invalid_create)[0], 0)
         for invalid in (b"\x00" * 15, property_entry(2, b""), property_entry(1, b"x" * 55),
-                        property_entry(0, b"\x00" * 17)):
+                        property_entry(0, b"\x00" * 17), property_entry(0, b"\x00" * 8193)):
             invalid_create = packed_create_args.copy()
             invalid_create[3], invalid_create[6] = self.buffer(len(invalid)), 1
             self.write(invalid_create[3], invalid)
             self.assertNotEqual(self.call(68, 83, *invalid_create)[0], 0)
+        packed_create_args[6], packed_create_args[14], packed_create_args[15] = (
+            2**63 - 1, 2**63 - 1, 2**63 - 1)
+        self.assertEqual(self.call(68, 83, *packed_create_args), (0, 0))
         self.assertEqual(self.contents(raw_removal, size), removal_before)
         prefix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 0, 1, 0))
         invalid_suffix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 2, 0, 0))
@@ -7497,6 +7500,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         size = self.call(6, 11, ws)[1]
         edit_limits = limits | {"max_write_set_bytes": size, "max_staged_pages": 28}
         self.assertEqual(bootstrap_rooted_bitmap_directory(runtime, ws, descriptors, tables, (3,), **edit_limits), 10)
+        empty_bytes = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, empty_bytes, 0, size), (0, 0))
+        _, _, empty_metadata = encode_catalog_row(
+            "metadata", {"singleton": 1, "entry_function_id": None, "language_version": 22, "library_id": None},
+            table_count=10)
+        self.assertEqual(stage_rooted_bitmap_inline(
+            runtime, empty_bytes, 1, 1, empty_metadata, **edit_limits, max_value_bytes=100), 1)
         for name, row in (
             ("metadata", {"singleton": 1, "entry_function_id": None, "language_version": 22, "library_id": None}),
             ("raw_nodes", {"id": 101, "kind": int(NodeKind.BYTES_CONSTANT), "intention": "", "activated": 1}),
@@ -7787,6 +7797,27 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         remove_id = 1000001
         removal_limits = validation | {"max_write_set_bytes": size, "max_staged_pages": 28,
                                        "max_records": 8, "max_total_bytes": 400}
+        largest = [{"op": "constant", "id": remove_id, "value": bytes(range(256)) * 15 + bytes(range(152)),
+                    "intention": "i" * (4008 - 32)}]
+        self.assertEqual(len(largest[0]["value"]), 4008 - 16)
+        largest_normal, largest_direct = self.buffer(size), self.buffer(size)
+        for target in (largest_normal, largest_direct):
+            self.assertEqual(self.call(6, 15, empty_bytes, 0, target, 0, size), (0, 0))
+        large_limits = removal_limits | {"max_value_bytes": 4008, "max_total_bytes": 9000}
+        bitmap_directory.stage_rooted_bitmap_create_batch(
+            runtime, largest_normal, largest, **large_limits, max_operations=1)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, largest_direct, largest, [], [], **large_limits, max_operations=1,
+                max_intention_bytes=0, max_constant_bytes=0),
+                {"created_nodes": 1, "created_edges": 0, "updates": 0,
+                 "removed_nodes": 0, "removed_edges": 0, "removed_bindings": 0})
+        large_scan = dict(max_value_bytes=4008, max_records=8, max_total_bytes=9000)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, largest_normal, range(1, 11), **large_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, largest_direct, range(1, 11), **large_scan)) as b:
+            self.assertEqual(list(a), list(b))
         removal_start, sqlite_remove = self.buffer(size), self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, removal_start, 0, size), (0, 0))
         create = [{"op": "constant", "id": remove_id, "value": b"\x00\xff", "intention": ""},
