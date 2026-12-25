@@ -6047,6 +6047,49 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 self.assertEqual(self.contents(ws, size), before)
         self.assertGreater(accepted, 0)
         self.assertGreater(rejected, 0)
+        rng = random.Random(689066)
+        accepted = rejected = 0
+        edit_options = options | {"max_records": len(rows) + 10, "max_total_bytes": total + 1000,
+                                  "max_edits": 3, "max_edit_bytes": 300}
+        candidates = [
+            ("metadata", {"singleton": 1, "entry_function_id": rng.choice((101, 999, None)),
+                          "language_version": 22, "library_id": None}),
+            ("raw_nodes", {"id": 201, "kind": int(NodeKind.BLOCK), "intention": "\u00e9", "activated": 1}),
+            ("integer_constants", {"node_id": 102, "value": 2**63 - 1}),
+            ("text_constants", {"node_id": 103, "value": "updated"}),
+            ("edges", {"id": -1, "source_id": 101, "target_id": 201, "kind": 1, "position": 0}),
+            ("edges", {"id": 1, "source_id": 101, "target_id": 102, "kind": 2, "position": -1}),
+        ]
+        encoded = [encode_catalog_row(name, row) for name, row in candidates]
+        for trial in range(24):
+            batch = []
+            for _ in range(rng.randrange(1, 4)):
+                table, key, record = rng.choice(encoded)
+                batch.append(("put", table, key, record) if rng.randrange(2) else ("delete", table, key))
+            normal, direct = self.buffer(size), self.buffer(size)
+            for target in (normal, direct):
+                self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+            try:
+                normal_result = stage_rooted_bitmap_catalog_edits(runtime, normal, batch, **edit_options)
+            except ValueError:
+                normal_result = None
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                try:
+                    direct_result = bitmap_directory.stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
+                        runtime, direct, batch, **edit_options)
+                except ValueError:
+                    direct_result = None
+            with self.subTest(trial=trial, edits=batch):
+                self.assertEqual(direct_result, normal_result)
+                self.assertEqual(self.contents(direct, size), self.contents(normal, size))
+                if normal_result is None:
+                    rejected += 1
+                    self.assertEqual(self.contents(normal, size), before)
+                else:
+                    accepted += 1
+                self.assertEqual(self.contents(ws, size), before)
+        self.assertGreater(accepted, 0)
+        self.assertGreater(rejected, 0)
 
     def test_gubid_draft_catalog_validation_with_bytes_constants(self):
         ranges = [(2, 28, 2)]
