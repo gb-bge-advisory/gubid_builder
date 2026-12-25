@@ -224,9 +224,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 115)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 119)))
         intentions = read_library(self.loaded[68]._name)
-        self.assertEqual([item["external_id"] for item in intentions["exports"]], list(range(1, 115)))
+        self.assertEqual([item["external_id"] for item in intentions["exports"]], list(range(1, 119)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -6132,6 +6132,58 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                              get_rooted_bitmap_value(runtime, text_normal, 5, text_id, **owner, max_value_bytes=100))
             self.assertEqual(bitmap_directory.validate_rooted_bitmap_directory(runtime, target, **owner),
                              bitmap_directory.validate_rooted_bitmap_directory(runtime, text_normal, **owner))
+        property_seed, property_normal = self.buffer(size), self.buffer(size)
+        self.assertEqual(self.call(6, 15, text_normal, 0, property_seed, 0, size), (0, 0))
+        property_limits = text_update_limits | {"max_owned_pages": 22}
+        short_text = get_rooted_bitmap_value(runtime, text_normal, 5, text_id,
+                                              **(limits | {"max_owned_pages": 22}), max_value_bytes=100)
+        inserted, pages = bitmap_directory.stage_rooted_bitmap_overflow_auto(
+            runtime, property_seed, 5, text_id, short_text, **(edit_limits | {"max_owned_pages": 22}),
+            max_value_bytes=len(text_record))
+        self.assertEqual((inserted, len(pages)), (0, 1))
+        inserted, pages = bitmap_directory.stage_rooted_bitmap_overflow_auto(
+            runtime, property_seed, 2, text_id, text_node, **(edit_limits | {"max_owned_pages": 22}),
+            max_value_bytes=len(text_record))
+        self.assertEqual((inserted, len(pages)), (0, 1))
+        self.assertEqual(self.call(6, 15, property_seed, 0, property_normal, 0, size), (0, 0))
+        mixed = [{"op": "constant", "node": text_id, "value": "fresh"},
+                 {"op": "activation", "node": text_id, "value": 0},
+                 {"op": "intention", "node": text_id, "value": "short"},
+                 {"op": "library_id", "value": 2}]
+        stage_rooted_bitmap_graph_batch(
+            runtime, property_normal, {"format": "gubid-graph-batch", "version": 1, "operations": mixed},
+            **property_limits, max_operations=4, max_touched_rows=3, max_edits=3, max_edit_bytes=100)
+        owner = {key: property_limits[key] for key in
+                 ("max_directory_pages", "max_ranges", "max_file_pages", "max_owned_pages")}
+        old_count = bitmap_directory.validate_rooted_bitmap_directory(runtime, property_seed, **owner)["ordinary_pages"]
+        expected_count = bitmap_directory.validate_rooted_bitmap_directory(runtime, property_normal, **owner)[
+            "ordinary_pages"]
+        self.assertGreaterEqual(old_count - expected_count, 2)
+        for compact, operation in ((False, 117), (True, 118)):
+            target = self.buffer(size)
+            self.assertEqual(self.call(6, 15, property_seed, 0, target, 0, size), (0, 0))
+            property_before = self.contents(target, size)
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                for bad, flag, maximum in ((mixed, False, 21), (mixed, 1, 21), (mixed, True, 20),
+                                           (mixed + [{"op": "entry", "node": 999}], True, 21)):
+                    with self.assertRaises(ValueError):
+                        bitmap_directory.stage_rooted_bitmap_property_batch_gubid_draft(
+                            runtime, target, bad, **property_limits, max_operations=5, max_intention_bytes=5,
+                            max_constant_bytes=maximum, reclaim_replaced_inline=compact, reclaim_overflow=flag)
+                    self.assertEqual(self.contents(target, size), property_before)
+                with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                    self.assertEqual(bitmap_directory.stage_rooted_bitmap_property_batch_gubid_draft(
+                        runtime, target, mixed, **property_limits, max_operations=4, max_intention_bytes=5,
+                        max_constant_bytes=21, reclaim_replaced_inline=compact, reclaim_overflow=True), {"updates": 4})
+                self.assertEqual(sum(call.args[1:3] == (68, operation) for call in native.call_args_list), 1)
+            scan = dict(max_value_bytes=len(text_record), max_records=4, max_total_bytes=5000)
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, property_normal, range(1, 10), **scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, target, range(1, 10), **scan)) as b:
+                self.assertEqual(list(a), list(b))
+            self.assertEqual(bitmap_directory.validate_rooted_bitmap_directory(runtime, target, **owner)[
+                "ordinary_pages"], expected_count)
         large_footprint = [text_clone, 12, 9, 5, 1, len(text_record),
                            *(self.buffer() for _ in range(3)), len(text_record), totals, 56]
         self.assertEqual(self.call(68, 28, *large_footprint), (0, 1))
@@ -8645,6 +8697,38 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory.validate_rooted_bitmap_directory(runtime, target, **ownership_limits)[
                 "ordinary_pages"], bitmap_directory.validate_rooted_bitmap_directory(
                     runtime, overflow_constant, **ownership_limits)["ordinary_pages"] - 1)
+        property_seed, property_normal = self.buffer(size), self.buffer(size)
+        self.assertEqual(self.call(6, 15, overflow_constant, 0, property_seed, 0, size), (0, 0))
+        node_record = get_rooted_bitmap_value(runtime, ws, 2, 101, **limits, max_value_bytes=100)
+        property_limits = node_update_limits | {"max_owned_pages": 26}
+        self.assertEqual(stage_rooted_bitmap_overflow(
+            runtime, property_seed, 2, 101, node_record, (25,), **(edit_limits | {"max_owned_pages": 26}),
+            max_value_bytes=100), 0)
+        self.assertEqual(self.call(6, 15, property_seed, 0, property_normal, 0, size), (0, 0))
+        mixed = [{"op": "constant", "node": 101, "value": "aa55"},
+                 {"op": "activation", "node": 101, "value": 0}]
+        stage_rooted_bitmap_graph_batch(
+            runtime, property_normal, {"format": "gubid-graph-batch", "version": 1, "operations": mixed},
+            **property_limits, max_operations=2, max_touched_rows=2, max_edits=2, max_edit_bytes=100)
+        owner = limits | {"max_owned_pages": 26}
+        before_count = bitmap_directory.validate_rooted_bitmap_directory(runtime, property_seed, **owner)[
+            "ordinary_pages"]
+        expected_count = bitmap_directory.validate_rooted_bitmap_directory(runtime, property_normal, **owner)[
+            "ordinary_pages"]
+        self.assertEqual(before_count - expected_count, 2)
+        for compact in (False, True):
+            target = self.buffer(size)
+            self.assertEqual(self.call(6, 15, property_seed, 0, target, 0, size), (0, 0))
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                self.assertEqual(bitmap_directory.stage_rooted_bitmap_property_batch_gubid_draft(
+                    runtime, target, mixed, **property_limits, max_operations=2, max_intention_bytes=0,
+                    max_constant_bytes=18, reclaim_replaced_inline=compact, reclaim_overflow=True), {"updates": 2})
+            for table in (2, 10):
+                self.assertEqual(get_rooted_bitmap_value(runtime, target, table, 101, **owner, max_value_bytes=100),
+                                 get_rooted_bitmap_value(runtime, property_normal, table, 101, **owner,
+                                                         max_value_bytes=100))
+            self.assertEqual(bitmap_directory.validate_rooted_bitmap_directory(runtime, target, **owner)[
+                "ordinary_pages"], expected_count)
         initial = self.contents(ws, size)
         rng = random.Random(681071)
         accepted = rejected = 0

@@ -222,6 +222,7 @@
 103-108: creation, update and removal compositions with compacted replacement retries.
 109-110: ordered node updates that may retire replaced overflow chains.
 111-114: physical and logical constant updates that may retire replaced overflow chains.
+115-118: grouped property updates that may retire replaced overflow chains.
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -335,6 +336,7 @@ Operations 101-102 compose them with a subsequent removal phase.
 Operations 103-108 include them in creation, update and removal phases.
 Operations 109-110 optionally retire replaced overflow-backed node records.
 Operations 111-114 optionally retire replaced overflow-backed constants.
+Operations 115-118 compose overflow retirement with property groups.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -4725,32 +4727,44 @@ def build():
                                 "on failure. No indexed changes, splitting, overflow reclamation or publication.",
                return_argument_intention="Number of staged constant updates.")
 
-    def stage_property_groups_draft(block, args, *, compact_replacement=False):
+    def stage_property_groups_draft(block, args, *, compact_replacement=False, reclaim_old_overflow=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
         for index in (6, 7, 8, 9, 10, 11, 13, 14):
             s.require(le(c(0), a(args, index)), state)
+        if reclaim_old_overflow:
+            s.require(le(c(0), a(args, 16)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 3, 4, 5, 12)))
+        if reclaim_old_overflow:
+            handles += (a(args, 15),)
         for index, first in enumerate(handles):
             for second in handles[index + 1:]:
                 s.require(eq(eq(first, second), c(0)), state)
         count = s.declare(c(0), "Count staged property updates.")
         scratch = s.declare(g.native_call(6, 10, c(16)), "Allocate intermediate draft totals.")
         body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
-        node_function, node_arguments = ((compact_nodes_fn, compact_nodes_args) if compact_replacement else
-                                         (update_node_fields_fn, update_node_fields_args))
-        constant_function, constant_arguments = ((compact_logical_constants_fn, compact_logical_constants_args)
-                                                  if compact_replacement else
-                                                  (plan_constant_updates_fn, plan_constant_updates_args))
+        if reclaim_old_overflow:
+            node_function, node_arguments = ((compact_retire_nodes_fn, compact_retire_nodes_args)
+                                              if compact_replacement else (retire_nodes_fn, retire_nodes_args))
+            constant_function, constant_arguments = ((compact_retire_logical_fn, compact_retire_logical_args)
+                if compact_replacement else (retire_logical_fn, retire_logical_args))
+        else:
+            node_function, node_arguments = ((compact_nodes_fn, compact_nodes_args) if compact_replacement else
+                                             (update_node_fields_fn, update_node_fields_args))
+            constant_function, constant_arguments = ((compact_logical_constants_fn, compact_logical_constants_args)
+                                                      if compact_replacement else
+                                                      (plan_constant_updates_fn, plan_constant_updates_args))
         nodes = body.declare(g.call(node_function, node_arguments,
             (a(args, 0), a(args, 1), a(args, 2), a(args, 3), a(args, 6), a(args, 7), a(args, 8),
-             a(args, 9), a(args, 10), a(args, 11), v(scratch), a(args, 13))),
+             a(args, 9), a(args, 10), a(args, 11), v(scratch), a(args, 13),
+             *((a(args, 15), a(args, 16)) if reclaim_old_overflow else ()))),
             "Stage ordered node updates.")
         remaining = body.declare(op("subtract", a(args, 6), v(nodes)), "Bound remaining operations.")
         constants = body.declare(g.call(constant_function, constant_arguments,
             (a(args, 0), a(args, 1), a(args, 2), a(args, 4), v(remaining), a(args, 7), a(args, 8),
-             a(args, 9), a(args, 10), a(args, 11), v(scratch), a(args, 14))),
+             a(args, 9), a(args, 10), a(args, 11), v(scratch), a(args, 14),
+             *((a(args, 15), a(args, 16)) if reclaim_old_overflow else ()))),
             "Stage ordered constant updates.")
         body.edge(g.assign(remaining, op("subtract", v(remaining), v(constants))))
         metadata = body.declare(g.call(update_metadata_fn, update_metadata_args,
@@ -4784,13 +4798,17 @@ def build():
                                 "No indexed changes, splitting, overflow reclamation or publication.",
                return_argument_intention="Number of staged property updates.")
 
-    def plan_property_batch_draft(block, args, *, compact_replacement=False):
+    def plan_property_batch_draft(block, args, *, compact_replacement=False, reclaim_old_overflow=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
         for index in (4, 5, 6, 7, 8, 9, 11, 12):
             s.require(le(c(0), a(args, index)), state)
+        if reclaim_old_overflow:
+            s.require(le(c(0), a(args, 14)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 10))
+        if reclaim_old_overflow:
+            handles += (a(args, 13),)
         for index, first in enumerate(handles):
             for second in handles[index + 1:]:
                 s.require(eq(eq(first, second), c(0)), state)
@@ -4858,12 +4876,17 @@ def build():
                                             v(group_length)))
                 metadata.edge(g.assign(metadata_offset, op("add", v(metadata_offset), v(group_length))))
                 group.edge(g.assign(position, op("add", v(position), v(group_length))))
-                function, arguments = ((compact_property_groups_fn, compact_property_groups_args)
-                                       if compact_replacement else
-                                       (stage_property_groups_fn, stage_property_groups_args))
+                if reclaim_old_overflow:
+                    function, arguments = ((compact_retire_property_groups_fn, compact_retire_property_groups_args)
+                        if compact_replacement else (retire_property_groups_fn, retire_property_groups_args))
+                else:
+                    function, arguments = ((compact_property_groups_fn, compact_property_groups_args)
+                                           if compact_replacement else
+                                           (stage_property_groups_fn, stage_property_groups_args))
                 result = steps.declare(g.call(function, arguments,
                     (a(args, 0), a(args, 1), a(args, 2), *scratch, a(args, 4), a(args, 5), a(args, 6),
-                     a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11), a(args, 12))),
+                     a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11), a(args, 12),
+                     *((a(args, 13), a(args, 14)) if reclaim_old_overflow else ()))),
                     "Stage the grouped property updates.")
                 steps.require(eq(v(result), v(count)), state)
                 return
@@ -6129,18 +6152,22 @@ def build():
         "Nonnegative per-tree footprint limit.", "Distinct 16-byte output receiving final record bytes and count.",
         "Nonnegative maximum cumulative intention bytes.", "Distinct caller-validated bitmap descriptor sequence.",
         "Nonnegative maximum retired overflow pages per replacement.")
-    for external, compact in ((109, False), (110, True)):
-        g.function(external, ("int64",) * 14, "int64",
-                   "Stage ordered node updates and retire replaced overflow chains.",
-                   lambda block, args, compact=compact: update_node_fields_draft(
-                       block, args, compact_replacement=compact, reclaim_old_overflow=True),
-                   parameter_intentions=node_overflow_intentions,
-                   result_intention="Number of staged updates. Existing inline and overflow nodes are supported; "
-                                    "replacement records must fit inline. Old overflow pages are retired only "
-                                    "after staging a replacement. Caller proves ownership and descriptor mapping, "
-                                    "keeps inputs stable and discards private set and output on failure. "
-                                    "No allocation, split, indexed changes or publication.",
-                   return_argument_intention="Number of staged node updates.")
+    node_overflow_result = ("Number of staged updates. Existing inline and overflow nodes are supported; "
+                            "replacement records must fit inline. Old overflow pages are retired only after "
+                            "staging a replacement. Caller proves ownership and descriptor mapping, keeps inputs "
+                            "stable and discards private set and output on failure. No allocation, split, indexed "
+                            "changes or publication.")
+    retire_nodes_fn, retire_nodes_args = g.function(
+               109, ("int64",) * 14, "int64", "Stage node updates and retire old overflow chains.",
+               lambda block, args: update_node_fields_draft(block, args, reclaim_old_overflow=True),
+               parameter_intentions=node_overflow_intentions, result_intention=node_overflow_result,
+               return_argument_intention="Number of staged node updates.")
+    compact_retire_nodes_fn, compact_retire_nodes_args = g.function(
+               110, ("int64",) * 14, "int64", "Compact node replacements and retire old overflow chains.",
+               lambda block, args: update_node_fields_draft(block, args, compact_replacement=True,
+                                                            reclaim_old_overflow=True),
+               parameter_intentions=node_overflow_intentions, result_intention=node_overflow_result,
+               return_argument_intention="Number of staged node updates.")
 
     constant_overflow_intentions = (
         "Disposable private active write set bound to a stable exclusively locked cache.",
@@ -6167,12 +6194,54 @@ def build():
                                                           reclaim_old_overflow=True),
                parameter_intentions=constant_overflow_intentions, result_intention=constant_overflow_result,
                return_argument_intention="Number of staged constant updates.")
-    for external, compact in ((113, False), (114, True)):
-        g.function(external, ("int64",) * 14, "int64", "Plan logical constant updates and retire old overflow chains.",
-                   lambda block, args, compact=compact: plan_constant_updates_draft(
+    retire_logical_fn, retire_logical_args = g.function(
+               113, ("int64",) * 14, "int64", "Plan logical constant updates and retire old overflow chains.",
+               lambda block, args: plan_constant_updates_draft(block, args, reclaim_old_overflow=True),
+               parameter_intentions=constant_overflow_intentions, result_intention=constant_overflow_result,
+               return_argument_intention="Number of staged constant updates.")
+    compact_retire_logical_fn, compact_retire_logical_args = g.function(
+               114, ("int64",) * 14, "int64", "Compact logical constant replacements and retire overflow chains.",
+               lambda block, args: plan_constant_updates_draft(block, args, compact_replacement=True,
+                                                               reclaim_old_overflow=True),
+               parameter_intentions=constant_overflow_intentions, result_intention=constant_overflow_result,
+               return_argument_intention="Number of staged constant updates.")
+
+    property_overflow_result = ("Number of staged property updates. Node and constant groups can retire replaced "
+                                "overflow chains after staging inline replacements. Caller validates ownership and "
+                                "mapping, keeps inputs stable and discards private set and output on failure. "
+                                "No allocation, split, indexed changes or publication.")
+    property_group_intentions = private_prefix + (
+        "Distinct packed node-update stream.", "Distinct packed logical constant-update stream.",
+        "Distinct packed metadata-update stream.", "Nonnegative shared operation limit.",
+        "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+        "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+        "Nonnegative per-tree footprint limit.", "Distinct 16-byte output receiving final record bytes and count.",
+        "Nonnegative maximum cumulative intention bytes.", "Nonnegative maximum cumulative encoded constant bytes.",
+        "Distinct caller-validated bitmap descriptor sequence.", "Nonnegative maximum retired pages per replacement.")
+    retire_property_groups_fn, retire_property_groups_args = g.function(
+               115, ("int64",) * 17, "int64", "Stage property groups and retire old overflow chains.",
+               lambda block, args: stage_property_groups_draft(block, args, reclaim_old_overflow=True),
+               parameter_intentions=property_group_intentions, result_intention=property_overflow_result,
+               return_argument_intention="Number of staged property updates.")
+    compact_retire_property_groups_fn, compact_retire_property_groups_args = g.function(
+               116, ("int64",) * 17, "int64", "Compact property replacements and retire overflow chains.",
+               lambda block, args: stage_property_groups_draft(block, args, compact_replacement=True,
+                                                               reclaim_old_overflow=True),
+               parameter_intentions=property_group_intentions, result_intention=property_overflow_result,
+               return_argument_intention="Number of staged property updates.")
+    property_batch_intentions = private_prefix + (
+        "Distinct logical property-update stream as in operation 78.", "Nonnegative shared operation limit.",
+        "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+        "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+        "Nonnegative per-tree footprint limit.", "Distinct 16-byte output receiving final record bytes and count.",
+        "Nonnegative maximum cumulative intention bytes.", "Nonnegative maximum cumulative encoded constant bytes.",
+        "Distinct caller-validated bitmap descriptor sequence.", "Nonnegative maximum retired pages per replacement.")
+    for external, compact in ((117, False), (118, True)):
+        g.function(external, ("int64",) * 15, "int64", "Group property updates and retire old overflow chains.",
+                   lambda block, args, compact=compact: plan_property_batch_draft(
                        block, args, compact_replacement=compact, reclaim_old_overflow=True),
-                   parameter_intentions=constant_overflow_intentions, result_intention=constant_overflow_result,
-                   return_argument_intention="Number of staged constant updates.")
+                   parameter_intentions=property_batch_intentions, result_intention=property_overflow_result,
+                   return_argument_intention="Number of staged property updates.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

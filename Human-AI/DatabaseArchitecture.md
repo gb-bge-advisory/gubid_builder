@@ -3884,6 +3884,11 @@ wrapper offers separate default-off `reclaim_overflow` and compacted
 replacement flags. The same ownership, bounded retirement and private-draft
 requirements apply; this does not allocate new overflow values, split,
 maintain indexes or publish.
+Operations 115–118 compose those node and constant retirements with grouped
+property updates. The property draft wrapper exposes the same default-off
+`reclaim_overflow` flag, independently of compacted replacement. Each group
+validates its draft; a later failure requires discarding the private set.
+Graph-update and phased wrappers do not yet expose overflow reclamation.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
