@@ -3762,6 +3762,12 @@ in Python and invokes operation 78 on one private copy. It can combine
 transient metadata references with other property changes, but does not
 support graph creation, removal or edge mutations. The same experimental
 restrictions apply.
+Operation 79 composes this property planner with ordered partial edge updates
+under one shared operation limit. `stage_rooted_bitmap_graph_updates_gubid_draft`
+packs and separates the independent property and edge families in Python;
+GUBID stages them on a private copy and validates the draft. It preserves
+order within each family, not a global intermediate graph state. The same
+ownership, inline-only, unindexed and non-publication restrictions apply.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

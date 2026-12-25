@@ -148,6 +148,9 @@
 78: plan_property_batch_draft(set, directory, table_count, updates, operation_limit, value_limit, staged_limit,
                               record_limit, byte_limit, footprint_limit, totals, intention_byte_limit,
                               constant_byte_limit) -> update count
+79: stage_graph_updates_draft(set, directory, table_count, properties, edges, operation_limit, value_limit,
+                               staged_limit, record_limit, byte_limit, footprint_limit, totals,
+                               intention_byte_limit, constant_byte_limit) -> update count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -239,6 +242,7 @@ Operation 75 decodes bounded hexadecimal byte constant input.
 Operation 76 resolves and stages ordered logical constant updates.
 Operation 77 stages independent node, constant and metadata update groups.
 Operation 78 groups and stages an ordered logical property batch.
+Operation 79 composes property batches with ordered partial edge updates.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -3957,7 +3961,7 @@ def build():
         allocate(s, 0, ())
         return v(count), s.position
 
-    g.function(70, ("int64",) * 11, "int64",
+    partial_edges_fn, partial_edges_args = g.function(70, ("int64",) * 11, "int64",
                "Resolve and stage ordered partial edge updates with experimental draft validation.",
                update_partial_edges_draft,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -4709,7 +4713,7 @@ def build():
         allocate(s, 0, ())
         return v(count), s.position
 
-    g.function(78, ("int64",) * 13, "int64",
+    property_batch_fn, property_batch_args = g.function(78, ("int64",) * 13, "int64",
                "Group and stage an ordered logical property batch with draft validation.",
                plan_property_batch_draft,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -4728,6 +4732,51 @@ def build():
                                 "and mapping; discard private set and output on failure. No indexed changes, "
                                 "splitting, overflow reclamation or publication.",
                return_argument_intention="Number of staged property updates.")
+
+    def stage_graph_updates_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
+        for index in (5, 6, 7, 8, 9, 10, 12, 13):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 4), a(args, 11))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        edge_length = s.declare(g.native_call(6, 11, a(args, 4)), "Measure partial edge updates.")
+        edges = s.declare(op("divide", v(edge_length), c(64)), "Count complete partial edge updates.")
+        s.require(eq(op("multiply", v(edges), c(64)), v(edge_length)), state)
+        s.require(le(v(edges), a(args, 5)), state)
+        remaining = op("subtract", a(args, 5), v(edges))
+        properties = s.declare(g.call(property_batch_fn, property_batch_args,
+            (a(args, 0), a(args, 1), a(args, 2), a(args, 3), remaining, a(args, 6), a(args, 7),
+             a(args, 8), a(args, 9), a(args, 10), a(args, 11), a(args, 12), a(args, 13))),
+            "Stage the independent property updates with the remaining shared budget.")
+        updated = s.declare(g.call(partial_edges_fn, partial_edges_args,
+            (a(args, 0), a(args, 1), a(args, 2), a(args, 4), v(edges), a(args, 6), a(args, 7),
+             a(args, 8), a(args, 9), a(args, 10), a(args, 11))),
+            "Stage ordered partial edge updates and validate the final draft.")
+        s.require(eq(v(updated), v(edges)), state)
+        return op("add", v(properties), v(edges)), s.position
+
+    g.function(79, ("int64",) * 14, "int64",
+               "Stage property and partial edge updates with experimental draft validation.",
+               stage_graph_updates_draft,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct mixed property stream as in operation 78.",
+                                     "Distinct packed partial edge updates as in operation 70.",
+                                     "Nonnegative shared operation limit.", "Nonnegative maximum record bytes.",
+                                     "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                                     "Nonnegative maximum catalog bytes.", "Nonnegative per-tree footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count.",
+                                     "Nonnegative maximum cumulative intention bytes.",
+                                     "Nonnegative maximum cumulative encoded constant bytes."),
+               result_intention="Total staged updates. Property and edge families are independent and each "
+                                "preserves its order; all required references must exist in the final draft. "
+                                "Caller validates ownership and mapping; discard private set and output on "
+                                "failure. No indexed changes, splitting, overflow reclamation or publication.",
+               return_argument_intention="Number of staged graph updates.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68
