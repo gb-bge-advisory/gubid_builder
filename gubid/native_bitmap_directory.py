@@ -3774,6 +3774,30 @@ def stage_rooted_bitmap_overflow_auto_split(runtime, write_set, table, key, valu
         return inserted, tuple(pages), new_leaf
 
 
+def stage_rooted_bitmap_node(runtime, write_set, node_id, kind, intention, *, active=1,
+                             table_count, other_pages=(), max_directory_pages, max_ranges,
+                             max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages,
+                             max_value_bytes, max_records, max_total_bytes):
+    """Stage a new non-constant node atomically with SQLite draft validation.
+
+    The exclusive view and reservations must stay stable. This does not split,
+    allocate, update indexes or commit. The caller chooses a new node ID.
+    """
+    from .spec import NodeKind
+
+    if (type(node_id) is not int or not 1 <= node_id < 2**63 or
+            type(kind) is not int or kind not in {int(item) for item in NodeKind} or
+            kind in (int(NodeKind.INTEGER_CONSTANT), int(NodeKind.TEXT_CONSTANT), int(NodeKind.BYTES_CONSTANT)) or
+            type(active) is not int or active not in (0, 1) or not isinstance(intention, str)):
+        raise ValueError("Invalid non-constant node fields")
+    return _stage_rooted_bitmap_new_node(
+        runtime, write_set, node_id, kind, intention.encode("utf-8"), active=active, table=2,
+        table_count=table_count, other_pages=other_pages, max_directory_pages=max_directory_pages,
+        max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+        max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+
+
 def stage_rooted_bitmap_integer_node(runtime, write_set, node_id, value, intention, *, active=1,
                                      table_count, other_pages=(), max_directory_pages, max_ranges,
                                      max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages,
@@ -3787,7 +3811,7 @@ def stage_rooted_bitmap_integer_node(runtime, write_set, node_id, value, intenti
             type(value) is not int or not -(2**63) <= value < 2**63 or
             type(active) is not int or active not in (0, 1) or not isinstance(intention, str)):
         raise ValueError("Invalid integer node fields")
-    return _stage_rooted_bitmap_constant_node(
+    return _stage_rooted_bitmap_new_node(
         runtime, write_set, node_id, value, intention.encode("utf-8"), active=active, table=4,
         table_count=table_count, other_pages=other_pages, max_directory_pages=max_directory_pages,
         max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
@@ -3815,7 +3839,7 @@ def stage_rooted_bitmap_constant_node(runtime, write_set, node_id, value, intent
             raise ValueError("Byte nodes require a ten-table catalog")
     else:
         raise ValueError("Invalid constant node value")
-    return _stage_rooted_bitmap_constant_node(
+    return _stage_rooted_bitmap_new_node(
         runtime, write_set, node_id, data, intention.encode("utf-8"), active=active, table=table,
         table_count=table_count, other_pages=other_pages, max_directory_pages=max_directory_pages,
         max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
@@ -3823,15 +3847,15 @@ def stage_rooted_bitmap_constant_node(runtime, write_set, node_id, value, intent
         max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
 
 
-def _stage_rooted_bitmap_constant_node(runtime, write_set, node_id, value, encoded, *, active, table,
-                                       table_count, other_pages, max_directory_pages, max_ranges,
-                                       max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages,
-                                       max_value_bytes, max_records, max_total_bytes):
+def _stage_rooted_bitmap_new_node(runtime, write_set, node_id, value, encoded, *, active, table,
+                                  table_count, other_pages, max_directory_pages, max_ranges,
+                                  max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages,
+                                  max_value_bytes, max_records, max_total_bytes):
     from .migration import MAX_INLINE
 
     if type(max_value_bytes) is not int or not 0 <= max_value_bytes < 2**63:
         raise ValueError("Invalid bitmap directory value byte limit")
-    record_length = 24 if table == 4 else 16 + len(value)
+    record_length = 0 if table == 2 else 24 if table == 4 else 16 + len(value)
     if max(32 + len(encoded), record_length) > min(MAX_INLINE, max_value_bytes):
         raise ValueError("Constant node record exceeds inline or value byte limit")
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
@@ -3858,22 +3882,29 @@ def _stage_rooted_bitmap_constant_node(runtime, write_set, node_id, value, encod
             raise ValueError("Bitmap directory staged-page limit exceeded")
         _invoke(runtime, 18, 4, private, 1, directory)
         node_root = _invoke(runtime, 70, 4, directory, 2)
-        constant_root = _invoke(runtime, 70, 4, directory, table)
         source = buffer(len(encoded))
         runtime.write_buffer(source, encoded)
-        node_record, constant_record = buffer(32 + len(encoded)), buffer(record_length)
+        node_record = buffer(32 + len(encoded))
         root, leaf, work = buffer(4096), buffer(4096), buffer(4096)
-        node_envelope, constant_envelope = buffer(64 + len(encoded)), buffer(32 + record_length)
-        if table == 4:
-            _invoke(runtime, 68, 46, private, node_root, constant_root, node_id, active, source, 0, len(encoded),
-                    value, table_count, node_record, constant_record, root, leaf, work, node_envelope,
-                    constant_envelope)
+        node_envelope = buffer(64 + len(encoded))
+        if table == 2:
+            inserted = _invoke(runtime, 68, 14, private, node_root, node_id, value, active, source, 0, len(encoded),
+                               node_record, root, leaf, work, node_envelope, table_count)
+            if inserted != 1:
+                raise ValueError("Node already exists or does not fit its leaf")
         else:
-            constant_source = buffer(len(value))
-            runtime.write_buffer(constant_source, value)
-            _invoke(runtime, 68, 47, private, node_root, constant_root, node_id, active, source, 0, len(encoded),
-                    constant_source, 0, len(value), table, table_count, node_record, constant_record, root, leaf,
-                    work, node_envelope, constant_envelope)
+            constant_root = _invoke(runtime, 70, 4, directory, table)
+            constant_record, constant_envelope = buffer(record_length), buffer(32 + record_length)
+            if table == 4:
+                _invoke(runtime, 68, 46, private, node_root, constant_root, node_id, active, source, 0, len(encoded),
+                        value, table_count, node_record, constant_record, root, leaf, work, node_envelope,
+                        constant_envelope)
+            else:
+                constant_source = buffer(len(value))
+                runtime.write_buffer(constant_source, value)
+                _invoke(runtime, 68, 47, private, node_root, constant_root, node_id, active, source, 0, len(encoded),
+                        constant_source, 0, len(value), table, table_count, node_record, constant_record, root, leaf,
+                        work, node_envelope, constant_envelope)
         if _invoke(runtime, 18, 3, private) > max_staged_pages:
             raise ValueError("Bitmap directory staged-page limit exceeded")
         validate_rooted_bitmap_catalog(runtime, private, **validation)
