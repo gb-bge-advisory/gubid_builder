@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 71)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 72)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -3199,6 +3199,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 bitmap_directory.stage_rooted_bitmap_partial_edge_updates_gubid_draft(
                     runtime, empty_clone, [], **validation, max_operations=0,
                     max_write_set_bytes=size, max_staged_pages=28)
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_node_updates_gubid_draft(
+                    runtime, empty_clone, [], **validation, max_operations=0, max_update_bytes=0,
+                    max_write_set_bytes=size, max_staged_pages=28)
         self.assertEqual(self.contents(empty_clone, size), indexed_before)
         self.assertEqual(self.call(6, 15, ws, 0, empty_clone, 0, size), (0, 0))
         empty_migration = bitmap_directory.stage_discoverable_rooted_bitmap_indexes(
@@ -4175,6 +4179,62 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                           "kind": 1, "position": 0}],
                 **removal_limits, max_operations=2), {"nodes": 1, "edges": 1})
         removal_before = self.contents(removal_start, size)
+        node_updates = [{"op": "intention", "node": remove_node, "value": "\u00e9"},
+                        {"op": "activation", "node": remove_node, "value": 0},
+                        {"op": "intention", "node": remove_node, "value": ""},
+                        {"op": "intention", "node": remove_node, "value": "updated"},
+                        {"op": "activation", "node": remove_node, "value": 1}]
+        node_direct, node_normal = self.buffer(size), self.buffer(size)
+        for target in (node_direct, node_normal):
+            self.assertEqual(self.call(6, 15, removal_start, 0, target, 0, size), (0, 0))
+        stage_rooted_bitmap_graph_batch(
+            runtime, node_normal, {"format": "gubid-graph-batch", "version": 1, "operations": node_updates},
+            **removal_limits, max_operations=5, max_touched_rows=2, max_edits=2, max_edit_bytes=100)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_node_updates_gubid_draft(
+                runtime, node_direct, node_updates, **removal_limits, max_operations=5, max_update_bytes=9),
+                {"updates": 5})
+        self.assertEqual(sum(call.args[1:3] == (68, 71) for call in native.call_args_list), 1)
+        for table in (2, 4):
+            self.assertEqual(get_rooted_bitmap_value(runtime, node_direct, table, remove_node, **limits,
+                                                     max_value_bytes=100),
+                             get_rooted_bitmap_value(runtime, node_normal, table, remove_node, **limits,
+                                                     max_value_bytes=100))
+        node_before = self.contents(node_direct, size)
+        for invalid in ([{"op": "intention", "node": remove_node + 1, "value": "missing"}],
+                        [{"op": "activation", "node": remove_node, "value": 2}],
+                        [{"op": "activation", "node": remove_node, "value": True}],
+                        [{"op": "intention", "node": remove_node, "value": b"bad"}],
+                        [{"op": "intention", "node": remove_node, "value": "x", "extra": 0}],
+                        [node_updates[0], {"op": "activation", "node": remove_node + 1, "value": 0}]):
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                with self.assertRaises(ValueError):
+                    bitmap_directory.stage_rooted_bitmap_node_updates_gubid_draft(
+                        runtime, node_direct, invalid, **removal_limits, max_operations=4, max_update_bytes=20)
+            self.assertEqual(self.contents(node_direct, size), node_before)
+        for overrides in ({"max_operations": 1, "max_update_bytes": 20},
+                          {"max_operations": 5, "max_update_bytes": 8},
+                          {"max_operations": 5, "max_update_bytes": 20, "max_staged_pages": 0}):
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_node_updates_gubid_draft(
+                    runtime, node_direct, node_updates, **(removal_limits | overrides))
+            self.assertEqual(self.contents(node_direct, size), node_before)
+            validate_tables = bitmap_directory._rooted_catalog_tables
+            with patch.object(bitmap_directory, "_rooted_catalog_tables",
+                              side_effect=[validate_tables(runtime, node_direct, **{
+                                  key: removal_limits[key] for key in
+                                  ("table_count", "max_directory_pages", "max_ranges", "max_file_pages",
+                                   "max_owned_pages", "max_value_bytes", "max_records", "max_total_bytes")
+                              }, other_pages=()), ValueError("injected final ownership failure")]):
+                with self.assertRaises(ValueError):
+                    bitmap_directory.stage_rooted_bitmap_node_updates_gubid_draft(
+                        runtime, node_direct, node_updates[:1], **removal_limits, max_operations=1, max_update_bytes=2)
+            self.assertEqual(self.contents(node_direct, size), node_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_node_updates_gubid_draft(
+                runtime, node_direct, [], **removal_limits, max_operations=0, max_update_bytes=0), {"updates": 0})
+        self.assertEqual(self.contents(node_direct, size), node_before)
         edge_update = {"op": "update_edge", "id": -1, "source": 0, "target": remove_node,
                        "kind": 1, "position": -(2**63)}
         updated, sqlite_update = self.buffer(size), self.buffer(size)
@@ -4428,6 +4488,16 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             edge_args[3] = self.buffer(len(payload))
             self.write(edge_args[3], payload)
             self.assertNotEqual(self.call(68, 70, *edge_args)[0], 0)
+        node_args = [raw_removal, raw_directory, 9, self.buffer(8), 1, 100, 23, 5, 250, 500000, raw_totals, 10]
+        self.assertNotEqual(self.call(68, 71, *node_args)[0], 0)
+        for fields, tail in (((0, remove_node, 0, 1), b"\xff"), ((1, remove_node, 2, 0), b""),
+                             ((1, remove_node, 0, 1), b"x"), ((2, remove_node, 0, 0), b"")):
+            payload = b"".join(field.to_bytes(8, "little") for field in fields) + tail
+            node_args[3] = self.buffer(len(payload))
+            self.write(node_args[3], payload)
+            self.assertNotEqual(self.call(68, 71, *node_args)[0], 0)
+        node_args[10] = raw_directory
+        self.assertNotEqual(self.call(68, 71, *node_args)[0], 0)
         self.assertEqual(self.contents(raw_removal, size), removal_before)
         for invalid in ([{"op": "remove_node", "node": remove_node}],
                         [{"op": "remove_edge", "id": 7}],
@@ -4685,6 +4755,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, long_clone, [{"op": "remove_node", "node": node_id}],
                     **{key: number for key, number in long_limits.items()
                        if key not in ("max_edits", "max_edit_bytes")}, max_operations=1)
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_node_updates_gubid_draft(
+                    runtime, long_clone, [{"op": "activation", "node": node_id, "value": 0}],
+                    **{key: number for key, number in long_limits.items()
+                       if key not in ("max_edits", "max_edit_bytes")}, max_operations=1, max_update_bytes=0)
         self.assertEqual(self.contents(long_clone, size), overflow_before)
         self.assertEqual(self.contents(clone, size), staged)
         text_clone = self.buffer(size)
@@ -6508,6 +6583,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, ws, **validation),
                              expected)
+        node_update_limits = validation | {"max_write_set_bytes": size, "max_staged_pages": 28,
+                                           "max_total_bytes": 200}
+        node_operations = [{"op": "intention", "node": 101, "value": "\u00e9"},
+                           {"op": "activation", "node": 101, "value": 0}]
+        node_direct, node_normal = self.buffer(size), self.buffer(size)
+        for target in (node_direct, node_normal):
+            self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+        stage_rooted_bitmap_graph_batch(
+            runtime, node_normal, {"format": "gubid-graph-batch", "version": 1, "operations": node_operations},
+            **node_update_limits, max_operations=2, max_touched_rows=2, max_edits=2, max_edit_bytes=100)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_node_updates_gubid_draft(
+                runtime, node_direct, node_operations, **node_update_limits, max_operations=2, max_update_bytes=2),
+                {"updates": 2})
+        for table in (2, 10):
+            self.assertEqual(get_rooted_bitmap_value(runtime, node_direct, table, 101, **limits, max_value_bytes=100),
+                             get_rooted_bitmap_value(runtime, node_normal, table, 101, **limits, max_value_bytes=100))
         remove_id = 1000001
         removal_limits = validation | {"max_write_set_bytes": size, "max_staged_pages": 28,
                                        "max_records": 8, "max_total_bytes": 400}

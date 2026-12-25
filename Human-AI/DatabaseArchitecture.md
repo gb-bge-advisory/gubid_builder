@@ -3728,6 +3728,13 @@ bounded staged edge view, then invokes operation 68. The experimental
 `stage_rooted_bitmap_partial_edge_updates_gubid_draft` interfaces pack fields
 and check ownership and table mapping in Python. They are unindexed and
 inline-only and do not authorize publication or a switch.
+Operation 71 stages ordered node intention and activation updates against
+existing inline records, preserving their other fields and validating the
+initial and final drafts. `stage_rooted_bitmap_node_updates_gubid_draft`
+packs updates and checks ownership and table mapping in Python. It bounds
+operation count and cumulative intention bytes, rejects overflow-backed nodes
+and indexed catalogs, and cannot allocate, split or publish. It is an
+experimental interface, not an authorization to switch away from SQLite.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

@@ -132,6 +132,8 @@
 69: check_edge_update_positions(set, directory, fields, record_limit) -> edge update count
 70: update_partial_edges_draft(set, directory, table_count, updates, edge_limit, value_limit, staged_limit,
                                record_limit, byte_limit, footprint_limit, totals) -> edge count
+71: update_node_fields_draft(set, directory, table_count, updates, operation_limit, value_limit, staged_limit,
+                             record_limit, byte_limit, footprint_limit, totals, update_byte_limit) -> update count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -215,6 +217,7 @@ GUBID and stages them with operation 66.
 Operation 68 encodes full logical edge updates and stages them with draft checks.
 Operation 69 checks edge update existence and sequential source-position conflicts.
 Operation 70 resolves ordered partial edge updates and composes operation 68.
+Operation 71 stages ordered node intention and activation updates with draft checks.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -3950,6 +3953,139 @@ def build():
                                 "ownership and mapping; discard private set and output on failure. No indexed "
                                 "updates, overflow reclamation or publication.",
                return_argument_intention="Number of updated edges.")
+
+    def update_node_fields_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
+        for index in (4, 5, 6, 7, 8, 9, 11):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 10))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure packed node updates.")
+        count = s.declare(c(0), "Count completed node updates.")
+        s.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
+        sizes = (16, 4096, 4096, 4096)
+
+        def allocate(steps, depth, scratch):
+            if depth == len(sizes):
+                initial_totals, root, leaf, work = scratch
+                steps.edge(g.call(draft_scoped_function, draft_scoped_args,
+                    (a(args, 0), a(args, 1), a(args, 2), a(args, 7), a(args, 5), a(args, 8), a(args, 9),
+                     initial_totals)))
+                root_id = steps.declare(call(70, 4, a(args, 1), c(2)), "Locate the caller-validated node tree.")
+                offset = steps.declare(c(0), "Track the next update header.")
+                total = steps.declare(c(0), "Count intention bytes in the update stream.")
+                updates = steps.loop(op("less", v(offset), v(length)))
+                updates.require(op("less", v(count), a(args, 4)), state)
+                updates.require(le(c(32), op("subtract", v(length), v(offset))), state)
+                category = updates.declare(call(9, 14, a(args, 3), v(offset)), "Read intention or activation.")
+                node = updates.declare(call(9, 14, a(args, 3), op("add", v(offset), c(8))), "Read node ID.")
+                value = updates.declare(call(9, 14, a(args, 3), op("add", v(offset), c(16))), "Read activation.")
+                payload_length = updates.declare(call(9, 14, a(args, 3), op("add", v(offset), c(24))),
+                                                 "Read intention byte length.")
+                updates.edge(g.assign(offset, op("add", v(offset), c(32))))
+                updates.require(le(v(category), c(1)), state)
+                updates.require(op("less", c(0), v(node)), state)
+                updates.require(le(v(payload_length), op("subtract", v(length), v(offset))), state)
+                updates.require(le(v(payload_length), op("subtract", a(args, 11), v(total))), state)
+                updates.edge(g.assign(total, op("add", v(total), v(payload_length))))
+                intention, activation = updates.branch(eq(v(category), c(0)))
+                intention.require(eq(v(value), c(0)), state)
+                activation.require(le(v(value), c(1)), state)
+                activation.require(eq(v(payload_length), c(0)), state)
+                updates.edge(call(18, 4, a(args, 0), v(root_id), root))
+                child = updates.declare(call(14, 3, root, v(node)), "Route to the existing node.")
+                updates.edge(call(18, 4, a(args, 0), v(child), leaf))
+                updates.require(le(c(0), call(13, 2, leaf, v(node))), state)
+                old_length = updates.declare(call(13, 3, leaf, v(node)), "Measure the current node envelope.")
+                old_envelope = updates.declare(g.native_call(6, 10, v(old_length)), "Allocate the current envelope.")
+                read, release_envelope = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+                read.edge(call(13, 4, leaf, v(node), v(old_envelope), c(0)))
+                read.require(eq(call(23, 3, v(old_envelope)), c(0)), state)
+                old_size = read.declare(call(23, 4, v(old_envelope)), "Measure the inline node record.")
+                read.require(le(c(32), v(old_size)), state)
+                read.require(le(v(old_size), a(args, 5)), state)
+                old_record = read.declare(g.native_call(6, 10, v(old_size)), "Allocate the current node record.")
+                body, release_record = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+                body.edge(call(23, 6, v(old_envelope), c(0), v(old_record), c(0), v(old_size)))
+                kind = body.declare(call(27, 3, v(old_record)), "Read the unchanged node kind.")
+                active = body.declare(g.native_call(6, 12, v(old_record), c(9)), "Read current activation.")
+                text = body.declare(v(old_record), "Select current or replacement intention bytes.")
+                text_offset = body.declare(c(32), "Select the intention offset.")
+                text_length = body.declare(op("subtract", v(old_size), c(32)), "Select the intention length.")
+                replace, toggle = body.branch(eq(v(category), c(0)))
+                replace.edge(g.assign(text, a(args, 3)))
+                replace.edge(g.assign(text_offset, v(offset)))
+                replace.edge(g.assign(text_length, v(payload_length)))
+                toggle.edge(g.assign(active, v(value)))
+                body.require(le(v(text_length), c(4008 - 32)), state)
+                body.require(le(op("add", v(text_length), c(32)), a(args, 5)), state)
+                new_record = body.declare(g.native_call(6, 10, op("add", v(text_length), c(32))),
+                                          "Allocate the replacement node record.")
+                encode, release_new = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+                new_envelope = encode.declare(g.native_call(6, 10, op("add", v(text_length), c(64))),
+                                              "Allocate the replacement envelope.")
+                stage, release_new_envelope = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+                result = stage.declare(g.call(stage_node_fields_fn, stage_node_fields_args,
+                    (a(args, 0), v(root_id), v(node), v(kind), v(active), v(text), v(text_offset), v(text_length),
+                     v(new_record), root, leaf, work, v(new_envelope), a(args, 2))),
+                    "Encode and replace the existing inline node.")
+                stage.require(eq(v(result), c(0)), state)
+                stage.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
+                release_new_envelope.edge(g.native_call(6, 17, v(new_envelope)))
+                encode.edge(g.call(BUILTINS["scoped_cleanup"],
+                                   (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                   (stage.block, release_new_envelope.block)))
+                release_new.edge(g.native_call(6, 17, v(new_record)))
+                body.edge(g.call(BUILTINS["scoped_cleanup"],
+                                 (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                 (encode.block, release_new.block)))
+                release_record.edge(g.native_call(6, 17, v(old_record)))
+                read.edge(g.call(BUILTINS["scoped_cleanup"],
+                                 (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                 (body.block, release_record.block)))
+                release_envelope.edge(g.native_call(6, 17, v(old_envelope)))
+                updates.edge(g.call(BUILTINS["scoped_cleanup"],
+                                    (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                    (read.block, release_envelope.block)))
+                updates.edge(g.assign(offset, op("add", v(offset), v(payload_length))))
+                updates.edge(g.assign(count, op("add", v(count), c(1))))
+                steps.edge(g.call(draft_scoped_function, draft_scoped_args,
+                    (a(args, 0), a(args, 1), a(args, 2), a(args, 7), a(args, 5), a(args, 8), a(args, 9),
+                     a(args, 10))))
+                return
+            handle = steps.declare(g.native_call(6, 10, c(sizes[depth])),
+                                   f"Allocate node-update workspace {depth + 1}.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, depth + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, 0, ())
+        return v(count), s.position
+
+    g.function(71, ("int64",) * 12, "int64",
+               "Stage ordered node intention and activation updates with experimental draft validation.",
+               update_node_fields_draft,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct entries: u63 category (0 intention, 1 activation), node ID, value, "
+                                     "payload length and UTF-8 payload; unused value or length is zero.",
+                                     "Nonnegative maximum updates.", "Nonnegative maximum record bytes.",
+                                     "Nonnegative maximum staged pages.", "Nonnegative maximum total catalog records.",
+                                     "Nonnegative maximum total catalog record bytes.",
+                                     "Nonnegative per-tree logical footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count.",
+                                     "Nonnegative maximum cumulative intention bytes."),
+               result_intention="Number of updates; each node must exist. Caller validates ownership and mapping; "
+                                "discard private set and output on failure. No indexed changes, splitting, "
+                                "overflow reclamation or publication.",
+               return_argument_intention="Number of staged node updates.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

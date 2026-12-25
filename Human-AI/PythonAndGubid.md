@@ -68,6 +68,7 @@ operation 66 composes those edits with draft checks;
 operation 67 plans logical node, signed-edge, export and import removals;
 operations 68–69 encode full edge updates and check sequential position conflicts;
 operation 70 resolves ordered partial edge updates;
+operation 71 stages ordered node intention and activation updates;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in
@@ -124,6 +125,10 @@ experimental components, not yet a complete independent database engine.
 - Experimental full-field and partial edge-update wrappers delegate field
   resolution, encoding, sequential position checks and draft validation to
   GUBID. Python packs fields and checks ownership; they remain unindexed and
+  cannot publish.
+- An experimental node-update wrapper delegates ordered intention and
+  activation updates and draft validation to GUBID. Python packs updates and
+  checks ownership and mapping; the path remains unindexed, inline-only and
   cannot publish.
 - Python reference implementations and SQLite comparisons are useful as
   independent test oracles. They can remain development tools, but a working
