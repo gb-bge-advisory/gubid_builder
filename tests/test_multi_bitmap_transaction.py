@@ -225,9 +225,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 141)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 142)))
         intentions = read_library(self.loaded[68]._name)
-        self.assertEqual([item["external_id"] for item in intentions["exports"]], list(range(1, 141)))
+        self.assertEqual([item["external_id"] for item in intentions["exports"]], list(range(1, 142)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -5981,6 +5981,32 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_catalog_edits_gubid_draft(
                 runtime, long_draft, [("put", 2, node_id, long_node)], **long_limits), [0])
         self.assertEqual(self.contents(long_draft, size), self.contents(long_clone, size))
+        automatic = self.buffer(size)
+        self.assertEqual(self.call(6, 15, clone, 0, automatic, 0, size), (0, 0))
+        automatic_before = self.contents(automatic, size)
+        automatic_directory = self.buffer(4096)
+        self.assertEqual(self.call(18, 4, automatic, 1, automatic_directory), (0, 1))
+        root = self.call(70, 4, automatic_directory, 2)[1]
+        head = self.call(70, 8, automatic_directory)[1]
+        descriptors, _ = bitmap_directory.read_bitmap_directory(runtime, automatic, head, max_pages=1, max_ranges=1)
+        sequence, intention = self.buffer(len(descriptors)), self.buffer(4029)
+        self.write(sequence, descriptors)
+        self.write(intention, b"x" * 4029)
+        automatic_args = [automatic, sequence, root, node_id, int(NodeKind.BLOCK), 1, intention, 0, 4029,
+                          9, long_limits["max_staged_pages"], 2]
+        for index, replacement in ((1, automatic), (6, sequence), (11, 1), (10, -1), (7, 1), (8, 4030)):
+            invalid = automatic_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 141, *invalid)[0], 0)
+            self.assertEqual(self.contents(automatic, size), automatic_before)
+        self.assertEqual(self.call(68, 141, *automatic_args), (0, 0))
+        automatic_owner = {key: long_limits[key] for key in
+                           ("max_directory_pages", "max_ranges", "max_file_pages", "max_owned_pages")}
+        self.assertEqual(get_rooted_bitmap_value(runtime, automatic, 2, node_id, **automatic_owner,
+                                                 max_value_bytes=len(long_node)), long_node)
+        self.assertEqual(bitmap_directory.validate_rooted_bitmap_directory(runtime, automatic, **automatic_owner)[
+            "ordinary_pages"], bitmap_directory.validate_rooted_bitmap_directory(runtime, long_clone, **automatic_owner)[
+                "ordinary_pages"])
         overflow_before = self.contents(long_clone, size)
         args = native_edit_args.copy()
         args[0] = long_clone
@@ -8801,6 +8827,31 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         for table in (2, 10):
             self.assertEqual(get_rooted_bitmap_value(runtime, node_direct, table, 101, **limits, max_value_bytes=100),
                              get_rooted_bitmap_value(runtime, node_normal, table, 101, **limits, max_value_bytes=100))
+        automatic = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, automatic, 0, size), (0, 0))
+        automatic_before = self.contents(automatic, size)
+        automatic_directory = self.buffer(4096)
+        self.assertEqual(self.call(18, 4, automatic, 1, automatic_directory), (0, 1))
+        root = self.call(70, 4, automatic_directory, 2)[1]
+        head = self.call(70, 8, automatic_directory)[1]
+        descriptors, _ = bitmap_directory.read_bitmap_directory(runtime, automatic, head, max_pages=1, max_ranges=1)
+        sequence, intention = self.buffer(len(descriptors)), self.buffer(4030)
+        self.write(sequence, descriptors)
+        self.write(intention, b"x" * 4030)
+        automatic_args = [automatic, sequence, root, 101, int(NodeKind.BYTES_CONSTANT), 1, intention, 0, 4030,
+                          10, node_update_limits["max_staged_pages"], 2]
+        invalid = automatic_args.copy()
+        invalid[9] = 9
+        self.assertNotEqual(self.call(68, 141, *invalid)[0], 0)
+        self.assertEqual(self.contents(automatic, size), automatic_before)
+        self.assertEqual(self.call(68, 141, *automatic_args), (0, 0))
+        _, _, expected_node = encode_catalog_row(
+            "raw_nodes", {"id": 101, "kind": int(NodeKind.BYTES_CONSTANT), "intention": "x" * 4030, "activated": 1},
+            table_count=10)
+        automatic_owner = limits | {"max_owned_pages": 26}
+        self.assertEqual(get_rooted_bitmap_value(runtime, automatic, 2, 101, **automatic_owner,
+                                                 max_value_bytes=len(expected_node)), expected_node)
+        bitmap_directory.validate_rooted_bitmap_directory(runtime, automatic, **automatic_owner)
         overflow_seed, overflow_normal = self.buffer(size), self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, overflow_seed, 0, size), (0, 0))
         record = get_rooted_bitmap_value(runtime, ws, 2, 101, **limits, max_value_bytes=100)

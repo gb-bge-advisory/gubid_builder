@@ -104,6 +104,7 @@ update-target compaction;
 operations 125–128 add a separately validated removal phase;
 operations 129–132 include creation before overflow-aware updates and removals;
 operations 133–140 add selected or automatic target compactions to those phases;
+operation 141 plans, encodes and links newly allocated overflow node records;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in

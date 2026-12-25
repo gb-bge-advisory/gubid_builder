@@ -227,6 +227,7 @@
 125-128: graph update and removal compositions that may retire replaced overflow chains.
 129-132: creation, update and removal phases that may retire replaced overflow chains.
 133-140: creation and update compaction compositions with overflow retirement.
+141: plan, encode and link a newly allocated overflow-backed node record.
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -1959,7 +1960,7 @@ def build():
                       (a(args, 0), a(args, 18), a(args, 19), v(length), v(first),
                        *(a(args, index) for index in range(20, 24)))), s.position
 
-    g.function(37, ("int64",) * 24, "int64",
+    node_overflow_linked_fn, node_overflow_linked_args = g.function(37, ("int64",) * 24, "int64",
                "Encode node fields, stage overflow pages and link the record in a private tree.",
                stage_node_overflow_linked,
                parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
@@ -6514,6 +6515,93 @@ def build():
                            block, args, compact_replacement=compact, reclaim_old_overflow=True),
                        parameter_intentions=intentions + descriptor_intentions, result_intention=creation_result,
                        return_argument_intention="Number of staged graph operations.")
+
+    planner = g.node(K.EXTERNAL_FUNCTION, "Call source library 64:9.")
+    prototype, definitions = g.prototype(("int64",) * 4, "int64")
+    g.edge(planner, prototype, 1, 0)
+    g.imports.append({"local_node_id": planner, "library_id": 64, "external_id": 9,
+                      "source": 0, "bundle_version": None})
+
+    def stage_node_overflow_auto(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
+        for index in (7, 8, 10, 11):
+            s.require(le(c(0), a(args, index)), state)
+        s.require(op("less", c(0), a(args, 3)), state)
+        s.require(le(a(args, 8), c(2**63 - 33)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 6))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        source_length = s.declare(g.native_call(6, 11, a(args, 6)), "Measure the intention source buffer.")
+        s.require(le(a(args, 7), v(source_length)), state)
+        s.require(le(a(args, 8), op("subtract", v(source_length), a(args, 7))), state)
+        length = s.declare(op("add", a(args, 8), c(32)), "Measure the encoded node record.")
+        pages = s.declare(op("add", op("divide", v(length), c(4060)),
+                             op("less", c(0), op("remainder", v(length), c(4060)))),
+                          "Count required overflow pages without rounding overflow.")
+        s.require(le(v(pages), a(args, 11)), state)
+        s.require(le(v(pages), c((2**63 - 1) // 8)), state)
+        sequence_length = s.declare(g.native_call(6, 11, a(args, 1)), "Measure the bitmap descriptors.")
+        s.require(eq(op("remainder", v(sequence_length), c(32)), c(0)), state)
+        selected = s.declare(g.native_call(6, 10, op("multiply", v(pages), c(8))),
+                             "Allocate the planned page IDs.")
+        result = s.declare(c(0), "Return the overflow-reference insertion result.")
+        body, release_selected = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        found = body.declare(g.call(planner, definitions, (a(args, 0), a(args, 1), v(selected), a(args, 10))),
+                             "Plan currently free pages without changing the private draft.")
+        body.require(eq(v(found), v(pages)), state)
+        vector = body.declare(call(7, 1, op("divide", v(sequence_length), c(32))),
+                              "Allocate the bitmap-owner vector.")
+        work, release_vector = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        sizes = (c(32), c(4096), v(length), c(4096), c(4096), c(4096),
+                 c(16), c(8192), c(4096), c(4096), c(4096), c(32))
+
+        def allocate(steps, depth, scratch):
+            if depth == len(sizes):
+                descriptor, verify, record, overflow, bitmap, target, indexes, images, root, leaf, work, envelope = scratch
+                steps.edge(g.assign(result, g.call(node_overflow_linked_fn, node_overflow_linked_args,
+                    (a(args, 0), a(args, 1), descriptor, v(vector), verify, a(args, 4), a(args, 5),
+                     a(args, 6), a(args, 7), a(args, 8), record, v(selected), overflow, bitmap, target,
+                     indexes, images, a(args, 9), a(args, 2), a(args, 3), root, leaf, work, envelope))))
+                steps.require(le(call(18, 3, a(args, 0)), a(args, 10)), state)
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[depth]),
+                                   f"Allocate overflow node workspace {depth + 1}.")
+            inner, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(inner, depth + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (inner.block, cleanup.block)))
+
+        allocate(work, 0, ())
+        release_vector.edge(call(7, 10, v(vector)))
+        body.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (work.block, release_vector.block)))
+        release_selected.edge(g.native_call(6, 17, v(selected)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, release_selected.block)))
+        return v(result), s.position
+
+    auto_node_overflow_fn, auto_node_overflow_args = g.function(
+               141, ("int64",) * 12, "int64", "Plan, encode and link a new overflow-backed node.",
+               stage_node_overflow_auto,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated complete bitmap descriptor sequence.",
+                                     "Caller-validated node tree root page ID.", "Positive node ID.", "Node kind.",
+                                     "Activation flag, zero or one.", "Distinct UTF-8 intention source buffer.",
+                                     "Nonnegative source offset.", "Nonnegative intention byte length.",
+                                     "Catalog table count, nine or ten.", "Nonnegative staged-page limit.",
+                                     "Nonnegative maximum overflow pages."),
+               result_intention="One for insertion, zero for replacement, or minus one on leaf bounds. "
+                                "Selects currently free pages before linking; caller proves ownership and "
+                                "reservations, reclaims any old chain and validates graph semantics. Discard "
+                                "the private set on failure or minus one. No split, file resize or publication.",
+               return_argument_intention="Insertion result or minus one on leaf bounds.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

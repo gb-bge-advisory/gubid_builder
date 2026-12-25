@@ -3909,6 +3909,13 @@ phases with selected or automatic creation-target compactions and optional
 automatic update-target compactions, preserving their independent limits.
 Replacements must fit inline, and these operations do not allocate overflow
 pages, split leaves, maintain indexes or publish.
+Operation 141 independently plans currently free pages in GUBID, encodes a
+node's fields, stages its new overflow chain and links its reference into a
+caller-owned tree on a disposable draft. It bounds page selection and staged
+pages and cleans up its workspaces; the caller must prove ownership and
+reservations, retire any replaced chain, validate graph semantics and discard
+the draft on failure or a minus-one fit result. It cannot split, resize or
+publish. The node-update batch wrapper does not yet allocate new overflow.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
