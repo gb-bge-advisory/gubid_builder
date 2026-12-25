@@ -4926,8 +4926,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     auto_compact_updates can select update targets after creation independently.
     Updates can opt into overflow allocation independently of replacement-chain
     reclamation; removal-chain reclamation has its own default-off flag.
-    Creation must fit inline, and overflow-aware removal cannot yet be combined
-    with target compaction. This path cannot split or publish.
+    Creation must fit inline. This path cannot split or publish.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number
 
@@ -4953,8 +4952,6 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         raise ValueError("Graph compaction limit exceeded")
     if auto_compact_creations and compactions:
         raise ValueError("Choose explicit or automatic graph compactions")
-    if reclaim_removed_overflow and (compactions or auto_compact_creations or auto_compact_updates):
-        raise ValueError("Overflow-aware removal cannot yet be combined with target compaction")
     if len(compactions) > (2**63 - 1) // 16:
         raise ValueError("Graph compaction stream exceeds limit")
     packed_compactions = bytearray()
@@ -5016,7 +5013,9 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
             runtime.write_buffer(sequence, descriptors)
             extra = (sequence, max_owned_pages)
             if reclaim_removed_overflow:
-                operation = 234 + 4 * allocate_overflow + 2 * reclaim_overflow + reclaim_replaced_inline
+                operation = ({85: 242, 105: 242, 87: 243, 106: 243,
+                              90: 244, 107: 244, 91: 245, 108: 245}.get(operation) or
+                             234 + 4 * allocate_overflow + 2 * reclaim_overflow + reclaim_replaced_inline)
             elif allocate_overflow:
                 operation = ({83: 187, 104: 187, 85: 191, 105: 191, 87: 195, 106: 195,
                               90: 199, 107: 199, 91: 203, 108: 203}[operation] +
@@ -5026,12 +5025,16 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                              90: 137, 107: 138, 91: 139, 108: 140}[operation]
         else:
             extra = ()
-        extra_limits = ((max_compactions, max_update_compactions) if operation in (90, 107, 137, 138, 199, 200, 201, 202)
-                        else (max_update_compactions,) if operation in (91, 108, 139, 140, 203, 204, 205, 206)
-                        else (max_compactions,) if operation in (87, 106, 135, 136, 195, 196, 197, 198) else ())
+        extra_limits = ((max_compactions, max_update_compactions)
+                        if operation in (90, 107, 137, 138, 199, 200, 201, 202, 244)
+                        else (max_update_compactions,) if operation in (91, 108, 139, 140, 203, 204, 205, 206, 245)
+                        else (max_compactions,) if operation in (87, 106, 135, 136, 195, 196, 197, 198, 243)
+                        else ())
+        mode_flags = ((int(allocate_overflow), int(reclaim_overflow), int(reclaim_replaced_inline))
+                      if operation in (242, 243, 244, 245) else ())
         count = _invoke(runtime, 68, operation, *inputs, max_operations, max_value_bytes, max_staged_pages, max_records,
                         max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
-                        max_intention_bytes, max_constant_bytes, *extra_limits, *extra)
+                        max_intention_bytes, max_constant_bytes, *extra_limits, *extra, *mode_flags)
         data = runtime.read_buffer(summary, 16)
         removed_nodes, removed_edges = int.from_bytes(data[:8], "little"), int.from_bytes(data[8:], "little")
         outcome = {"created_nodes": node_count, "created_edges": edge_count, "updates": len(updates),

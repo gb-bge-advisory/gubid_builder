@@ -225,9 +225,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 242)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 246)))
         intentions = read_library(self.loaded[68]._name)
-        self.assertEqual([item["external_id"] for item in intentions["exports"]], list(range(1, 242)))
+        self.assertEqual([item["external_id"] for item in intentions["exports"]], list(range(1, 246)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -6672,10 +6672,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                    reclaim_overflow=reclaim, allocate_overflow=allocate)
                     with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
                         if not reclaim and not compact:
-                            for flag, extra in ((False, {}), (1, {}),
-                                                (True, {"auto_compact_creations": True}),
-                                                (True, {"auto_compact_updates": True}),
-                                                (True, {"compactions": [(2, text_id)], "max_compactions": 1})):
+                            for flag, extra in ((False, {}), (1, {})):
                                 with self.assertRaises(ValueError):
                                     bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
                                         runtime, target, allocation_creations, updates, removed_overflow,
@@ -6704,6 +6701,80 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     self.assertEqual(bitmap_directory.validate_rooted_bitmap_directory(
                         runtime, target, **allocation_owner), bitmap_directory.validate_rooted_bitmap_directory(
                             runtime, removal_reference, **allocation_owner))
+        removed_compaction_modes = (
+            ({"compactions": [(2, text_id)], "max_compactions": 1}, 242),
+            ({"auto_compact_creations": True, "max_compactions": 1}, 243),
+            ({"auto_compact_creations": True, "max_compactions": 1,
+              "auto_compact_updates": True, "max_update_compactions": 3}, 244),
+            ({"compactions": [(2, text_id)], "max_compactions": 1,
+              "auto_compact_updates": True, "max_update_compactions": 3}, 245),
+            ({"auto_compact_updates": True, "max_update_compactions": 3}, 245),
+        )
+        raw_dispatch = self.buffer(size)
+        self.assertEqual(self.call(6, 15, property_seed, 0, raw_dispatch, 0, size), (0, 0))
+        dispatch_directory, dispatch_totals, dispatch_summary = self.buffer(4096), self.buffer(16), self.buffer(16)
+        self.assertEqual(self.call(18, 4, raw_dispatch, 1, dispatch_directory), (0, 1))
+        head = self.call(70, 8, dispatch_directory)[1]
+        descriptors, _ = bitmap_directory.read_bitmap_directory(runtime, raw_dispatch, head, max_pages=1, max_ranges=1)
+        dispatch_sequence = self.buffer(len(descriptors))
+        self.write(dispatch_sequence, descriptors)
+        raw = [raw_dispatch, dispatch_directory, 9, self.buffer(0), self.buffer(0), self.buffer(0), self.buffer(0),
+               0, 0, len(text_record), graph_allocation_limits["max_staged_pages"], 5, 9000, 4096 * 507,
+               dispatch_totals, dispatch_summary, 0, 0, dispatch_sequence, 22, 0, 0, 0]
+        dispatch_before = self.contents(raw_dispatch, size)
+        for index in (20, 21, 22):
+            for flag_value in (-1, 2):
+                invalid = raw.copy()
+                invalid[index] = flag_value
+                self.assertNotEqual(self.call(68, 242, *invalid)[0], 0)
+                self.assertEqual(self.contents(raw_dispatch, size), dispatch_before)
+        invalid = raw.copy()
+        invalid[18] = raw[4]
+        self.assertNotEqual(self.call(68, 242, *invalid)[0], 0)
+        self.assertEqual(self.contents(raw_dispatch, size), dispatch_before)
+        for mode, operation in removed_compaction_modes:
+            for allocate in (False, True):
+                for reclaim in (False, True):
+                    for compact in (False, True):
+                        target = self.buffer(size)
+                        seed = text_normal if allocate else property_seed
+                        updates = graph_allocation_updates if allocate else [
+                            {"op": "update_edge", "id": -1, "position": 1}]
+                        self.assertEqual(self.call(6, 15, seed, 0, target, 0, size), (0, 0))
+                        removed_compact_before = self.contents(target, size)
+                        options = dict(graph_allocation_limits, max_operations=6, max_intention_bytes=3977,
+                                       max_constant_bytes=4009, reclaim_replaced_inline=compact,
+                                       reclaim_overflow=reclaim, allocate_overflow=allocate,
+                                       reclaim_removed_overflow=True, **mode)
+                        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                            if not reclaim and not compact:
+                                if mode.get("auto_compact_creations"):
+                                    with self.assertRaises(ValueError):
+                                        bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                                            runtime, target, allocation_creations, updates, removed_overflow,
+                                            **(options | {"max_compactions": 0}))
+                                    self.assertEqual(self.contents(target, size), removed_compact_before)
+                                if mode.get("auto_compact_updates"):
+                                    with self.assertRaises(ValueError):
+                                        bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                                            runtime, target, allocation_creations, updates, removed_overflow,
+                                            **(options | {"max_update_compactions": 0}))
+                                    self.assertEqual(self.contents(target, size), removed_compact_before)
+                            with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                                self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                                    runtime, target, allocation_creations, updates, removed_overflow, **options),
+                                    {"created_nodes": 0, "created_edges": 1, "updates": len(updates),
+                                     "removed_nodes": 1, "removed_edges": 1, "removed_bindings": 0})
+                            self.assertEqual(sum(call.args[1:3] == (68, operation) for call in native.call_args_list), 1)
+                        scan = dict(max_value_bytes=len(text_record), max_records=4, max_total_bytes=5000)
+                        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                                runtime, target, range(1, 10), **scan)) as a, \
+                             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                                runtime, removal_reference, range(1, 10), **scan)) as b:
+                            self.assertEqual(list(a), list(b))
+                        self.assertEqual(bitmap_directory.validate_rooted_bitmap_directory(
+                            runtime, target, **allocation_owner), bitmap_directory.validate_rooted_bitmap_directory(
+                                runtime, removal_reference, **allocation_owner))
         for reclaim in (False, True):
             for compact in (False, True):
                 target = self.buffer(size)
@@ -9861,6 +9932,31 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     self.assertEqual(bitmap_directory.validate_rooted_bitmap_directory(runtime, target, **limits),
                                      bitmap_directory.validate_rooted_bitmap_directory(
                                          runtime, overflow_remove_reference, **limits))
+        removed_compaction_modes = (
+            {"compactions": [(2, remove_id)], "max_compactions": 1},
+            {"auto_compact_creations": True, "max_compactions": 0},
+            {"auto_compact_creations": True, "max_compactions": 0,
+             "auto_compact_updates": True, "max_update_compactions": 0},
+            {"compactions": [(2, remove_id)], "max_compactions": 1,
+             "auto_compact_updates": True, "max_update_compactions": 0},
+        )
+        for mode in removed_compaction_modes:
+            for allocate in (False, True):
+                for reclaim in (False, True):
+                    for compact in (False, True):
+                        target = self.buffer(size)
+                        self.assertEqual(self.call(6, 15, overflow_remove_seed, 0, target, 0, size), (0, 0))
+                        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                                runtime, target, [], [], [{"op": "remove_node", "node": remove_id}],
+                                **overflow_remove_limits, max_operations=1, max_intention_bytes=0, max_constant_bytes=0,
+                                reclaim_replaced_inline=compact, reclaim_overflow=reclaim, allocate_overflow=allocate,
+                                reclaim_removed_overflow=True, **mode),
+                                {"created_nodes": 0, "created_edges": 0, "updates": 0,
+                                 "removed_nodes": 1, "removed_edges": 0, "removed_bindings": 0})
+                        self.assertEqual(bitmap_directory.validate_rooted_bitmap_directory(runtime, target, **limits),
+                                         bitmap_directory.validate_rooted_bitmap_directory(
+                                             runtime, overflow_remove_reference, **limits))
         removal_limits = validation | {"max_write_set_bytes": size, "max_staged_pages": 28,
                                        "max_records": 8, "max_total_bytes": 400}
         largest = [{"op": "constant", "id": remove_id, "value": bytes(range(256)) * 15 + bytes(range(152)),

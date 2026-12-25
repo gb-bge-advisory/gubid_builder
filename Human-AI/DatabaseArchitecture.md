@@ -3963,8 +3963,10 @@ validated update/removal phases, including optional update allocation,
 replacement-chain retirement and target compaction. The update/removal wrapper
 exposes `reclaim_removed_overflow` independently, defaulting off. Operations
 226–241 add inline creation before overflow-aware updates and removals. The
-three-phase wrapper exposes the same separate default-off removal flag, which
-cannot yet be combined with selected or automatic target compaction. No
+three-phase wrapper exposes the same separate default-off removal flag.
+Operations 242–245 combine it with selected or automatic target compaction;
+three checked runtime flags select existing allocation, replacement-retirement
+and compacted-replacement modes without duplicating each compaction body. No
 splitting, index maintenance or publication occurs.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
