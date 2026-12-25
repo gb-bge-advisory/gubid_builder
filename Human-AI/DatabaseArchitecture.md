@@ -3939,8 +3939,11 @@ property updates. The property draft wrapper exposes `allocate_overflow`
 independently of reclamation and compacted replacement, all defaulting off.
 Groups validate independently; Python validates ownership before and after the
 private draft and discards it on failure. Free pages are planned before an old
-chain is retired. Mixed edge updates and phased drafts do not yet support
-allocation; no splitting, index maintenance or publication is performed.
+chain is retired. Operations 163–174 extend this allocation to mixed property
+and partial-edge updates, including optional bounded target compaction. Their
+wrapper exposes the same independent default-off allocation flag. Phased drafts
+do not yet support allocation; no splitting, index maintenance or publication
+is performed.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

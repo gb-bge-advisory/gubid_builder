@@ -225,9 +225,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 163)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 175)))
         intentions = read_library(self.loaded[68]._name)
-        self.assertEqual([item["external_id"] for item in intentions["exports"]], list(range(1, 163)))
+        self.assertEqual([item["external_id"] for item in intentions["exports"]], list(range(1, 175)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -6446,6 +6446,57 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 self.assertEqual(list(a), list(b))
             self.assertEqual(bitmap_directory.validate_rooted_bitmap_directory(runtime, target, **graph_owner)[
                 "ordinary_pages"], expected_count)
+        graph_allocation_limits = allocation_limits | {"max_records": 5}
+        graph_allocation_seed, graph_allocation_reference = self.buffer(size), self.buffer(size)
+        self.assertEqual(self.call(6, 15, text_normal, 0, graph_allocation_seed, 0, size), (0, 0))
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                runtime, graph_allocation_seed, [{"op": "edge", "id": -1, "source": 0, "target": text_id,
+                                                  "kind": 1, "position": 0}],
+                **graph_allocation_limits, max_operations=1)
+        self.assertEqual(self.call(6, 15, graph_allocation_seed, 0, graph_allocation_reference, 0, size), (0, 0))
+        graph_allocation_updates = large_properties + [{"op": "update_edge", "id": -1, "position": 1}]
+        stage_rooted_bitmap_graph_batch(
+            runtime, graph_allocation_reference,
+            {"format": "gubid-graph-batch", "version": 1, "operations": graph_allocation_updates},
+            **graph_allocation_limits, max_operations=3, max_touched_rows=3, max_edits=3, max_edit_bytes=9000)
+        for auto in (False, True):
+            for reclaim in (False, True):
+                for compact in (False, True):
+                    target = self.buffer(size)
+                    self.assertEqual(self.call(6, 15, graph_allocation_seed, 0, target, 0, size), (0, 0))
+                    graph_allocation_before = self.contents(target, size)
+                    options = dict(graph_allocation_limits, max_operations=3, max_intention_bytes=3977,
+                                   max_constant_bytes=4009, auto_compact_updates=auto, max_compactions=3,
+                                   reclaim_replaced_inline=compact, reclaim_overflow=reclaim)
+                    with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                        for bad, flag in ((graph_allocation_updates, False), (graph_allocation_updates, 1),
+                                          (large_properties + [{"op": "update_edge", "id": 999,
+                                                                "position": 1}], True)):
+                            with self.assertRaises(ValueError):
+                                bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+                                    runtime, target, bad, **options, allocate_overflow=flag)
+                            self.assertEqual(self.contents(target, size), graph_allocation_before)
+                        if auto:
+                            with self.assertRaises(ValueError):
+                                bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+                                    runtime, target, graph_allocation_updates, **(options | {"max_compactions": 2}),
+                                    allocate_overflow=True)
+                            self.assertEqual(self.contents(target, size), graph_allocation_before)
+                        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                            self.assertEqual(bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+                                runtime, target, graph_allocation_updates, **options, allocate_overflow=True),
+                                {"updates": 3})
+                        operation = 167 + 4 * auto + 2 * reclaim + compact
+                        self.assertEqual(sum(call.args[1:3] == (68, operation) for call in native.call_args_list), 1)
+                    for table, key in ((2, text_id), (5, text_id), (8, 2)):
+                        self.assertEqual(get_rooted_bitmap_value(runtime, target, table, key, **allocation_owner,
+                                                                 max_value_bytes=4061),
+                                         get_rooted_bitmap_value(runtime, graph_allocation_reference, table, key,
+                                                                 **allocation_owner, max_value_bytes=4061))
+                    self.assertEqual(bitmap_directory.validate_rooted_bitmap_directory(
+                        runtime, target, **allocation_owner), bitmap_directory.validate_rooted_bitmap_directory(
+                            runtime, graph_allocation_reference, **allocation_owner))
         phased_normal = self.buffer(size)
         self.assertEqual(self.call(6, 15, graph_normal, 0, phased_normal, 0, size), (0, 0))
         removals = [{"op": "remove_edge", "id": -1}]
@@ -8409,6 +8460,39 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                          max_value_bytes=4061))
             self.assertEqual(bitmap_directory.validate_rooted_bitmap_directory(runtime, target, **limits),
                              bitmap_directory.validate_rooted_bitmap_directory(runtime, reference, **limits))
+        graph_allocation_limits = allocation_limits | {"max_records": 4}
+        graph_allocation_seed, graph_allocation_reference = self.buffer(size), self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, graph_allocation_seed, 0, size), (0, 0))
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                runtime, graph_allocation_seed, [{"op": "edge", "id": -1, "source": 0, "target": 101,
+                                                  "kind": 1, "position": 0}],
+                **graph_allocation_limits, max_operations=1)
+        self.assertEqual(self.call(6, 15, graph_allocation_seed, 0, graph_allocation_reference, 0, size), (0, 0))
+        graph_allocation_updates = large_properties + [{"op": "update_edge", "id": -1, "position": 1}]
+        stage_rooted_bitmap_graph_batch(
+            runtime, graph_allocation_reference,
+            {"format": "gubid-graph-batch", "version": 1, "operations": graph_allocation_updates},
+            **graph_allocation_limits, max_operations=3, max_touched_rows=3, max_edits=3, max_edit_bytes=9000)
+        for auto in (False, True):
+            for reclaim in (False, True):
+                for compact in (False, True):
+                    target = self.buffer(size)
+                    self.assertEqual(self.call(6, 15, graph_allocation_seed, 0, target, 0, size), (0, 0))
+                    with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                        self.assertEqual(bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+                            runtime, target, graph_allocation_updates, **graph_allocation_limits, max_operations=3,
+                            max_intention_bytes=3977, max_constant_bytes=4009, auto_compact_updates=auto,
+                            max_compactions=3, reclaim_replaced_inline=compact, reclaim_overflow=reclaim,
+                            allocate_overflow=True), {"updates": 3})
+                    for table, key in ((2, 101), (10, 101), (8, 2)):
+                        self.assertEqual(get_rooted_bitmap_value(runtime, target, table, key, **limits,
+                                                                 max_value_bytes=4061),
+                                         get_rooted_bitmap_value(runtime, graph_allocation_reference, table, key,
+                                                                 **limits, max_value_bytes=4061))
+                    self.assertEqual(bitmap_directory.validate_rooted_bitmap_directory(runtime, target, **limits),
+                                     bitmap_directory.validate_rooted_bitmap_directory(
+                                         runtime, graph_allocation_reference, **limits))
         update_invalid = self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, update_invalid, 0, size), (0, 0))
         update_invalid_before = self.contents(update_invalid, size)
