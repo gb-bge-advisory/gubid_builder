@@ -195,6 +195,12 @@ are future design investigations, not implemented promises.
 During autopilot, inspect the ignored repository-root `autopilot_piloting/`
 inbox after every task, follow applicable safe directives, and move read files
 into `history/` without overwriting. Before each commit update Progress.
+When human input is needed, put a file in `autopilot_piloting/questions/`
+containing the question, a proposed answer or approach, and a field for the
+human's answer. The user will move the answered file to the
+`autopilot_piloting/` inbox; read and archive it like other directives.
+Continue independent implementation while waiting; do not treat a proposal as
+approved or perform a change that requires explicit approval without it.
 Batch multiple completed steps in a committed `Windows-Validation/<batch>/validate.ps1`;
 record its path and results in Progress. The launcher tests its own committed
 snapshot without changing the live checkout. Native results can arrive through the inbox.

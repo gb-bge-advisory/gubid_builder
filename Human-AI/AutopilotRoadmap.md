@@ -15,6 +15,9 @@ be a general-purpose SQLite replacement.
 
 After each autopilot task, process the ignored `autopilot_piloting/` inbox and
 move read directives into its `history/` without overwriting existing files.
+Put questions for the user in `autopilot_piloting/questions/` with a proposal
+and an answer field; the user moves answered files to the inbox. Continue
+independent work while waiting, without assuming approval.
 Batch multiple completed steps into a pinned Windows validation launcher
 instead of making one for every commit; record its path and result in
 [Progress.md](Progress.md). Keep working while Windows runs; a reported pass

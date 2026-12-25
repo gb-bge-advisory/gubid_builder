@@ -14,7 +14,8 @@ record approved directions and supersede conflicting earlier proposals.
 Requirements remain unfinished; unanswered questions and new proposals are
 not approved decisions.
 Follow `Human-AI/AutopilotRoadmap.md` and update `Human-AI/Progress.md`
-before every project commit.
+before every project commit. Follow `Human-AI/SessionGuide.md` for the
+autopilot inbox and question/answer file protocol.
 
 ## Language requirements currently stated
 
