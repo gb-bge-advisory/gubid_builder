@@ -3915,7 +3915,15 @@ caller-owned tree on a disposable draft. It bounds page selection and staged
 pages and cleans up its workspaces; the caller must prove ownership and
 reservations, retire any replaced chain, validate graph semantics and discard
 the draft on failure or a minus-one fit result. It cannot split, resize or
-publish. The node-update batch wrapper does not yet allocate new overflow.
+publish.
+Operations 142–145 add ordered node updates that can allocate new overflow
+chains. The node-update wrapper exposes `allocate_overflow`, disabled by
+default and independent of `reclaim_overflow` and inline-replacement
+compaction. Without reclamation, updates to old overflow-backed nodes still
+fail. Planning uses currently free pages before retiring an old chain and can
+fail under free-page or staged-page limits; repeated updates can reuse pages
+retired by an earlier update. The caller must discard failed private drafts.
+This path does not split, resize, update indexes or publish.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
