@@ -4217,6 +4217,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, multi_edge, [{"op": "edge", "id": 5, "source": 0, "target": remove_node,
                                        "kind": 1, "position": 1}], **multi_limits, max_operations=1)
         multi_before = self.contents(multi_edge, size)
+        multi_seed = self.buffer(size)
+        self.assertEqual(self.call(6, 15, multi_edge, 0, multi_seed, 0, size), (0, 0))
         first = edge_update | {"position": 1}
         second = edge_update | {"id": 5, "position": 2}
         for batch in ([first], [first, second]):
@@ -4235,6 +4237,52 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         for table, key in ((3, 5), (8, 1)):
             self.assertEqual(get_rooted_bitmap_value(runtime, multi_edge, table, key, **limits, max_value_bytes=100),
                              get_rooted_bitmap_value(runtime, multi_reference, table, key, **limits, max_value_bytes=100))
+        rng = random.Random(689068)
+        accepted = rejected = 0
+        batches = [[], [edge_update], [first], [second, first]]
+        for _ in range(20):
+            batch = []
+            for _ in range(rng.randrange(1, 4)):
+                source = rng.choice((0, remove_node, 999))
+                batch.append({"op": "update_edge", "id": rng.choice((-1, 5, 7)), "source": source,
+                              "target": rng.choice((remove_node, 999)), "kind": rng.choice((1, 2)),
+                              "position": rng.choice((-(2**63), 0, 1, 2))})
+            batches.append(batch)
+        for trial, batch in enumerate(batches):
+            normal, direct = self.buffer(size), self.buffer(size)
+            for target in (normal, direct):
+                self.assertEqual(self.call(6, 15, multi_seed, 0, target, 0, size), (0, 0))
+            try:
+                stage_rooted_bitmap_graph_batch(
+                    runtime, normal, {"format": "gubid-graph-batch", "version": 1, "operations": batch},
+                    **multi_limits, max_operations=3, max_touched_rows=5, max_edits=5, max_edit_bytes=250)
+                normal_ok = True
+            except (ValueError, sqlite3.IntegrityError):
+                normal_ok = False
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                try:
+                    bitmap_directory.stage_rooted_bitmap_edge_updates_gubid_draft(
+                        runtime, direct, batch, **multi_limits, max_operations=3)
+                    direct_ok = True
+                except ValueError:
+                    direct_ok = False
+            with self.subTest(trial=trial, edge_updates=batch):
+                self.assertEqual(direct_ok, normal_ok)
+                if normal_ok:
+                    accepted += 1
+                    scan = dict(max_value_bytes=100, max_records=6, max_total_bytes=350)
+                    with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                            runtime, normal, range(1, 10), **scan)) as a, \
+                         closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                            runtime, direct, range(1, 10), **scan)) as b:
+                        self.assertEqual(list(a), list(b))
+                else:
+                    rejected += 1
+                    self.assertEqual(self.contents(normal, size), multi_before)
+                    self.assertEqual(self.contents(direct, size), multi_before)
+                self.assertEqual(self.contents(multi_seed, size), multi_before)
+        self.assertGreater(accepted, 0)
+        self.assertGreater(rejected, 0)
         edge_overflow = self.buffer(size)
         self.assertEqual(self.call(6, 15, removal_start, 0, edge_overflow, 0, size), (0, 0))
         existing_edge = get_rooted_bitmap_value(runtime, removal_start, 8, 1, **limits, max_value_bytes=100)
