@@ -62,6 +62,8 @@ rooted ownership validation;
 operation 58 stages packed logical edge fields by encoding records in GUBID;
 operations 60–62 similarly handle packed non-constant, integer, text and byte
 nodes;
+operation 65 stages ordered physical inline puts and deletes on a private set,
+without allocation, splitting, overflow reclamation or full graph validation;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in

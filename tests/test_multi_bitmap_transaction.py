@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 65)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 66)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -4149,6 +4149,33 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(clone, size), saved)
         self.assertEqual(stage_rooted_bitmap_catalog_edits(runtime, clone, edits, **batch_limits), [0, 1])
         staged = self.contents(clone, size)
+        def packed_edits(items):
+            packed = bytearray()
+            for operation, table, key, payload in items:
+                packed.extend(b"".join(number.to_bytes(8, "little")
+                                       for number in (operation, table, key, len(payload))))
+                packed.extend(payload)
+            source = self.buffer(len(packed))
+            self.write(source, bytes(packed))
+            return source
+
+        native_edit = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, native_edit, 0, size), (0, 0))
+        edit_source = packed_edits([(1, 1, 1, entry), (1, 2, node_id, node)])
+        edit_results = self.buffer(16)
+        native_edit_args = [native_edit, directory, 9, edit_source, 2, 100, 23, edit_results,
+                            self.buffer(), self.buffer(), self.buffer()]
+        self.assertEqual(self.call(68, 65, *native_edit_args), (0, 2))
+        self.assertEqual(self.contents(edit_results, 16), bytes(8) + (1).to_bytes(8, "little"))
+        self.assertEqual(self.contents(native_edit, size), staged)
+        for index, replacement in ((4, 0), (5, 1), (6, 0), (7, self.buffer(0)), (8, directory)):
+            args = native_edit_args.copy()
+            args[index] = replacement
+            self.assertNotEqual(self.call(68, 65, *args)[0], 0)
+        bad_edit = packed_edits([(1, 2, node_id, b"bad")])
+        args = native_edit_args.copy()
+        args[3] = bad_edit
+        self.assertNotEqual(self.call(68, 65, *args)[0], 0)
         draft = self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, draft, 0, size), (0, 0))
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
@@ -4177,6 +4204,16 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(stage_rooted_bitmap_catalog_edits(
             runtime, normal_delete, [("put", 1, 1, metadata), ("delete", 2, node_id)], **batch_limits), [0, 1])
         self.assertEqual(self.contents(draft, size), self.contents(normal_delete, size))
+        args = native_edit_args.copy()
+        args[3] = packed_edits([(1, 1, 1, metadata), (0, 2, node_id, b"")])
+        self.assertEqual(self.call(68, 65, *args), (0, 2))
+        self.assertEqual(self.contents(edit_results, 16), bytes(8) + (1).to_bytes(8, "little"))
+        self.assertEqual(self.contents(native_edit, size), self.contents(normal_delete, size))
+        args[3] = packed_edits([(0, 2, node_id, b"")])
+        self.assertEqual(self.call(68, 65, *args), (0, 1))
+        self.assertEqual(self.contents(edit_results, 8), bytes(8))
+        args[3] = self.buffer(8)
+        self.assertNotEqual(self.call(68, 65, *args)[0], 0)
         self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
             runtime, clone, **(validation | {"max_records": 2, "max_total_bytes": 100})),
             validate_rooted_bitmap_catalog(runtime, clone, **(validation | {"max_records": 2, "max_total_bytes": 100})))
@@ -4215,6 +4252,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_catalog_edits_gubid_draft(
                 runtime, long_draft, [("put", 2, node_id, long_node)], **long_limits), [0])
         self.assertEqual(self.contents(long_draft, size), self.contents(long_clone, size))
+        overflow_before = self.contents(long_clone, size)
+        args = native_edit_args.copy()
+        args[0] = long_clone
+        args[3] = packed_edits([(0, 2, node_id, b"")])
+        self.assertNotEqual(self.call(68, 65, *args)[0], 0)
+        self.assertEqual(self.contents(long_clone, size), overflow_before)
         self.assertEqual(self.contents(clone, size), staged)
         text_clone = self.buffer(size)
         self.assertEqual(self.call(6, 15, clone, 0, text_clone, 0, size), (0, 0))
@@ -6004,6 +6047,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 self.assertEqual(bitmap_directory.stage_rooted_bitmap_catalog_edits_gubid_draft(
                     runtime, direct_edit, edit, **edit_batch_limits), normal_result)
             self.assertEqual(self.contents(direct_edit, size), self.contents(normal_edit, size))
+        inline_edit = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, inline_edit, 0, size), (0, 0))
+        packed = b"".join(number.to_bytes(8, "little") for number in (1, 10, 101, len(replacement))) + replacement
+        inline_source, inline_results, inline_directory = self.buffer(len(packed)), self.buffer(8), self.buffer()
+        self.write(inline_source, packed)
+        self.assertEqual(self.call(18, 4, inline_edit, 1, inline_directory)[0], 0)
+        self.assertEqual(self.call(68, 65, inline_edit, inline_directory, 10, inline_source, 1, 100, 28,
+                                   inline_results, self.buffer(), self.buffer(), self.buffer()), (0, 1))
+        self.assertEqual(self.contents(inline_results, 8), bytes(8))
+        self.assertEqual(self.call(6, 15, ws, 0, normal_edit, 0, size), (0, 0))
+        self.assertEqual(stage_rooted_bitmap_catalog_edits(
+            runtime, normal_edit, [("put", 10, 101, replacement)], **edit_batch_limits), [0])
+        self.assertEqual(self.contents(inline_edit, size), self.contents(normal_edit, size))
         private, directory, intention = self.buffer(size), self.buffer(), self.buffer(0)
         self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
         self.assertEqual(self.call(18, 4, ws, 1, directory)[0], 0)

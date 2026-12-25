@@ -3698,6 +3698,13 @@ each edit, allocation and ownership checks. It supports overflow records but
 requires an unindexed catalog with no external reservations. It does not
 provide logical graph edits, executable validation, publication or approval
 to switch databases; the SQLite-backed path remains authoritative.
+Library 68 operation 65 stages an ordered packed stream of physical inline
+catalog puts and deletes on a disposable private set. It validates each put,
+returns one result per edit, enforces edit, value and staged-page limits, and
+rejects edits of overflow-backed values. It cannot allocate, split, reclaim
+overflow, validate ownership or validate the full draft graph. Callers must
+validate the initial and final views and discard the private set on failure;
+the Python-coordinated catalog edit interfaces do not yet use this operation.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

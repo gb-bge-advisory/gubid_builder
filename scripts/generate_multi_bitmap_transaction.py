@@ -121,6 +121,8 @@
 64: create_validated_draft(set, directory, table_count, nodes, edges, node_limit, edge_limit,
                             value_limit, staged_limit, record_limit, byte_limit, footprint_limit, totals)
     -> inserted record count
+65: edit_inline_records(set, directory, table_count, edits, edit_limit, value_limit, staged_limit,
+                        results, root, leaf, work) -> edit count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -196,6 +198,8 @@ Operation 61 encodes and stages bounded packed logical integer nodes.
 Operation 62 encodes and stages bounded packed logical text or byte nodes.
 Operation 63 composes ordered logical node and edge creation.
 Operation 64 composes logical creation with initial and final draft validation.
+Operation 65 stages bounded ordered physical inline puts and deletes on a
+private set. It rejects edits to overflow-backed values and does not split.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -3316,6 +3320,103 @@ def build():
                                 "Discard private set and output on failure. Experimental draft checks do "
                                 "not authorize publication or a database switch.",
                return_argument_intention="Number of newly staged physical records.")
+
+    def edit_inline_records(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct buffers before editing.")
+        s.require(eq(op("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
+        for index in (4, 5, 6):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), *(a(args, i) for i in range(7, 11)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        for index in (8, 9, 10):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(4096)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the packed edit stream.")
+        result_size = s.declare(g.native_call(6, 11, a(args, 7)), "Measure the result buffer.")
+        offset = s.declare(c(0), "Track the next edit header.")
+        count = s.declare(c(0), "Count completed edits.")
+        entries = s.loop(op("less", v(offset), v(length)))
+        entries.require(op("less", v(count), a(args, 4)), state)
+        entries.require(le(c(32), op("subtract", v(length), v(offset))), state)
+        entries.require(op("less", v(count), op("divide", v(result_size), c(8))), state)
+        category = entries.declare(call(9, 14, a(args, 3), v(offset)), "Read delete or put.")
+        table = entries.declare(call(9, 14, a(args, 3), op("add", v(offset), c(8))), "Read table.")
+        key = entries.declare(call(9, 14, a(args, 3), op("add", v(offset), c(16))), "Read physical key.")
+        size = entries.declare(call(9, 14, a(args, 3), op("add", v(offset), c(24))), "Read payload size.")
+        entries.edge(g.assign(offset, op("add", v(offset), c(32))))
+        entries.require(le(v(category), c(1)), state)
+        entries.require(le(c(1), v(table)), state)
+        entries.require(le(v(table), a(args, 2)), state)
+        entries.require(op("less", c(0), v(key)), state)
+        entries.require(le(v(size), op("subtract", v(length), v(offset))), state)
+        entries.require(le(v(size), a(args, 5)), state)
+        entries.require(le(v(size), c(4008)), state)
+        deletion, _ = entries.branch(eq(v(category), c(0)))
+        deletion.require(eq(v(size), c(0)), state)
+        metadata_delete, _ = deletion.branch(eq(v(table), c(9)))
+        metadata_delete.require(le(v(key), c(2)), state)
+        root_id = entries.declare(call(70, 4, a(args, 1), v(table)), "Resolve the validated table root.")
+        entries.edge(call(18, 4, a(args, 0), v(root_id), a(args, 8)))
+        child = entries.declare(call(14, 3, a(args, 8), v(key)), "Route to the existing leaf.")
+        entries.edge(call(18, 4, a(args, 0), v(child), a(args, 9)))
+        present, _ = entries.branch(le(c(0), call(13, 2, a(args, 9), v(key))))
+        envelope_size = present.declare(call(13, 3, a(args, 9), v(key)), "Measure the existing envelope.")
+        old = present.declare(g.native_call(6, 10, v(envelope_size)), "Allocate the existing envelope.")
+        check, release_old = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        check.edge(call(13, 4, a(args, 9), v(key), v(old), c(0)))
+        check.require(eq(call(23, 3, v(old)), c(0)), state)
+        release_old.edge(g.native_call(6, 17, v(old)))
+        present.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (check.block, release_old.block)))
+        result = entries.declare(c(0), "Capture the insertion or deletion result.")
+        delete, insert = entries.branch(eq(v(category), c(0)))
+        delete.edge(g.assign(result, g.call(delete_function, delete_args,
+                                             (a(args, 0), v(root_id), v(key), a(args, 8), a(args, 9)))))
+        record = insert.declare(g.native_call(6, 10, v(size)), "Allocate the inline record.")
+        body, release_record = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 3), v(offset), v(record), c(0), v(size)))
+        body.edge(g.call(catalog_record_function, catalog_record_args,
+                         (a(args, 2), v(table), v(key), v(record))))
+        envelope = body.declare(g.native_call(6, 10, op("add", v(size), c(32))), "Allocate the inline envelope.")
+        stage, release_envelope = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        stage.edge(g.assign(result, g.call(inline_function, inline_args,
+                    (a(args, 0), v(root_id), v(key), v(record), a(args, 8), a(args, 9), a(args, 10), v(envelope)))))
+        stage.require(le(c(0), v(result)), state)
+        release_envelope.edge(g.native_call(6, 17, v(envelope)))
+        body.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (stage.block, release_envelope.block)))
+        release_record.edge(g.native_call(6, 17, v(record)))
+        insert.edge(g.call(BUILTINS["scoped_cleanup"],
+                           (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                           (body.block, release_record.block)))
+        entries.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
+        entries.edge(call(9, 15, a(args, 7), op("multiply", v(count), c(8)), v(result)))
+        entries.edge(g.assign(offset, op("add", v(offset), v(size))))
+        entries.edge(g.assign(count, op("add", v(count), c(1))))
+        return v(count), s.position
+
+    g.function(65, ("int64",) * 11, "int64",
+               "Stage ordered inline catalog record puts and deletes on a disposable private write set.",
+               edit_inline_records,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct packed entries: u63 operation (0 delete, 1 put), table, physical key, "
+                                     "payload length and payload bytes.", "Nonnegative maximum edit count.",
+                                     "Nonnegative maximum inline value length.", "Nonnegative maximum staged pages.",
+                                     "Distinct output buffer with eight bytes per edit result.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                                     "Distinct 4096-byte leaf workspace."),
+               result_intention="Number of completed edits; result words are one for insert/delete or zero "
+                                "for replacement/missing. Existing overflow values, splitting and allocation "
+                                "are unsupported. Caller validates ownership and initial/final draft semantics. "
+                                "Discard the private set and output on failure; no commit.",
+               return_argument_intention="Number of staged edits.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68
