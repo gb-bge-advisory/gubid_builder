@@ -3159,7 +3159,7 @@ def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete,
                                reclaim_overflow, other_pages,
                                max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                max_write_set_bytes, max_staged_pages, max_value_bytes, _catalog_table=0,
-                               _compact_inline=False):
+                               _compact_inline=False, _compact_replacements=False):
     for number, name in ((table, "table"), (key, "key"), (max_write_set_bytes, "write-set byte limit"),
                          (max_owned_pages, "maximum owned pages")):
         if type(number) is not int or not 1 <= number < 2**63:
@@ -3223,7 +3223,8 @@ def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete,
             arguments = (private, root, key, source, root_page, leaf, scratch, envelope)
             if _compact_inline:
                 checked_table = _catalog_table if operation != 3 else 0
-                changed = _invoke(runtime, 68, 86, *arguments, checked_table, max_staged_pages)
+                changed = _invoke(runtime, 68, 92 if _compact_replacements else 86,
+                                  *arguments, checked_table, max_staged_pages)
             else:
                 changed = _invoke(runtime, 68, operation, *arguments,
                                   *((_catalog_table,) if operation in (8, 10) else ()))
@@ -3290,20 +3291,23 @@ def stage_rooted_bitmap_inline(runtime, write_set, table, key, value, *, other_p
 def stage_rooted_bitmap_inline_compact(runtime, write_set, table, key, value, *, other_pages=(),
                                        max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                        max_write_set_bytes, max_staged_pages, max_value_bytes,
-                                       reclaim_overflow=False, _catalog_table=0):
+                                       reclaim_overflow=False, _catalog_table=0, reclaim_replaced_inline=False):
     """Stage an inline value, retrying after compacting a fragmented leaf.
 
     The operation never splits or allocates a leaf. It leaves the original
-    write set unchanged on failure before the final replacement.
+    write set unchanged on failure before the final replacement. Opting in
+    allows an existing map slot to change when compacting a replacement.
     """
     if type(reclaim_overflow) is not bool:
         raise ValueError("Invalid bitmap directory overflow reclamation flag")
+    if type(reclaim_replaced_inline) is not bool:
+        raise ValueError("Invalid inline replacement compaction flag")
     return _stage_rooted_bitmap_value(
         runtime, write_set, table, key, value, delete=False, overflow_pages=None, reclaim_overflow=reclaim_overflow,
         other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
         max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
         max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, _catalog_table=_catalog_table,
-        _compact_inline=True)
+        _compact_inline=True, _compact_replacements=reclaim_replaced_inline)
 
 
 def delete_rooted_bitmap_value(runtime, write_set, table, key, *, other_pages=(),

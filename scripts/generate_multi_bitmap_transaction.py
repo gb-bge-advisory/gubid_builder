@@ -188,6 +188,7 @@
                                        compaction_limit, operation_limit, value_limit, staged_limit, record_limit,
                                        byte_limit, footprint_limit, totals, summary, intention_byte_limit,
                                        constant_byte_limit, update_compaction_limit) -> operation count
+92: stage_inline_replacing_compact(set, root_id, key, value, root, leaf, work, envelope, table, staged_limit) -> result
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -292,6 +293,7 @@ Operation 88 derives update leaf compactions before a graph update draft.
 Operation 89 compacts update targets before updates and removals.
 Operation 90 composes creation and update target compaction across phases.
 Operation 91 combines explicit precompaction with automatic update targets.
+Operation 92 can replace an existing inline record using a compacted private leaf.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -5281,7 +5283,7 @@ def build():
         s.require(le(call(18, 3, a(args, 0)), a(args, 9)), state)
         return v(result), s.position
 
-    g.function(86, ("int64",) * 10, "int64",
+    inline_compact_fn, inline_compact_args = g.function(86, ("int64",) * 10, "int64",
                "Stage an inline value, retrying on a compacted routed leaf.",
                stage_inline_compacting,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -5637,6 +5639,51 @@ def build():
                                 "Caller proves ownership and mapping and discards private set and outputs on failure. "
                                 "No split or publication.",
                return_argument_intention="Number of staged logical graph operations.")
+
+    def stage_inline_replacing_compact(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Stage normally or retry a compacted replacement.")
+        result = s.declare(g.call(inline_compact_fn, inline_compact_args, tuple(a(args, i) for i in range(10))),
+                           "Attempt the ordinary insertion and compaction retry.")
+        retry, _ = s.branch(eq(v(result), c(-1)))
+        retry.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 4)))
+        child = retry.declare(call(14, 3, a(args, 4), a(args, 2)), "Reload the unchanged routed leaf.")
+        retry.edge(call(18, 4, a(args, 0), v(child), a(args, 5)))
+        found = retry.declare(call(13, 2, a(args, 5), a(args, 2)), "Find the record to replace.")
+        present, _ = retry.branch(le(c(0), v(found)))
+        present.require(eq(call(13, 6, a(args, 5), a(args, 2)), c(1)), state)
+        present.edge(call(13, 8, a(args, 5), a(args, 6)))
+        length = present.declare(g.native_call(6, 11, a(args, 3)), "Measure the already encoded inline value.")
+        attempt, clauses, clause = (g.node(K.TRY_CATCH_FINALLY), g.node(K.CATCH_LIST), g.node(K.CATCH))
+        g.edge(attempt, call(13, 5, a(args, 5), a(args, 2), a(args, 7), c(0),
+                             op("add", v(length), c(32)), a(args, 6)), 1, 0)
+        g.edge(attempt, clauses, 1, 1)
+        g.edge(attempt, c(0), 1, 2)
+        g.edge(clauses, clause, 1, 0)
+        g.edge(clause, BUILTINS["bounds_exception"], 2, 0)
+        g.edge(clause, c(-1), 1, 1)
+        inserted = present.declare(attempt, "Insert into the compacted private leaf.")
+        success, _ = present.branch(eq(v(inserted), c(1)))
+        success.edge(call(18, 5, a(args, 0), v(child), a(args, 5)))
+        success.require(le(call(18, 3, a(args, 0)), a(args, 9)), state)
+        success.edge(g.assign(result, c(0)))
+        return v(result), s.position
+
+    g.function(92, ("int64",) * 10, "int64",
+               "Stage an inline replacement after compacting away its old leaf record.",
+               stage_inline_replacing_compact,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated tree root page ID.", "Positive routing key.",
+                                     "Distinct inline value byte buffer.", "Distinct 4096-byte root scratch.",
+                                     "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte leaf workspace.",
+                                     "Distinct envelope buffer exactly 32 bytes longer than the value.",
+                                     "Catalog table ID for record checks, or zero for an untyped value.",
+                                     "Nonnegative maximum staged pages."),
+               result_intention="One for insertion, zero for replacement, or minus one if the value cannot fit. "
+                                "Only stage the leaf after successful replacement; old slot identity may change. "
+                                "Caller validates ownership, mapping and graph semantics and coordinates old "
+                                "overflow reclamation. Discard private set on failure. No split or publication.",
+               return_argument_intention="Insertion result or minus one on leaf bounds failure.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

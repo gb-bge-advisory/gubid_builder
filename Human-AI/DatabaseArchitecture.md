@@ -3835,6 +3835,14 @@ Operation 91 supports update-target compaction independently of automatic
 creation compaction, optionally preceded by caller-selected leaf compactions.
 Creation is staged and validated before update targets are resolved; selected
 and update compactions use separate limits.
+Operation 92 optionally retries an inline replacement after removing the old
+map record from a private leaf image and compacting it. It stages that image
+only when the new value fits, and returns replacement status rather than
+insertion status. The map slot can change; callers must not depend on its
+identity. `stage_rooted_bitmap_inline_compact` exposes this through the
+`reclaim_replaced_inline` opt-in, separate from overflow-page reclamation.
+Python coordinates any requested overflow reclamation and verifies ownership.
+Failure requires discarding the private set; no split or publication occurs.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

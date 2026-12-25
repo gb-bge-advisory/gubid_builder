@@ -89,6 +89,7 @@ operation 88 derives update-target leaf compactions before graph update drafts;
 operation 89 composes update-target compaction with updates and removals;
 operation 90 composes creation and update compaction across all draft phases;
 operation 91 composes selected precompaction with automatic update targets;
+operation 92 can compact away an old leaf record before inline replacement;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in
