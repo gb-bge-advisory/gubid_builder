@@ -174,6 +174,9 @@
                                      operation_limit, value_limit, staged_limit, record_limit, byte_limit,
                                      footprint_limit, totals, summary, intention_byte_limit, constant_byte_limit,
                                      compaction_limit) -> operation count
+88: compact_update_leaves_and_plan(set, directory, table_count, updates, operation_limit, value_limit,
+                                   staged_limit, record_limit, byte_limit, footprint_limit, totals,
+                                   intention_byte_limit, constant_byte_limit, compaction_limit) -> update count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -274,6 +277,7 @@ Operation 84 compacts a routed leaf in a private write set.
 Operation 85 compacts caller-selected leaves before the graph draft phases.
 Operation 86 retries an inline insertion after compacting its routed leaf.
 Operation 87 derives creation leaf compactions before the graph draft phases.
+Operation 88 derives update leaf compactions before a graph update draft.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -5372,6 +5376,90 @@ def build():
                                 "compacted; this does not guarantee fit. Caller validates ownership and mapping "
                                 "and discards the private set and outputs on failure. No splitting or publication.",
                return_argument_intention="Number of staged logical graph operations.")
+
+    def compact_update_leaves_and_plan(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable input, catalog and compaction limit.")
+        s.require(eq(op("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
+        s.require(le(c(0), a(args, 4)), state)
+        s.require(le(c(0), a(args, 13)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 10))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the ordered update stream.")
+        offset = s.declare(c(0), "Track the next framed update.")
+        count = s.declare(c(0), "Count update targets, including duplicates.")
+        entries = s.loop(op("less", v(offset), v(length)))
+        entries.require(op("less", v(count), a(args, 4)), state)
+        entries.require(op("less", v(count), a(args, 13)), state)
+        entries.require(le(c(16), op("subtract", v(length), v(offset))), state)
+        family = entries.declare(call(9, 14, a(args, 3), v(offset)), "Read the update family.")
+        size = entries.declare(call(9, 14, a(args, 3), op("add", v(offset), c(8))), "Read the entry size.")
+        entries.edge(g.assign(offset, op("add", v(offset), c(16))))
+        entries.require(le(v(family), c(3)), state)
+        entries.require(le(v(size), op("subtract", v(length), v(offset))), state)
+        table = entries.declare(c(0), "Choose the physical target table.")
+        key = entries.declare(c(0), "Choose its positive routing key.")
+        node, other = entries.branch(eq(v(family), c(0)))
+        node.require(le(c(32), v(size)), state)
+        node.edge(g.assign(table, c(2)))
+        node.edge(g.assign(key, call(9, 14, a(args, 3), op("add", v(offset), c(8)))))
+        constant, metadata_or_edge = other.branch(eq(v(family), c(1)))
+        constant.require(le(c(40), v(size)), state)
+        constant.edge(g.assign(key, call(9, 14, a(args, 3), v(offset))))
+        category = constant.declare(call(9, 14, a(args, 3), op("add", v(offset), c(8))),
+                                    "Read the constant input category.")
+        constant.require(le(v(category), c(1)), state)
+        integer, string = constant.branch(eq(v(category), c(0)))
+        integer.edge(g.assign(table, c(4)))
+        string.edge(g.assign(table, g.call(resolve_string_constant_fn, resolve_string_constant_args,
+                                          (a(args, 0), a(args, 1), a(args, 2), v(key), a(args, 5)))))
+        metadata, edge = metadata_or_edge.branch(eq(v(family), c(2)))
+        metadata.require(eq(v(size), c(16)), state)
+        metadata.edge(g.assign(table, c(1)))
+        metadata.edge(g.assign(key, c(1)))
+        edge.require(eq(v(size), c(64)), state)
+        sign = edge.declare(call(9, 14, a(args, 3), v(offset)), "Read the signed edge ID.")
+        magnitude = edge.declare(call(9, 14, a(args, 3), op("add", v(offset), c(8))), "Read its magnitude.")
+        edge.require(le(v(sign), c(1)), state)
+        edge.edge(g.assign(table, c(3)))
+        edge.edge(g.assign(key, v(magnitude)))
+        negative, nonnegative = edge.branch(eq(v(sign), c(1)))
+        minimum, ordinary = negative.branch(eq(v(magnitude), c(2**63 - 1)))
+        minimum.edge(g.assign(table, c(9)))
+        minimum.edge(g.assign(key, c(1)))
+        ordinary.edge(g.assign(table, c(8)))
+        ordinary.edge(g.assign(key, op("add", v(magnitude), c(1))))
+        zero, _ = nonnegative.branch(eq(v(magnitude), c(0)))
+        zero.edge(g.assign(table, c(9)))
+        zero.edge(g.assign(key, c(2)))
+        entries.require(op("less", c(0), v(key)), state)
+        entries.edge(g.call(compact_leaf_fn, compact_leaf_args,
+                            (a(args, 0), a(args, 1), v(table), v(key), a(args, 6))))
+        entries.edge(g.assign(offset, op("add", v(offset), v(size))))
+        entries.edge(g.assign(count, op("add", v(count), c(1))))
+        return g.call(graph_update_batch_fn, graph_update_batch_args,
+                      tuple(a(args, i) for i in range(13))), s.position
+
+    g.function(88, ("int64",) * 14, "int64",
+               "Compact update-target leaves before staging a graph update draft.",
+               compact_update_leaves_and_plan,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct stable ordered update stream as in operation 80.",
+                                     "Nonnegative maximum graph updates.", "Nonnegative maximum record bytes.",
+                                     "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                                     "Nonnegative maximum catalog bytes.", "Nonnegative per-tree footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count.",
+                                     "Nonnegative maximum cumulative update intention bytes.",
+                                     "Nonnegative maximum cumulative encoded constant update bytes.",
+                                     "Nonnegative maximum update-target compactions, including duplicates."),
+               result_intention="Number of graph updates, excluding compactions. Caller validates ownership "
+                                "and mapping, keeps inputs stable and discards private set and output on failure. "
+                                "This does not guarantee fit, split, reclaim overflow or publish.",
+               return_argument_intention="Number of staged graph updates.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

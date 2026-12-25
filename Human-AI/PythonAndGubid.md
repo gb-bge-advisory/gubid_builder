@@ -85,6 +85,7 @@ operation 84 routes and compacts a caller-owned leaf on a private set;
 operation 85 compacts caller-selected leaves before the graph draft phases;
 operation 86 retries a fragmented inline insertion in GUBID;
 operation 87 derives creation-target leaf compactions before graph draft phases;
+operation 88 derives update-target leaf compactions before graph update drafts;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in

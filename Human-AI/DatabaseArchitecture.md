@@ -3813,6 +3813,13 @@ remain stable, and the private write set and outputs must be discarded on
 failure. Ownership and mapping remain Python responsibilities. Both the
 create-only and create/edit/remove draft wrappers expose this opt-in path;
 their default paths remain unchanged.
+Operation 88 scans an update-only stream and compacts its node, metadata,
+constant and signed-edge target leaves before operation 80. Text versus byte
+constant targets are resolved from the existing node in GUBID. The update
+wrapper exposes this as an opt-in; its independent compaction limit counts
+every update, including duplicate targets. It does not cover updates following
+creations in operation 87, guarantee fit or split. The caller must keep inputs
+stable and discard the private set and output on failure.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
