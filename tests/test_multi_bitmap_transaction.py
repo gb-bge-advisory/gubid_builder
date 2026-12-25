@@ -9621,6 +9621,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             stage_rooted_bitmap_inline_compact(runtime, ws, 2, 35, b"b" * 1200, **edit_limits)
         self.assertEqual(self.contents(ws, size), saved)
+        typed = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, typed, 0, size), (0, 0))
+        _, typed_key, typed_record = encode_catalog_row("text_constants", {"node_id": 35, "value": "b" * 1200})
+        with self.assertRaises(NativeCatalogError):
+            stage_rooted_bitmap_inline(runtime, typed, 1, typed_key, typed_record, **edit_limits, _catalog_table=5)
+        self.assertEqual(self.contents(typed, size), saved)
+        self.assertEqual(stage_rooted_bitmap_inline_compact(
+            runtime, typed, 1, typed_key, typed_record, **edit_limits, _catalog_table=5), 1)
+        self.assertEqual(get_rooted_bitmap_value(runtime, typed, 1, typed_key, **limits, max_value_bytes=2000),
+                         typed_record)
+        with self.assertRaises(ValueError):
+            stage_rooted_bitmap_inline_compact(runtime, ws, 1, 35, b"invalid", **edit_limits, _catalog_table=5)
+        self.assertEqual(self.contents(ws, size), saved)
         private, directory = self.buffer(size), self.buffer()
         self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
         self.assertEqual(self.call(18, 4, private, 1, directory)[0], 0)
