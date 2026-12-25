@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 58)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 59)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -5279,6 +5279,59 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_edge(
                 runtime, reference, edge["id"], edge["source_id"], edge["target_id"],
                 edge["kind"], edge["position"], **(options | {"max_total_bytes": total + 150})), 1)
+        self.assertEqual(self.contents(integrated, size), self.contents(reference, size))
+        def signed_fields(value):
+            return (int(value < 0), -1 - value if value < 0 else value)
+
+        def logical_edge(edge_id, source, target, kind, position):
+            values = (*signed_fields(edge_id), source, target, kind, *signed_fields(position))
+            return b"".join(value.to_bytes(8, "little") for value in values)
+
+        logical = b"".join(logical_edge(edge["id"], edge["source_id"], edge["target_id"],
+                                         edge["kind"], edge["position"]) for edge in edge_rows)
+        logical_source = self.buffer(len(logical))
+        self.write(logical_source, logical)
+        self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+        logical_args = [integrated, directory, logical_source, 2, 23,
+                        self.buffer(56), self.buffer(), self.buffer(), self.buffer(), self.buffer(88)]
+        self.assertEqual(self.call(68, 58, *logical_args), (0, 2))
+        self.assertEqual(self.contents(integrated, size), self.contents(reference, size))
+        self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+        empty_logical = logical_args.copy()
+        empty_logical[2], empty_logical[3] = self.buffer(0), 0
+        self.assertEqual(self.call(68, 58, *empty_logical), (0, 0))
+        self.assertEqual(self.contents(integrated, size), before)
+        for index, replacement in ((1, logical_source), (2, self.buffer(1)), (3, 1),
+                                   (4, 0), (5, logical_source)):
+            self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+            invalid = logical_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 58, *invalid)[0], 0)
+            self.assertEqual(self.contents(integrated, size), before)
+        self.write(logical_source, logical[:56] * 2)
+        self.assertNotEqual(self.call(68, 58, *logical_args)[0], 0)
+        self.assertNotEqual(self.contents(integrated, size), before)
+        self.assertEqual(self.contents(ws, size), before)
+        malformed = bytearray(logical)
+        malformed[56] = 2
+        self.write(logical_source, bytes(malformed))
+        self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+        self.assertNotEqual(self.call(68, 58, *logical_args)[0], 0)
+        self.assertNotEqual(self.contents(integrated, size), before)
+        self.assertEqual(self.contents(logical_source, len(logical)), bytes(malformed))
+        self.assertEqual(self.contents(ws, size), before)
+        special_logical = logical_edge(-(2**63), 101, 103, 2, -(2**63))
+        special_source = self.buffer(len(special_logical))
+        self.write(special_source, special_logical)
+        self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+        self.assertEqual(self.call(6, 15, ws, 0, reference, 0, size), (0, 0))
+        for target in (integrated, reference):
+            self.assertEqual(self.call(68, 16, target, *roots, -(2**63), self.buffer(), self.buffer()), (0, 1))
+        special_args = logical_args.copy()
+        special_args[2], special_args[3] = special_source, 1
+        self.assertEqual(self.call(68, 58, *special_args), (0, 1))
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_edge(
+            runtime, reference, -(2**63), 101, 103, 2, -(2**63), **options), 1)
         self.assertEqual(self.contents(integrated, size), self.contents(reference, size))
         for index, replacement in ((2, roots[0]), (4, self.buffer(len(packed) - 1)),
                                    (5, 1), (6, 0), (7, edge_source)):

@@ -3719,6 +3719,11 @@ ownership, stability and validation boundaries.
 Operation 57 checks that a checksummed root directory has exactly the ordered
 nine or ten catalog table IDs. Python invokes it after rooted ownership
 validation; it does not independently establish ownership or graph semantics.
+Operation 58 encodes and stages bounded logical edge fields from packed
+56-byte rows. ID and position use a sign and a nonnegative magnitude, with
+negative values represented as negative one minus the magnitude. It requires
+a disposable private write set; ownership, endpoints, cycles, indexes,
+splitting and publication remain separate.
 Operation 29 encodes a signed integer value and stages its inline constant
 record in a caller-supplied tree. The caller must establish ownership, handle
 any old overflow value, and validate the referenced node and its kind. It

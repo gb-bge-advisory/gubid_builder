@@ -106,6 +106,8 @@
 56: validate_draft_scoped(set, directory, table_count, record_limit, value_limit, byte_limit,
                           footprint_limit, totals) -> count
 57: validate_catalog_table_mapping(directory, table_count) -> table count
+58: create_logical_edges(set, directory, fields, edge_limit, staged_limit,
+                         record, root, leaf, work, envelope) -> edge count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -174,6 +176,7 @@ Operation 54 counts and validates graph edges with scoped temporary buffers.
 Operation 55 composes canonical-record and draft graph checks for a rooted catalog.
 Operation 56 supplies scoped workspaces to the composed draft catalog checks.
 Operation 57 checks the exact nine- or ten-table catalog directory mapping.
+Operation 58 encodes and stages bounded packed logical edge fields.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -776,7 +779,7 @@ def build():
         return g.call(inline_function, inline_args,
                       (a(args, 0), v(root), v(key), *(a(args, i) for i in range(9, 14)))), s.position
 
-    g.function(13, ("int64",) * 14, "int64",
+    edge_fields_function, edge_fields_args = g.function(13, ("int64",) * 14, "int64",
                "Encode graph edge fields, select the signed-ID tree and stage an inline record on a "
                "private write set. Caller proves ownership, reclaims any old overflow value, and "
                "validates references and indexes separately. Discard the private set on failure.",
@@ -2830,6 +2833,68 @@ def build():
                result_intention="Number of tables. Caller separately validates root ownership, "
                                 "catalog records, graph semantics and indexes.",
                return_argument_intention="Number of required catalog tables.")
+
+    def create_logical_edges(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct stable-view workspaces.")
+        s.require(le(c(0), a(args, 3)), state)
+        s.require(le(c(0), a(args, 4)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 2), *(a(args, i) for i in range(5, 10)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 1)), c(4096)), state)
+        for index, size in ((5, 56), (6, 4096), (7, 4096), (8, 4096), (9, 88)):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 2)), "Measure packed logical edge fields.")
+        s.require(eq(op("remainder", v(length), c(56)), c(0)), state)
+        count = s.declare(op("divide", v(length), c(56)), "Count bounded logical edges.")
+        s.require(le(v(count), a(args, 3)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 4)), state)
+        roots = [s.declare(call(70, 4, a(args, 1), c(table)), f"Locate edge table {table}.")
+                 for table in (3, 8, 9)]
+        for index, first in enumerate(roots):
+            s.require(op("less", c(1), v(first)), state)
+            for second in roots[index + 1:]:
+                s.require(eq(eq(v(first), v(second)), c(0)), state)
+        index = s.declare(c(0), "Stage each logical edge in input order.")
+        entries = s.loop(op("less", v(index), v(count)))
+        offset = entries.declare(op("multiply", v(index), c(56)), "Locate the logical fields.")
+        fields = [entries.declare(call(9, 14, a(args, 2), op("add", v(offset), c(i * 8))),
+                                  f"Read logical edge field {i + 1}.") for i in range(7)]
+        for sign in (0, 5):
+            entries.require(le(v(fields[sign]), c(1)), state)
+        edge_id = entries.declare(v(fields[1]), "Decode the signed edge ID.")
+        negative, _ = entries.branch(eq(v(fields[0]), c(1)))
+        negative.edge(g.assign(edge_id, op("subtract", op("subtract", c(0), v(fields[1])), c(1))))
+        position = entries.declare(v(fields[6]), "Decode the signed edge position.")
+        negative, _ = entries.branch(eq(v(fields[5]), c(1)))
+        negative.edge(g.assign(position, op("subtract", op("subtract", c(0), v(fields[6])), c(1))))
+        inserted = entries.declare(g.call(edge_fields_function, edge_fields_args,
+            (a(args, 0), *(v(root) for root in roots), v(edge_id), v(fields[2]), v(fields[3]),
+             v(fields[4]), v(position), *(a(args, i) for i in range(5, 10)))),
+            "Encode and stage one new logical edge.")
+        entries.require(eq(v(inserted), c(1)), state)
+        entries.require(le(call(18, 3, a(args, 0)), a(args, 4)), state)
+        entries.edge(g.assign(index, op("add", v(index), c(1))))
+        return v(count), s.position
+
+    g.function(58, ("int64",) * 10, "int64",
+               "Encode and stage bounded logical edge fields on a disposable private write set.",
+               create_logical_edges,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.",
+                                     "Distinct packed 56-byte logical records: seven u63 fields containing "
+                                     "ID sign, ID magnitude, source, target, kind, position sign and magnitude. "
+                                     "Negative values use negative-one-minus-magnitude.",
+                                     "Nonnegative maximum edge records.", "Nonnegative maximum staged pages.",
+                                     "Distinct 56-byte edge-record scratch.", "Distinct 4096-byte root scratch.",
+                                     "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte leaf workspace.",
+                                     "Distinct 88-byte inline edge-envelope scratch."),
+               result_intention="Number of inserted edges; caller validates ownership, endpoints, cycles "
+                                "and indexes. Discard the private set on failure. No split or commit.",
+               return_argument_intention="Number of newly staged logical edges.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

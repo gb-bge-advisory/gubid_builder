@@ -932,6 +932,10 @@ Operation 56 supplies its scratch buffers with scoped cleanup. The caller
 still provides the totals buffer and establishes the same safety boundaries.
 Operation 57 checks the exact nine- or ten-table directory mapping; rooted
 ownership, catalog records and graph semantics are separate checks.
+Operation 58 encodes packed logical edge fields and stages new edges on a
+disposable private set. Negative ID and position values use a sign and
+negative-one-minus-magnitude encoding. Graph checks, indexes and publication
+remain caller responsibilities.
 Source library 69 encodes individual checksummed bitmap-directory pages with
 locally validated descriptors and a next-page ID. It does not traverse chains,
 validate cross-page ordering or ownership, or integrate with the catalog.

@@ -59,6 +59,7 @@ composes those draft catalog checks into one GUBID call, and operation 56
 manages their temporary scratch buffers;
 operation 57 checks the exact catalog table mapping after Python-coordinated
 rooted ownership validation;
+operation 58 stages packed logical edge fields by encoding records in GUBID;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in
