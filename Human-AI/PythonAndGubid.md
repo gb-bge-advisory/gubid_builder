@@ -112,6 +112,7 @@ operations 155–162 compose allocation with grouped property updates;
 operations 163–174 extend allocation to mixed graph updates and target compaction;
 operations 175–182 follow overflow-allocating updates with a removal phase;
 operations 183–190 add a preceding inline creation phase;
+operations 191–206 combine three-phase update allocation with target compaction;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in
