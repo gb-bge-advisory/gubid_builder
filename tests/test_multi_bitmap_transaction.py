@@ -4217,6 +4217,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_metadata_updates_gubid_draft(
                 runtime, metadata_direct, [], **removal_limits, max_operations=0), {"updates": 0})
         self.assertEqual(self.contents(metadata_direct, size), metadata_before)
+        for language_version in (None, -(2**63)):
+            variant, normal, direct = self.buffer(size), self.buffer(size), self.buffer(size)
+            self.assertEqual(self.call(6, 15, removal_start, 0, variant, 0, size), (0, 0))
+            _, _, alternate_metadata = encode_catalog_row(
+                "metadata", {"singleton": 1, "entry_function_id": None,
+                             "language_version": language_version, "library_id": None})
+            bitmap_directory.stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
+                runtime, variant, [("put", 1, 1, alternate_metadata)], **removal_limits,
+                max_edits=1, max_edit_bytes=40)
+            for target in (normal, direct):
+                self.assertEqual(self.call(6, 15, variant, 0, target, 0, size), (0, 0))
+            operations = [{"op": "library_id", "value": 7}, {"op": "entry", "node": remove_node}]
+            stage_rooted_bitmap_graph_batch(
+                runtime, normal, {"format": "gubid-graph-batch", "version": 1, "operations": operations},
+                **removal_limits, max_operations=2, max_touched_rows=1, max_edits=1, max_edit_bytes=40)
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                bitmap_directory.stage_rooted_bitmap_metadata_updates_gubid_draft(
+                    runtime, direct, operations, **removal_limits, max_operations=2)
+            self.assertEqual(get_rooted_bitmap_value(runtime, direct, 1, 1, **limits, max_value_bytes=100),
+                             get_rooted_bitmap_value(runtime, normal, 1, 1, **limits, max_value_bytes=100))
         metadata_overflow = self.buffer(size)
         self.assertEqual(self.call(6, 15, removal_start, 0, metadata_overflow, 0, size), (0, 0))
         existing_metadata = get_rooted_bitmap_value(runtime, removal_start, 1, 1, **limits, max_value_bytes=100)
