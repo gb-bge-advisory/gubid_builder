@@ -5863,6 +5863,57 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                                "max_total_bytes": total + 100}))
                 self.assertEqual(self.contents(clone, size), invalid_before)
         self.assertEqual(self.contents(ws, size), before)
+        rng = random.Random(689064)
+        accepted = rejected = 0
+        for trial in range(32):
+            batch = []
+            node_ids = list(range(200, 200 + rng.randrange(5)))
+            for node_id in node_ids:
+                choice = rng.randrange(3)
+                if choice == 0:
+                    batch.append({"op": "node", "id": node_id, "kind": int(NodeKind.BLOCK),
+                                  "intention": rng.choice(("", "node", "\u00e9")), "active": rng.randrange(2)})
+                elif choice == 1:
+                    batch.append({"op": "integer", "id": node_id,
+                                  "value": rng.choice((-(2**63), -1, 0, 2**63 - 1)), "intention": ""})
+                else:
+                    batch.append({"op": "constant", "id": node_id,
+                                  "value": rng.choice(("", "text", "\u00e9")), "intention": ""})
+            endpoints = [101, 102, 103, 999, *node_ids]
+            for edge_index in range(rng.randrange(4)):
+                batch.append({"op": "edge", "id": 20 + edge_index,
+                              "source": rng.choice([0, *endpoints]), "target": rng.choice(endpoints),
+                              "kind": rng.choice((1, 2)), "position": rng.choice((-(2**63), 0, 1))})
+            if trial % 7 == 0 and node_ids:
+                batch.append(next(item for item in batch if item["op"] != "edge").copy())
+            rng.shuffle(batch)
+            normal, direct = self.buffer(size), self.buffer(size)
+            for target in (normal, direct):
+                self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+            limits_batch = options | {"max_records": len(rows) + 15, "max_total_bytes": total + 1000,
+                                      "max_operations": 10}
+            try:
+                normal_result = bitmap_directory.stage_rooted_bitmap_create_batch(
+                    runtime, normal, batch, **limits_batch)
+            except ValueError:
+                normal_result = None
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                try:
+                    direct_result = bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                        runtime, direct, batch, **limits_batch)
+                except ValueError:
+                    direct_result = None
+            with self.subTest(trial=trial, batch=batch):
+                self.assertEqual(direct_result, normal_result)
+                self.assertEqual(self.contents(direct, size), self.contents(normal, size))
+                if normal_result is None:
+                    rejected += 1
+                    self.assertEqual(self.contents(normal, size), before)
+                else:
+                    accepted += 1
+                self.assertEqual(self.contents(ws, size), before)
+        self.assertGreater(accepted, 0)
+        self.assertGreater(rejected, 0)
 
     def test_gubid_draft_catalog_validation_with_bytes_constants(self):
         ranges = [(2, 28, 2)]
@@ -6032,6 +6083,45 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(experimental, size), self.contents(integrated, size))
         self.assertEqual(get_rooted_bitmap_value(runtime, integrated, 10, 102, **limits, max_value_bytes=100),
                          expected_bytes)
+        rng = random.Random(689065)
+        accepted = rejected = 0
+        saved = self.contents(ws, size)
+        for trial in range(16):
+            batch = [{"op": "constant", "id": 102, "value": rng.choice((b"", b"\x00\xff", "", "\u00e9")),
+                      "intention": rng.choice(("", "value"))}]
+            if rng.randrange(2):
+                batch.append({"op": "edge", "id": 0, "source": 0, "target": rng.choice((102, 999)),
+                              "kind": 1, "position": rng.choice((0, -(2**63)))})
+            if trial % 5 == 0:
+                batch.append(batch[0].copy())
+            rng.shuffle(batch)
+            normal, direct = self.buffer(size), self.buffer(size)
+            for target in (normal, direct):
+                self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+            batch_limits = expanded | {"max_records": 9, "max_total_bytes": 300,
+                                       "max_write_set_bytes": size, "max_staged_pages": 28, "max_operations": 3}
+            try:
+                normal_result = bitmap_directory.stage_rooted_bitmap_create_batch(
+                    runtime, normal, batch, **batch_limits)
+            except ValueError:
+                normal_result = None
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                try:
+                    direct_result = bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                        runtime, direct, batch, **batch_limits)
+                except ValueError:
+                    direct_result = None
+            with self.subTest(trial=trial, batch=batch):
+                self.assertEqual(direct_result, normal_result)
+                self.assertEqual(self.contents(direct, size), self.contents(normal, size))
+                if normal_result is None:
+                    rejected += 1
+                    self.assertEqual(self.contents(normal, size), saved)
+                else:
+                    accepted += 1
+                self.assertEqual(self.contents(ws, size), saved)
+        self.assertGreater(accepted, 0)
+        self.assertGreater(rejected, 0)
         _, _, wrong_kind = encode_catalog_row(
             "raw_nodes", {"id": 101, "kind": int(NodeKind.BLOCK), "intention": "", "activated": 1},
             table_count=10)
