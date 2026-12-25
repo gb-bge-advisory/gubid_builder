@@ -170,6 +170,10 @@
                                   byte_limit, footprint_limit, totals, summary, intention_byte_limit,
                                   constant_byte_limit) -> operation count
 86: stage_inline_compacting(set, root_id, key, value, root, leaf, work, envelope, table, staged_limit) -> result
+87: compact_creation_leaves_and_plan(set, directory, table_count, creations, updates, removals,
+                                     operation_limit, value_limit, staged_limit, record_limit, byte_limit,
+                                     footprint_limit, totals, summary, intention_byte_limit, constant_byte_limit,
+                                     compaction_limit) -> operation count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -269,6 +273,7 @@ Operation 83 groups a single ordered creation stream before those phases.
 Operation 84 compacts a routed leaf in a private write set.
 Operation 85 compacts caller-selected leaves before the graph draft phases.
 Operation 86 retries an inline insertion after compacting its routed leaf.
+Operation 87 derives creation leaf compactions before the graph draft phases.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -5272,6 +5277,101 @@ def build():
                                 "make the record fit. Caller validates ownership, mapping and graph semantics; "
                                 "discard the private set on failure. No split, allocation or publication.",
                return_argument_intention="Insertion result or minus one on leaf bounds failure.")
+
+    def compact_creation_leaves_and_plan(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable input, catalog and compaction limit.")
+        s.require(eq(op("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
+        s.require(le(c(0), a(args, 6)), state)
+        s.require(le(c(0), a(args, 16)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), *(a(args, i) for i in (3, 4, 5, 12, 13)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the ordered creation stream.")
+        offset = s.declare(c(0), "Track the next framed creation.")
+        count = s.declare(c(0), "Count creations.")
+        compact_count = s.declare(c(0), "Count selected leaves, including duplicates.")
+
+        def compact(steps, table, key):
+            steps.require(op("less", v(compact_count), a(args, 16)), state)
+            steps.edge(g.call(compact_leaf_fn, compact_leaf_args,
+                              (a(args, 0), a(args, 1), table, key, a(args, 8))))
+            steps.edge(g.assign(compact_count, op("add", v(compact_count), c(1))))
+
+        entries = s.loop(op("less", v(offset), v(length)))
+        entries.require(op("less", v(count), a(args, 6)), state)
+        entries.require(le(c(16), op("subtract", v(length), v(offset))), state)
+        family = entries.declare(call(9, 14, a(args, 3), v(offset)), "Read the creation family.")
+        size = entries.declare(call(9, 14, a(args, 3), op("add", v(offset), c(8))), "Read the entry size.")
+        entries.edge(g.assign(offset, op("add", v(offset), c(16))))
+        entries.require(le(v(family), c(1)), state)
+        entries.require(le(v(size), c(8192)), state)
+        entries.require(le(v(size), op("subtract", v(length), v(offset))), state)
+        nodes, edges = entries.branch(eq(v(family), c(0)))
+        nodes.require(le(c(48), v(size)), state)
+        tag = nodes.declare(call(9, 14, a(args, 3), v(offset)), "Read the node creation type.")
+        payload = nodes.declare(call(9, 14, a(args, 3), op("add", v(offset), c(8))), "Read its payload size.")
+        nodes.require(le(v(tag), c(2)), state)
+        nodes.require(eq(v(payload), op("subtract", v(size), c(16))), state)
+        node_id = nodes.declare(call(9, 14, a(args, 3), op("add", v(offset), c(16))), "Read the node ID.")
+        nodes.require(op("less", c(0), v(node_id)), state)
+        compact(nodes, c(2), v(node_id))
+        integer, not_integer = nodes.branch(eq(v(tag), c(1)))
+        integer.require(le(c(56), v(size)), state)
+        compact(integer, c(4), v(node_id))
+        constant, _ = not_integer.branch(eq(v(tag), c(2)))
+        constant.require(le(c(56), v(size)), state)
+        table = constant.declare(call(9, 14, a(args, 3), op("add", v(offset), c(32))),
+                                 "Read the constant table.")
+        constant.require(eq(op("add", eq(v(table), c(5)), eq(v(table), c(10))), c(1)), state)
+        constant.require(le(v(table), a(args, 2)), state)
+        compact(constant, v(table), v(node_id))
+
+        edges.require(eq(v(size), c(56)), state)
+        sign = edges.declare(call(9, 14, a(args, 3), v(offset)), "Read the edge ID sign.")
+        magnitude = edges.declare(call(9, 14, a(args, 3), op("add", v(offset), c(8))),
+                                  "Read the edge ID magnitude.")
+        edges.require(le(v(sign), c(1)), state)
+        edge_table = edges.declare(c(3), "Choose the physical signed-edge table.")
+        edge_key = edges.declare(v(magnitude), "Choose the physical signed-edge key.")
+        negative, nonnegative = edges.branch(eq(v(sign), c(1)))
+        minimum, ordinary = negative.branch(eq(v(magnitude), c(2**63 - 1)))
+        minimum.edge(g.assign(edge_table, c(9)))
+        minimum.edge(g.assign(edge_key, c(1)))
+        ordinary.edge(g.assign(edge_table, c(8)))
+        ordinary.edge(g.assign(edge_key, op("add", v(magnitude), c(1))))
+        zero, _ = nonnegative.branch(eq(v(magnitude), c(0)))
+        zero.edge(g.assign(edge_table, c(9)))
+        zero.edge(g.assign(edge_key, c(2)))
+        compact(edges, v(edge_table), v(edge_key))
+        entries.edge(g.assign(offset, op("add", v(offset), v(size))))
+        entries.edge(g.assign(count, op("add", v(count), c(1))))
+        return g.call(plan_create_edit_remove_fn, plan_create_edit_remove_args,
+                      tuple(a(args, i) for i in range(16))), s.position
+
+    g.function(87, ("int64",) * 17, "int64",
+               "Compact creation-target leaves before staging graph draft phases.",
+               compact_creation_leaves_and_plan,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct stable ordered creation stream as in operation 83.",
+                                     "Distinct update stream as in operation 80.",
+                                     "Distinct removal stream as in operation 67.",
+                                     "Nonnegative shared logical graph operation limit.",
+                                     "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                                     "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                                     "Nonnegative per-tree footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count.",
+                                     "Distinct 16-byte output receiving removed node and edge counts.",
+                                     "Nonnegative maximum cumulative update intention bytes.",
+                                     "Nonnegative maximum cumulative encoded constant update bytes.",
+                                     "Nonnegative maximum creation-target compactions, including duplicates."),
+               result_intention="Number of graph operations, excluding compactions. Only creation targets are "
+                                "compacted; this does not guarantee fit. Caller validates ownership and mapping "
+                                "and discards the private set and outputs on failure. No splitting or publication.",
+               return_argument_intention="Number of staged logical graph operations.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

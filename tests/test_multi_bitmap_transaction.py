@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 87)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 88)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -4222,8 +4222,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         updates = [{"op": "constant", "node": remove_node, "value": 7},
                    {"op": "update_edge", "id": -1, "position": 1}, {"op": "library_id", "value": 9}]
         removals = [{"op": "remove_edge", "id": -1}, {"op": "remove_node", "node": remove_node}]
-        phased_normal, phased_direct = self.buffer(size), self.buffer(size)
-        for target in (phased_normal, phased_direct):
+        phased_normal, phased_direct, phased_auto = self.buffer(size), self.buffer(size), self.buffer(size)
+        for target in (phased_normal, phased_direct, phased_auto):
             self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
         bitmap_directory.stage_rooted_bitmap_create_batch(
             runtime, phased_normal, creations, **removal_limits, max_operations=2)
@@ -4239,11 +4239,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 {"created_nodes": 1, "created_edges": 1, "updates": 3,
                  "removed_nodes": 1, "removed_edges": 1, "removed_bindings": 0})
         self.assertEqual(sum(call.args[1:3] == (68, 83) for call in native.call_args_list), 1)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, phased_auto, list(reversed(creations)), updates, removals, **removal_limits,
+                max_operations=7, max_intention_bytes=0, max_constant_bytes=24,
+                auto_compact_creations=True, max_compactions=3),
+                {"created_nodes": 1, "created_edges": 1, "updates": 3,
+                 "removed_nodes": 1, "removed_edges": 1, "removed_bindings": 0})
         scan = dict(max_value_bytes=100, max_records=5, max_total_bytes=250)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, phased_normal, range(1, 10), **scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, phased_direct, range(1, 10), **scan)) as b:
+            self.assertEqual(list(a), list(b))
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, phased_normal, range(1, 10), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, phased_auto, range(1, 10), **scan)) as b:
             self.assertEqual(list(a), list(b))
         phased_before = self.contents(phased_direct, size)
         for create, change, delete, limit in (
@@ -7824,7 +7836,40 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             runtime, fragmented, [("delete", 2, 101), ("delete", 10, 101)],
             **removal_limits, max_edits=2, max_edit_bytes=0)
         fragmented_before = self.contents(fragmented, size)
+        automatic = self.buffer(size)
+        self.assertEqual(self.call(6, 15, fragmented, 0, automatic, 0, size), (0, 0))
+        directory = self.buffer()
+        self.assertEqual(self.call(18, 4, fragmented, 1, directory)[0], 0)
+        packed, _, _ = bitmap_directory._pack_ordered_graph_creations(largest, 1, 4008, 10)
+        malformed = [bytes(packed[:15]), bytes(packed[:32]),
+                     bytes(packed[:16] + (3).to_bytes(8, "little") + packed[24:]),
+                     bytes(packed[:48] + (6).to_bytes(8, "little") + packed[56:])]
+        for data in malformed:
+            private, creation = self.buffer(size), self.buffer(len(data))
+            self.assertEqual(self.call(6, 15, fragmented, 0, private, 0, size), (0, 0))
+            self.write(creation, data)
+            raw = [private, directory, 10, creation, self.buffer(0), self.buffer(0), 1, 4008, 28,
+                   8, 9000, 4096 * 507, self.buffer(16), self.buffer(16), 0, 0, 2]
+            self.assertNotEqual(self.call(68, 87, *raw)[0], 0)
+            self.assertEqual(self.contents(fragmented, size), fragmented_before)
+        private, creation = self.buffer(size), self.buffer(len(packed))
+        self.assertEqual(self.call(6, 15, fragmented, 0, private, 0, size), (0, 0))
+        self.write(creation, packed)
+        raw = [private, directory, 10, creation, self.buffer(0), self.buffer(0), 1, 4008, 28,
+               8, 9000, 4096 * 507, self.buffer(16), self.buffer(16), 0, 0, 2]
+        for index, replacement in ((3, private), (13, raw[12])):
+            invalid = raw.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 87, *invalid)[0], 0)
+            self.assertEqual(self.contents(private, size), fragmented_before)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            empty_auto = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, empty_auto, 0, size), (0, 0))
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, empty_auto, [], [], [], **removal_limits, max_operations=0,
+                max_intention_bytes=0, max_constant_bytes=0, auto_compact_creations=True, max_compactions=0),
+                {"created_nodes": 0, "created_edges": 0, "updates": 0,
+                 "removed_nodes": 0, "removed_edges": 0, "removed_bindings": 0})
             with self.assertRaises(ValueError):
                 bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
                     runtime, fragmented, largest, [], [], **large_limits, max_operations=1,
@@ -7845,6 +7890,29 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, fragmented, largest, [{"op": "entry", "node": 999}], [], **large_limits,
                     max_operations=2, max_intention_bytes=0, max_constant_bytes=0,
                     compactions=[(2, remove_id), (10, remove_id)], max_compactions=2)
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                    runtime, automatic, largest, [], [], **large_limits, max_operations=1, max_intention_bytes=0,
+                    max_constant_bytes=0, auto_compact_creations=True, max_compactions=1)
+            for options in ({"auto_compact_creations": 1, "max_compactions": 2},
+                            {"auto_compact_creations": True, "compactions": [(2, remove_id)], "max_compactions": 2}):
+                with self.assertRaises(ValueError):
+                    bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                        runtime, automatic, largest, [], [], **large_limits, max_operations=1,
+                        max_intention_bytes=0, max_constant_bytes=0, **options)
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                    runtime, automatic, largest, [{"op": "entry", "node": 999}], [], **large_limits,
+                    max_operations=2, max_intention_bytes=0, max_constant_bytes=0,
+                    auto_compact_creations=True, max_compactions=2)
+            self.assertEqual(self.contents(automatic, size), fragmented_before)
+            with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                    runtime, automatic, largest, [], [], **large_limits, max_operations=1, max_intention_bytes=0,
+                    max_constant_bytes=0, auto_compact_creations=True, max_compactions=2),
+                    {"created_nodes": 1, "created_edges": 0, "updates": 0,
+                     "removed_nodes": 0, "removed_edges": 0, "removed_bindings": 0})
+            self.assertEqual(sum(call.args[1:3] == (68, 87) for call in native.call_args_list), 1)
             self.assertEqual(self.contents(fragmented, size), fragmented_before)
             with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
                 self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
@@ -7858,6 +7926,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, fragmented, range(1, 11), **large_scan)) as b:
             self.assertEqual(list(a), list(b))
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, largest_normal, range(1, 11), **large_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, automatic, range(1, 11), **large_scan)) as b:
+            self.assertEqual(list(a), list(b))
         removal_start, sqlite_remove = self.buffer(size), self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, removal_start, 0, size), (0, 0))
         create = [{"op": "constant", "id": remove_id, "value": b"\x00\xff", "intention": ""},
@@ -7870,8 +7943,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                           {"op": "update_edge", "id": 0, "position": 1}]
         create_removals = [{"op": "remove_edge", "id": 0}, {"op": "remove_edge", "id": -(2**63)},
                            {"op": "remove_node", "node": remove_id}]
-        phased_normal, phased_direct, phased_compacted = self.buffer(size), self.buffer(size), self.buffer(size)
-        for target in (phased_normal, phased_direct, phased_compacted):
+        phased_normal, phased_direct, phased_compacted, phased_auto = (self.buffer(size) for _ in range(4))
+        for target in (phased_normal, phased_direct, phased_compacted, phased_auto):
             self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
         bitmap_directory.stage_rooted_bitmap_create_batch(
             runtime, phased_normal, create, **removal_limits, max_operations=3)
@@ -7883,6 +7956,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
                 runtime, phased_direct, list(reversed(create)), create_updates, create_removals, **removal_limits,
                 max_operations=8, max_intention_bytes=0, max_constant_bytes=18),
+                {"created_nodes": 1, "created_edges": 2, "updates": 2,
+                 "removed_nodes": 1, "removed_edges": 2, "removed_bindings": 0})
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, phased_auto, list(reversed(create)), create_updates, create_removals, **removal_limits,
+                max_operations=8, max_intention_bytes=0, max_constant_bytes=18,
+                auto_compact_creations=True, max_compactions=4),
                 {"created_nodes": 1, "created_edges": 2, "updates": 2,
                  "removed_nodes": 1, "removed_edges": 2, "removed_bindings": 0})
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
@@ -7901,6 +7980,30 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, phased_normal, range(1, 11), **scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, phased_compacted, range(1, 11), **scan)) as b:
+            self.assertEqual(list(a), list(b))
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, phased_normal, range(1, 11), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, phased_auto, range(1, 11), **scan)) as b:
+            self.assertEqual(list(a), list(b))
+        signed_create = [{"op": "node", "id": 200, "kind": int(NodeKind.BLOCK), "intention": ""},
+                         {"op": "edge", "id": 7, "source": 0, "target": 200, "kind": 1, "position": 0},
+                         {"op": "edge", "id": -7, "source": 200, "target": 101, "kind": 2, "position": 0}]
+        signed_normal, signed_auto = self.buffer(size), self.buffer(size)
+        for target in (signed_normal, signed_auto):
+            self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+        bitmap_directory.stage_rooted_bitmap_create_batch(
+            runtime, signed_normal, signed_create, **removal_limits, max_operations=3)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, signed_auto, signed_create, [], [], **removal_limits, max_operations=3,
+                max_intention_bytes=0, max_constant_bytes=0, auto_compact_creations=True, max_compactions=3),
+                {"created_nodes": 1, "created_edges": 2, "updates": 0,
+                 "removed_nodes": 0, "removed_edges": 0, "removed_bindings": 0})
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, signed_normal, range(1, 11), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, signed_auto, range(1, 11), **scan)) as b:
             self.assertEqual(list(a), list(b))
         edge_updates = [{"op": "update_edge", "id": 0, "source": 0, "target": remove_id, "kind": 1,
                          "position": 2**63 - 1},

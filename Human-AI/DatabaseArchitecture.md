@@ -3803,6 +3803,14 @@ retry. `stage_rooted_bitmap_inline_compact` uses it on a Python-owned private
 copy; Python still checks ownership, coordinates overflow reclamation and
 validates the resulting directory. Failure must discard the private set.
 Compaction does not guarantee fit, split a leaf, allocate or publish.
+Operation 87 scans a stable, framed creation stream to compact each node,
+constant and signed-edge target leaf before invoking operation 83. The
+`auto_compact_creations` wrapper option selects this path instead of explicit
+compaction pairs. Its separate compaction limit counts each target, including
+duplicate leaves; graph operation counts exclude them. It does not derive
+targets for updates or removals, guarantee fit or split leaves. Inputs must
+remain stable, and the private write set and outputs must be discarded on
+failure. Ownership and mapping remain Python responsibilities.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
