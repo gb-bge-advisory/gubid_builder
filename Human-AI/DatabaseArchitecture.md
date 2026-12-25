@@ -3704,6 +3704,10 @@ Operation 42 composes adjacent-leaf merge, right-page release and staging of
 the merged leaf and root on a private write set. The caller establishes page
 ownership, checks the final view and graph semantics, and discards the private
 set on failure. It does not choose the pair or commit.
+Operation 43 scans a bounded sequence of adjacent pairs and returns the first
+fitting index plus the number examined. Rooted compaction uses it to select
+each pair; Python still validates ownership and orchestrates each merge.
+The stable view must not change during the scan.
 
 `validate_rooted_bitmap_catalog_gubid_draft` experimentally composes the
 ownership, record, reference, kind, export and graph checks without SQLite.

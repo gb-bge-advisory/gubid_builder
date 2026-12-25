@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 43)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 44)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -6493,6 +6493,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(14, 3, page, key), (0, leaf_id))
         combined_root, combined_leaf = self.buffer(), self.buffer()
         clone_before = self.contents(clone, size)
+        sizes = []
         for index in (0, 1):
             self.assertEqual(self.call(18, 4, clone, 2, page), (0, 1))
             expected_size = 32
@@ -6506,9 +6507,28 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                         break
                     expected_size += 24 + self.call(13, 3, leaf, cursor)[1]
             self.assertEqual(self.call(68, 39, clone, 2, index, combined_root, combined_leaf), (0, expected_size))
+            sizes.append(expected_size)
         for args in ((clone, 2, -1, combined_root, combined_leaf), (clone, 2, 2, combined_root, combined_leaf),
                      (clone, 2, 0, combined_root, combined_root)):
             self.assertNotEqual(self.call(68, 39, *args)[0], 0)
+        selection = self.buffer(16)
+        for start in range(3):
+            for limit in range(3):
+                position, checked, found = start, 0, 0
+                while checked < limit and position < 2:
+                    checked += 1
+                    if sizes[position] <= 4096:
+                        found = 1
+                        break
+                    position += 1
+                self.assertEqual(self.call(68, 43, clone, 2, start, limit, combined_root,
+                                           combined_leaf, selection), (0, found))
+                self.assertEqual(self.contents(selection, 16),
+                                 position.to_bytes(8, "little") + checked.to_bytes(8, "little"))
+        for args in ((clone, 2, 3, 1, combined_root, combined_leaf, selection),
+                     (clone, 2, 0, -1, combined_root, combined_leaf, selection),
+                     (clone, 2, 0, 1, combined_root, combined_leaf, combined_root)):
+            self.assertNotEqual(self.call(68, 43, *args)[0], 0)
         self.assertEqual(self.contents(clone, size), clone_before)
         repeat = self.buffer(size)
         self.assertEqual(self.call(6, 15, clone, 0, repeat, 0, size), (0, 0))

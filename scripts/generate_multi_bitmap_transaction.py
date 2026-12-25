@@ -74,6 +74,7 @@
                       root, leaf, left, right, bitmap, target, indexes, images)
 42: merge_rooted_leaves(set, root_id, left_index, sequence, descriptor, ids, verify,
                         root, left, right, merged, bitmap, target, indexes, images)
+43: find_mergeable_pair(set, root_id, start_index, pair_limit, root, leaf, result) -> found
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -127,6 +128,7 @@ Operation 39 measures the compacted size of two adjacent rooted leaves.
 Operation 40 locates a positive key's route index in a routing page.
 Operation 41 splits a rooted leaf and stages the supplied new leaf.
 Operation 42 merges adjacent rooted leaves and releases the right page.
+Operation 43 finds a mergeable adjacent pair within a bounded scan.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -1885,7 +1887,7 @@ def build():
         leaves.edge(g.assign(offset, op("add", v(offset), c(1))))
         return v(combined), s.position
 
-    g.function(39, ("int64",) * 5, "int64",
+    adjacent_size_fn, adjacent_size_args = g.function(39, ("int64",) * 5, "int64",
                "Measure the compacted size of two adjacent caller-validated rooted leaves.",
                adjacent_leaf_merged_size,
                parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -2000,6 +2002,50 @@ def build():
                result_intention="Released right leaf page ID. Caller proves ownership, validates the final view "
                                 "and graph semantics, and discards the private set on failure; no commit.",
                return_argument_intention="The released right leaf page ID.")
+
+    def find_mergeable_pair(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, scan bounds and distinct workspaces.")
+        s.require(le(c(0), a(args, 2)), state)
+        s.require(le(c(0), a(args, 3)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 4), a(args, 5), a(args, 6))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        for index, size in ((4, 4096), (5, 4096), (6, 16)):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state)
+        s.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 4)))
+        count = s.declare(call(14, 2, a(args, 4)), "Count rooted leaf routes.")
+        s.require(op("less", a(args, 2), v(count)), state)
+        index = s.declare(a(args, 2), "Track the first unexamined left leaf.")
+        checked = s.declare(c(0), "Bound examined adjacent pairs.")
+        found = s.declare(c(0), "Stop at the first fitting pair.")
+        loop = s.loop(op("multiply", op("less", v(checked), a(args, 3)),
+                         op("multiply", op("less", v(index), op("subtract", v(count), c(1))),
+                            eq(v(found), c(0)))))
+        combined = loop.declare(g.call(adjacent_size_fn, adjacent_size_args,
+                                       (a(args, 0), a(args, 1), v(index), a(args, 4), a(args, 5))),
+                                "Measure the candidate pair.")
+        fits, too_large = loop.branch(le(v(combined), c(4096)))
+        fits.edge(g.assign(found, c(1)))
+        too_large.edge(g.assign(index, op("add", v(index), c(1))))
+        loop.edge(g.assign(checked, op("add", v(checked), c(1))))
+        s.edge(call(9, 15, a(args, 6), c(0), v(index)))
+        s.edge(call(9, 15, a(args, 6), c(8), v(checked)))
+        return v(found), s.position
+
+    g.function(43, ("int64",) * 7, "int64",
+               "Find the first mergeable adjacent leaf pair within a bounded stable rooted view.",
+               find_mergeable_pair,
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated tree root page ID.", "Zero-based starting leaf index.",
+                                     "Nonnegative maximum adjacent pairs to examine.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                                     "Distinct 16-byte output for resulting index and pairs examined."),
+               result_intention="One when the returned index is mergeable, zero otherwise. "
+                                "Caller establishes ownership and performs the merge; discard output on error.",
+               return_argument_intention="Whether a mergeable pair was found.")
 
     def scan_all_edge_trees(block, args):
         s = Steps(block)

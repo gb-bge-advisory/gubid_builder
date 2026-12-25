@@ -3566,7 +3566,8 @@ def _compact_rooted_bitmap_tree(runtime, write_set, table, *, start_key, max_pai
             resources.callback(_invoke, runtime, 6, 17, handle)
             return handle
 
-        private, directory, root_page, leaf = (buffer(length) for length in (size, 4096, 4096, 4096))
+        private, directory, root_page, leaf, selection = (
+            buffer(length) for length in (size, 4096, 4096, 4096, 16))
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
         validate_rooted_bitmap_directory(runtime, private, **limits)
         if _invoke(runtime, 18, 3, private) > max_staged_pages:
@@ -3579,19 +3580,18 @@ def _compact_rooted_bitmap_tree(runtime, write_set, table, *, start_key, max_pai
         index = _invoke(runtime, 68, 40, root_page, start_key)
         checked, released = 0, []
         while checked < max_pairs and len(released) < max_merges:
-            _invoke(runtime, 18, 4, private, root, root_page)
-            count = _invoke(runtime, 14, 2, root_page)
-            if index + 1 >= count:
+            found = _invoke(runtime, 68, 43, private, root, index, max_pairs - checked,
+                            root_page, leaf, selection)
+            result = runtime.read_buffer(selection, 16)
+            index = int.from_bytes(result[:8], "little")
+            checked += int.from_bytes(result[8:], "little")
+            if not found:
                 break
+            _invoke(runtime, 18, 4, private, root, root_page)
             left_key = _invoke(runtime, 14, 4, root_page, index - 1) + 1 if index else 1
-            combined = _invoke(runtime, 68, 39, private, root, index, root_page, leaf)
-            checked += 1
-            if combined <= 4096:
-                released.append(merge_rooted_bitmap_leaves(
-                    runtime, private, table, left_key, **limits,
-                    max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages))
-            else:
-                index += 1
+            released.append(merge_rooted_bitmap_leaves(
+                runtime, private, table, left_key, **limits,
+                max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages))
         _invoke(runtime, 18, 4, private, root, root_page)
         count = _invoke(runtime, 14, 2, root_page)
         next_key = (_invoke(runtime, 14, 4, root_page, index - 1) + 1 if index else 1) if index + 1 < count else None
