@@ -501,7 +501,7 @@ def build():
     return document
 
 
-def print_document(document):
+def print_document(document, *, compact_rows=False):
     print("{")
     keys = list(document)
     for index, key in enumerate(keys):
@@ -510,7 +510,9 @@ def print_document(document):
         if isinstance(item, list):
             print(f'  "{key}": [')
             for position, row in enumerate(item):
-                print("    " + json.dumps(row, sort_keys=True, ensure_ascii=False)
+                print(("" if compact_rows else "    ") +
+                      json.dumps(row, sort_keys=True, ensure_ascii=False,
+                                 separators=(",", ":") if compact_rows else None)
                       + ("," if position < len(item) - 1 else ""))
             print(f"  ]{suffix}")
         else:

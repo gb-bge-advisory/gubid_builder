@@ -7100,4 +7100,4 @@ def build():
 
 
 if __name__ == "__main__":
-    print_document(build())
+    print_document(build(), compact_rows=True)
