@@ -107,6 +107,7 @@ operations 133–140 add selected or automatic target compactions to those phase
 operation 141 plans, encodes and links newly allocated overflow node records;
 operations 142–145 add opt-in allocation to ordered node updates;
 operation 146 plans, encodes and links newly allocated overflow constants;
+operations 147–154 add opt-in allocation to physical and logical constant updates;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in

@@ -3927,8 +3927,13 @@ This path does not split, resize, update indexes or publish.
 Operation 146 likewise plans, encodes and links newly allocated overflow text
 or byte constants. Its caller must prove ownership and reservations, retire
 any replaced old chain, validate graph semantics and discard the draft on
-failure or a minus-one fit result. Constant-update batches do not yet
-allocate new overflow. No split, resize or publication is performed.
+failure or a minus-one fit result. Operations 147–154 add physical and
+logical constant updates with independently opt-in overflow allocation,
+retirement and inline replacement compaction. The constant-update wrapper
+exposes `allocate_overflow`, disabled by default. Without reclamation,
+updates to old overflow-backed constants still fail. New pages are selected
+before an old chain is retired, while later updates may reuse retired pages.
+These unindexed drafts do not split, resize or publish.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

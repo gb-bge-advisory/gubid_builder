@@ -225,9 +225,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 147)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 155)))
         intentions = read_library(self.loaded[68]._name)
-        self.assertEqual([item["external_id"] for item in intentions["exports"]], list(range(1, 147)))
+        self.assertEqual([item["external_id"] for item in intentions["exports"]], list(range(1, 155)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -6247,6 +6247,48 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                  max_value_bytes=len(text_record)), text_record)
         self.assertEqual(bitmap_directory.validate_rooted_bitmap_directory(runtime, automatic_constant, **owner),
                          bitmap_directory.validate_rooted_bitmap_directory(runtime, text_clone, **owner))
+        large_constant = [{"op": "constant", "node": text_id, "value": "x" * 4045}]
+        for reclaim, compact, operation in ((False, False, 151), (False, True, 152),
+                                            (True, False, 153), (True, True, 154)):
+            target = self.buffer(size)
+            self.assertEqual(self.call(6, 15, text_normal, 0, target, 0, size), (0, 0))
+            before_allocation = self.contents(target, size)
+            options = dict(text_update_limits, max_operations=2, max_update_bytes=len(text_record) + 24,
+                           reclaim_replaced_inline=compact, reclaim_overflow=reclaim)
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                for bad, flag in ((large_constant, False), (large_constant, 1),
+                                  (large_constant + [{"op": "constant", "node": 999, "value": 1}], True)):
+                    with self.assertRaises(ValueError):
+                        bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+                            runtime, target, bad, **options, allocate_overflow=flag)
+                    self.assertEqual(self.contents(target, size), before_allocation)
+                with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                    self.assertEqual(bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+                        runtime, target, large_constant, **options, allocate_overflow=True), {"updates": 1})
+                self.assertEqual(sum(call.args[1:3] == (68, operation) for call in native.call_args_list), 1)
+            self.assertEqual(get_rooted_bitmap_value(runtime, target, 5, text_id, **owner,
+                                                     max_value_bytes=len(text_record)), text_record)
+            self.assertEqual(bitmap_directory.validate_rooted_bitmap_directory(runtime, target, **owner),
+                             bitmap_directory.validate_rooted_bitmap_directory(runtime, text_clone, **owner))
+            if not reclaim:
+                after_allocation = self.contents(target, size)
+                with self.assertRaises(ValueError):
+                    bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+                        runtime, target, text_update, **options, allocate_overflow=True)
+                self.assertEqual(self.contents(target, size), after_allocation)
+        repeated_constants = text_update + large_constant
+        for compact in (False, True):
+            target = self.buffer(size)
+            self.assertEqual(self.call(6, 15, text_clone, 0, target, 0, size), (0, 0))
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                self.assertEqual(bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+                    runtime, target, repeated_constants, **text_update_limits, max_operations=2,
+                    max_update_bytes=18 + len(text_record), reclaim_replaced_inline=compact,
+                    reclaim_overflow=True, allocate_overflow=True), {"updates": 2})
+            self.assertEqual(get_rooted_bitmap_value(runtime, target, 5, text_id, **owner,
+                                                     max_value_bytes=len(text_record)), text_record)
+            self.assertEqual(bitmap_directory.validate_rooted_bitmap_directory(runtime, target, **owner),
+                             bitmap_directory.validate_rooted_bitmap_directory(runtime, text_clone, **owner))
         property_seed, property_normal = self.buffer(size), self.buffer(size)
         self.assertEqual(self.call(6, 15, text_normal, 0, property_seed, 0, size), (0, 0))
         property_limits = text_update_limits | {"max_owned_pages": 22}
@@ -8975,6 +9017,20 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(get_rooted_bitmap_value(runtime, automatic_constant, 10, 101, **automatic_owner,
                                                  max_value_bytes=len(expected_constant)), expected_constant)
         bitmap_directory.validate_rooted_bitmap_directory(runtime, automatic_constant, **automatic_owner)
+        constant_limits = node_update_limits | {"max_owned_pages": 26, "max_value_bytes": len(expected_constant),
+                                                 "max_total_bytes": 6000}
+        for reclaim, compact in ((False, False), (False, True), (True, False), (True, True)):
+            target = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                self.assertEqual(bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+                    runtime, target, [{"op": "constant", "node": 101, "value": "a5" * 4045}],
+                    **constant_limits, max_operations=1, max_update_bytes=len(expected_constant),
+                    allocate_overflow=True, reclaim_replaced_inline=compact, reclaim_overflow=reclaim),
+                    {"updates": 1})
+            self.assertEqual(get_rooted_bitmap_value(runtime, target, 10, 101, **automatic_owner,
+                                                     max_value_bytes=len(expected_constant)), expected_constant)
+            bitmap_directory.validate_rooted_bitmap_directory(runtime, target, **automatic_owner)
         overflow_seed, overflow_normal = self.buffer(size), self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, overflow_seed, 0, size), (0, 0))
         record = get_rooted_bitmap_value(runtime, ws, 2, 101, **limits, max_value_bytes=100)
