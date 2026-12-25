@@ -4334,6 +4334,47 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                         runtime, phase_direct, updates, removals, **removal_limits, max_operations=limit,
                         max_intention_bytes=0, max_constant_bytes=24)
             self.assertEqual(self.contents(phase_direct, size), phase_before)
+        phase_cases = [
+            ([], []),
+            ([{"op": "library_id", "value": 4}], []),
+            ([], [{"op": "remove_edge", "id": -1}]),
+            ([{"op": "activation", "node": remove_node, "value": 0}], phase_removals),
+            ([{"op": "library_id", "value": 5}], [{"op": "remove_node", "node": remove_node}]),
+            ([{"op": "update_edge", "id": -1, "position": 3}], [{"op": "remove_edge", "id": 999}]),
+            ([], [{"op": "remove_edge", "id": -1}, {"op": "remove_edge", "id": -1}]),
+        ]
+        for trial, (updates, removals) in enumerate(phase_cases):
+            normal, direct = self.buffer(size), self.buffer(size)
+            for target in (normal, direct):
+                self.assertEqual(self.call(6, 15, removal_start, 0, target, 0, size), (0, 0))
+            try:
+                stage_rooted_bitmap_graph_batch(
+                    runtime, normal, {"format": "gubid-graph-batch", "version": 1,
+                                      "operations": updates + removals},
+                    **removal_limits, max_operations=5, max_touched_rows=5, max_edits=5, max_edit_bytes=250)
+                normal_ok = True
+            except (ValueError, sqlite3.IntegrityError):
+                normal_ok = False
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                try:
+                    bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft(
+                        runtime, direct, updates, removals, **removal_limits, max_operations=5,
+                        max_intention_bytes=0, max_constant_bytes=24)
+                    direct_ok = True
+                except ValueError:
+                    direct_ok = False
+            with self.subTest(trial=trial, updates=updates, removals=removals):
+                self.assertEqual(direct_ok, normal_ok)
+                if normal_ok:
+                    with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                            runtime, normal, range(1, 10), **scan)) as a, \
+                         closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                            runtime, direct, range(1, 10), **scan)) as b:
+                        self.assertEqual(list(a), list(b))
+                else:
+                    self.assertEqual(self.contents(normal, size), removal_before)
+                    self.assertEqual(self.contents(direct, size), removal_before)
+                self.assertEqual(self.contents(removal_start, size), removal_before)
         constant_updates = [{"op": "constant", "node": remove_node, "value": -(2**63)},
                             {"op": "constant", "node": remove_node, "value": 2**63 - 1}]
         constant_normal, constant_direct = self.buffer(size), self.buffer(size)

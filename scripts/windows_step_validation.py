@@ -59,7 +59,7 @@ def prepare_snapshot(root, step_script):
     return snapshot, revision
 
 
-def write_autopilot_message(root, step_script, revision, output, exit_code, error=None):
+def write_autopilot_message(root, step_script, revision, output, exit_code, error=None, launcher_output=None):
     inbox = Path(root) / "autopilot_piloting"
     staging = inbox / ".pending-validation"
     staging.mkdir(parents=True, exist_ok=True)
@@ -69,6 +69,8 @@ def write_autopilot_message(root, step_script, revision, output, exit_code, erro
              f"Snapshot: {revision or 'not prepared'}", f"Exit code: {exit_code}"]
     if error is not None:
         lines.append(f"Launcher error: {error}")
+    if launcher_output is not None:
+        lines.extend(("\n--- launcher output ---", launcher_output))
     if output is not None:
         lines.append(f"Report directory: {output}")
         for filename in ("report.json", "test-output.txt"):
@@ -99,7 +101,7 @@ def main(argv=None):
     parser.add_argument("--autopilot-message", action="store_true",
                         help="Write the result and test output to the autopilot inbox")
     args = parser.parse_args(argv)
-    snapshot = revision = error_message = None
+    snapshot = revision = error_message = launcher_output = console = None
     try:
         toolchain_bin = args.toolchain_bin or os.environ.get("GUBID_TOOLCHAIN_BIN")
         if toolchain_bin:
@@ -118,18 +120,29 @@ def main(argv=None):
         for name in ("TEMP", "TMP", "TMPDIR"):
             environment[name] = str(launcher_temp)
         print(f"Validating committed snapshot {revision} in {snapshot}", flush=True)
-        exit_code = subprocess.run([sys.executable, str(snapshot / "scripts" / "windows_validation.py"),
-                                    "--output", str(snapshot / "w")],
-                                   cwd=snapshot, env=environment, check=False).returncode
+        console = snapshot.parent / "launcher-output.txt"
+        with console.open("x", encoding="utf-8") as stream:
+            exit_code = subprocess.run([sys.executable, str(snapshot / "scripts" / "windows_validation.py"),
+                                        "--output", str(snapshot / "w")],
+                                       cwd=snapshot, env=environment, check=False,
+                                       stdout=stream, stderr=subprocess.STDOUT).returncode
+        launcher_output = console.read_text(encoding="utf-8", errors="replace")
+        if launcher_output:
+            print(launcher_output, end="" if launcher_output.endswith("\n") else "\n")
     except (OSError, ValueError, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
         error_message = f"Cannot prepare step validation: {error}"
         print(error_message, file=sys.stderr)
         exit_code = 2
+        if console is not None and console.exists():
+            try:
+                launcher_output = console.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                pass
     if args.autopilot_message:
         try:
             message = write_autopilot_message(ROOT, args.step_script, revision,
                                               snapshot / "w" if snapshot is not None else None,
-                                              exit_code, error_message)
+                                              exit_code, error_message, launcher_output)
             print(f"Autopilot message: {message}")
         except OSError as error:
             print(f"Cannot write autopilot message: {error}", file=sys.stderr)

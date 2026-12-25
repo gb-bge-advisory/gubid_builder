@@ -28,6 +28,7 @@ class ValidationHarnessTests(unittest.TestCase):
                 snapshot.mkdir()
 
                 def child(*args, **kwargs):
+                    kwargs["stdout"].write("Validation console output\n")
                     output = snapshot / "w"
                     output.mkdir()
                     (output / "report.json").write_text(json.dumps({"status": status}), encoding="utf-8")
@@ -43,7 +44,7 @@ class ValidationHarnessTests(unittest.TestCase):
                 self.assertEqual(len(messages), 1)
                 message = messages[0].read_text(encoding="utf-8")
                 for value in ("Snapshot: abc", f"Exit code: {returncode}", f'"status": "{status}"',
-                              "test details", str(snapshot / "w")):
+                              "test details", "Validation console output", str(snapshot / "w")):
                     self.assertIn(value, message)
                 self.assertEqual(list((inbox / ".pending-validation").iterdir()), [])
 
@@ -60,6 +61,24 @@ class ValidationHarnessTests(unittest.TestCase):
             message = messages[0].read_text(encoding="utf-8")
             self.assertIn("Snapshot: not prepared", message)
             self.assertIn(str(missing), message)
+
+    def test_autopilot_message_keeps_console_output_without_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            snapshot = root / "s"
+            snapshot.mkdir()
+
+            def child(*args, **kwargs):
+                kwargs["stdout"].write("Harness could not start\n")
+                return subprocess.CompletedProcess(args[0], 2)
+
+            with patch("scripts.windows_step_validation.ROOT", root), \
+                 patch("scripts.windows_step_validation.prepare_snapshot", return_value=(snapshot, "abc")), \
+                 patch("scripts.windows_step_validation.subprocess.run", side_effect=child):
+                self.assertEqual(step_main(["--step-script", "validate.ps1", "--autopilot-message"]), 2)
+            message, = (root / "autopilot_piloting").glob("windows-validation-*.txt")
+            self.assertIn("Harness could not start", message.read_text(encoding="utf-8"))
+            self.assertIn("Unavailable:", message.read_text(encoding="utf-8"))
 
     def test_autopilot_write_failure_is_reported(self):
         with tempfile.TemporaryDirectory() as directory:
