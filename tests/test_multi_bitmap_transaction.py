@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 49)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 50)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -5035,6 +5035,59 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             ("text_constants", {"node_id": 106, "value": "ok"}),
             ("edges", {"id": 2, "source_id": 104, "target_id": 105, "kind": 2, "position": 1}),
         ]
+        node_records = [encode_catalog_row(name, row) for name, row in expected_rows[:-1]]
+        node_packed = b"".join(table.to_bytes(8, "little") + key.to_bytes(8, "little") +
+                               len(record).to_bytes(8, "little") + record for table, key, record in node_records)
+        node_source = self.buffer(len(node_packed))
+        self.write(node_source, node_packed)
+        node_args = [integrated, directory, 9, node_source, 5, 100, 23,
+                     self.buffer(), self.buffer(), self.buffer()]
+        self.assertEqual(self.call(68, 49, *node_args), (0, 5))
+        self.assertEqual(stage_rooted_bitmap_catalog_edits(
+            runtime, reference, [("put", *record) for record in node_records],
+            **(expanded | {"max_records": len(rows) + 5, "max_total_bytes": total + 300}),
+            max_write_set_bytes=size, max_staged_pages=23, max_edits=5, max_edit_bytes=300), [1] * 5)
+        self.assertEqual(self.contents(integrated, size), self.contents(reference, size))
+        for index, replacement in ((1, node_source), (2, 8), (3, self.buffer(1)),
+                                   (4, 0), (5, 0), (6, 0), (8, node_source)):
+            self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+            invalid = node_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 49, *invalid)[0], 0)
+            self.assertEqual(self.contents(integrated, size), before)
+        empty_args = node_args.copy()
+        empty_args[3], empty_args[4] = self.buffer(0), 0
+        self.assertEqual(self.call(68, 49, *empty_args), (0, 0))
+        self.assertEqual(self.contents(integrated, size), before)
+        first_record_size = 24 + len(node_records[0][2])
+        duplicate = node_packed[:first_record_size] * 2
+        duplicate_source = self.buffer(len(duplicate))
+        self.write(duplicate_source, duplicate)
+        invalid = node_args.copy()
+        invalid[3] = duplicate_source
+        self.assertNotEqual(self.call(68, 49, *invalid)[0], 0)
+        self.assertNotEqual(self.contents(integrated, size), before)
+        self.assertEqual(self.contents(ws, size), before)
+        truncated = node_packed[:first_record_size] + b"\x04" * 8
+        truncated_source = self.buffer(len(truncated))
+        self.write(truncated_source, truncated)
+        self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+        invalid[3] = truncated_source
+        self.assertNotEqual(self.call(68, 49, *invalid)[0], 0)
+        self.assertNotEqual(self.contents(integrated, size), before)
+        self.assertEqual(self.contents(ws, size), before)
+        malformed = bytearray(node_packed)
+        malformed[first_record_size + 24] ^= 1
+        malformed_source = self.buffer(len(malformed))
+        self.write(malformed_source, bytes(malformed))
+        self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+        invalid[3] = malformed_source
+        self.assertNotEqual(self.call(68, 49, *invalid)[0], 0)
+        self.assertNotEqual(self.contents(integrated, size), before)
+        self.assertEqual(self.contents(malformed_source, len(malformed)), bytes(malformed))
+        self.assertEqual(self.contents(ws, size), before)
+        for target in (integrated, reference):
+            self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
         self.assertEqual(stage_rooted_bitmap_catalog_edits(
             runtime, reference, [("put", *encode_catalog_row(name, row)) for name, row in expected_rows],
             **(expanded | {"max_records": len(rows) + 6, "max_total_bytes": total + 300}),
@@ -5043,6 +5096,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
                 runtime, integrated, operations, **batch_options), {"nodes": 3, "edges": 1})
         self.assertEqual(sum(call.args[1:3] == (68, 48) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (68, 49) for call in native.call_args_list), 1)
         self.assertEqual(self.contents(integrated, size), self.contents(reference, size))
         self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
         self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
@@ -5052,7 +5106,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             operations + [operations[0]], operations[:1] + [operations[0]],
             operations[:3] + [operations[3] | {"target": 999}],
             [{"op": "node", "id": 104}], [{"op": "node", "id": 104, "kind": 4, "intention": "", "extra": 0}],
-            [{"op": []}],
+            [{"op": []}], [operations[1] | {"value": True}],
+            [operations[0] | {"kind": int(NodeKind.INTEGER_CONSTANT)}],
+            [operations[2] | {"value": b"bytes"}],
         ):
             with self.assertRaises(ValueError):
                 bitmap_directory.stage_rooted_bitmap_create_batch(runtime, ws, invalid, **batch_options)
@@ -5076,6 +5132,16 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
         with patch.object(bitmap_directory, "_invoke", side_effect=fail_after_edge_batch):
             with self.assertRaisesRegex(ValueError, "Injected edge batch failure"):
+                bitmap_directory.stage_rooted_bitmap_create_batch(runtime, ws, operations, **batch_options)
+        self.assertEqual(self.contents(ws, size), before)
+        def fail_after_node_batch(runtime_arg, library, operation, *arguments):
+            result = batch_invoke(runtime_arg, library, operation, *arguments)
+            if (library, operation) == (68, 49):
+                raise ValueError("Injected node batch failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_after_node_batch):
+            with self.assertRaisesRegex(ValueError, "Injected node batch failure"):
                 bitmap_directory.stage_rooted_bitmap_create_batch(runtime, ws, operations, **batch_options)
         self.assertEqual(self.contents(ws, size), before)
         self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
@@ -5466,6 +5532,24 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             runtime, integrated, 102, b"\x00\xff", "", active=0, **expanded,
             max_write_set_bytes=size, max_staged_pages=28), 1)
         self.assertEqual(self.contents(integrated, size), self.contents(private, size))
+        rows = [encode_catalog_row("raw_nodes",
+                                  {"id": 102, "kind": int(NodeKind.BYTES_CONSTANT), "intention": "", "activated": 0},
+                                  table_count=10),
+                encode_catalog_row("bytes_constants", {"node_id": 102, "value": b"\x00\xff"}, table_count=10)]
+        packed = b"".join(table.to_bytes(8, "little") + key.to_bytes(8, "little") +
+                          len(record).to_bytes(8, "little") + record for table, key, record in rows)
+        source = self.buffer(len(packed))
+        self.write(source, packed)
+        direct = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, direct, 0, size), (0, 0))
+        node_args = [direct, directory, 10, source, 2, 100, 28,
+                     self.buffer(), self.buffer(), self.buffer()]
+        self.assertEqual(self.call(68, 49, *node_args), (0, 2))
+        self.assertEqual(self.contents(direct, size), self.contents(integrated, size))
+        self.assertEqual(self.call(6, 15, ws, 0, direct, 0, size), (0, 0))
+        node_args[2] = 9
+        self.assertNotEqual(self.call(68, 49, *node_args)[0], 0)
+        self.assertEqual(self.contents(ws, size), self.contents(direct, size))
         self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
         self.assertEqual(bitmap_directory.stage_rooted_bitmap_node(
             runtime, integrated, 102, int(NodeKind.BLOCK), "\u00e9", active=0, **expanded,

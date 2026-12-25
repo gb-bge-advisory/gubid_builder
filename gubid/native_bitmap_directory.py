@@ -3971,11 +3971,12 @@ def stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, table_co
     """Stage explicit-ID node and edge creations in an unindexed catalog.
 
     Nodes are staged before edges, allowing edges to refer to later nodes.
-    SQLite validates the initial and final catalogs and each intermediate
-    node creation. This does not split, allocate or commit; external
-    reservations are not permitted.
+    SQLite validates the initial catalog, the staged nodes and the final edge
+    batch. This does not split, allocate or commit; external reservations are
+    not permitted.
     """
-    from .migration import encode_catalog_row
+    from .migration import MAX_INLINE, encode_catalog_row
+    from .spec import NodeKind
 
     if type(max_operations) is not int or not 0 <= max_operations < 2**63:
         raise ValueError("Invalid graph operation limit")
@@ -4000,30 +4001,66 @@ def stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, table_co
     size = _invoke(runtime, 6, 11, write_set)
     if size > max_write_set_bytes:
         raise ValueError("Bitmap directory write-set byte limit exceeded")
-    options = dict(table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
-                   max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
-                   max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
-                   max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
     validation = dict(table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
                       max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                       max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
     with ExitStack() as resources:
-        private = _invoke(runtime, 6, 10, size)
-        resources.callback(_invoke, runtime, 6, 17, private)
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private = buffer(size)
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
         validate_rooted_bitmap_catalog(runtime, private, **validation)
         if _invoke(runtime, 18, 3, private) > max_staged_pages:
             raise ValueError("Bitmap directory staged-page limit exceeded")
-        nodes = edges = 0
+        nodes = 0
+        node_records = []
         for operation in operations:
             category = operation["op"]
             if category != "edge":
-                function = {"node": stage_rooted_bitmap_node, "integer": stage_rooted_bitmap_integer_node,
-                            "constant": stage_rooted_bitmap_constant_node}[category]
-                field = "kind" if category == "node" else "value"
-                function(runtime, private, operation["id"], operation[field], operation["intention"],
-                         active=operation.get("active", 1), **options)
+                if category == "node":
+                    kind = operation["kind"]
+                    if (type(kind) is not int or kind not in {int(item) for item in NodeKind} or
+                            kind in (int(NodeKind.INTEGER_CONSTANT), int(NodeKind.TEXT_CONSTANT),
+                                     int(NodeKind.BYTES_CONSTANT))):
+                        raise ValueError("Invalid non-constant node fields")
+                    constant = None
+                elif category == "integer":
+                    kind, constant = int(NodeKind.INTEGER_CONSTANT), "integer_constants"
+                elif isinstance(operation["value"], str):
+                    kind, constant = int(NodeKind.TEXT_CONSTANT), "text_constants"
+                elif isinstance(operation["value"], bytes) and table_count == 10:
+                    kind, constant = int(NodeKind.BYTES_CONSTANT), "bytes_constants"
+                else:
+                    raise ValueError("Invalid constant node value")
+                node_records.append(encode_catalog_row("raw_nodes", {
+                    "id": operation["id"], "kind": kind, "intention": operation["intention"],
+                    "activated": operation.get("active", 1)}, table_count=table_count))
+                if constant:
+                    node_records.append(encode_catalog_row(
+                        constant, {"node_id": operation["id"], "value": operation["value"]},
+                        table_count=table_count))
                 nodes += 1
+        if node_records:
+            packed_nodes = bytearray()
+            for table, key, record in node_records:
+                if len(record) > min(MAX_INLINE, max_value_bytes):
+                    raise ValueError("Graph node record exceeds inline or value byte limit")
+                if len(packed_nodes) > (2**63 - 1) - 24 - len(record):
+                    raise ValueError("Graph node record stream exceeds limit")
+                packed_nodes.extend(table.to_bytes(8, "little") + key.to_bytes(8, "little") +
+                                    len(record).to_bytes(8, "little") + record)
+
+            directory, source = buffer(4096), buffer(len(packed_nodes))
+            runtime.write_buffer(source, bytes(packed_nodes))
+            _invoke(runtime, 18, 4, private, 1, directory)
+            root, leaf, work = buffer(4096), buffer(4096), buffer(4096)
+            if _invoke(runtime, 68, 49, private, directory, table_count, source, len(node_records),
+                       max_value_bytes, max_staged_pages, root, leaf, work) != len(node_records):
+                raise ValueError("Graph node record count changed during staging")
+            validate_rooted_bitmap_catalog(runtime, private, **validation)
         edge_operations = [operation for operation in operations if operation["op"] == "edge"]
         edges = len(edge_operations)
         if edges:
@@ -4035,11 +4072,6 @@ def stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, table_co
                     "id": operation["id"], "source_id": operation["source"], "target_id": operation["target"],
                     "kind": operation["kind"], "position": operation["position"]}, table_count=table_count)
                 packed.extend(table.to_bytes(8, "little") + key.to_bytes(8, "little") + record)
-
-            def buffer(length):
-                handle = _invoke(runtime, 6, 10, length)
-                resources.callback(_invoke, runtime, 6, 17, handle)
-                return handle
 
             directory, source = buffer(4096), buffer(len(packed))
             runtime.write_buffer(source, bytes(packed))

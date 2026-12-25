@@ -88,6 +88,8 @@
                          node_record, constant_record, root, leaf, work, node_envelope, constant_envelope) -> 1
 48: create_edges(set, positive_root, negative_root, special_root, records, edge_limit, staged_limit,
                  record, root, leaf, work, envelope) -> edge count
+49: create_node_records(set, directory, table_count, records, record_limit, value_limit, staged_limit,
+                       root, leaf, work) -> record count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -147,6 +149,7 @@ Operation 45 validates all catalog trees under shared record and byte limits.
 Operation 46 stages a new inline integer node and its constant on a private set.
 Operation 47 stages a new inline text or byte node and its constant on a private set.
 Operation 48 stages bounded packed signed-edge records on a private set.
+Operation 49 stages bounded packed inline node and constant records on a private set.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -2378,6 +2381,78 @@ def build():
                result_intention="Number of inserted edges; caller validates ownership, graph semantics and indexes. "
                                 "Discard the private set and scratch on failure. No split or commit.",
                return_argument_intention="Number of inserted edges.")
+
+    def create_node_records(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct workspaces.")
+        s.require(eq(op("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
+        for index in (4, 5, 6):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), *(a(args, i) for i in range(7, 10)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        for index in (1, 7, 8, 9):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(4096)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the packed record stream.")
+        offset = s.declare(c(0), "Track the next packed header.")
+        count = s.declare(c(0), "Count staged records.")
+        loop = s.loop(op("less", v(offset), v(length)))
+        loop.require(op("less", v(count), a(args, 4)), state)
+        loop.require(le(c(24), op("subtract", v(length), v(offset))), state)
+        table = loop.declare(call(9, 14, a(args, 3), v(offset)), "Read the physical table.")
+        key = loop.declare(call(9, 14, a(args, 3), op("add", v(offset), c(8))), "Read the positive key.")
+        size = loop.declare(call(9, 14, a(args, 3), op("add", v(offset), c(16))), "Read the record length.")
+        loop.edge(g.assign(offset, op("add", v(offset), c(24))))
+        allowed = op("add", op("add", eq(v(table), c(2)), eq(v(table), c(4))),
+                     op("add", eq(v(table), c(5)), eq(v(table), c(10))))
+        loop.require(eq(allowed, c(1)), state)
+        loop.require(le(c(0), v(size)), state)
+        loop.require(le(v(size), op("subtract", v(length), v(offset))), state)
+        loop.require(le(v(size), a(args, 5)), state)
+        loop.require(le(v(size), c(4008)), state)
+        record = loop.declare(g.native_call(6, 10, v(size)), "Allocate the exact encoded record.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 3), v(offset), v(record), c(0), v(size)))
+        body.edge(g.call(catalog_record_function, catalog_record_args,
+                         (a(args, 2), v(table), v(key), v(record))))
+        envelope = body.declare(g.native_call(6, 10, op("add", v(size), c(32))),
+                                "Allocate its exact inline envelope.")
+        stage, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        root = stage.declare(call(70, 4, a(args, 1), v(table)), "Locate the caller-validated table root.")
+        inserted = stage.declare(g.call(inline_function, inline_args,
+                                        (a(args, 0), v(root), v(key), v(record),
+                                         a(args, 7), a(args, 8), a(args, 9), v(envelope))),
+                                 "Stage one new validated inline record.")
+        stage.require(eq(v(inserted), c(1)), state)
+        stage.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
+        release.edge(g.native_call(6, 17, v(envelope)))
+        body.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (stage.block, release.block)))
+        cleanup.edge(g.native_call(6, 17, v(record)))
+        loop.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (body.block, cleanup.block)))
+        loop.edge(g.assign(offset, op("add", v(offset), v(size))))
+        loop.edge(g.assign(count, op("add", v(count), c(1))))
+        return v(count), s.position
+
+    g.function(49, ("int64",) * 10, "int64",
+               "Stage bounded new inline node and constant records on a disposable private write set.",
+               create_node_records,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.",
+                                     "Catalog table count, either nine or ten.",
+                                     "Distinct packed records: eight-byte table, key and length, followed by bytes.",
+                                     "Nonnegative maximum record count.", "Nonnegative maximum record bytes.",
+                                     "Nonnegative maximum staged pages.", "Distinct 4096-byte root scratch.",
+                                     "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte leaf workspace."),
+               result_intention="Number of inserted records; caller validates ownership and graph semantics. "
+                                "Discard the private set and scratch on failure. No split or commit.",
+               return_argument_intention="Number of inserted records.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68
