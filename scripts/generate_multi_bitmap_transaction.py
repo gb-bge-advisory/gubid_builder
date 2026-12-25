@@ -4644,69 +4644,67 @@ def build():
         minimum_constant = op("add", op("divide", v(payload), c(2)), op("remainder", v(payload), c(2)))
         s.require(le(minimum_constant, a(args, 12)), state)
         count = s.declare(c(0), "Count grouped property updates.")
-        sizes = (v(length), v(length), v(length))
+        offset = s.declare(c(0), "Track the next property entry.")
+        node_bytes = s.declare(c(0), "Count packed node bytes.")
+        constant_bytes = s.declare(c(0), "Count packed constant bytes.")
+        metadata_bytes = s.declare(c(0), "Count packed metadata bytes.")
+        updates = s.loop(op("less", v(offset), v(length)))
+        updates.require(op("less", v(count), a(args, 4)), state)
+        updates.require(le(c(16), op("subtract", v(length), v(offset))), state)
+        family = updates.declare(call(9, 14, a(args, 3), v(offset)), "Read the property family.")
+        entry_length = updates.declare(call(9, 14, a(args, 3), op("add", v(offset), c(8))),
+                                       "Read the packed entry length.")
+        updates.edge(g.assign(offset, op("add", v(offset), c(16))))
+        updates.require(le(v(family), c(2)), state)
+        updates.require(le(v(entry_length), op("subtract", v(length), v(offset))), state)
+        nodes, other = updates.branch(eq(v(family), c(0)))
+        nodes.require(le(c(32), v(entry_length)), state)
+        nodes.require(eq(call(9, 14, a(args, 3), op("add", v(offset), c(24))),
+                         op("subtract", v(entry_length), c(32))), state)
+        nodes.edge(g.assign(node_bytes, op("add", v(node_bytes), v(entry_length))))
+        constants, metadata = other.branch(eq(v(family), c(1)))
+        constants.require(le(c(40), v(entry_length)), state)
+        constants.require(eq(call(9, 14, a(args, 3), op("add", v(offset), c(32))),
+                             op("subtract", v(entry_length), c(40))), state)
+        constants.edge(g.assign(constant_bytes, op("add", v(constant_bytes), v(entry_length))))
+        metadata.require(eq(v(entry_length), c(16)), state)
+        metadata.edge(g.assign(metadata_bytes, op("add", v(metadata_bytes), v(entry_length))))
+        updates.edge(g.assign(offset, op("add", v(offset), v(entry_length))))
+        updates.edge(g.assign(count, op("add", v(count), c(1))))
+        sizes = (v(node_bytes), v(constant_bytes), v(metadata_bytes))
 
         def allocate(steps, depth, scratch):
             if depth == len(sizes):
                 node_buffer, constant_buffer, metadata_buffer = scratch
-                offset = steps.declare(c(0), "Track the next property entry.")
-                node_bytes = steps.declare(c(0), "Track packed node bytes.")
-                constant_bytes = steps.declare(c(0), "Track packed constant bytes.")
-                metadata_bytes = steps.declare(c(0), "Track packed metadata bytes.")
-                updates = steps.loop(op("less", v(offset), v(length)))
-                updates.require(op("less", v(count), a(args, 4)), state)
-                updates.require(le(c(16), op("subtract", v(length), v(offset))), state)
-                family = updates.declare(call(9, 14, a(args, 3), v(offset)), "Read the property family.")
-                entry_length = updates.declare(call(9, 14, a(args, 3), op("add", v(offset), c(8))),
-                                               "Read the packed entry length.")
-                updates.edge(g.assign(offset, op("add", v(offset), c(16))))
-                updates.require(le(v(family), c(2)), state)
-                updates.require(le(v(entry_length), op("subtract", v(length), v(offset))), state)
-                nodes, other = updates.branch(eq(v(family), c(0)))
-                nodes.require(le(c(32), v(entry_length)), state)
-                nodes.require(eq(call(9, 14, a(args, 3), op("add", v(offset), c(24))),
-                                 op("subtract", v(entry_length), c(32))), state)
-                nodes.edge(g.native_call(6, 15, a(args, 3), v(offset), node_buffer, v(node_bytes),
-                                         v(entry_length)))
-                nodes.edge(g.assign(node_bytes, op("add", v(node_bytes), v(entry_length))))
-                constants, metadata = other.branch(eq(v(family), c(1)))
-                constants.require(le(c(40), v(entry_length)), state)
-                constants.require(eq(call(9, 14, a(args, 3), op("add", v(offset), c(32))),
-                                     op("subtract", v(entry_length), c(40))), state)
-                constants.edge(g.native_call(6, 15, a(args, 3), v(offset), constant_buffer, v(constant_bytes),
-                                             v(entry_length)))
-                constants.edge(g.assign(constant_bytes, op("add", v(constant_bytes), v(entry_length))))
-                metadata.require(eq(v(entry_length), c(16)), state)
-                metadata.edge(g.native_call(6, 15, a(args, 3), v(offset), metadata_buffer, v(metadata_bytes),
-                                            v(entry_length)))
-                metadata.edge(g.assign(metadata_bytes, op("add", v(metadata_bytes), v(entry_length))))
-                updates.edge(g.assign(offset, op("add", v(offset), v(entry_length))))
-                updates.edge(g.assign(count, op("add", v(count), c(1))))
-                exact_sizes = (v(node_bytes), v(constant_bytes), v(metadata_bytes))
-                sources = (node_buffer, constant_buffer, metadata_buffer)
-
-                def exact(current, index, outputs):
-                    if index == len(exact_sizes):
-                        result = current.declare(g.call(stage_property_groups_fn, stage_property_groups_args,
-                            (a(args, 0), a(args, 1), a(args, 2), *outputs, a(args, 4), a(args, 5), a(args, 6),
-                             a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11), a(args, 12))),
-                            "Stage the grouped property updates.")
-                        current.require(eq(v(result), v(count)), state)
-                        return
-                    handle = current.declare(g.native_call(6, 10, exact_sizes[index]),
-                                             f"Allocate exact property group {index + 1}.")
-                    body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
-                    body.edge(g.native_call(6, 15, sources[index], c(0), v(handle), c(0), exact_sizes[index]))
-                    exact(body, index + 1, (*outputs, v(handle)))
-                    cleanup.edge(g.native_call(6, 17, v(handle)))
-                    current.edge(g.call(BUILTINS["scoped_cleanup"],
-                                        (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
-                                        (body.block, cleanup.block)))
-
-                exact(steps, 0, ())
+                position = steps.declare(c(0), "Track the next property entry to group.")
+                node_offset = steps.declare(c(0), "Track grouped node bytes.")
+                constant_offset = steps.declare(c(0), "Track grouped constant bytes.")
+                metadata_offset = steps.declare(c(0), "Track grouped metadata bytes.")
+                group = steps.loop(op("less", v(position), v(length)))
+                group_family = group.declare(call(9, 14, a(args, 3), v(position)), "Read the property family.")
+                group_length = group.declare(call(9, 14, a(args, 3), op("add", v(position), c(8))),
+                                             "Read the packed entry length.")
+                group.edge(g.assign(position, op("add", v(position), c(16))))
+                nodes, other = group.branch(eq(v(group_family), c(0)))
+                nodes.edge(g.native_call(6, 15, a(args, 3), v(position), node_buffer, v(node_offset),
+                                         v(group_length)))
+                nodes.edge(g.assign(node_offset, op("add", v(node_offset), v(group_length))))
+                constants, metadata = other.branch(eq(v(group_family), c(1)))
+                constants.edge(g.native_call(6, 15, a(args, 3), v(position), constant_buffer, v(constant_offset),
+                                             v(group_length)))
+                constants.edge(g.assign(constant_offset, op("add", v(constant_offset), v(group_length))))
+                metadata.edge(g.native_call(6, 15, a(args, 3), v(position), metadata_buffer, v(metadata_offset),
+                                            v(group_length)))
+                metadata.edge(g.assign(metadata_offset, op("add", v(metadata_offset), v(group_length))))
+                group.edge(g.assign(position, op("add", v(position), v(group_length))))
+                result = steps.declare(g.call(stage_property_groups_fn, stage_property_groups_args,
+                    (a(args, 0), a(args, 1), a(args, 2), *scratch, a(args, 4), a(args, 5), a(args, 6),
+                     a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11), a(args, 12))),
+                    "Stage the grouped property updates.")
+                steps.require(eq(v(result), v(count)), state)
                 return
             handle = steps.declare(g.native_call(6, 10, sizes[depth]),
-                                   f"Allocate property grouping buffer {depth + 1}.")
+                                   f"Allocate exact property group {depth + 1}.")
             body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
             allocate(body, depth + 1, (*scratch, v(handle)))
             cleanup.edge(g.native_call(6, 17, v(handle)))
@@ -4732,7 +4730,7 @@ def build():
                                      "Nonnegative maximum cumulative intention bytes.",
                                      "Nonnegative maximum cumulative encoded constant bytes."),
                result_intention="Total staged updates; grouping preserves order within independent families. "
-                                "Scratch is bounded by the operation and byte limits. Caller validates ownership "
+                                "Exact group buffers are bounded by input length. Caller keeps input stable, validates ownership "
                                 "and mapping; discard private set and output on failure. No indexed changes, "
                                 "splitting, overflow reclamation or publication.",
                return_argument_intention="Number of staged property updates.")

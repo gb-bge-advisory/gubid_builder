@@ -3756,8 +3756,10 @@ unindexed, inline-only, no-publication restrictions apply.
 Library 68 operation 77 composes the independent node, constant and metadata
 property groups, preserves order within each family and enforces a shared
 operation limit. Operation 78 accepts one input-ordered stream, checks each
-entry and groups the families in bounded, scoped buffers before invoking
-operation 77. `stage_rooted_bitmap_property_batch_gubid_draft` packs fields
+entry and groups the families in exact-sized, scoped buffers before invoking
+operation 77. Group buffers together use the packed payload size, excluding
+entry headers; callers must keep the source stable during both passes.
+`stage_rooted_bitmap_property_batch_gubid_draft` packs fields
 in Python and invokes operation 78 on one private copy. It can combine
 transient metadata references with other property changes, but does not
 support graph creation, removal or edge mutations. The same experimental
