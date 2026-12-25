@@ -204,4 +204,10 @@ approved or perform a change that requires explicit approval without it.
 Batch multiple completed steps in a committed `Windows-Validation/<batch>/validate.ps1`;
 record its path and results in Progress. The launcher tests its own committed
 snapshot without changing the live checkout. Native results can arrive through the inbox.
+New launchers should use `--autopilot-message` with `windows_step_validation.py`
+and include the missing-Python fallback from
+`Windows-Validation/20261225-gubid-phased-updates/validate.ps1`. The launcher
+atomically places a uniquely named message with the snapshot, exit status,
+report and test output in the live `autopilot_piloting/` inbox. Failure to write
+the message is reported as an error. Older launchers do not request this option.
 Preserve unrelated work and existing build artifacts.

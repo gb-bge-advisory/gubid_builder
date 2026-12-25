@@ -34,3 +34,9 @@ or pass the valid directory explicitly to the launcher:
 If the directory or tools are missing, install or locate an MSYS2 UCRT64
 GCC toolchain and use its actual `bin` directory instead. A successful
 native report is still required; an error or Linux cross-build is not a pass.
+
+Newer launchers such as `20261225-gubid-phased-updates/validate.ps1` automatically
+write their snapshot, exit status, report and test output to a uniquely named
+file in the repository's `autopilot_piloting` inbox. Older launchers do not
+automatically create this message. If message creation fails, retain the
+displayed report path and share the result manually.

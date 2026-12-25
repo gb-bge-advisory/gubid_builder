@@ -59,11 +59,47 @@ def prepare_snapshot(root, step_script):
     return snapshot, revision
 
 
+def write_autopilot_message(root, step_script, revision, output, exit_code, error=None):
+    inbox = Path(root) / "autopilot_piloting"
+    staging = inbox / ".pending-validation"
+    staging.mkdir(parents=True, exist_ok=True)
+    name = f"windows-validation-{uuid.uuid4().hex}.txt"
+    temporary, destination = staging / name, inbox / name
+    lines = ["Windows validation result", f"Launcher: {step_script}",
+             f"Snapshot: {revision or 'not prepared'}", f"Exit code: {exit_code}"]
+    if error is not None:
+        lines.append(f"Launcher error: {error}")
+    if output is not None:
+        lines.append(f"Report directory: {output}")
+        for filename in ("report.json", "test-output.txt"):
+            path = output / filename
+            lines.append(f"\n--- {filename} ---")
+            try:
+                lines.append(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError) as read_error:
+                lines.append(f"Unavailable: {read_error}")
+    with temporary.open("x", encoding="utf-8", newline="\n") as message:
+        message.write("\n".join(lines) + "\n")
+    try:
+        if os.name == "nt":
+            os.rename(temporary, destination)
+        else:
+            os.link(temporary, destination)
+            temporary.unlink()
+    except OSError:
+        temporary.unlink(missing_ok=True)
+        raise
+    return destination
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--step-script", required=True)
     parser.add_argument("--toolchain-bin", help="Directory containing the C compiler and ar")
+    parser.add_argument("--autopilot-message", action="store_true",
+                        help="Write the result and test output to the autopilot inbox")
     args = parser.parse_args(argv)
+    snapshot = revision = error_message = None
     try:
         toolchain_bin = args.toolchain_bin or os.environ.get("GUBID_TOOLCHAIN_BIN")
         if toolchain_bin:
@@ -82,12 +118,23 @@ def main(argv=None):
         for name in ("TEMP", "TMP", "TMPDIR"):
             environment[name] = str(launcher_temp)
         print(f"Validating committed snapshot {revision} in {snapshot}", flush=True)
-        return subprocess.run([sys.executable, str(snapshot / "scripts" / "windows_validation.py"),
-                               "--output", str(snapshot / "w")],
-                              cwd=snapshot, env=environment, check=False).returncode
+        exit_code = subprocess.run([sys.executable, str(snapshot / "scripts" / "windows_validation.py"),
+                                    "--output", str(snapshot / "w")],
+                                   cwd=snapshot, env=environment, check=False).returncode
     except (OSError, ValueError, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
-        print(f"Cannot prepare step validation: {error}", file=sys.stderr)
-        return 2
+        error_message = f"Cannot prepare step validation: {error}"
+        print(error_message, file=sys.stderr)
+        exit_code = 2
+    if args.autopilot_message:
+        try:
+            message = write_autopilot_message(ROOT, args.step_script, revision,
+                                              snapshot / "w" if snapshot is not None else None,
+                                              exit_code, error_message)
+            print(f"Autopilot message: {message}")
+        except OSError as error:
+            print(f"Cannot write autopilot message: {error}", file=sys.stderr)
+            return 2
+    return exit_code
 
 
 if __name__ == "__main__":

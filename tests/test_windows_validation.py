@@ -20,6 +20,57 @@ AR = shutil.which("ar")
 
 
 class ValidationHarnessTests(unittest.TestCase):
+    def test_step_launcher_writes_complete_autopilot_result(self):
+        for returncode, status in ((0, "passed"), (1, "failed")):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                snapshot = root / "s"
+                snapshot.mkdir()
+
+                def child(*args, **kwargs):
+                    output = snapshot / "w"
+                    output.mkdir()
+                    (output / "report.json").write_text(json.dumps({"status": status}), encoding="utf-8")
+                    (output / "test-output.txt").write_text("test details\n", encoding="utf-8")
+                    return subprocess.CompletedProcess(args[0], returncode)
+
+                with patch("scripts.windows_step_validation.ROOT", root), \
+                     patch("scripts.windows_step_validation.prepare_snapshot", return_value=(snapshot, "abc")), \
+                     patch("scripts.windows_step_validation.subprocess.run", side_effect=child):
+                    self.assertEqual(step_main(["--step-script", "validate.ps1", "--autopilot-message"]), returncode)
+                inbox = root / "autopilot_piloting"
+                messages = list(inbox.glob("windows-validation-*.txt"))
+                self.assertEqual(len(messages), 1)
+                message = messages[0].read_text(encoding="utf-8")
+                for value in ("Snapshot: abc", f"Exit code: {returncode}", f'"status": "{status}"',
+                              "test details", str(snapshot / "w")):
+                    self.assertIn(value, message)
+                self.assertEqual(list((inbox / ".pending-validation").iterdir()), [])
+
+    def test_step_launcher_reports_preparation_failure_to_autopilot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            missing = root / "missing"
+            with patch("scripts.windows_step_validation.ROOT", root), \
+                 patch.dict(os.environ, {"GUBID_TOOLCHAIN_BIN": str(missing)}), \
+                 redirect_stderr(io.StringIO()):
+                self.assertEqual(step_main(["--step-script", "validate.ps1", "--autopilot-message"]), 2)
+            messages = list((root / "autopilot_piloting").glob("windows-validation-*.txt"))
+            self.assertEqual(len(messages), 1)
+            message = messages[0].read_text(encoding="utf-8")
+            self.assertIn("Snapshot: not prepared", message)
+            self.assertIn(str(missing), message)
+
+    def test_autopilot_write_failure_is_reported(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "autopilot_piloting").write_text("not a directory", encoding="utf-8")
+            with patch("scripts.windows_step_validation.ROOT", root), \
+                 patch.dict(os.environ, {"GUBID_TOOLCHAIN_BIN": str(root / "missing")}), \
+                 redirect_stderr(io.StringIO()) as output:
+                self.assertEqual(step_main(["--step-script", "validate.ps1", "--autopilot-message"]), 2)
+            self.assertIn("Cannot write autopilot message", output.getvalue())
+
     def test_step_launcher_uses_short_snapshot_work_paths(self):
         with tempfile.TemporaryDirectory() as directory:
             snapshot = Path(directory) / "s"
