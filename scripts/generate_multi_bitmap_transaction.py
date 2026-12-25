@@ -184,6 +184,10 @@
                                        operation_limit, value_limit, staged_limit, record_limit, byte_limit,
                                        footprint_limit, totals, summary, intention_byte_limit, constant_byte_limit,
                                        creation_compaction_limit, update_compaction_limit) -> operation count
+91: compact_selected_and_update_phases(set, directory, table_count, compactions, creations, updates, removals,
+                                       compaction_limit, operation_limit, value_limit, staged_limit, record_limit,
+                                       byte_limit, footprint_limit, totals, summary, intention_byte_limit,
+                                       constant_byte_limit, update_compaction_limit) -> operation count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -287,6 +291,7 @@ Operation 87 derives creation leaf compactions before the graph draft phases.
 Operation 88 derives update leaf compactions before a graph update draft.
 Operation 89 compacts update targets before updates and removals.
 Operation 90 composes creation and update target compaction across phases.
+Operation 91 combines explicit precompaction with automatic update targets.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -5218,7 +5223,7 @@ def build():
              a(args, 16), a(args, 17))), "Stage the graph phases after compaction.")
         return v(result), s.position
 
-    g.function(85, ("int64",) * 18, "int64",
+    compact_selected_fn, compact_selected_args = g.function(85, ("int64",) * 18, "int64",
                "Compact selected leaves before staging validated graph draft phases.",
                compact_and_plan_graph_draft,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -5570,6 +5575,65 @@ def build():
                                      "Nonnegative update-target compaction limit, including duplicates."),
                result_intention="Total logical graph operations, excluding compactions. Creation and update targets "
                                 "have separate limits; updates resolve against the created draft. Each phase validates. "
+                                "Caller proves ownership and mapping and discards private set and outputs on failure. "
+                                "No split or publication.",
+               return_argument_intention="Number of staged logical graph operations.")
+
+    def compact_selected_and_update_phases(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
+        for index in (7, 8, 9, 10, 11, 12, 13, 16, 17, 18):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), *(a(args, i) for i in (3, 4, 5, 6, 14, 15)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        total = s.declare(c(0), "Return the total logical graph operations.")
+        first = s.declare(g.native_call(6, 10, c(0)), "Allocate the empty update stream.")
+        body, release_first = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        second = body.declare(g.native_call(6, 10, c(0)), "Allocate the empty removal stream.")
+        phases, release_second = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        created = phases.declare(g.call(compact_selected_fn, compact_selected_args,
+            (a(args, 0), a(args, 1), a(args, 2), a(args, 3), a(args, 4), v(first), v(second),
+             *(a(args, i) for i in range(7, 18)))), "Apply selected compactions and validate creations.")
+        phases.require(le(v(created), a(args, 8)), state)
+        edited = phases.declare(g.call(compact_updates_remove_fn, compact_updates_remove_args,
+            (a(args, 0), a(args, 1), a(args, 2), a(args, 5), a(args, 6),
+             op("subtract", a(args, 8), v(created)), *(a(args, i) for i in range(9, 18)), a(args, 18))),
+            "Compact update targets after creations, then stage updates and removals.")
+        phases.edge(g.assign(total, op("add", v(created), v(edited))))
+        release_second.edge(g.native_call(6, 17, v(second)))
+        body.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (phases.block, release_second.block)))
+        release_first.edge(g.native_call(6, 17, v(first)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, release_first.block)))
+        return v(total), s.position
+
+    g.function(91, ("int64",) * 19, "int64",
+               "Combine selected precompactions with automatic update-target compaction.",
+               compact_selected_and_update_phases,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct packed u63 table ID and positive routing key pairs.",
+                                     "Distinct stable ordered creation stream as in operation 83.",
+                                     "Distinct stable update stream as in operation 80.",
+                                     "Distinct removal stream as in operation 67.",
+                                     "Nonnegative selected precompaction limit, including duplicates.",
+                                     "Nonnegative shared logical graph operation limit.",
+                                     "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                                     "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                                     "Nonnegative per-tree footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count.",
+                                     "Distinct 16-byte output receiving removed node and edge counts.",
+                                     "Nonnegative maximum cumulative update intention bytes.",
+                                     "Nonnegative maximum cumulative encoded constant update bytes.",
+                                     "Nonnegative update-target compaction limit, including duplicates."),
+               result_intention="Total logical graph operations, excluding compactions. Explicit precompactions "
+                                "may be empty; updates resolve against the created draft. Each phase validates. "
                                 "Caller proves ownership and mapping and discards private set and outputs on failure. "
                                 "No split or publication.",
                return_argument_intention="Number of staged logical graph operations.")
