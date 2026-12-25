@@ -4810,6 +4810,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         constant_update_args[10] = raw_directory
         self.assertNotEqual(self.call(68, 73, *constant_update_args)[0], 0)
         self.assertEqual(self.contents(raw_removal, size), removal_before)
+        prefix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 0, 1, 0))
+        invalid_suffix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 2, 0, 0))
+        partial = self.buffer(size)
+        self.assertEqual(self.call(6, 15, removal_start, 0, partial, 0, size), (0, 0))
+        partial_source = self.buffer(len(prefix + invalid_suffix))
+        self.write(partial_source, prefix + invalid_suffix)
+        partial_args = [partial, raw_directory, 9, partial_source, 2, 100, 23, 5, 250, 500000,
+                        self.buffer(16), 48]
+        self.assertNotEqual(self.call(68, 73, *partial_args)[0], 0)
+        self.assertEqual(self.contents(removal_start, size), removal_before)
+        self.assertEqual(self.call(6, 15, removal_start, 0, partial, 0, size), (0, 0))
+        partial_args[3] = self.buffer(len(prefix))
+        self.write(partial_args[3], prefix)
+        partial_args[4] = 1
+        self.assertEqual(self.call(68, 73, *partial_args), (0, 1))
+        partial_limits = {key: removal_limits[key] for key in
+                          ("table_count", "max_directory_pages", "max_ranges", "max_file_pages",
+                           "max_owned_pages", "max_value_bytes", "max_records", "max_total_bytes")}
+        self.assertEqual(validate_rooted_bitmap_catalog(runtime, partial, **partial_limits),
+                         bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, partial, **partial_limits))
         for invalid in ([{"op": "remove_node", "node": remove_node}],
                         [{"op": "remove_edge", "id": 7}],
                         [{"op": "remove_node", "node": 1}],
