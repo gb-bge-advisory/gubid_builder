@@ -4579,6 +4579,60 @@ def stage_rooted_bitmap_metadata_updates_gubid_draft(
     return {"updates": count}
 
 
+def stage_rooted_bitmap_property_batch_gubid_draft(
+        runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
+        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
+        max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes):
+    """Experimentally stage node, constant and metadata updates without SQLite.
+
+    These independent property families are grouped while preserving order
+    within each family. The unindexed private-copy path cannot publish.
+    """
+    for number, name in ((max_operations, "operation limit"), (max_intention_bytes, "intention byte limit"),
+                         (max_constant_bytes, "constant byte limit")):
+        if type(number) is not int or not 0 <= number < 2**63:
+            raise ValueError(f"Invalid graph {name}")
+    if not isinstance(operations, (tuple, list)) or len(operations) > max_operations:
+        raise ValueError("Graph operation limit exceeded")
+    groups = {"node": [], "constant": [], "metadata": []}
+    for operation in operations:
+        if type(operation) is not dict:
+            raise ValueError("Invalid property update")
+        name = operation.get("op")
+        if name in ("intention", "activation"):
+            groups["node"].append(operation)
+        elif name == "constant":
+            groups["constant"].append(operation)
+        elif name in ("entry", "library_id"):
+            groups["metadata"].append(operation)
+        else:
+            raise ValueError("Invalid property update")
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    limits = dict(table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                  max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
+                  max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
+                  max_operations=max_operations)
+    with ExitStack() as resources:
+        private = _invoke(runtime, 6, 10, size)
+        resources.callback(_invoke, runtime, 6, 17, private)
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        if groups["node"]:
+            stage_rooted_bitmap_node_updates_gubid_draft(
+                runtime, private, groups["node"], **limits, max_update_bytes=max_intention_bytes)
+        if groups["constant"]:
+            stage_rooted_bitmap_constant_updates_gubid_draft(
+                runtime, private, groups["constant"], **limits, max_update_bytes=max_constant_bytes)
+        if groups["metadata"] or not operations:
+            stage_rooted_bitmap_metadata_updates_gubid_draft(runtime, private, groups["metadata"], **limits)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+    return {"updates": len(operations)}
+
+
 def _stage_rooted_bitmap_catalog_edits(runtime, write_set, edits, *, validator, validator_options, table_count,
                                        other_pages, max_directory_pages, max_ranges, max_file_pages,
                                        max_owned_pages, max_write_set_bytes, max_staged_pages,

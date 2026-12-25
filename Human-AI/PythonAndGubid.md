@@ -142,6 +142,9 @@ experimental components, not yet a complete independent database engine.
 - An experimental metadata-update wrapper packs ordered entry and library-ID
   updates and delegates field resolution, encoding and draft checks to GUBID.
   Python checks ownership; it remains unindexed and non-publishing.
+- An experimental mixed-property wrapper groups node, constant and metadata
+  updates and coordinates one outer private copy; GUBID stages each group.
+  Graph creation, removals, edge updates and publication remain separate.
 - Python reference implementations and SQLite comparisons are useful as
   independent test oracles. They can remain development tools, but a working
   GUBID database must not require them for normal graph storage and edits.
