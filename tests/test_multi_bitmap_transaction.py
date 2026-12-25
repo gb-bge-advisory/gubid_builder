@@ -4853,6 +4853,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.write(hex_input, b"00aAfF19")
         self.assertEqual(self.call(68, 75, hex_input, hex_output), (0, 4))
         self.assertEqual(self.contents(hex_output, 4), b"\x00\xaa\xff\x19")
+        all_bytes = bytes(range(256))
+        hex_all = all_bytes.hex().upper().encode("ascii")
+        hex_all_input, hex_all_output = self.buffer(len(hex_all)), self.buffer(len(all_bytes))
+        self.write(hex_all_input, hex_all)
+        self.assertEqual(self.call(68, 75, hex_all_input, hex_all_output), (0, len(all_bytes)))
+        self.assertEqual(self.contents(hex_all_output, len(all_bytes)), all_bytes)
         for invalid in (b"0", b"gg", b"0 ", b"\xc3\xa9"):
             hex_invalid_source = self.buffer(len(invalid))
             self.write(hex_invalid_source, invalid)
@@ -4877,6 +4883,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.write(logical_args[10], b"\xa5" * 16)
         self.assertNotEqual(self.call(68, 76, *logical_args)[0], 0)
         self.assertEqual(self.contents(logical_args[10], 16), b"\xa5" * 16)
+        logical_args[3], logical_args[4], logical_args[11] = self.buffer(0), 2**63 - 1, 2**63 - 1
+        self.assertEqual(self.call(68, 76, *logical_args), (0, 0))
         self.assertEqual(self.contents(raw_removal, size), removal_before)
         prefix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 0, 1, 0))
         invalid_suffix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 2, 0, 0))
