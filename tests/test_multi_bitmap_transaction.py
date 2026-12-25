@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 75)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 76)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -4844,6 +4844,16 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                      (text_seed, raw_directory, 9, remove_node + 1, 31),
                      (text_seed, text_seed, 9, remove_node + 1, 100)):
             self.assertNotEqual(self.call(68, 74, *args)[0], 0)
+        hex_input, hex_output = self.buffer(8), self.buffer(4)
+        self.write(hex_input, b"00aAfF19")
+        self.assertEqual(self.call(68, 75, hex_input, hex_output), (0, 4))
+        self.assertEqual(self.contents(hex_output, 4), b"\x00\xaa\xff\x19")
+        for invalid in (b"0", b"gg", b"0 ", b"\xc3\xa9"):
+            hex_invalid_source = self.buffer(len(invalid))
+            self.write(hex_invalid_source, invalid)
+            self.assertNotEqual(self.call(68, 75, hex_invalid_source, self.buffer(len(invalid) // 2))[0], 0)
+        self.assertNotEqual(self.call(68, 75, hex_input, hex_input)[0], 0)
+        self.assertNotEqual(self.call(68, 75, hex_input, self.buffer(3))[0], 0)
         self.assertEqual(self.contents(raw_removal, size), removal_before)
         prefix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 0, 1, 0))
         invalid_suffix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 2, 0, 0))
@@ -7021,10 +7031,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             **node_update_limits, max_operations=2, max_touched_rows=2, max_edits=2, max_edit_bytes=100)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
              patch.object(bitmap_directory, "_get_validated_rooted_bitmap_value",
-                          side_effect=AssertionError("Python must not resolve string node kinds")):
+                          side_effect=AssertionError("Python must not resolve string node kinds")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
                 runtime, constant_direct, constant_updates, **node_update_limits, max_operations=2,
                 max_update_bytes=35), {"updates": 2})
+        self.assertEqual(sum(call.args[1:3] == (68, 75) for call in native.call_args_list), 2)
         self.assertEqual(get_rooted_bitmap_value(runtime, constant_direct, 10, 101, **limits, max_value_bytes=100),
                          get_rooted_bitmap_value(runtime, constant_normal, 10, 101, **limits, max_value_bytes=100))
         constant_before = self.contents(constant_direct, size)

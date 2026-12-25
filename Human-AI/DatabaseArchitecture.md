@@ -3737,10 +3737,11 @@ and indexed catalogs, and cannot allocate, split or publish. It is an
 experimental interface, not an authorization to switch away from SQLite.
 Library 68 operation 73 stages ordered integer, text and byte constant fields
 and checks the initial and final drafts. Operation 74 resolves string constant
-node kinds, including overflow-backed nodes. The experimental
-`stage_rooted_bitmap_constant_updates_gubid_draft` packs fields and converts
-hexadecimal byte values in Python without SQLite; GUBID resolves kinds,
-encodes records and checks integer node kinds in the final draft.
+node kinds, including overflow-backed nodes, and operation 75 decodes bounded
+hexadecimal byte values. The experimental
+`stage_rooted_bitmap_constant_updates_gubid_draft` packs fields in Python
+without SQLite; GUBID resolves kinds, decodes byte values, encodes records and
+checks integer node kinds in the final draft.
 Its update-byte limit counts encoded records, including headers. It is an
 unindexed, inline-only path and cannot allocate, split, reclaim overflow or
 publish.

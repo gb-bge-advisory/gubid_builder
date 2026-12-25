@@ -139,6 +139,7 @@
 73: update_constants_draft(set, directory, table_count, updates, operation_limit, value_limit, staged_limit,
                            record_limit, byte_limit, footprint_limit, totals, update_byte_limit) -> update count
 74: resolve_string_constant_table(set, directory, table_count, node_id, value_limit) -> table ID
+75: decode_constant_hex(source, output) -> byte count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -226,6 +227,7 @@ Operation 71 stages ordered node intention and activation updates with draft che
 Operation 72 stages ordered entry and library ID updates with draft checks.
 Operation 73 stages ordered integer, text and byte constant fields with draft checks.
 Operation 74 resolves a text or byte constant node's table.
+Operation 75 decodes bounded hexadecimal byte constant input.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -4385,6 +4387,44 @@ def build():
                result_intention="Table 5 for text or 10 for bytes. Caller validates ownership, mapping and the "
                                 "full draft; scratch is scoped and no data is staged.",
                return_argument_intention="Text or byte constant table ID.")
+
+    def decode_constant_hex(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check distinct buffers and exact output size.")
+        s.require(eq(eq(a(args, 0), a(args, 1)), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 0)), "Measure hexadecimal input.")
+        s.require(eq(op("remainder", v(length), c(2)), c(0)), state)
+        count = s.declare(op("divide", v(length), c(2)), "Count decoded bytes.")
+        s.require(eq(g.native_call(6, 11, a(args, 1)), v(count)), state)
+        index = s.declare(c(0), "Decode each hexadecimal pair.")
+        pairs = s.loop(op("less", v(index), v(count)))
+        nibbles = []
+        for offset in (0, 1):
+            position = op("add", op("multiply", v(index), c(2)), c(offset))
+            char = pairs.declare(g.native_call(6, 12, a(args, 0), position), "Read one ASCII hex digit.")
+            nibble = pairs.declare(c(0), "Decode one hexadecimal nibble.")
+            digit_range = op("multiply", le(c(48), v(char)), le(v(char), c(57)))
+            digit, letter = pairs.branch(eq(digit_range, c(1)))
+            digit.edge(g.assign(nibble, op("subtract", v(char), c(48))))
+            upper_range = op("multiply", le(c(65), v(char)), le(v(char), c(70)))
+            upper, lower = letter.branch(eq(upper_range, c(1)))
+            upper.edge(g.assign(nibble, op("subtract", v(char), c(55))))
+            lower.require(le(c(97), v(char)), state)
+            lower.require(le(v(char), c(102)), state)
+            lower.edge(g.assign(nibble, op("subtract", v(char), c(87))))
+            nibbles.append(v(nibble))
+        pairs.edge(g.native_call(6, 13, a(args, 1), v(index),
+                                 op("add", op("multiply", nibbles[0], c(16)), nibbles[1])))
+        pairs.edge(g.assign(index, op("add", v(index), c(1))))
+        return v(count), s.position
+
+    g.function(75, ("int64",) * 2, "int64",
+               "Decode an even-length ASCII hexadecimal byte constant.",
+               decode_constant_hex,
+               parameter_intentions=("Distinct input buffer containing ASCII hexadecimal pairs.",
+                                     "Distinct output buffer, exactly half the input length."),
+               result_intention="Decoded byte count; discard output on invalid input or failure.",
+               return_argument_intention="Number of decoded bytes.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

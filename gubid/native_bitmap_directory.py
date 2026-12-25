@@ -4456,7 +4456,6 @@ def stage_rooted_bitmap_constant_updates_gubid_draft(
     Python packs fields; GUBID resolves kinds, encodes records and validates
     the draft. This unindexed path cannot publish or split.
     """
-    import re
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number, _signed
 
     for number, name in ((max_operations, "operation limit"), (max_update_bytes, "update byte limit")):
@@ -4493,9 +4492,19 @@ def stage_rooted_bitmap_constant_updates_gubid_draft(
             if table == 5:
                 data = value.encode("utf-8")
             elif table == 10:
-                if re.fullmatch(r"(?:[0-9a-fA-F]{2})*", value) is None:
-                    raise ValueError("Bytes constant must be an even-length hexadecimal string")
-                data = bytes.fromhex(value)
+                source_bytes = value.encode("utf-8")
+                if 16 + len(source_bytes) // 2 > max_update_bytes - total:
+                    raise ValueError("Graph update byte limit exceeded")
+                with ExitStack() as resources:
+                    source = _invoke(runtime, 6, 10, len(source_bytes))
+                    resources.callback(_invoke, runtime, 6, 17, source)
+                    output = _invoke(runtime, 6, 10, len(source_bytes) // 2)
+                    resources.callback(_invoke, runtime, 6, 17, output)
+                    runtime.write_buffer(source, source_bytes)
+                    count = _invoke(runtime, 68, 75, source, output)
+                    if count != len(source_bytes) // 2:
+                        raise ValueError("Byte constant length changed during decoding")
+                    data = runtime.read_buffer(output, count)
             else:
                 raise ValueError("Invalid string constant table")
             record_size = 16 + len(data)
