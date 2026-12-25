@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 50)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 51)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -5092,11 +5092,30 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             runtime, reference, [("put", *encode_catalog_row(name, row)) for name, row in expected_rows],
             **(expanded | {"max_records": len(rows) + 6, "max_total_bytes": total + 300}),
             max_write_set_bytes=size, max_staged_pages=23, max_edits=6, max_edit_bytes=300), [1] * 6)
+        edge_table, edge_key, edge_record = encode_catalog_row(*expected_rows[-1])
+        packed_edge = edge_table.to_bytes(8, "little") + edge_key.to_bytes(8, "little") + edge_record
+        edge_source = self.buffer(len(packed_edge))
+        self.write(edge_source, packed_edge)
+        graph_direct = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, graph_direct, 0, size), (0, 0))
+        graph_args = [graph_direct, directory, 9, node_source, edge_source, 5, 1, 100, 23,
+                      self.buffer(), self.buffer(), self.buffer(), self.buffer(56), self.buffer(88)]
+        self.assertEqual(self.call(68, 50, *graph_args), (0, 6))
+        self.assertEqual(self.contents(graph_direct, size), self.contents(reference, size))
+        for index, value in ((4, node_source), (5, 0), (6, 0), (8, 0), (12, node_source)):
+            self.assertEqual(self.call(6, 15, ws, 0, graph_direct, 0, size), (0, 0))
+            invalid_graph = graph_args.copy()
+            invalid_graph[index] = value
+            self.assertNotEqual(self.call(68, 50, *invalid_graph)[0], 0)
+            if index == 6:
+                self.assertNotEqual(self.contents(graph_direct, size), before)
+            else:
+                self.assertEqual(self.contents(graph_direct, size), before)
+            self.assertEqual(self.contents(ws, size), before)
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
                 runtime, integrated, operations, **batch_options), {"nodes": 3, "edges": 1})
-        self.assertEqual(sum(call.args[1:3] == (68, 48) for call in native.call_args_list), 1)
-        self.assertEqual(sum(call.args[1:3] == (68, 49) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (68, 50) for call in native.call_args_list), 1)
         self.assertEqual(self.contents(integrated, size), self.contents(reference, size))
         self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
         self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
@@ -5124,24 +5143,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.contents(ws, size), before)
         batch_invoke = bitmap_directory._invoke
 
-        def fail_after_edge_batch(runtime_arg, library, operation, *arguments):
+        def fail_after_graph_batch(runtime_arg, library, operation, *arguments):
             result = batch_invoke(runtime_arg, library, operation, *arguments)
-            if (library, operation) == (68, 48):
-                raise ValueError("Injected edge batch failure")
+            if (library, operation) == (68, 50):
+                raise ValueError("Injected graph batch failure")
             return result
 
-        with patch.object(bitmap_directory, "_invoke", side_effect=fail_after_edge_batch):
-            with self.assertRaisesRegex(ValueError, "Injected edge batch failure"):
-                bitmap_directory.stage_rooted_bitmap_create_batch(runtime, ws, operations, **batch_options)
-        self.assertEqual(self.contents(ws, size), before)
-        def fail_after_node_batch(runtime_arg, library, operation, *arguments):
-            result = batch_invoke(runtime_arg, library, operation, *arguments)
-            if (library, operation) == (68, 49):
-                raise ValueError("Injected node batch failure")
-            return result
-
-        with patch.object(bitmap_directory, "_invoke", side_effect=fail_after_node_batch):
-            with self.assertRaisesRegex(ValueError, "Injected node batch failure"):
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_after_graph_batch):
+            with self.assertRaisesRegex(ValueError, "Injected graph batch failure"):
                 bitmap_directory.stage_rooted_bitmap_create_batch(runtime, ws, operations, **batch_options)
         self.assertEqual(self.contents(ws, size), before)
         self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(

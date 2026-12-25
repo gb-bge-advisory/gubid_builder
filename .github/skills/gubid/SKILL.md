@@ -909,9 +909,10 @@ non-constant node; it does not split, update indexes or commit.
 draft validation, only for unindexed catalogs with no external reservations.
 It never maintains adjacency indexes, splits or commits.
 `stage_rooted_bitmap_create_batch` packs explicit-ID creations on a private
-copy and uses GUBID operations 49 and 48 to stage nodes before edges for
-forward references, only without indexes or external reservations. SQLite
-validates each phase; this is not the general graph batch.
+copy and uses GUBID operation 50 to compose operations 49 and 48, staging
+nodes before edges for forward references, only without indexes or external
+reservations. SQLite validates the initial and final views; this is not the
+general graph batch.
 Source library 69 encodes individual checksummed bitmap-directory pages with
 locally validated descriptors and a next-page ID. It does not traverse chains,
 validate cross-page ordering or ownership, or integrate with the catalog.

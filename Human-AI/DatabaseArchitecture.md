@@ -3679,8 +3679,8 @@ catalog. It does not update adjacency indexes, split leaves or publish.
 text/byte constant and edge creations on a private copy for the same unindexed,
 no-external-reservations case. It stages nodes before edges, allowing an edge
 to refer to a node appearing later in the input. Python encodes and packs the
-records; GUBID operations 49 and 48 stage the node and edge batches.
-SQLite draft validation runs initially, after the nodes and after the edges.
+records; GUBID operation 50 composes operations 49 and 48 to stage both
+batches. SQLite draft validation runs initially and after the full batch.
 A failure discards the batch; no aliases, split, allocation,
 indexed updates or commit are provided. The operation bound does not bound
 the cost of repeated whole-catalog validation.
@@ -3692,6 +3692,9 @@ Operation 49 stages packed variable-length node and constant records with
 bounded record size, count and staged pages. It releases temporary buffers on
 failure but the caller must discard the private write set and independently
 validate ownership and graph semantics.
+Operation 50 composes both record-staging operations on a disposable private
+set. It does not independently validate ownership, graph semantics or
+indexes; callers must discard the set after failure.
 Operation 29 encodes a signed integer value and stages its inline constant
 record in a caller-supplied tree. The caller must establish ownership, handle
 any old overflow value, and validate the referenced node and its kind. It
