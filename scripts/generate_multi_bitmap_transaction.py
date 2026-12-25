@@ -83,6 +83,9 @@
 46: create_integer_node(set, node_root, constant_root, node_id, active, intention, offset, length,
                         value, table_count, node_record, integer_record, root, leaf, work,
                         node_envelope, integer_envelope) -> 1
+47: create_constant_node(set, node_root, constant_root, node_id, active, intention, intention_offset,
+                         intention_length, value, value_offset, value_length, table, table_count,
+                         node_record, constant_record, root, leaf, work, node_envelope, constant_envelope) -> 1
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -140,6 +143,7 @@ Operation 43 finds a mergeable adjacent pair within a bounded scan.
 Operation 44 composes bounded pair selection and private-set leaf merges.
 Operation 45 validates all catalog trees under shared record and byte limits.
 Operation 46 stages a new inline integer node and its constant on a private set.
+Operation 47 stages a new inline text or byte node and its constant on a private set.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -1593,7 +1597,7 @@ def build():
         return g.call(inline_function, inline_args,
                       (a(args, 0), a(args, 1), a(args, 2), *(a(args, index) for index in range(6, 11)))), s.position
 
-    g.function(33, ("int64",) * 13, "int64",
+    stage_constant_fields_fn, stage_constant_fields_args = g.function(33, ("int64",) * 13, "int64",
                "Encode text or byte constant fields and stage the inline record in a private catalog tree.",
                stage_constant_fields,
                parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
@@ -2262,6 +2266,56 @@ def build():
                                      "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte leaf workspace.",
                                      "Distinct node-envelope scratch, 32 bytes longer than the node record.",
                                      "Distinct 56-byte integer-envelope scratch."),
+               result_intention="One on success. Caller validates ownership, budgets and final graph semantics; "
+                                "discard the private set and scratch on any failure. No split or commit.",
+               return_argument_intention="One when both records were inserted.")
+
+    def create_constant_node(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the catalog, roots and distinct workspaces.")
+        s.require(eq(eq(a(args, 1), a(args, 2)), c(0)), state)
+        s.require(eq(op("add", eq(a(args, 11), c(5)), eq(a(args, 11), c(10))), c(1)), state)
+        s.require(eq(op("add", eq(a(args, 12), c(9)), eq(a(args, 12), c(10))), c(1)), state)
+        kind = s.declare(c(int(K.TEXT_CONSTANT)), "Select the node kind matching the constant table.")
+        binary, _ = s.branch(eq(a(args, 11), c(10)))
+        binary.require(eq(a(args, 12), c(10)), state)
+        binary.edge(g.assign(kind, c(int(K.BYTES_CONSTANT))))
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 5), a(args, 8), *(a(args, i) for i in range(13, 20)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        node = s.declare(g.call(stage_node_fields_fn, stage_node_fields_args,
+                                (a(args, 0), a(args, 1), a(args, 3), v(kind),
+                                 a(args, 4), a(args, 5), a(args, 6), a(args, 7), a(args, 13),
+                                 a(args, 15), a(args, 16), a(args, 17), a(args, 18), a(args, 12))),
+                         "Stage a new inline constant node.")
+        s.require(eq(v(node), c(1)), state)
+        constant = s.declare(g.call(stage_constant_fields_fn, stage_constant_fields_args,
+                                    (a(args, 0), a(args, 2), a(args, 3), a(args, 8), a(args, 9), a(args, 10),
+                                     a(args, 14), a(args, 15), a(args, 16), a(args, 17), a(args, 19),
+                                     a(args, 11), a(args, 12))),
+                             "Stage the new node's text or byte constant.")
+        s.require(eq(v(constant), c(1)), state)
+        return c(1), s.position
+
+    g.function(47, ("int64",) * 20, "int64",
+               "Create a new inline text or byte constant node on a disposable private write set.",
+               create_constant_node,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated node tree root page ID.",
+                                     "Caller-validated constant tree root page ID.", "Positive new node ID.",
+                                     "Activation flag, zero or one.", "Distinct UTF-8 intention buffer.",
+                                     "Nonnegative intention offset.", "Nonnegative UTF-8 intention byte length.",
+                                     "Distinct text or byte value buffer.", "Nonnegative value offset.",
+                                     "Nonnegative value byte length.", "Constant table: text 5 or bytes 10.",
+                                     "Catalog table count, either nine or ten.",
+                                     "Distinct node-record scratch, 32 bytes longer than intention.",
+                                     "Distinct constant-record scratch, 16 bytes longer than value.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                                     "Distinct 4096-byte leaf workspace.",
+                                     "Distinct node-envelope scratch, 32 bytes longer than its record.",
+                                     "Distinct constant-envelope scratch, 32 bytes longer than its record."),
                result_intention="One on success. Caller validates ownership, budgets and final graph semantics; "
                                 "discard the private set and scratch on any failure. No split or commit.",
                return_argument_intention="One when both records were inserted.")

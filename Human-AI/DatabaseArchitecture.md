@@ -3660,6 +3660,10 @@ semantics; the operation does not allocate, split, update indexes or commit.
 boundary with initial and final SQLite-backed draft catalog validation and a
 staged-page limit. It is an experimental single-node interface, not the
 general graph-batch path or a durable publication operation.
+Operation 47 similarly stages a new inline text or byte-constant node and
+its value. Text must be valid UTF-8; byte constants require a ten-table
+catalog. It has the same private-set discard, ownership, budget, graph
+validation, split and publication limitations as operation 46.
 Operation 29 encodes a signed integer value and stages its inline constant
 record in a caller-supplied tree. The caller must establish ownership, handle
 any old overflow value, and validate the referenced node and its kind. It

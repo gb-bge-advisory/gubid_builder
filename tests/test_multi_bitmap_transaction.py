@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 47)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 48)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -5073,6 +5073,33 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
         self.assertNotEqual(self.call(68, 46, *full)[0], 0)
         self.assertEqual(self.contents(ws, size), before)
+        text = self.buffer(3)
+        self.write(text, b"!\xc3\xa9")
+        self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+        create_text = [private, create[1], self.call(70, 4, directory, 5)[1], 104, 1, intention, 0, 3,
+                       text, 1, 2, 5, 9, self.buffer(35), self.buffer(18), scan_root, scan_leaf, scan_overflow,
+                       self.buffer(67), self.buffer(50)]
+        self.assertEqual(self.call(68, 47, *create_text), (0, 1))
+        _, _, expected_node = encode_catalog_row(
+            "raw_nodes", {"id": 104, "kind": int(NodeKind.TEXT_CONSTANT), "intention": "new", "activated": 1})
+        _, _, expected_text = encode_catalog_row("text_constants", {"node_id": 104, "value": "\u00e9"})
+        for table, record in ((2, expected_node), (5, expected_text)):
+            self.assertEqual(get_rooted_bitmap_value(runtime, private, table, 104, **limits, max_value_bytes=100),
+                             record)
+        self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **expanded),
+                         validate_rooted_bitmap_catalog(runtime, private, **expanded))
+        bad_text = self.buffer(1)
+        self.write(bad_text, b"\xff")
+        for index, replacement in ((3, 101), (8, bad_text), (11, 10), (19, text)):
+            self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+            invalid = create_text.copy()
+            invalid[index] = replacement
+            if index == 8:
+                invalid[9], invalid[10], invalid[14], invalid[19] = 0, 1, self.buffer(17), self.buffer(49)
+            self.assertNotEqual(self.call(68, 47, *invalid)[0], 0)
+            if index == 8:
+                self.assertNotEqual(self.contents(private, size), before)
+            self.assertEqual(self.contents(ws, size), before)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, ws, **validation),
                              expected)
@@ -5156,6 +5183,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             runtime, integrated, 102, 2**63 - 1, "", active=0, **expanded,
             max_write_set_bytes=size, max_staged_pages=28), 1)
         self.assertEqual(self.contents(integrated, size), self.contents(private, size))
+        self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+        bytes_value = self.buffer(2)
+        self.write(bytes_value, b"\x00\xff")
+        create_bytes = [private, create[1], self.call(70, 4, directory, 10)[1], 102, 0, intention, 0, 0,
+                        bytes_value, 0, 2, 10, 10, self.buffer(32), self.buffer(18),
+                        self.buffer(), self.buffer(), self.buffer(), self.buffer(64), self.buffer(50)]
+        self.assertEqual(self.call(68, 47, *create_bytes), (0, 1))
+        _, _, expected_bytes = encode_catalog_row("bytes_constants", {"node_id": 102, "value": b"\x00\xff"},
+                                                  table_count=10)
+        self.assertEqual(get_rooted_bitmap_value(runtime, private, 10, 102, **limits, max_value_bytes=100),
+                         expected_bytes)
+        self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **expanded),
+                         validate_rooted_bitmap_catalog(runtime, private, **expanded))
         _, _, wrong_kind = encode_catalog_row(
             "raw_nodes", {"id": 101, "kind": int(NodeKind.BLOCK), "intention": "", "activated": 1},
             table_count=10)
