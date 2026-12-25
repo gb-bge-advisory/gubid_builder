@@ -919,9 +919,8 @@ validation variant with the same staging limits. GUBID operation 64 composes
 draft checks and creation; Python checks ownership and table mapping around
 it. It does not authorize publication or replace the SQLite-backed path.
 Its default-off `allocate_overflow` uses operation 250 for direct GUBID graph
-creation and draft validation. With automatic creation compaction it instead
-creates an inline skeleton before GUBID property updates; both drafts must
-validate and the skeleton must fit. Three-phase creation remains inline-only.
+creation and draft validation; operation 251 optionally compacts creation
+targets first on the same private copy. Three-phase creation remains inline-only.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

@@ -3969,13 +3969,13 @@ three checked runtime flags select existing allocation, replacement-retirement
 and compacted-replacement modes without duplicating each compaction body. No
 splitting, index maintenance or publication occurs.
 The standalone GUBID-draft creation wrapper also offers default-off
-`allocate_overflow`. Without automatic creation compaction, operation 250
-performs the complete creation and initial/final draft validation directly in
-GUBID; Python checks ownership before and after the private draft. With
-automatic creation compaction, Python still stages an inline skeleton on an
-outer private copy and then uses GUBID property updates for oversized fields;
-both drafts must validate and the skeleton must fit. Neither mode extends the
-three-phase creation path, splits leaves, maintains indexes or publishes.
+`allocate_overflow`. Operation 250 performs the complete creation and
+initial/final draft validation directly in GUBID; Python checks ownership
+before and after the private draft. After validating the initial draft,
+optional operation 251 compacts bounded creation-target leaves before
+operation 250 on that same private copy. This
+does not guarantee fit, extend the three-phase creation path, split leaves,
+maintain indexes or publish.
 Operations 246–248 separately stage packed non-constant, integer, text or byte
 logical nodes directly in GUBID, allocating overflow pages for oversized
 intentions and text/byte values. The caller must validate ownership and graph
@@ -3984,6 +3984,8 @@ keys. They do not stage edges or a validated complete creation batch.
 Operations 249–250 compose those nodes with logical edges and, respectively,
 with separately scoped initial and final draft validation. Record and input
 limits still apply; the caller checks ownership, complete mapping and indexes.
+Operation 251 inspects bounded ordered creation entries and compacts their
+target leaves without staging records or validating graph semantics.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

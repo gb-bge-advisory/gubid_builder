@@ -119,11 +119,11 @@ operations 226–241 add inline creation before overflow-aware updates and remov
 operations 242–245 add target compaction with shared runtime-selected overflow modes;
 operations 246–248 directly stage new logical nodes and constants with overflow allocation;
 operations 249–250 compose overflow-allocating graph creation and draft validation;
+operation 251 compacts creation targets before direct overflow graph creation;
 these are not yet complete graph
 mutations or index updates.
-The standalone creation wrapper can opt in to direct GUBID overflow creation.
-Automatic creation compaction still uses a Python-coordinated inline skeleton
-and GUBID property updates; the three-phase creation path remains inline-only.
+The standalone creation wrapper can opt in to direct GUBID overflow creation
+with optional target compaction; the three-phase creation path remains inline-only.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are

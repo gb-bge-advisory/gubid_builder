@@ -357,6 +357,7 @@ Operations 115-118 compose overflow retirement with property groups.
 Operations 119-124 compose overflow retirement with graph updates and target compaction.
 Operations 246-248 create logical nodes, including constants, with overflow allocation.
 Operations 249-250 compose overflow-allocating graph creation and draft validation.
+Operation 251 compacts bounded creation targets before separate graph creation.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -5777,12 +5778,22 @@ def build():
                return_argument_intention="Insertion result or minus one on leaf bounds failure.")
 
     def compact_creation_leaves_and_plan(block, args, *, compact_replacement=False, reclaim_old_overflow=False,
-                                         allocate_new_overflow=False, runtime_removed_flags=False):
+                                         allocate_new_overflow=False, runtime_removed_flags=False,
+                                         compact_only=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable input, catalog and compaction limit.")
         s.require(eq(op("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
         s.require(le(c(0), a(args, 6)), state)
         s.require(le(c(0), a(args, 16)), state)
+        if compact_only:
+            s.require(le(c(0), a(args, 7)), state)
+            s.require(le(c(0), a(args, 8)), state)
+            for index in (9, 10, 11, 14, 15):
+                s.require(eq(a(args, index), c(0)), state)
+            for index in (4, 5):
+                s.require(eq(g.native_call(6, 11, a(args, index)), c(0)), state)
+            for index in (12, 13):
+                s.require(eq(g.native_call(6, 11, a(args, index)), c(16)), state)
         if reclaim_old_overflow or allocate_new_overflow or runtime_removed_flags:
             s.require(le(c(0), a(args, 18)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
@@ -5810,7 +5821,13 @@ def build():
         size = entries.declare(call(9, 14, a(args, 3), op("add", v(offset), c(8))), "Read the entry size.")
         entries.edge(g.assign(offset, op("add", v(offset), c(16))))
         entries.require(le(v(family), c(1)), state)
-        entries.require(le(v(size), c(8192)), state)
+        if compact_only:
+            long_entry, _ = entries.branch(op("less", c(56), v(size)))
+            payload_bytes = long_entry.declare(op("subtract", v(size), c(56)), "Bound both logical fields.")
+            larger, _ = long_entry.branch(op("less", a(args, 7), v(payload_bytes)))
+            larger.require(le(op("subtract", v(payload_bytes), a(args, 7)), a(args, 7)), state)
+        else:
+            entries.require(le(v(size), c(8192)), state)
         entries.require(le(v(size), op("subtract", v(length), v(offset))), state)
         nodes, edges = entries.branch(eq(v(family), c(0)))
         nodes.require(le(c(48), v(size)), state)
@@ -5851,6 +5868,8 @@ def build():
         compact(edges, v(edge_table), v(edge_key))
         entries.edge(g.assign(offset, op("add", v(offset), v(size))))
         entries.edge(g.assign(count, op("add", v(count), c(1))))
+        if compact_only:
+            return v(count), s.position
         if runtime_removed_flags:
             arguments = tuple(a(args, i) for i in range(16)) + (a(args, 17), a(args, 18))
             result = dispatch_removed_modes(s, args, 19, removed_creation_batches, arguments, state)
@@ -7427,6 +7446,22 @@ def build():
                           "validates ownership and complete mapping and discards the private set and output on "
                           "failure. No split, indexed changes or publication."),
         return_argument_intention="Number of newly staged physical records.")
+    g.function(
+        251, ("int64",) * 17, "int64", "Compact bounded logical creation targets.",
+        lambda block, args: compact_creation_leaves_and_plan(block, args, compact_only=True),
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct ordered creation stream as in operation 83, allowing oversized fields.",
+                              "Distinct empty reserved byte buffer.", "Distinct empty reserved byte buffer.",
+                              "Nonnegative maximum logical creations.", "Nonnegative maximum record bytes.",
+                              "Nonnegative maximum staged pages.", "Reserved zero.", "Reserved zero.",
+                              "Reserved zero.", "Distinct 16-byte reserved scratch.", "Distinct 16-byte reserved scratch.",
+                              "Reserved zero.", "Reserved zero.",
+                              "Nonnegative maximum target compactions, including duplicates."),
+        result_intention=("Number of inspected logical creations. Compaction alone does not insert records or "
+                          "guarantee fit. Caller validates ownership, complete mapping and graph semantics and "
+                          "discards the private set on failure. No split, indexed changes or publication."),
+        return_argument_intention="Number of inspected logical creations.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

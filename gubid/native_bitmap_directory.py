@@ -3933,8 +3933,7 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
     switch. It has the same unindexed, private-copy and no-split restrictions
     as the SQLite-backed create-batch interface. Optional automatic creation
     compaction does not guarantee that the new records fit. Opt-in overflow
-    creation is staged directly in GUBID; automatic creation compaction still
-    uses a private inline skeleton followed by GUBID property updates.
+    creation and optional target compaction are staged directly in GUBID.
     """
     if type(auto_compact_creations) is not bool:
         raise ValueError("Invalid automatic graph compaction flag")
@@ -3942,73 +3941,7 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
         raise ValueError("Invalid overflow allocation flag")
     if type(max_compactions) is not int or not 0 <= max_compactions < 2**63:
         raise ValueError("Invalid graph compaction limit")
-    if allocate_overflow and auto_compact_creations:
-        from .migration import MAX_INLINE
-
-        if type(max_operations) is not int or not 0 <= max_operations < 2**63:
-            raise ValueError("Invalid graph operation limit")
-        if not isinstance(operations, (tuple, list)) or len(operations) > max_operations:
-            raise ValueError("Graph operation limit exceeded")
-        if any(type(n) is not int or not 0 <= n < 2**63 for n in (max_value_bytes, max_total_bytes)):
-            raise ValueError("Invalid graph record byte limit")
-        skeleton, updates = [], []
-        intention_bytes = constant_bytes = 0
-        for item in operations:
-            if type(item) is not dict:
-                raise ValueError("Invalid direct graph operation")
-            copy = item.copy()
-            if item.get("op") in ("node", "integer", "constant"):
-                intention = item.get("intention")
-                if isinstance(intention, str):
-                    length = len(intention.encode("utf-8"))
-                    if length + 32 > max_value_bytes:
-                        raise ValueError("Graph node record exceeds value byte limit")
-                    if length + 32 > MAX_INLINE:
-                        intention_bytes += length
-                        if intention_bytes + constant_bytes > max_total_bytes:
-                            raise ValueError("Graph creation byte limit exceeded")
-                        copy["intention"] = ""
-                        updates.append({"op": "intention", "node": item.get("id"), "value": intention})
-                value = item.get("value")
-                if item.get("op") == "constant" and isinstance(value, (str, bytes)):
-                    length = len(value.encode("utf-8")) if isinstance(value, str) else len(value)
-                    if length + 16 > max_value_bytes:
-                        raise ValueError("Graph constant record exceeds value byte limit")
-                    if length + 16 > MAX_INLINE:
-                        constant_bytes += length + 16
-                        if intention_bytes + constant_bytes > max_total_bytes:
-                            raise ValueError("Graph creation byte limit exceeded")
-                        copy["value"] = "" if isinstance(value, str) else b""
-                        updates.append({"op": "constant", "node": item.get("id"),
-                                        "value": value if isinstance(value, str) else value.hex()})
-            skeleton.append(copy)
-        if updates:
-            if len(updates) >= 2**63:
-                raise ValueError("Graph operation limit exceeded")
-            _pack_graph_creations(skeleton, max_operations, max_value_bytes, table_count)
-            if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
-                raise ValueError("Invalid bitmap directory write-set byte limit")
-            size = _invoke(runtime, 6, 11, write_set)
-            if size > max_write_set_bytes:
-                raise ValueError("Bitmap directory write-set byte limit exceeded")
-            limits = dict(table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
-                          max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
-                          max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
-                          max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
-            with ExitStack() as resources:
-                private = _invoke(runtime, 6, 10, size)
-                resources.callback(_invoke, runtime, 6, 17, private)
-                _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
-                result = stage_rooted_bitmap_create_batch_gubid_draft(
-                    runtime, private, skeleton, **limits, max_operations=max_operations,
-                    auto_compact_creations=auto_compact_creations, max_compactions=max_compactions)
-                stage_rooted_bitmap_property_batch_gubid_draft(
-                    runtime, private, updates, **limits, max_operations=len(updates),
-                    max_intention_bytes=intention_bytes, max_constant_bytes=constant_bytes,
-                    reclaim_replaced_inline=True, allocate_overflow=True)
-                _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
-                return result
-    if auto_compact_creations:
+    if auto_compact_creations and not allocate_overflow:
         result = stage_rooted_bitmap_create_edit_remove_gubid_draft(
             runtime, write_set, operations, [], [], table_count=table_count,
             max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
@@ -4022,7 +3955,8 @@ def stage_rooted_bitmap_create_batch_gubid_draft(runtime, write_set, operations,
         table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
         max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
         max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
-        max_total_bytes=max_total_bytes, max_operations=max_operations, allocate_overflow=allocate_overflow)
+        max_total_bytes=max_total_bytes, max_operations=max_operations, allocate_overflow=allocate_overflow,
+        auto_compact_creations=auto_compact_creations, max_compactions=max_compactions)
 
 
 def _pack_graph_creations(operations, max_operations, max_value_bytes, table_count, *, allocate_overflow=False,
@@ -4114,7 +4048,7 @@ def _pack_graph_creations(operations, max_operations, max_value_bytes, table_cou
     return packed_nodes, packed_edges, nodes, edges, physical_nodes
 
 
-def _pack_ordered_graph_creations(operations, max_operations, max_value_bytes, table_count):
+def _pack_ordered_graph_creations(operations, max_operations, max_value_bytes, table_count, *, allocate_overflow=False):
     from .migration import _number
 
     if type(max_operations) is not int or not 0 <= max_operations < 2**63:
@@ -4125,7 +4059,7 @@ def _pack_ordered_graph_creations(operations, max_operations, max_value_bytes, t
     nodes = edges = 0
     for operation in operations:
         node_fields, edge_fields, node_count, edge_count, _ = _pack_graph_creations(
-            [operation], 1, max_value_bytes, table_count)
+            [operation], 1, max_value_bytes, table_count, allocate_overflow=allocate_overflow)
         family, entry = (0, node_fields) if node_count else (1, edge_fields)
         if len(packed) > (2**63 - 1) - 16 - len(entry):
             raise ValueError("Graph creation stream exceeds limit")
@@ -4138,7 +4072,8 @@ def _pack_ordered_graph_creations(operations, max_operations, max_value_bytes, t
 def _stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, validator, gubid_draft, table_count,
                                       max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                       max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
-                                      max_total_bytes, max_operations, allocate_overflow=False):
+                                      max_total_bytes, max_operations, allocate_overflow=False,
+                                      auto_compact_creations=False, max_compactions=0):
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
 
     if allocate_overflow and (type(max_value_bytes) is not int or not 0 <= max_value_bytes < 2**63):
@@ -4146,6 +4081,9 @@ def _stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, validat
     packed_nodes, packed_edges, nodes, edges, physical_nodes = _pack_graph_creations(
         operations, max_operations, max_value_bytes, table_count, allocate_overflow=allocate_overflow,
         max_total_bytes=max_total_bytes if allocate_overflow else None)
+    if auto_compact_creations:
+        ordered, _, _ = _pack_ordered_graph_creations(
+            operations, max_operations, max_value_bytes, table_count, allocate_overflow=allocate_overflow)
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
     if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
@@ -4166,6 +4104,9 @@ def _stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, validat
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
         if gubid_draft:
             _rooted_catalog_tables(runtime, private, other_pages=(), **validation)
+            if auto_compact_creations:
+                _validate_rooted_catalog_gubid(runtime, private, table_count=table_count, max_records=max_records,
+                                               max_value_bytes=max_value_bytes, max_total_bytes=max_total_bytes)
         else:
             validator(runtime, private, **validation)
         if _invoke(runtime, 18, 3, private) > max_staged_pages:
@@ -4176,6 +4117,14 @@ def _stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, validat
             runtime.write_buffer(edge_source, bytes(packed_edges))
             _invoke(runtime, 18, 4, private, 1, directory)
             if gubid_draft:
+                if auto_compact_creations:
+                    compact_source = buffer(len(ordered))
+                    runtime.write_buffer(compact_source, bytes(ordered))
+                    inspected = _invoke(runtime, 68, 251, private, directory, table_count, compact_source,
+                                        buffer(0), buffer(0), max_operations, max_value_bytes, max_staged_pages,
+                                        0, 0, 0, buffer(16), buffer(16), 0, 0, max_compactions)
+                    if inspected != len(operations):
+                        raise ValueError("Graph creation count changed during compaction")
                 if allocate_overflow:
                     head = _invoke(runtime, 70, 8, directory)
                     descriptors, _ = read_bitmap_directory(
