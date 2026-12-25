@@ -940,6 +940,8 @@ Operation 60 encodes and stages packed non-constant logical nodes with scoped
 record buffers; ownership, graph semantics and publication remain separate.
 Operation 61 similarly stages packed logical integer nodes and constants;
 negative values use negative-one-minus-magnitude.
+Operation 62 similarly stages packed logical text or byte nodes and constants,
+validating UTF-8; byte constants require ten tables.
 Source library 69 encodes individual checksummed bitmap-directory pages with
 locally validated descriptors and a next-page ID. It does not traverse chains,
 validate cross-page ordering or ownership, or integrate with the catalog.

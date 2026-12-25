@@ -60,7 +60,8 @@ manages their temporary scratch buffers;
 operation 57 checks the exact catalog table mapping after Python-coordinated
 rooted ownership validation;
 operation 58 stages packed logical edge fields by encoding records in GUBID;
-operations 60 and 61 similarly handle packed non-constant and integer nodes;
+operations 60–62 similarly handle packed non-constant, integer, text and byte
+nodes;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in

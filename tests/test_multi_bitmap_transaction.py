@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 62)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 63)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -5208,6 +5208,47 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.contents(invalid_source, len(invalid_bytes)), invalid_bytes)
             self.assertEqual(self.contents(ws, size), before)
         self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+        def logical_constant(node_id, active, table, intention, value):
+            return (b"".join(field.to_bytes(8, "little")
+                             for field in (node_id, active, table, len(intention), len(value))) +
+                    intention + value)
+
+        first_constant = logical_constant(104, 1, 5, b"text", "\u00e9".encode())
+        constant_fields = first_constant + logical_constant(107, 0, 5, b"", b"")
+        constant_source = self.buffer(len(constant_fields))
+        self.write(constant_source, constant_fields)
+        logical_constants = [integrated, directory, 9, constant_source, 2, 100, 23,
+                             self.buffer(), self.buffer(), self.buffer()]
+        self.assertEqual(self.call(68, 62, *logical_constants), (0, 2))
+        for node_id, active, intention, value in ((104, 1, "text", "\u00e9"), (107, 0, "", "")):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_constant_node(
+                runtime, reference, node_id, value, intention, active=active, **integer_options), 1)
+        self.assertEqual(self.contents(integrated, size), self.contents(reference, size))
+        for target in (integrated, reference):
+            self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+        empty_constants = logical_constants.copy()
+        empty_constants[3], empty_constants[4] = self.buffer(0), 0
+        self.assertEqual(self.call(68, 62, *empty_constants), (0, 0))
+        for index, replacement in ((1, constant_source), (2, 8), (3, self.buffer(1)),
+                                   (4, 0), (5, 0), (6, 0), (8, constant_source)):
+            invalid = logical_constants.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 62, *invalid)[0], 0)
+            self.assertEqual(self.contents(integrated, size), before)
+        for invalid_bytes in (first_constant * 2, first_constant + logical_constant(107, 1, 10, b"", b""),
+                              first_constant + logical_constant(107, 1, 5, b"\xff", b""),
+                              first_constant + logical_constant(107, 1, 5, b"", b"\xff"),
+                              first_constant + b"\x01" * 8):
+            self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
+            invalid_source = self.buffer(len(invalid_bytes))
+            self.write(invalid_source, invalid_bytes)
+            invalid = logical_constants.copy()
+            invalid[3] = invalid_source
+            self.assertNotEqual(self.call(68, 62, *invalid)[0], 0)
+            self.assertNotEqual(self.contents(integrated, size), before)
+            self.assertEqual(self.contents(invalid_source, len(invalid_bytes)), invalid_bytes)
+            self.assertEqual(self.contents(ws, size), before)
+        self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
         node_args = [integrated, directory, 9, node_source, 5, 100, 23,
                      self.buffer(), self.buffer(), self.buffer()]
         self.assertEqual(self.call(68, 49, *node_args), (0, 5))
@@ -5751,6 +5792,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         logical_integers = [private, directory, 10, integer_source, 1, 100, 28,
                             self.buffer(), self.buffer(), self.buffer()]
         self.assertEqual(self.call(68, 61, *logical_integers), (0, 1))
+        self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
+            runtime, private, **(validation | {"max_records": 5, "max_total_bytes": 200})),
+            validate_rooted_bitmap_catalog(runtime, private, **(validation | {"max_records": 5,
+                                                                             "max_total_bytes": 200})))
+        self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+        constant_fields = (b"".join(value.to_bytes(8, "little") for value in (102, 1, 10, 0, 2)) +
+                           b"\x00\xff")
+        constant_source = self.buffer(len(constant_fields))
+        self.write(constant_source, constant_fields)
+        logical_constants = [private, directory, 10, constant_source, 1, 100, 28,
+                             self.buffer(), self.buffer(), self.buffer()]
+        self.assertEqual(self.call(68, 62, *logical_constants), (0, 1))
         self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
             runtime, private, **(validation | {"max_records": 5, "max_total_bytes": 200})),
             validate_rooted_bitmap_catalog(runtime, private, **(validation | {"max_records": 5,

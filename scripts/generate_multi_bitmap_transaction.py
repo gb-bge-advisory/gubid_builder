@@ -114,6 +114,8 @@
                          root, leaf, work) -> node count
 61: create_logical_integers(set, directory, table_count, fields, node_limit, value_limit, staged_limit,
                             root, leaf, work) -> node count
+62: create_logical_constants(set, directory, table_count, fields, node_limit, value_limit, staged_limit,
+                             root, leaf, work) -> node count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -186,6 +188,7 @@ Operation 58 encodes and stages bounded packed logical edge fields.
 Operation 59 composes packed node records and logical edge staging.
 Operation 60 encodes and stages bounded packed non-constant logical nodes.
 Operation 61 encodes and stages bounded packed logical integer nodes.
+Operation 62 encodes and stages bounded packed logical text or byte nodes.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -2343,7 +2346,7 @@ def build():
         s.require(eq(v(constant), c(1)), state)
         return c(1), s.position
 
-    g.function(47, ("int64",) * 20, "int64",
+    constant_node_function, constant_node_args = g.function(47, ("int64",) * 20, "int64",
                "Create a new inline text or byte constant node on a disposable private write set.",
                create_constant_node,
                parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
@@ -3091,9 +3094,91 @@ def build():
                                      "Nonnegative maximum nodes.", "Nonnegative maximum encoded record bytes.",
                                      "Nonnegative maximum staged pages.", "Distinct 4096-byte root scratch.",
                                      "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte leaf workspace."),
-               result_intention="Number of inserted nodes and constants. Caller validates ownership and graph "
+               result_intention="Number of nodes inserted with their constants. Caller validates ownership and graph "
                                 "semantics; discard the private set on failure. No split or commit.",
                return_argument_intention="Number of newly staged integer nodes.")
+
+    def create_logical_constants(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the catalog, limits and distinct workspaces.")
+        s.require(eq(op("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
+        for index in (4, 5, 6):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), *(a(args, i) for i in range(7, 10)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        for index in (1, 7, 8, 9):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(4096)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
+        node_root = s.declare(call(70, 4, a(args, 1), c(2)), "Locate the caller-validated node tree.")
+        s.require(op("less", c(1), v(node_root)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure packed logical constant nodes.")
+        offset = s.declare(c(0), "Track the next logical node.")
+        count = s.declare(c(0), "Count staged nodes.")
+        entries = s.loop(op("less", v(offset), v(length)))
+        entries.require(op("less", v(count), a(args, 4)), state)
+        entries.require(le(c(40), op("subtract", v(length), v(offset))), state)
+        fields = [entries.declare(call(9, 14, a(args, 3), op("add", v(offset), c(i * 8))),
+                                  f"Read logical constant-node field {i + 1}.") for i in range(5)]
+        entries.edge(g.assign(offset, op("add", v(offset), c(40))))
+        entries.require(eq(op("add", eq(v(fields[2]), c(5)), eq(v(fields[2]), c(10))), c(1)), state)
+        binary, _ = entries.branch(eq(v(fields[2]), c(10)))
+        binary.require(eq(a(args, 2), c(10)), state)
+        entries.require(le(v(fields[3]), op("subtract", v(length), v(offset))), state)
+        value_offset = entries.declare(op("add", v(offset), v(fields[3])), "Locate the constant value.")
+        entries.require(le(v(fields[4]), op("subtract", v(length), v(value_offset))), state)
+        entries.require(le(v(fields[3]), c(4008 - 32)), state)
+        entries.require(le(v(fields[4]), c(4008 - 16)), state)
+        entries.require(le(op("add", v(fields[3]), c(32)), a(args, 5)), state)
+        entries.require(le(op("add", v(fields[4]), c(16)), a(args, 5)), state)
+        constant_root = entries.declare(call(70, 4, a(args, 1), v(fields[2])), "Locate the constant tree.")
+        entries.require(op("less", c(1), v(constant_root)), state)
+        entries.require(eq(eq(v(node_root), v(constant_root)), c(0)), state)
+        sizes = (v(fields[4]), op("add", v(fields[3]), c(32)), op("add", v(fields[4]), c(16)),
+                 op("add", v(fields[3]), c(64)), op("add", v(fields[4]), c(48)))
+
+        def allocate(steps, index, scratch):
+            if index == len(sizes):
+                steps.edge(g.native_call(6, 15, a(args, 3), v(value_offset), scratch[0], c(0), v(fields[4])))
+                inserted = steps.declare(g.call(constant_node_function, constant_node_args,
+                    (a(args, 0), v(node_root), v(constant_root), v(fields[0]), v(fields[1]), a(args, 3),
+                     v(offset), v(fields[3]), scratch[0], c(0), v(fields[4]), v(fields[2]), a(args, 2),
+                     scratch[1], scratch[2], a(args, 7), a(args, 8), a(args, 9), scratch[3], scratch[4])),
+                    "Encode and stage the constant node and value.")
+                steps.require(eq(v(inserted), c(1)), state)
+                steps.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[index]),
+                                   f"Allocate constant-node workspace {index + 1}.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, index + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(entries, 0, ())
+        entries.edge(g.assign(offset, op("add", v(value_offset), v(fields[4]))))
+        entries.edge(g.assign(count, op("add", v(count), c(1))))
+        return v(count), s.position
+
+    g.function(62, ("int64",) * 10, "int64",
+               "Encode and stage bounded logical text or byte nodes on a disposable private write set.",
+               create_logical_constants,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.",
+                                     "Catalog table count, either nine or ten.",
+                                     "Distinct packed records: u63 node ID, activation, constant table, "
+                                     "intention byte length and value byte length, followed by intention "
+                                     "and value bytes. Text and intentions must be UTF-8.",
+                                     "Nonnegative maximum nodes.", "Nonnegative maximum encoded record bytes.",
+                                     "Nonnegative maximum staged pages.", "Distinct 4096-byte root scratch.",
+                                     "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte leaf workspace."),
+               result_intention="Number of nodes inserted with their constants. Caller validates ownership and "
+                                "graph semantics; discard the private set on failure. No split or commit.",
+               return_argument_intention="Number of newly staged text or byte nodes.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68
