@@ -3158,7 +3158,8 @@ def release_rooted_bitmap_tree(runtime, write_set, table, *, other_pages=(),
 def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete, overflow_pages,
                                reclaim_overflow, other_pages,
                                max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
-                               max_write_set_bytes, max_staged_pages, max_value_bytes, _catalog_table=0):
+                               max_write_set_bytes, max_staged_pages, max_value_bytes, _catalog_table=0,
+                               _compact_inline=False):
     for number, name in ((table, "table"), (key, "key"), (max_write_set_bytes, "write-set byte limit"),
                          (max_owned_pages, "maximum owned pages")):
         if type(number) is not int or not 1 <= number < 2**63:
@@ -3220,8 +3221,12 @@ def _stage_rooted_bitmap_value(runtime, write_set, table, key, value, *, delete,
             operation = (7 if _catalog_table == 2 else 8 if _catalog_table in (3, 8, 9) else
                          10 if _catalog_table in (1, 4, 5, 6, 7, 10) else 3)
             arguments = (private, root, key, source, root_page, leaf, scratch, envelope)
-            changed = _invoke(runtime, 68, operation, *arguments,
-                              *((_catalog_table,) if operation in (8, 10) else ()))
+            if _compact_inline:
+                checked_table = _catalog_table if operation != 3 else 0
+                changed = _invoke(runtime, 68, 86, *arguments, checked_table, max_staged_pages)
+            else:
+                changed = _invoke(runtime, 68, operation, *arguments,
+                                  *((_catalog_table,) if operation in (8, 10) else ()))
             if changed == -1:
                 raise NativeCatalogError(13, 5, 16)
         if first or overflow_pages is not None:
@@ -3291,31 +3296,14 @@ def stage_rooted_bitmap_inline_compact(runtime, write_set, table, key, value, *,
     The operation never splits or allocates a leaf. It leaves the original
     write set unchanged on failure before the final replacement.
     """
-    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
-                  max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
-                  max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
-    options = dict(limits, max_value_bytes=max_value_bytes, reclaim_overflow=reclaim_overflow,
-                   _catalog_table=_catalog_table)
-    try:
-        return stage_rooted_bitmap_inline(runtime, write_set, table, key, value, **options)
-    except NativeCatalogError as error:
-        if (error.library, error.operation, error.code) != (13, 5, 16):
-            raise
-
-    size = _invoke(runtime, 6, 11, write_set)
-    with ExitStack() as resources:
-        def buffer(length):
-            handle = _invoke(runtime, 6, 10, length)
-            resources.callback(_invoke, runtime, 6, 17, handle)
-            return handle
-
-        private, directory = (buffer(length) for length in (size, 4096))
-        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
-        _invoke(runtime, 18, 4, private, 1, directory)
-        _invoke(runtime, 68, 84, private, directory, table, key, max_staged_pages)
-        result = stage_rooted_bitmap_inline(runtime, private, table, key, value, **options)
-        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
-        return result
+    if type(reclaim_overflow) is not bool:
+        raise ValueError("Invalid bitmap directory overflow reclamation flag")
+    return _stage_rooted_bitmap_value(
+        runtime, write_set, table, key, value, delete=False, overflow_pages=None, reclaim_overflow=reclaim_overflow,
+        other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+        max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, _catalog_table=_catalog_table,
+        _compact_inline=True)
 
 
 def delete_rooted_bitmap_value(runtime, write_set, table, key, *, other_pages=(),

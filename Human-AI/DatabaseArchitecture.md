@@ -3786,10 +3786,9 @@ separate phases and checks ownership and table mapping in Python. Its update-byt
 to updates, while creation records are bounded individually by the value and
 inline limits. This is not a general ordered graph transaction.
 Operation 84 routes and compacts a caller-owned leaf on a disposable write
-set under a staged-page limit. `stage_rooted_bitmap_inline_compact` uses it
-before retrying a fragmented inline insertion. Python still validates rooted
-ownership, coordinates the private copy and retries; neither path splits,
-allocates, validates graph semantics or publishes.
+set under a staged-page limit. Python still validates rooted ownership and
+coordinates the private copy; this does not split, allocate, validate graph
+semantics or publish.
 Operation 85 optionally compacts bounded caller-selected `(table, key)` leaves
 before operation 83's graph phases. The Python wrapper validates ownership and
 table mapping and stages everything on a private copy. Compaction entries
@@ -3797,6 +3796,13 @@ have a separate limit and are not counted as graph operations. The caller must
 select the leaves; compaction does not ensure a later insertion fits. On
 failure the private set and outputs must be discarded. This remains unindexed,
 inline-only and non-publishing.
+Operation 86 validates the optional catalog-record type and attempts an inline
+insertion, then reloads and compacts its routed leaf and retries if the first
+attempt does not fit. It stages the compacted leaf only after a successful
+retry. `stage_rooted_bitmap_inline_compact` uses it on a Python-owned private
+copy; Python still checks ownership, coordinates overflow reclamation and
+validates the resulting directory. Failure must discard the private set.
+Compaction does not guarantee fit, split a leaf, allocate or publish.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

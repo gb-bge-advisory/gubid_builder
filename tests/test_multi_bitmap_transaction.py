@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 86)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 87)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -9564,6 +9564,43 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(11, 2, cache), (0, 0))
         self.assertEqual(self.call(6, 2, file_id)[0], 0)
 
+    def test_compacting_inline_checks_catalog_records(self):
+        _, before, file_id, _, trees = self.fixture()
+        ws = trees[0]
+        size = self.call(6, 11, ws)[1]
+        saved = self.contents(ws, size)
+        rows = [("raw_nodes", {"id": 2, "kind": int(NodeKind.BYTES_CONSTANT), "intention": "", "activated": 1}),
+                ("metadata", {"singleton": 1, "entry_function_id": None, "language_version": 22, "library_id": None}),
+                ("bytes_constants", {"node_id": 2, "value": b"a"})]
+        rows.extend(("edges", {"id": edge_id, "source_id": 1, "target_id": 2, "kind": 2, "position": -1})
+                    for edge_id in (1, -1, 0, -(2**63)))
+        for name, row in rows:
+            table, key, record = encode_catalog_row(name, row, table_count=10)
+            private, reference = self.buffer(size), self.buffer(size)
+            for target in (private, reference):
+                self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+            source, root, leaf, work, envelope = (self.buffer(length) for length in
+                                                   (len(record), 4096, 4096, 4096, len(record) + 32))
+            self.write(source, record)
+            args = [private, 2, key, source, root, leaf, work, envelope, table, 100]
+            operation = 7 if table == 2 else 8 if table in (3, 8, 9) else 10
+            expected = self.call(68, operation, reference, 2, key, source, root, leaf, work, envelope,
+                                 *(() if operation == 7 else (table,)))
+            self.assertEqual(self.call(68, 86, *args), expected)
+            self.assertEqual(self.contents(private, size), self.contents(reference, size))
+            after = self.contents(private, size)
+            for index, replacement in ((4, leaf), (9, 0)):
+                invalid = args.copy()
+                invalid[index] = replacement
+                self.assertNotEqual(self.call(68, 86, *invalid)[0], 0)
+                self.assertEqual(self.contents(private, size), after)
+            if operation == 8:
+                args[2] = key + 1
+                self.assertNotEqual(self.call(68, 86, *args)[0], 0)
+                self.assertEqual(self.contents(private, size), after)
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.read_locked(file_id), before)
+
     def test_compact_fragmented_leaf_before_inline_retry(self):
         path, before, file_id, cache, ws, runtime, page, leaf, limits, expected = self.rooted_overflow_fixture()
         size = self.call(6, 11, ws)[1]
@@ -9602,7 +9639,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.contents(private, size), saved)
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(stage_rooted_bitmap_inline_compact(runtime, ws, 1, 35, b"b" * 1200, **edit_limits), 1)
-        self.assertEqual(sum(call.args[1:3] == (68, 84) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (68, 86) for call in native.call_args_list), 1)
         self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits), expected)
         self.assertEqual(self.read_locked(file_id), before)
         self.assertEqual(self.call(18, 4, ws, 5, leaf), (0, 1))

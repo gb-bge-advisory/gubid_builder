@@ -169,6 +169,7 @@
                                   compaction_limit, operation_limit, value_limit, staged_limit, record_limit,
                                   byte_limit, footprint_limit, totals, summary, intention_byte_limit,
                                   constant_byte_limit) -> operation count
+86: stage_inline_compacting(set, root_id, key, value, root, leaf, work, envelope, table, staged_limit) -> result
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -267,6 +268,7 @@ Operation 82 composes creation, updates and removals as separately validated pha
 Operation 83 groups a single ordered creation stream before those phases.
 Operation 84 compacts a routed leaf in a private write set.
 Operation 85 compacts caller-selected leaves before the graph draft phases.
+Operation 86 retries an inline insertion after compacting its routed leaf.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -5221,6 +5223,55 @@ def build():
                                 "later inserts fit. Discard private set and outputs on failure. No indexed "
                                 "changes, splitting, page allocation, overflow reclamation or publication.",
                return_argument_intention="Number of staged logical graph operations.")
+
+    def stage_inline_compacting(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the catalog record type and staged-page limit.")
+        s.require(le(c(0), a(args, 9)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 9)), state)
+        node, not_node = s.branch(eq(a(args, 8), c(2)))
+        node.edge(call(27, 13, a(args, 3)))
+        _, typed = not_node.branch(eq(a(args, 8), c(0)))
+        edge, other = typed.branch(op("add", eq(a(args, 8), c(3)),
+                                       op("add", eq(a(args, 8), c(8)), eq(a(args, 8), c(9)))))
+        check_edge(edge, a(args, 8), a(args, 2), a(args, 3), state)
+        check_other_record(other, a(args, 8), a(args, 2), a(args, 3), state)
+        result = s.declare(g.call(inline_function, inline_args, tuple(a(args, i) for i in range(8))),
+                           "Try the insertion on the routed leaf.")
+        retry, _ = s.branch(eq(v(result), c(-1)))
+        retry.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 4)))
+        child = retry.declare(call(14, 3, a(args, 4), a(args, 2)), "Reload the unchanged routed leaf.")
+        retry.edge(call(18, 4, a(args, 0), v(child), a(args, 5)))
+        retry.edge(call(13, 8, a(args, 5), a(args, 6)))
+        length = retry.declare(g.native_call(6, 11, a(args, 3)), "Measure the already encoded inline value.")
+        attempt, clauses, clause = (g.node(K.TRY_CATCH_FINALLY), g.node(K.CATCH_LIST), g.node(K.CATCH))
+        g.edge(attempt, call(13, 5, a(args, 5), a(args, 2), a(args, 7), c(0),
+                             op("add", v(length), c(32)), a(args, 6)), 1, 0)
+        g.edge(attempt, clauses, 1, 1)
+        g.edge(attempt, c(0), 1, 2)
+        g.edge(clauses, clause, 1, 0)
+        g.edge(clause, BUILTINS["bounds_exception"], 2, 0)
+        g.edge(clause, c(-1), 1, 1)
+        retry.edge(g.assign(result, attempt))
+        inserted, _ = retry.branch(le(c(0), v(result)))
+        inserted.edge(call(18, 5, a(args, 0), v(child), a(args, 5)))
+        s.require(le(call(18, 3, a(args, 0)), a(args, 9)), state)
+        return v(result), s.position
+
+    g.function(86, ("int64",) * 10, "int64",
+               "Stage an inline value, retrying on a compacted routed leaf.",
+               stage_inline_compacting,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Caller-validated tree root page ID.", "Positive routing key.",
+                                     "Distinct inline value byte buffer.", "Distinct 4096-byte root scratch.",
+                                     "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte leaf workspace.",
+                                     "Distinct envelope buffer exactly 32 bytes longer than the value.",
+                                     "Catalog table ID for record checks, or zero for an untyped value.",
+                                     "Nonnegative maximum staged pages."),
+               result_intention="One for insertion, zero for replacement, or minus one if compaction cannot "
+                                "make the record fit. Caller validates ownership, mapping and graph semantics; "
+                                "discard the private set on failure. No split, allocation or publication.",
+               return_argument_intention="Insertion result or minus one on leaf bounds failure.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68
