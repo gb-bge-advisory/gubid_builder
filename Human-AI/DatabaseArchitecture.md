@@ -3894,7 +3894,10 @@ property groups still require final catalog validation, and a failure
 requires discarding the private draft. Operations 125–128 combine overflow-aware graph
 updates with a subsequent, separately validated removal phase, optionally
 precompacting update targets. Their wrapper exposes the same independent
-default-off flag. The create/update/remove wrapper does not yet expose it.
+default-off flag. Operations 129–132 extend retirement to the creation,
+update and removal phases. The create/update/remove wrapper exposes the flag
+when no selected or automatic target compactions are requested; those
+combinations are rejected rather than silently dropping either option.
 Replacements must fit inline, and these operations do not allocate overflow
 pages, split leaves, maintain indexes or publish.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated

@@ -102,6 +102,7 @@ operations 115–118 compose overflow retirement with property updates;
 operations 119–124 compose overflow retirement with graph updates and optional
 update-target compaction;
 operations 125–128 add a separately validated removal phase;
+operations 129–132 include creation before overflow-aware updates and removals;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in
