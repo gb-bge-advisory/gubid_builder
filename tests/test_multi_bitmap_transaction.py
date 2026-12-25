@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 40)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 41)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -6114,6 +6114,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 child = self.call(14, 3, page, key)[1]
                 count = self.call(14, 2, page)[1]
                 index = next(i for i in range(count) if self.call(14, 5, page, i)[1] == child)
+                root_before = self.contents(page)
+                self.assertEqual(self.call(68, 40, page, key), (0, index))
+                self.assertEqual(self.contents(page), root_before)
                 lower = self.call(14, 4, page, index - 1)[1] if index else 0
                 upper = self.call(14, 4, page, index)[1]
                 self.assertEqual(self.call(18, 4, ws, child, leaf)[0], 0)
@@ -6143,6 +6146,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                          (ws, 2, 1, 4065, root_scratch, leaf_scratch),
                          (ws, 2, 1, 32, root_scratch, root_scratch)):
                 self.assertNotEqual(self.call(68, 38, *args)[0], 0)
+            self.assertNotEqual(self.call(68, 40, page, 0)[0], 0)
+            self.assertNotEqual(self.call(68, 40, self.buffer(4095), 1)[0], 0)
             self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
 

@@ -69,6 +69,7 @@
                                root_id, node_id, root, leaf, work, envelope)
 38: choose_split_pivot(set, root_id, key, new_envelope_size, root, leaf) -> pivot or zero
 39: adjacent_leaf_merged_size(set, root_id, left_index, root, leaf) -> compacted byte count
+40: route_index(root, key) -> zero-based route index
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -119,6 +120,7 @@ Operation 36 composes constant overflow-page staging and reference linking.
 Operation 37 composes node overflow-page staging and reference linking.
 Operation 38 chooses a size-balanced pivot for a caller-validated rooted leaf.
 Operation 39 measures the compacted size of two adjacent rooted leaves.
+Operation 40 locates a positive key's route index in a routing page.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -1885,6 +1887,28 @@ def build():
                                      "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch."),
                result_intention="Compacted byte count; caller establishes ownership and performs any merge.",
                return_argument_intention="Compacted adjacent-leaf byte count.")
+
+    def route_index(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Validate the routing page and positive key.")
+        s.require(op("less", c(0), a(args, 1)), state)
+        child = s.declare(call(14, 3, a(args, 0), a(args, 1)), "Route to the child page.")
+        count = s.declare(call(14, 2, a(args, 0)), "Count routes in the validated page.")
+        index = s.declare(c(0), "Find the routed child's index.")
+        found = s.declare(c(-1), "Retain the matching zero-based index.")
+        search = s.loop(op("multiply", op("less", v(index), v(count)), eq(v(found), c(-1))))
+        match, _ = search.branch(eq(call(14, 5, a(args, 0), v(index)), v(child)))
+        match.edge(g.assign(found, v(index)))
+        search.edge(g.assign(index, op("add", v(index), c(1))))
+        s.require(le(c(0), v(found)), state)
+        return v(found), s.position
+
+    g.function(40, ("int64",) * 2, "int64",
+               "Find the zero-based route index for a positive key in a routing page.",
+               route_index,
+               parameter_intentions=("Live 4096-byte routing page; unchanged by this call.", "Positive key."),
+               result_intention="Validated zero-based route index.",
+               return_argument_intention="Route index for the key.")
 
     def scan_all_edge_trees(block, args):
         s = Steps(block)

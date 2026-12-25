@@ -3444,9 +3444,8 @@ def split_rooted_bitmap_leaf(runtime, write_set, table, pivot, new_leaf, *, othe
         if not root:
             raise ValueError("Bitmap directory table does not exist")
         _invoke(runtime, 18, 4, private, root, root_page)
-        leaf_id = _invoke(runtime, 14, 3, root_page, pivot)
-        count = _invoke(runtime, 14, 2, root_page)
-        index = next(i for i in range(count) if _invoke(runtime, 14, 5, root_page, i) == leaf_id)
+        index = _invoke(runtime, 68, 40, root_page, pivot)
+        leaf_id = _invoke(runtime, 14, 5, root_page, index)
         _invoke(runtime, 18, 4, private, leaf_id, leaf)
         _invoke(runtime, 13, 11, leaf, left, right, pivot)
         _invoke(runtime, 14, 6, root_page, index, pivot, new_leaf)
@@ -3506,9 +3505,9 @@ def merge_rooted_bitmap_leaves(runtime, write_set, table, left_key, *, other_pag
         if not root:
             raise ValueError("Bitmap directory table does not exist")
         _invoke(runtime, 18, 4, private, root, root_page)
-        left_id = _invoke(runtime, 14, 3, root_page, left_key)
+        index = _invoke(runtime, 68, 40, root_page, left_key)
+        left_id = _invoke(runtime, 14, 5, root_page, index)
         count = _invoke(runtime, 14, 2, root_page)
-        index = next(i for i in range(count) if _invoke(runtime, 14, 5, root_page, i) == left_id)
         if index + 1 == count:
             raise ValueError("Bitmap directory leaf has no right neighbor")
         right_id = _invoke(runtime, 14, 5, root_page, index + 1)
@@ -3594,9 +3593,7 @@ def _compact_rooted_bitmap_tree(runtime, write_set, table, *, start_key, max_pai
         if not root:
             raise ValueError("Bitmap directory table does not exist")
         _invoke(runtime, 18, 4, private, root, root_page)
-        leaf_id = _invoke(runtime, 14, 3, root_page, start_key)
-        count = _invoke(runtime, 14, 2, root_page)
-        index = next(i for i in range(count) if _invoke(runtime, 14, 5, root_page, i) == leaf_id)
+        index = _invoke(runtime, 68, 40, root_page, start_key)
         checked, released = 0, []
         while checked < max_pairs and len(released) < max_merges:
             _invoke(runtime, 18, 4, private, root, root_page)
