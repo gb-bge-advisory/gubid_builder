@@ -3953,6 +3953,13 @@ reclamation and compacted replacement, all defaulting off. Operations 191–206
 also support selected or automatic creation-target and automatic update-target
 compactions with independently bounded limits. No splitting, index maintenance
 or publication is performed.
+Operations 207–209 add bounded retirement of overflow chains when physical
+records are deleted and compose it with draft validation and graph removals.
+The physical-edit and standalone graph-removal wrappers expose a default-off
+`reclaim_overflow` flag. Physical puts still reject an existing overflow-backed
+record. Python validates ownership before and after the private draft, and
+failures discard it. Existing phased wrappers do not yet invoke these
+overflow-aware removals; no splitting, index maintenance or publication occurs.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

@@ -4153,14 +4153,17 @@ def stage_rooted_bitmap_catalog_edits_gubid_draft(runtime, write_set, edits, *, 
 def stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
         runtime, write_set, edits, *, table_count, max_directory_pages, max_ranges, max_file_pages,
         max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
-        max_total_bytes, max_edits, max_edit_bytes):
+        max_total_bytes, max_edits, max_edit_bytes, reclaim_overflow=False):
     """Experimentally stage inline physical edits with composed GUBID draft checks.
 
-    The unindexed private-copy path cannot edit overflow-backed values, split,
-    allocate or publish. Python packs fields and coordinates ownership.
+    Opt-in reclamation permits deleting, but not replacing, overflow-backed
+    values. The unindexed private-copy path cannot split, allocate or publish.
+    Python packs fields and coordinates ownership.
     """
     from .migration import LEAF_HEADER, MAX_INLINE, PAGE_SIZE, ROUTING_CAPACITY, _number
 
+    if type(reclaim_overflow) is not bool:
+        raise ValueError("Invalid overflow reclamation flag")
     for number, name in ((max_edits, "edit limit"), (max_edit_bytes, "edit byte limit"),
                          (max_staged_pages, "staged-page limit")):
         if type(number) is not int or not 0 <= number < 2**63:
@@ -4208,9 +4211,18 @@ def stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
         _rooted_catalog_tables(runtime, private, **validation)
         _invoke(runtime, 18, 4, private, 1, directory)
         runtime.write_buffer(source, bytes(packed))
-        count = _invoke(runtime, 68, 66, private, directory, table_count, source, max_edits,
+        if reclaim_overflow:
+            head = _invoke(runtime, 70, 8, directory)
+            descriptors, _ = read_bitmap_directory(
+                runtime, private, head, max_pages=max_directory_pages, max_ranges=max_ranges)
+            sequence = buffer(len(descriptors))
+            runtime.write_buffer(sequence, descriptors)
+            extra = (sequence, max_owned_pages)
+        else:
+            extra = ()
+        count = _invoke(runtime, 68, 208 if reclaim_overflow else 66, private, directory, table_count, source, max_edits,
                         max_value_bytes, max_staged_pages, results, max_records, max_total_bytes,
-                        ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals)
+                        ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, *extra)
         if count != len(edits):
             raise ValueError("Bitmap directory edit count changed during staging")
         _rooted_catalog_tables(runtime, private, **validation)
@@ -4251,16 +4263,19 @@ def _pack_graph_removals(operations, max_operations):
 def stage_rooted_bitmap_remove_batch_gubid_draft(
         runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
         max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
-        max_total_bytes, max_operations):
+        max_total_bytes, max_operations, reclaim_overflow=False):
     """Experimentally remove explicit graph nodes, edges and bindings without SQLite.
 
     Node constants are removed with their node; callers must remove remaining
     references and bindings in the same or earlier valid batch. Removal targets
     must exist, and removed node IDs must be above the reserved range.
-    Inline-only, unindexed and private-copy restrictions apply; publication is separate.
+    Opt-in reclamation retires deleted overflow chains. The draft is unindexed
+    and private; publication is separate.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
 
+    if type(reclaim_overflow) is not bool:
+        raise ValueError("Invalid overflow reclamation flag")
     packed = _pack_graph_removals(operations, max_operations)
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
@@ -4282,9 +4297,18 @@ def stage_rooted_bitmap_remove_batch_gubid_draft(
         _rooted_catalog_tables(runtime, private, **validation)
         _invoke(runtime, 18, 4, private, 1, directory)
         runtime.write_buffer(source, bytes(packed))
-        count = _invoke(runtime, 68, 67, private, directory, table_count, source, max_operations,
+        if reclaim_overflow:
+            head = _invoke(runtime, 70, 8, directory)
+            descriptors, _ = read_bitmap_directory(
+                runtime, private, head, max_pages=max_directory_pages, max_ranges=max_ranges)
+            sequence = buffer(len(descriptors))
+            runtime.write_buffer(sequence, descriptors)
+            extra = (sequence, max_owned_pages)
+        else:
+            extra = ()
+        count = _invoke(runtime, 68, 209 if reclaim_overflow else 67, private, directory, table_count, source, max_operations,
                         max_value_bytes, max_staged_pages, max_records, max_total_bytes,
-                        ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary)
+                        ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary, *extra)
         data = runtime.read_buffer(summary, 16)
         node_count, edge_count = int.from_bytes(data[:8], "little"), int.from_bytes(data[8:], "little")
         outcome = {"nodes": node_count, "edges": edge_count, "bindings": count - node_count - edge_count}

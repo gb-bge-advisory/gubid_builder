@@ -236,6 +236,7 @@
 175-182: overflow-allocating updates followed by an independently validated removal phase.
 183-190: creation, overflow-allocating updates and removal in independently validated phases.
 191-206: target compactions with overflow-allocating three-phase updates.
+207-209: physical and graph removals with optional overflow-chain retirement.
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -3472,14 +3473,18 @@ def build():
                                 "not authorize publication or a database switch.",
                return_argument_intention="Number of newly staged physical records.")
 
-    def edit_inline_records(block, args):
+    def edit_inline_records(block, args, *, reclaim_deleted_overflow=False):
         s = Steps(block)
         state = s.declare(c(0), "Check limits and distinct buffers before editing.")
         s.require(eq(op("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
         for index in (4, 5, 6):
             s.require(le(c(0), a(args, index)), state)
+        if reclaim_deleted_overflow:
+            s.require(le(c(0), a(args, 12)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), *(a(args, i) for i in range(7, 11)))
+        if reclaim_deleted_overflow:
+            handles += (a(args, 11),)
         for index, first in enumerate(handles):
             for second in handles[index + 1:]:
                 s.require(eq(eq(first, second), c(0)), state)
@@ -3514,12 +3519,21 @@ def build():
         entries.edge(call(18, 4, a(args, 0), v(root_id), a(args, 8)))
         child = entries.declare(call(14, 3, a(args, 8), v(key)), "Route to the existing leaf.")
         entries.edge(call(18, 4, a(args, 0), v(child), a(args, 9)))
+        if reclaim_deleted_overflow:
+            first_page = entries.declare(c(0), "Track the overflow chain of a deleted record.")
         present, _ = entries.branch(le(c(0), call(13, 2, a(args, 9), v(key))))
         envelope_size = present.declare(call(13, 3, a(args, 9), v(key)), "Measure the existing envelope.")
         old = present.declare(g.native_call(6, 10, v(envelope_size)), "Allocate the existing envelope.")
         check, release_old = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
         check.edge(call(13, 4, a(args, 9), v(key), v(old), c(0)))
-        check.require(eq(call(23, 3, v(old)), c(0)), state)
+        if reclaim_deleted_overflow:
+            tag = check.declare(call(23, 3, v(old)), "Read the existing envelope tag.")
+            check.require(le(v(tag), c(1)), state)
+            external, _ = check.branch(eq(v(tag), c(1)))
+            external.require(eq(v(category), c(0)), state)
+            external.edge(g.assign(first_page, call(23, 5, v(old))))
+        else:
+            check.require(eq(call(23, 3, v(old)), c(0)), state)
         release_old.edge(g.native_call(6, 17, v(old)))
         present.edge(g.call(BUILTINS["scoped_cleanup"],
                             (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
@@ -3528,6 +3542,11 @@ def build():
         delete, insert = entries.branch(eq(v(category), c(0)))
         delete.edge(g.assign(result, g.call(delete_function, delete_args,
                                              (a(args, 0), v(root_id), v(key), a(args, 8), a(args, 9)))))
+        if reclaim_deleted_overflow:
+            retire, _ = delete.branch(op("less", c(0), v(first_page)))
+            retire.require(eq(v(result), c(1)), state)
+            retire.edge(g.call(retire_overflow_scoped_fn, retire_overflow_scoped_args,
+                               (a(args, 0), a(args, 11), v(first_page), a(args, 12))))
         record = insert.declare(g.native_call(6, 10, v(size)), "Allocate the inline record.")
         body, release_record = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
         body.edge(g.native_call(6, 15, a(args, 3), v(offset), v(record), c(0), v(size)))
@@ -3569,11 +3588,14 @@ def build():
                                 "Discard the private set and output on failure; no commit.",
                return_argument_intention="Number of staged edits.")
 
-    def edit_inline_draft(block, args):
+    def edit_inline_draft(block, args, *, reclaim_deleted_overflow=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view and distinct input and output buffers.")
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 7), a(args, 11))
+        if reclaim_deleted_overflow:
+            s.require(le(c(0), a(args, 13)), state)
+            handles += (a(args, 12),)
         for index, first in enumerate(handles):
             for second in handles[index + 1:]:
                 s.require(eq(eq(first, second), c(0)), state)
@@ -3585,8 +3607,11 @@ def build():
                 steps.edge(g.call(draft_scoped_function, draft_scoped_args,
                     (a(args, 0), a(args, 1), a(args, 2), a(args, 8), a(args, 5), a(args, 9),
                      a(args, 10), scratch[0])))
-                steps.edge(g.assign(edited, g.call(inline_edits_function, inline_edits_args,
-                    (*(a(args, i) for i in range(8)), *scratch[1:]))))
+                function, arguments = ((retire_deleted_records_fn, retire_deleted_records_args)
+                                       if reclaim_deleted_overflow else (inline_edits_function, inline_edits_args))
+                steps.edge(g.assign(edited, g.call(function, arguments,
+                    (*(a(args, i) for i in range(8)), *scratch[1:],
+                     *((a(args, 12), a(args, 13)) if reclaim_deleted_overflow else ())))))
                 steps.edge(g.call(draft_scoped_function, draft_scoped_args,
                     (a(args, 0), a(args, 1), a(args, 2), a(args, 8), a(args, 5), a(args, 9),
                      a(args, 10), a(args, 11))))
@@ -3620,13 +3645,16 @@ def build():
                                 "set and outputs on failure. No split, allocation, overflow reclamation or commit.",
                return_argument_intention="Number of staged physical edits.")
 
-    def remove_graph_draft(block, args):
+    def remove_graph_draft(block, args, *, reclaim_deleted_overflow=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, packed removals and distinct outputs.")
         s.require(eq(op("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
         s.require(le(c(0), a(args, 4)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 10), a(args, 11))
+        if reclaim_deleted_overflow:
+            s.require(le(c(0), a(args, 13)), state)
+            handles += (a(args, 12),)
         for index, first in enumerate(handles):
             for second in handles[index + 1:]:
                 s.require(eq(eq(first, second), c(0)), state)
@@ -3704,9 +3732,12 @@ def build():
                 emit(imported, c(7), v(magnitude))
                 build.edge(g.assign(index, op("add", v(index), c(1))))
                 steps.require(eq(v(physical), v(physical_count)), state)
-                edited = steps.declare(g.call(inline_draft_function, inline_draft_args,
+                function, arguments = ((retire_deleted_draft_fn, retire_deleted_draft_args)
+                                       if reclaim_deleted_overflow else (inline_draft_function, inline_draft_args))
+                edited = steps.declare(g.call(function, arguments,
                     (a(args, 0), a(args, 1), a(args, 2), edits, v(physical_count), a(args, 5), a(args, 6),
-                     results, a(args, 7), a(args, 8), a(args, 9), a(args, 10))),
+                     results, a(args, 7), a(args, 8), a(args, 9), a(args, 10),
+                     *((a(args, 12), a(args, 13)) if reclaim_deleted_overflow else ()))),
                     "Validate and stage all planned physical deletes.")
                 steps.require(eq(v(edited), v(physical_count)), state)
                 steps.edge(g.assign(index, c(0)))
@@ -6993,6 +7024,48 @@ def build():
                                          "removal is unsupported. Caller validates ownership and discards private "
                                          "set and outputs on failure. No splitting, indexes or publication."),
                        return_argument_intention="Number of staged graph operations.")
+
+    deleted_record_intentions = (
+        "Disposable private active write set bound to a stable exclusively locked cache.",
+        "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+        "Distinct packed physical edit stream as in operation 65.", "Nonnegative maximum edit count.",
+        "Nonnegative maximum inline value length.", "Nonnegative maximum staged pages.",
+        "Distinct output buffer with eight bytes per edit result.", "Distinct 4096-byte root scratch.",
+        "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte leaf workspace.")
+    deleted_draft_intentions = (
+        "Disposable private active write set bound to a stable exclusively locked cache.",
+        "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+        "Distinct packed physical edit stream as in operation 65.", "Nonnegative maximum edit count.",
+        "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+        "Distinct output buffer with eight bytes per edit result.", "Nonnegative maximum catalog records.",
+        "Nonnegative maximum catalog bytes.", "Nonnegative per-tree logical footprint limit.",
+        "Distinct 16-byte output receiving final record bytes and count.")
+    deletion_result = ("Number of staged edits. Existing overflow-backed records may be deleted and their chains "
+                       "retired; replacing them remains unsupported. Caller validates ownership and mapping and "
+                       "discards private set and outputs on failure. No splitting, allocation or publication.")
+    retire_deleted_records_fn, retire_deleted_records_args = g.function(
+               207, ("int64",) * 13, "int64", "Stage physical edits and retire deleted overflow chains.",
+               lambda block, args: edit_inline_records(block, args, reclaim_deleted_overflow=True),
+               parameter_intentions=deleted_record_intentions + descriptor_intentions,
+               result_intention=deletion_result, return_argument_intention="Number of staged physical edits.")
+    retire_deleted_draft_fn, retire_deleted_draft_args = g.function(
+               208, ("int64",) * 14, "int64", "Validate physical edits and retire deleted overflow chains.",
+               lambda block, args: edit_inline_draft(block, args, reclaim_deleted_overflow=True),
+               parameter_intentions=deleted_draft_intentions + descriptor_intentions,
+               result_intention=deletion_result, return_argument_intention="Number of staged physical edits.")
+    g.function(209, ("int64",) * 14, "int64", "Remove graph records and retire deleted overflow chains.",
+               lambda block, args: remove_graph_draft(block, args, reclaim_deleted_overflow=True),
+               parameter_intentions=private_prefix + (
+                   "Distinct logical removal stream as in operation 67.", "Nonnegative maximum operations.",
+                   "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                   "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                   "Nonnegative per-tree logical footprint limit.",
+                   "Distinct 16-byte output receiving final record bytes and count.",
+                   "Distinct 16-byte output receiving node and edge removal counts.") + descriptor_intentions,
+               result_intention=("Number of removed nodes, edges and bindings. Deleted overflow-backed records "
+                                 "have their chains retired. Caller validates ownership and mapping and discards "
+                                 "private set and outputs on failure. No splitting, allocation or publication."),
+               return_argument_intention="Number of staged graph removals.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

@@ -225,9 +225,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 207)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 210)))
         intentions = read_library(self.loaded[68]._name)
-        self.assertEqual([item["external_id"] for item in intentions["exports"]], list(range(1, 207)))
+        self.assertEqual([item["external_id"] for item in intentions["exports"]], list(range(1, 210)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -6356,6 +6356,79 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             runtime, property_seed, 2, text_id, text_node, **(edit_limits | {"max_owned_pages": 22}),
             max_value_bytes=len(text_record))
         self.assertEqual((inserted, len(pages)), (0, 1))
+        removal_reference = self.buffer(size)
+        self.assertEqual(self.call(6, 15, property_seed, 0, removal_reference, 0, size), (0, 0))
+        overflow_removals = [{"op": "remove_node", "node": text_id}]
+        stage_rooted_bitmap_graph_batch(
+            runtime, removal_reference, {"format": "gubid-graph-batch", "version": 1,
+                                         "operations": overflow_removals},
+            **property_limits, max_operations=1, max_touched_rows=4, max_edits=4, max_edit_bytes=0)
+        removal_owner = {key: property_limits[key] for key in
+                         ("max_directory_pages", "max_ranges", "max_file_pages", "max_owned_pages")}
+        property_seed_before_removal = self.contents(property_seed, size)
+        raw_private, raw_directory, raw_totals, raw_summary = (
+            self.buffer(size), self.buffer(4096), self.buffer(16), self.buffer(16))
+        self.assertEqual(self.call(6, 15, property_seed, 0, raw_private, 0, size), (0, 0))
+        self.assertEqual(self.call(18, 4, raw_private, 1, raw_directory), (0, 1))
+        head = self.call(70, 8, raw_directory)[1]
+        descriptors, _ = bitmap_directory.read_bitmap_directory(runtime, raw_private, head, max_pages=1, max_ranges=1)
+        raw_sequence = self.buffer(len(descriptors))
+        self.write(raw_sequence, descriptors)
+        packed_removal = bitmap_directory._pack_graph_removals(overflow_removals, 1)
+        raw_source = self.buffer(len(packed_removal))
+        self.write(raw_source, packed_removal)
+        raw = [raw_private, raw_directory, 9, raw_source, 1, len(text_record),
+               property_limits["max_staged_pages"], 4, 5000, 4096 * 507, raw_totals, raw_summary,
+               raw_sequence, 0]
+        invalid = raw.copy()
+        invalid[12] = raw_source
+        self.assertNotEqual(self.call(68, 209, *invalid)[0], 0)
+        self.assertEqual(self.contents(raw_private, size), property_seed_before_removal)
+        self.assertNotEqual(self.call(68, 209, *raw)[0], 0)
+        self.assertEqual(self.contents(property_seed, size), property_seed_before_removal)
+        for physical in (False, True):
+            target = self.buffer(size)
+            self.assertEqual(self.call(6, 15, property_seed, 0, target, 0, size), (0, 0))
+            removal_before = self.contents(target, size)
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                for flag in (False, 1):
+                    with self.assertRaises(ValueError):
+                        if physical:
+                            bitmap_directory.stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
+                                runtime, target, [("delete", 2, text_id), ("delete", 5, text_id)],
+                                **property_limits, max_edits=2, max_edit_bytes=0, reclaim_overflow=flag)
+                        else:
+                            bitmap_directory.stage_rooted_bitmap_remove_batch_gubid_draft(
+                                runtime, target, overflow_removals, **property_limits,
+                                max_operations=2, reclaim_overflow=flag)
+                    self.assertEqual(self.contents(target, size), removal_before)
+                if physical:
+                    with self.assertRaises(ValueError):
+                        bitmap_directory.stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
+                            runtime, target, [("put", 5, text_id, short_text)], **property_limits,
+                            max_edits=1, max_edit_bytes=len(short_text), reclaim_overflow=True)
+                    self.assertEqual(self.contents(target, size), removal_before)
+                    result = bitmap_directory.stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
+                        runtime, target, [("delete", 2, text_id), ("delete", 5, text_id)],
+                        **property_limits, max_edits=2, max_edit_bytes=0, reclaim_overflow=True)
+                    self.assertEqual(result, [1, 1])
+                else:
+                    with self.assertRaises(ValueError):
+                        bitmap_directory.stage_rooted_bitmap_remove_batch_gubid_draft(
+                            runtime, target, overflow_removals + [{"op": "remove_node", "node": 9999999}],
+                            **property_limits, max_operations=2, reclaim_overflow=True)
+                    self.assertEqual(self.contents(target, size), removal_before)
+                    self.assertEqual(bitmap_directory.stage_rooted_bitmap_remove_batch_gubid_draft(
+                        runtime, target, overflow_removals, **property_limits, max_operations=2,
+                        reclaim_overflow=True), {"nodes": 1, "edges": 0, "bindings": 0})
+            scan = dict(max_value_bytes=len(text_record), max_records=4, max_total_bytes=5000)
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, removal_reference, range(1, 10), **scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, target, range(1, 10), **scan)) as b:
+                self.assertEqual(list(a), list(b))
+            self.assertEqual(bitmap_directory.validate_rooted_bitmap_directory(runtime, target, **removal_owner),
+                             bitmap_directory.validate_rooted_bitmap_directory(runtime, removal_reference, **removal_owner))
         self.assertEqual(self.call(6, 15, property_seed, 0, property_normal, 0, size), (0, 0))
         mixed = [{"op": "constant", "node": text_id, "value": "fresh"},
                  {"op": "activation", "node": text_id, "value": 0},
@@ -9622,6 +9695,48 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertGreater(accepted, 0)
         self.assertGreater(rejected, 0)
         remove_id = 1000001
+        overflow_remove_seed, overflow_remove_reference = self.buffer(size), self.buffer(size)
+        self.assertEqual(self.call(6, 15, empty_bytes, 0, overflow_remove_seed, 0, size), (0, 0))
+        overflow_remove_limits = validation | {"max_write_set_bytes": size, "max_staged_pages": 28,
+                                              "max_records": 3, "max_value_bytes": 4061,
+                                              "max_total_bytes": 9000}
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                runtime, overflow_remove_seed,
+                [{"op": "constant", "id": remove_id, "value": b"\x00", "intention": ""}],
+                **overflow_remove_limits, max_operations=1)
+            bitmap_directory.stage_rooted_bitmap_property_batch_gubid_draft(
+                runtime, overflow_remove_seed,
+                [{"op": "intention", "node": remove_id, "value": "i" * 3977},
+                 {"op": "constant", "node": remove_id, "value": "ab" * 3993}],
+                **overflow_remove_limits, max_operations=2, max_intention_bytes=3977,
+                max_constant_bytes=4009, allocate_overflow=True)
+        self.assertEqual(self.call(6, 15, overflow_remove_seed, 0, overflow_remove_reference, 0, size), (0, 0))
+        stage_rooted_bitmap_graph_batch(
+            runtime, overflow_remove_reference, {"format": "gubid-graph-batch", "version": 1,
+                                                 "operations": [{"op": "remove_node", "node": remove_id}]},
+            **overflow_remove_limits, max_operations=1, max_touched_rows=4, max_edits=4, max_edit_bytes=0)
+        for physical in (False, True):
+            target = self.buffer(size)
+            self.assertEqual(self.call(6, 15, overflow_remove_seed, 0, target, 0, size), (0, 0))
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                if physical:
+                    self.assertEqual(bitmap_directory.stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
+                        runtime, target, [("delete", 2, remove_id), ("delete", 10, remove_id)],
+                        **overflow_remove_limits, max_edits=2, max_edit_bytes=0, reclaim_overflow=True), [1, 1])
+                else:
+                    self.assertEqual(bitmap_directory.stage_rooted_bitmap_remove_batch_gubid_draft(
+                        runtime, target, [{"op": "remove_node", "node": remove_id}],
+                        **overflow_remove_limits, max_operations=1, reclaim_overflow=True),
+                        {"nodes": 1, "edges": 0, "bindings": 0})
+            self.assertEqual(bitmap_directory.validate_rooted_bitmap_directory(runtime, target, **limits),
+                             bitmap_directory.validate_rooted_bitmap_directory(runtime, overflow_remove_reference, **limits))
+            scan = dict(max_value_bytes=4061, max_records=3, max_total_bytes=9000)
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, target, range(1, 11), **scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, overflow_remove_reference, range(1, 11), **scan)) as b:
+                self.assertEqual(list(a), list(b))
         removal_limits = validation | {"max_write_set_bytes": size, "max_staged_pages": 28,
                                        "max_records": 8, "max_total_bytes": 400}
         largest = [{"op": "constant", "id": remove_id, "value": bytes(range(256)) * 15 + bytes(range(152)),
