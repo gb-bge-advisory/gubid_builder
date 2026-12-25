@@ -6731,6 +6731,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             merge_rooted_bitmap_leaves(runtime, ws, 1, 20, **(merge_limits | {"max_staged_pages": 2}))
         self.assertEqual(self.contents(ws, len(saved)), saved)
+        self.assertEqual(self.call(18, 3, ws), (0, 1))
+        with self.assertRaises(NativeCatalogError):
+            compact_rooted_bitmap_tree(runtime, ws, 1, max_pairs=1, max_merges=1,
+                                       **(merge_limits | {"max_staged_pages": 2}))
+        self.assertEqual(self.contents(ws, len(saved)), saved)
         self.assertEqual(compact_rooted_bitmap_tree(runtime, ws, 1, max_pairs=1, max_merges=1, **merge_limits), (4,))
         self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits), expected)
         self.assertEqual(self.call(18, 4, ws, 2, page), (0, 1))
