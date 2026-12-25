@@ -108,6 +108,8 @@
 57: validate_catalog_table_mapping(directory, table_count) -> table count
 58: create_logical_edges(set, directory, fields, edge_limit, staged_limit,
                          record, root, leaf, work, envelope) -> edge count
+59: create_graph_logical_edges(set, directory, table_count, nodes, edges, node_limit, edge_limit,
+                               value_limit, staged_limit, root, leaf, work, record, envelope) -> total count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -177,6 +179,7 @@ Operation 55 composes canonical-record and draft graph checks for a rooted catal
 Operation 56 supplies scoped workspaces to the composed draft catalog checks.
 Operation 57 checks the exact nine- or ten-table catalog directory mapping.
 Operation 58 encodes and stages bounded packed logical edge fields.
+Operation 59 composes packed node records and logical edge staging.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -2880,7 +2883,7 @@ def build():
         entries.edge(g.assign(index, op("add", v(index), c(1))))
         return v(count), s.position
 
-    g.function(58, ("int64",) * 10, "int64",
+    logical_edges_function, logical_edges_args = g.function(58, ("int64",) * 10, "int64",
                "Encode and stage bounded logical edge fields on a disposable private write set.",
                create_logical_edges,
                parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
@@ -2895,6 +2898,46 @@ def build():
                result_intention="Number of inserted edges; caller validates ownership, endpoints, cycles "
                                 "and indexes. Discard the private set on failure. No split or commit.",
                return_argument_intention="Number of newly staged logical edges.")
+
+    def create_graph_logical_edges(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct workspaces.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 4),
+                   *(a(args, i) for i in range(9, 14)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        nodes = s.declare(g.call(create_node_records_fn, create_node_records_args,
+                                 (a(args, 0), a(args, 1), a(args, 2), a(args, 3), a(args, 5),
+                                  a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11))),
+                          "Stage bounded node and constant records.")
+        edges = s.declare(g.call(logical_edges_function, logical_edges_args,
+                                 (a(args, 0), a(args, 1), a(args, 4), a(args, 6), a(args, 8),
+                                  a(args, 12), a(args, 9), a(args, 10), a(args, 11), a(args, 13))),
+                          "Encode and stage bounded logical edges.")
+        s.require(le(v(nodes), op("subtract", c(2**63 - 1), v(edges))), state)
+        return op("add", v(nodes), v(edges)), s.position
+
+    g.function(59, ("int64",) * 14, "int64",
+               "Stage packed node records and logical edges on a disposable private write set.",
+               create_graph_logical_edges,
+               parameter_intentions=("Private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.",
+                                     "Catalog table count, either nine or ten.",
+                                     "Distinct packed variable-length node and constant record stream.",
+                                     "Distinct packed 56-byte logical edge field stream.",
+                                     "Nonnegative maximum node and constant records.",
+                                     "Nonnegative maximum edge records.",
+                                     "Nonnegative maximum node or constant record bytes.",
+                                     "Nonnegative maximum staged pages.",
+                                     "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                                     "Distinct 4096-byte leaf workspace.", "Distinct 56-byte edge-record scratch.",
+                                     "Distinct 88-byte inline edge-envelope scratch."),
+               result_intention="Total inserted records; caller validates ownership, complete roots, "
+                                "graph semantics and indexes. Discard the private set on failure. "
+                                "No split or commit.",
+               return_argument_intention="Total node, constant and logical edge records staged.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

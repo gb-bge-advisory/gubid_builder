@@ -92,8 +92,9 @@ experimental components, not yet a complete independent database engine.
   before and after each edit. A single-edge staging wrapper is restricted to
   unindexed catalogs without external reservations and uses the same
   SQLite-backed validation. A create-only explicit-ID batch packs records in
-  Python and delegates node and edge staging to GUBID operation 50, with nodes
-  first for forward references. SQLite validates the initial and final views; it is not a
+  Python and delegates node-record staging and logical-edge encoding and
+  staging to GUBID operation 59, with nodes first for forward references.
+  SQLite validates the initial and final views; it is not a
   replacement for the general graph batch.
 - Python reference implementations and SQLite comparisons are useful as
   independent test oracles. They can remain development tools, but a working

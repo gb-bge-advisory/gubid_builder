@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 59)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 60)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -5195,10 +5195,25 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             else:
                 self.assertEqual(self.contents(graph_direct, size), before)
             self.assertEqual(self.contents(ws, size), before)
+        logical_source = self.buffer(56)
+        self.write(logical_source, b"".join(value.to_bytes(8, "little")
+                                           for value in (0, 2, 104, 105, 2, 0, 1)))
+        logical_graph = graph_args.copy()
+        logical_graph[4] = logical_source
+        self.assertEqual(self.call(6, 15, ws, 0, graph_direct, 0, size), (0, 0))
+        self.assertEqual(self.call(68, 59, *logical_graph), (0, 6))
+        self.assertEqual(self.contents(graph_direct, size), self.contents(reference, size))
+        for index, replacement in ((4, node_source), (6, 0)):
+            self.assertEqual(self.call(6, 15, ws, 0, graph_direct, 0, size), (0, 0))
+            invalid_graph = logical_graph.copy()
+            invalid_graph[index] = replacement
+            self.assertNotEqual(self.call(68, 59, *invalid_graph)[0], 0)
+            self.assertEqual(self.contents(graph_direct, size) != before, index == 6)
+            self.assertEqual(self.contents(ws, size), before)
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
                 runtime, integrated, operations, **batch_options), {"nodes": 3, "edges": 1})
-        self.assertEqual(sum(call.args[1:3] == (68, 50) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (68, 59) for call in native.call_args_list), 1)
         self.assertEqual(self.contents(integrated, size), self.contents(reference, size))
         self.assertEqual(self.call(6, 15, ws, 0, integrated, 0, size), (0, 0))
         self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
@@ -5211,6 +5226,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             [{"op": []}], [operations[1] | {"value": True}],
             [operations[0] | {"kind": int(NodeKind.INTEGER_CONSTANT)}],
             [operations[2] | {"value": b"bytes"}],
+            [operations[3] | {"id": True}], [operations[3] | {"source": -1}],
+            [operations[3] | {"target": 0}], [operations[3] | {"kind": 3}],
+            [operations[3] | {"source": 0, "kind": 2}], [operations[3] | {"position": 2**63}],
         ):
             with self.assertRaises(ValueError):
                 bitmap_directory.stage_rooted_bitmap_create_batch(runtime, ws, invalid, **batch_options)
@@ -5228,7 +5246,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
 
         def fail_after_graph_batch(runtime_arg, library, operation, *arguments):
             result = batch_invoke(runtime_arg, library, operation, *arguments)
-            if (library, operation) == (68, 50):
+            if (library, operation) == (68, 59):
                 raise ValueError("Injected graph batch failure")
             return result
 
@@ -5243,7 +5261,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
         batch_edges = [
             {"op": "edge", "id": 2, "source": 101, "target": 103, "kind": 2, "position": 0},
-            {"op": "edge", "id": -2, "source": 103, "target": 101, "kind": 2, "position": 1},
+            {"op": "edge", "id": -2, "source": 103, "target": 101, "kind": 2, "position": -(2**63)},
         ]
         self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch(
             runtime, integrated, batch_edges, **batch_options), {"nodes": 0, "edges": 2})

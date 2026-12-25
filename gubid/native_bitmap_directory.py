@@ -3933,7 +3933,7 @@ def stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, table_co
     SQLite validates the initial and final catalogs. This does not split,
     allocate or commit; external reservations are not permitted.
     """
-    from .migration import MAX_INLINE, encode_catalog_row
+    from .migration import MAX_INLINE, _number, _signed, encode_catalog_row
     from .spec import NodeKind
 
     if type(max_operations) is not int or not 0 <= max_operations < 2**63:
@@ -4013,20 +4013,21 @@ def stage_rooted_bitmap_create_batch(runtime, write_set, operations, *, table_co
         edges = len(edge_operations)
         packed_edges = bytearray()
         if edges:
-            if max_value_bytes < 56 or edges > (2**63 - 1) // 72:
+            if max_value_bytes < 56 or edges > (2**63 - 1) // 56:
                 raise ValueError("Graph edge record limit exceeded")
             for operation in edge_operations:
-                table, key, record = encode_catalog_row("edges", {
-                    "id": operation["id"], "source_id": operation["source"], "target_id": operation["target"],
-                    "kind": operation["kind"], "position": operation["position"]}, table_count=table_count)
-                packed_edges.extend(table.to_bytes(8, "little") + key.to_bytes(8, "little") + record)
+                edge_sign, edge_magnitude = _signed(operation["id"])
+                position_sign, position_magnitude = _signed(operation["position"])
+                packed_edges.extend(_number(edge_sign) + edge_magnitude + _number(operation["source"]) +
+                                    _number(operation["target"], positive=True) + _number(operation["kind"]) +
+                                    _number(position_sign) + position_magnitude)
         if node_records or edges:
             directory, node_source, edge_source = buffer(4096), buffer(len(packed_nodes)), buffer(len(packed_edges))
             runtime.write_buffer(node_source, bytes(packed_nodes))
             runtime.write_buffer(edge_source, bytes(packed_edges))
             _invoke(runtime, 18, 4, private, 1, directory)
             record, root, leaf, work, envelope = (buffer(length) for length in (56, 4096, 4096, 4096, 88))
-            if _invoke(runtime, 68, 50, private, directory, table_count, node_source, edge_source,
+            if _invoke(runtime, 68, 59, private, directory, table_count, node_source, edge_source,
                        len(node_records), edges, max_value_bytes, max_staged_pages,
                        root, leaf, work, record, envelope) != len(node_records) + edges:
                 raise ValueError("Graph record count changed during staging")
