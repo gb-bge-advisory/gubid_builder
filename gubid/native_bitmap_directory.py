@@ -4471,8 +4471,7 @@ def stage_rooted_bitmap_constant_updates_gubid_draft(
     limits = dict(table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
                   max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                   max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
-    validate_rooted_bitmap_catalog_gubid_draft(runtime, write_set, **limits)
-    packed, total = bytearray(), 0
+    packed, minimum_bytes = bytearray(), 0
     for operation in operations:
         if type(operation) is not dict or operation.keys() != {"op", "node", "value"} or operation["op"] != "constant":
             raise ValueError("Invalid constant update")
@@ -4481,41 +4480,19 @@ def stage_rooted_bitmap_constant_updates_gubid_draft(
         value = operation["value"]
         if type(value) is int:
             sign, magnitude = _signed(value)
-            table, data, record_size = 4, b"", 24
+            category, data = 0, b""
+            minimum_bytes += 24
         elif isinstance(value, str):
-            with ExitStack() as resources:
-                directory = _invoke(runtime, 6, 10, 4096)
-                resources.callback(_invoke, runtime, 6, 17, directory)
-                _invoke(runtime, 18, 4, write_set, 1, directory)
-                table = _invoke(runtime, 68, 74, write_set, directory, table_count, node, max_value_bytes)
             sign, magnitude = 0, _number(0)
-            if table == 5:
-                data = value.encode("utf-8")
-            elif table == 10:
-                source_bytes = value.encode("utf-8")
-                if 16 + len(source_bytes) // 2 > max_update_bytes - total:
-                    raise ValueError("Graph update byte limit exceeded")
-                with ExitStack() as resources:
-                    source = _invoke(runtime, 6, 10, len(source_bytes))
-                    resources.callback(_invoke, runtime, 6, 17, source)
-                    output = _invoke(runtime, 6, 10, len(source_bytes) // 2)
-                    resources.callback(_invoke, runtime, 6, 17, output)
-                    runtime.write_buffer(source, source_bytes)
-                    count = _invoke(runtime, 68, 75, source, output)
-                    if count != len(source_bytes) // 2:
-                        raise ValueError("Byte constant length changed during decoding")
-                    data = runtime.read_buffer(output, count)
-            else:
-                raise ValueError("Invalid string constant table")
-            record_size = 16 + len(data)
+            category, data = 1, value.encode("utf-8")
+            minimum_bytes += 16 + len(data) // 2
         else:
             raise ValueError("Invalid constant value")
-        total += record_size
-        if total > max_update_bytes:
+        if minimum_bytes > max_update_bytes:
             raise ValueError("Graph update byte limit exceeded")
         if len(packed) > (2**63 - 1) - 40 - len(data):
             raise ValueError("Graph constant update stream exceeds limit")
-        packed.extend(_number(table) + _number(node) + _number(sign) + magnitude + _number(len(data)) + data)
+        packed.extend(_number(node) + _number(category) + _number(sign) + magnitude + _number(len(data)) + data)
     validation = limits | {"other_pages": ()}
     with ExitStack() as resources:
         def buffer(length):
@@ -4528,7 +4505,7 @@ def stage_rooted_bitmap_constant_updates_gubid_draft(
         _rooted_catalog_tables(runtime, private, **validation)
         _invoke(runtime, 18, 4, private, 1, directory)
         runtime.write_buffer(source, bytes(packed))
-        count = _invoke(runtime, 68, 73, private, directory, table_count, source, max_operations,
+        count = _invoke(runtime, 68, 76, private, directory, table_count, source, max_operations,
                         max_value_bytes, max_staged_pages, max_records, max_total_bytes,
                         ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, max_update_bytes)
         if count != len(operations):

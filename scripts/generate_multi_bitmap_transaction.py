@@ -140,6 +140,8 @@
                            record_limit, byte_limit, footprint_limit, totals, update_byte_limit) -> update count
 74: resolve_string_constant_table(set, directory, table_count, node_id, value_limit) -> table ID
 75: decode_constant_hex(source, output) -> byte count
+76: plan_constant_updates_draft(set, directory, table_count, updates, operation_limit, value_limit, staged_limit,
+                                record_limit, byte_limit, footprint_limit, totals, update_byte_limit) -> update count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -228,6 +230,7 @@ Operation 72 stages ordered entry and library ID updates with draft checks.
 Operation 73 stages ordered integer, text and byte constant fields with draft checks.
 Operation 74 resolves a text or byte constant node's table.
 Operation 75 decodes bounded hexadecimal byte constant input.
+Operation 76 resolves and stages ordered logical constant updates.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -4296,7 +4299,7 @@ def build():
         allocate(s, 0, ())
         return v(count), s.position
 
-    g.function(73, ("int64",) * 12, "int64",
+    update_constants_fn, update_constants_args = g.function(73, ("int64",) * 12, "int64",
                "Stage ordered constant updates with experimental draft validation.",
                update_constants_draft,
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -4377,7 +4380,7 @@ def build():
         allocate(s, 0, ())
         return v(table), s.position
 
-    g.function(74, ("int64",) * 5, "int64",
+    resolve_string_constant_fn, resolve_string_constant_args = g.function(74, ("int64",) * 5, "int64",
                "Resolve the constant table for an existing text or byte node.",
                resolve_string_constant_table,
                parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -4418,13 +4421,130 @@ def build():
         pairs.edge(g.assign(index, op("add", v(index), c(1))))
         return v(count), s.position
 
-    g.function(75, ("int64",) * 2, "int64",
+    decode_constant_hex_fn, decode_constant_hex_args = g.function(75, ("int64",) * 2, "int64",
                "Decode an even-length ASCII hexadecimal byte constant.",
                decode_constant_hex,
                parameter_intentions=("Distinct input buffer containing ASCII hexadecimal pairs.",
                                      "Distinct output buffer, exactly half the input length."),
                result_intention="Decoded byte count; discard output on invalid input or failure.",
                return_argument_intention="Number of decoded bytes.")
+
+    def plan_constant_updates_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
+        for index in (4, 5, 6, 7, 8, 9, 11):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 10))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure logical constant updates.")
+        count = s.declare(c(0), "Count planned constant updates.")
+        initial = s.declare(g.native_call(6, 10, c(16)), "Allocate initial draft totals.")
+        initial_body, release_initial = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        initial_body.edge(g.call(draft_scoped_function, draft_scoped_args,
+            (a(args, 0), a(args, 1), a(args, 2), a(args, 7), a(args, 5), a(args, 8), a(args, 9), v(initial))))
+        planned = initial_body.declare(g.native_call(6, 10, v(length)), "Allocate packed physical fields.")
+        plan, release_planned = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        offset = plan.declare(c(0), "Track the next logical update.")
+        written = plan.declare(c(0), "Track packed physical bytes.")
+        minimum_total = plan.declare(c(0), "Bound planned encoded bytes before decoding.")
+        updates = plan.loop(op("less", v(offset), v(length)))
+        updates.require(op("less", v(count), a(args, 4)), state)
+        updates.require(le(c(40), op("subtract", v(length), v(offset))), state)
+        node = updates.declare(call(9, 14, a(args, 3), v(offset)), "Read the constant node ID.")
+        category = updates.declare(call(9, 14, a(args, 3), op("add", v(offset), c(8))), "Read the input category.")
+        sign = updates.declare(call(9, 14, a(args, 3), op("add", v(offset), c(16))), "Read the integer sign.")
+        magnitude = updates.declare(call(9, 14, a(args, 3), op("add", v(offset), c(24))),
+                                    "Read the integer magnitude.")
+        payload_length = updates.declare(call(9, 14, a(args, 3), op("add", v(offset), c(32))),
+                                         "Read the UTF-8 input length.")
+        updates.edge(g.assign(offset, op("add", v(offset), c(40))))
+        updates.require(op("less", c(0), v(node)), state)
+        updates.require(le(v(category), c(1)), state)
+        updates.require(le(v(payload_length), op("subtract", v(length), v(offset))), state)
+        minimum = updates.declare(op("add", c(16), op("divide", v(payload_length), c(2))),
+                                  "Bound the minimum encoded record size.")
+        integer_minimum, _ = updates.branch(eq(v(category), c(0)))
+        integer_minimum.edge(g.assign(minimum, c(24)))
+        updates.require(le(v(minimum), op("subtract", a(args, 11), v(minimum_total))), state)
+        updates.edge(g.assign(minimum_total, op("add", v(minimum_total), v(minimum))))
+        table = updates.declare(c(4), "Select the constant table.")
+        encoded_length = updates.declare(v(payload_length), "Select the physical payload length.")
+        integer, string = updates.branch(eq(v(category), c(0)))
+        integer.require(le(v(sign), c(1)), state)
+        integer.require(eq(v(payload_length), c(0)), state)
+        string.require(eq(v(sign), c(0)), state)
+        string.require(eq(v(magnitude), c(0)), state)
+        string.edge(g.assign(table, g.call(resolve_string_constant_fn, resolve_string_constant_args,
+                                          (a(args, 0), a(args, 1), a(args, 2), v(node), a(args, 5)))))
+        text, binary = string.branch(eq(v(table), c(5)))
+        text.edge(g.native_call(6, 15, a(args, 3), v(offset), v(planned), op("add", v(written), c(40)),
+                                v(payload_length)))
+        binary.require(eq(op("remainder", v(payload_length), c(2)), c(0)), state)
+        binary.edge(g.assign(encoded_length, op("divide", v(payload_length), c(2))))
+        hex_source = binary.declare(g.native_call(6, 10, v(payload_length)), "Allocate hexadecimal input.")
+        copy_hex, release_hex = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        copy_hex.edge(g.native_call(6, 15, a(args, 3), v(offset), v(hex_source), c(0), v(payload_length)))
+        decoded = copy_hex.declare(g.native_call(6, 10, v(encoded_length)), "Allocate decoded bytes.")
+        decode, release_decoded = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        decode.require(eq(g.call(decode_constant_hex_fn, decode_constant_hex_args,
+                                 (v(hex_source), v(decoded))), v(encoded_length)), state)
+        decode.edge(g.native_call(6, 15, v(decoded), c(0), v(planned), op("add", v(written), c(40)),
+                                  v(encoded_length)))
+        release_decoded.edge(g.native_call(6, 17, v(decoded)))
+        copy_hex.edge(g.call(BUILTINS["scoped_cleanup"],
+                             (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                             (decode.block, release_decoded.block)))
+        release_hex.edge(g.native_call(6, 17, v(hex_source)))
+        binary.edge(g.call(BUILTINS["scoped_cleanup"],
+                           (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                           (copy_hex.block, release_hex.block)))
+        for index, field in enumerate((v(table), v(node), v(sign), v(magnitude), v(encoded_length))):
+            updates.edge(call(9, 15, v(planned), op("add", v(written), c(index * 8)), field))
+        updates.edge(g.assign(written, op("add", v(written), op("add", c(40), v(encoded_length)))))
+        updates.edge(g.assign(offset, op("add", v(offset), v(payload_length))))
+        updates.edge(g.assign(count, op("add", v(count), c(1))))
+        exact = plan.declare(g.native_call(6, 10, v(written)), "Allocate the exact physical stream.")
+        stage, release_exact = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        stage.edge(g.native_call(6, 15, v(planned), c(0), v(exact), c(0), v(written)))
+        result = stage.declare(g.call(update_constants_fn, update_constants_args,
+            (a(args, 0), a(args, 1), a(args, 2), v(exact), a(args, 4), a(args, 5), a(args, 6),
+             a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11))),
+             "Stage the planned constant updates.")
+        stage.require(eq(v(result), v(count)), state)
+        release_exact.edge(g.native_call(6, 17, v(exact)))
+        plan.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (stage.block, release_exact.block)))
+        release_planned.edge(g.native_call(6, 17, v(planned)))
+        initial_body.edge(g.call(BUILTINS["scoped_cleanup"],
+                                 (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                 (plan.block, release_planned.block)))
+        release_initial.edge(g.native_call(6, 17, v(initial)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (initial_body.block, release_initial.block)))
+        return v(count), s.position
+
+    g.function(76, ("int64",) * 12, "int64",
+               "Resolve and stage ordered logical constant updates.",
+               plan_constant_updates_draft,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct entries: u63 node ID, input category (0 integer, 1 string), sign, "
+                                     "magnitude, UTF-8 byte length and payload. Unused fields are zero.",
+                                     "Nonnegative maximum updates.", "Nonnegative maximum record bytes.",
+                                     "Nonnegative maximum staged pages.", "Nonnegative maximum total catalog records.",
+                                     "Nonnegative maximum total catalog record bytes.",
+                                     "Nonnegative per-tree logical footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count.",
+                                     "Nonnegative maximum cumulative encoded constant bytes."),
+               result_intention="Number of updates; caller validates ownership and mapping and discards private set "
+                                "and output on failure. No indexed changes, splitting, overflow reclamation "
+                                "or publication.",
+               return_argument_intention="Number of staged constant updates.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

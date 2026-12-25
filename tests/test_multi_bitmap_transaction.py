@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 76)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 77)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -4310,7 +4310,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
                 runtime, constant_direct, constant_updates, **removal_limits, max_operations=2, max_update_bytes=48),
                 {"updates": 2})
-        self.assertEqual(sum(call.args[1:3] == (68, 73) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (68, 76) for call in native.call_args_list), 1)
         self.assertEqual(get_rooted_bitmap_value(runtime, constant_direct, 4, remove_node, **limits, max_value_bytes=100),
                          get_rooted_bitmap_value(runtime, constant_normal, 4, remove_node, **limits, max_value_bytes=100))
         constant_before = self.contents(constant_direct, size)
@@ -4347,7 +4347,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
                 runtime, text_direct, text_updates, **text_limits, max_operations=2, max_update_bytes=34),
                 {"updates": 2})
-        self.assertEqual(sum(call.args[1:3] == (68, 74) for call in native.call_args_list), 2)
+        self.assertEqual(sum(call.args[1:3] == (68, 76) for call in native.call_args_list), 1)
         self.assertEqual(get_rooted_bitmap_value(runtime, text_direct, 5, remove_node + 1, **limits, max_value_bytes=100),
                          get_rooted_bitmap_value(runtime, text_normal, 5, remove_node + 1, **limits, max_value_bytes=100))
         text_before = self.contents(text_direct, size)
@@ -4854,6 +4854,20 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertNotEqual(self.call(68, 75, hex_invalid_source, self.buffer(len(invalid) // 2))[0], 0)
         self.assertNotEqual(self.call(68, 75, hex_input, hex_input)[0], 0)
         self.assertNotEqual(self.call(68, 75, hex_input, self.buffer(3))[0], 0)
+        logical_args = [raw_removal, raw_directory, 9, self.buffer(8), 1, 100, 23, 5, 250, 500000,
+                        self.buffer(16), 100]
+        self.assertNotEqual(self.call(68, 76, *logical_args)[0], 0)
+        for fields, tail in (((remove_node, 2, 0, 0, 0), b""), ((remove_node, 0, 2, 0, 0), b""),
+                             ((remove_node, 1, 0, 1, 0), b""), ((remove_node, 0, 0, 0, 1), b"x")):
+            logical_payload = b"".join(field.to_bytes(8, "little") for field in fields) + tail
+            logical_args[3] = self.buffer(len(logical_payload))
+            self.write(logical_args[3], logical_payload)
+            self.assertNotEqual(self.call(68, 76, *logical_args)[0], 0)
+        logical_payload = b"".join(field.to_bytes(8, "little") for field in (remove_node, 0, 0, 1, 0))
+        logical_args[3] = self.buffer(len(logical_payload))
+        self.write(logical_args[3], logical_payload)
+        logical_args[10] = raw_directory
+        self.assertNotEqual(self.call(68, 76, *logical_args)[0], 0)
         self.assertEqual(self.contents(raw_removal, size), removal_before)
         prefix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 0, 1, 0))
         invalid_suffix = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 2, 0, 0))
@@ -7036,7 +7050,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
                 runtime, constant_direct, constant_updates, **node_update_limits, max_operations=2,
                 max_update_bytes=35), {"updates": 2})
-        self.assertEqual(sum(call.args[1:3] == (68, 75) for call in native.call_args_list), 2)
+        self.assertEqual(sum(call.args[1:3] == (68, 76) for call in native.call_args_list), 1)
         self.assertEqual(get_rooted_bitmap_value(runtime, constant_direct, 10, 101, **limits, max_value_bytes=100),
                          get_rooted_bitmap_value(runtime, constant_normal, 10, 101, **limits, max_value_bytes=100))
         constant_before = self.contents(constant_direct, size)
