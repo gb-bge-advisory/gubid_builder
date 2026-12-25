@@ -9,7 +9,7 @@ page must not have a staged image; remove it explicitly only when safe.
 Byte handles (including the cache and write set) must all be distinct. The
 numeric vector uses a separate registry. Scratch, vector and cache state may
 change on failure; sequence, input image and file do not. Operations 1-3 also
-preserve the write set on failure; operations 4-7 require a disposable private
+preserve the write set on failure; operations 4-8 require a disposable private
 write set. This is staging only, not a commit, resize, persistent directory or ownership proof.
 The caller must keep every handle live and prohibit concurrent changes to the
 file, cache, sequence, write set and workspaces, using a correctly refreshed
@@ -32,16 +32,17 @@ or unreserved. The caller must ensure this before claiming it as well.
                bitmap, target, indexes8, images4096, page_ids) -> count
 7: retire_vector(write_set, sequence, descriptor, vector, verify_page,
                  bitmap, target, indexes8, images4096, page_ids_vector) -> count
+8: find_claim_many_scoped(write_set, sequence, output, max_staged) -> number selected
 
 Find-claim selects the lowest free page, but fails rather than skipping it if
 it already has a staged image. All page and index buffers have exact sizes.
-Operations 4-7 modify their supplied write set incrementally; use a
+Operations 4-8 modify their supplied write set incrementally; use a
 private write set and discard it on failure or short selection. Operation 4's
 output must also be discarded in these cases. Operations 6 and 7 remove staged
 page images before releasing those pages: the caller must retire all references.
 """
 
-from gubid.spec import NodeKind as K
+from gubid.spec import BUILTINS, NodeKind as K
 from scripts.generate_bitmap_range_descriptor import SIZE
 from scripts.generate_page_io import Graph, PAGE_SIZE, print_document
 
@@ -241,7 +242,7 @@ def build():
         exhausted.edge(g.assign(available, c(0)))
         return v(selected), s.position
 
-    g.function(4, ("int64",) * 12, "int64",
+    find_many_function, find_many_args = g.function(4, ("int64",) * 12, "int64",
                "Find and claim as many lowest free pages as fit the packed output in a private write set. "
                "The return count may be short if no free pages remain. The write set and output can "
                "change on failure or short selection; discard both. The caller must validate ownership, "
@@ -361,6 +362,79 @@ def build():
                                      "Distinct numeric vector of retired page IDs."),
                result_intention="Number of retired page IDs.",
                return_argument_intention="Number of page IDs retired.")
+
+    g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["scoped_cleanup"])
+    for name in ("scoped_body_argument", "scoped_finally_argument"):
+        g.node(K.ARGUMENT_DEFINITION, node_id=BUILTINS[name])
+    for operation in (10, 17):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call positioned-buffer operation {operation}.")
+        prototype, definitions = g.prototype(("int64",), "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 6, "external_id": operation,
+                          "source": 1, "bundle_version": 7})
+        g.native[6, operation] = function, definitions
+    for operation in (1, 10):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call library 7 operation {operation}.")
+        prototype, definitions = g.prototype(("int64",), "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 7,
+                          "external_id": operation, "source": 0, "bundle_version": None})
+        imports[7, operation] = function, definitions
+
+    def find_claim_many_scoped(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct caller-owned buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 2))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(eq(op("less", a(args, 3), c(0)), c(0)), state)
+        sequence_length = s.declare(g.native_call(6, 11, a(args, 1)), "Measure the bitmap descriptors.")
+        s.require(eq(op("remainder", v(sequence_length), c(SIZE)), c(0)), state)
+        output_length = s.declare(g.native_call(6, 11, a(args, 2)), "Measure the packed page-ID output.")
+        s.require(eq(op("remainder", v(output_length), c(8)), c(0)), state)
+        selected = s.declare(c(0), "Return the number selected by the staging primitive.")
+        vector = s.declare(call(7, 1, op("divide", v(sequence_length), c(SIZE))),
+                           "Allocate the bitmap-owner vector.")
+        body, release_vector = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+
+        def allocate(steps, depth, scratch):
+            sizes = (SIZE, PAGE_SIZE, PAGE_SIZE, PAGE_SIZE, PAGE_SIZE, 16, 2 * PAGE_SIZE)
+            if depth == len(sizes):
+                descriptor, verify, image, bitmap, target, indexes, images = scratch
+                steps.edge(g.native_call(6, 14, image, c(0), c(PAGE_SIZE), c(0)))
+                steps.edge(g.assign(selected, g.call(find_many_function, find_many_args,
+                    (a(args, 0), a(args, 1), descriptor, v(vector), verify, image,
+                     bitmap, target, indexes, images, a(args, 2), a(args, 3)))))
+                return
+            handle = steps.declare(g.native_call(6, 10, c(sizes[depth])),
+                                   f"Allocate free-page planning workspace {depth + 1}.")
+            work, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(work, depth + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (work.block, cleanup.block)))
+
+        allocate(body, 0, ())
+        release_vector.edge(call(7, 10, v(vector)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, release_vector.block)))
+        return v(selected), s.position
+
+    g.function(8, ("int64",) * 4, "int64",
+               "Select and claim lowest free pages with internally scoped workspaces.",
+               find_claim_many_scoped,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct complete stable bitmap descriptor sequence.",
+                                     "Distinct packed eight-byte page-ID output; length sets requested count.",
+                                     "Nonnegative maximum staged-page count."),
+               result_intention="Number selected, possibly short when free pages run out. Caller validates ownership "
+                                "and reservations and keeps the view stable. The private write set and output may "
+                                "change on failure or short selection and must then be discarded. No commit or resize.",
+               return_argument_intention="Number of selected page IDs.")
     document = g.document()
     document["metadata"][0]["library_id"] = 64
     return document

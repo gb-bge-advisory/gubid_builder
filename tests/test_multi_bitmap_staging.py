@@ -95,7 +95,26 @@ class MultiBitmapStagingTests(unittest.TestCase):
         self.assertEqual(self.cached_file_contents(cache), original)
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/multi-bitmap-staging.json").read_text()),
                          generate())
-        self.assertEqual(json.loads(self.multi_manifests["shared"].read_text())["exports"], [1, 2, 3, 4, 5, 6, 7])
+        self.assertEqual(json.loads(self.multi_manifests["shared"].read_text())["exports"], list(range(1, 9)))
+
+    def test_scoped_find_claim_many(self):
+        _, original, cache, common, _, _, _, _, _, _, _ = self.setup_case({6: (2, 4), 3: (7,)})
+        ws, sequence = common[:2]
+        size = self.call(6, 11, ws)[1]
+        before = self.contents(ws, size)
+        output = self.buffer(16)
+        for invalid in ((ws, sequence, cache, 8), (ws, sequence, sequence, 8),
+                        (ws, sequence, self.buffer(9), 8), (ws, sequence, output, -1)):
+            self.assertNotEqual(self.call(64, 8, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), before)
+        self.assertEqual(self.call(64, 8, ws, sequence, self.buffer(0), 8), (0, 0))
+        self.assertEqual(self.contents(ws, size), before)
+        self.assertEqual(self.call(64, 8, ws, sequence, output, 8), (0, 2))
+        self.assertEqual(self.contents(output, 16), (2).to_bytes(8, "little") + (4).to_bytes(8, "little"))
+        remaining = self.buffer(16)
+        self.assertEqual(self.call(64, 8, ws, sequence, remaining, 8), (0, 1))
+        self.assertEqual(self.contents(remaining, 8), (7).to_bytes(8, "little"))
+        self.assertEqual(self.cached_file_contents(cache), original)
 
     def test_find_claim_many_private_set(self):
         _, original, cache, common, image, bitmap, target, indexes, images, _, _ = self.setup_case(
@@ -120,6 +139,15 @@ class MultiBitmapStagingTests(unittest.TestCase):
         args[10] = remaining
         self.assertEqual(self.call(64, 4, *args), (0, 1))
         self.assertEqual(self.contents(remaining, 8), (7).to_bytes(8, "little"))
+        self.assertEqual(self.cached_file_contents(cache), original)
+
+    def test_scoped_find_claim_many_limit_requires_discarding_private_set(self):
+        _, original, cache, common, _, _, _, _, _, _, _ = self.setup_case({6: (2, 4), 3: (7,)})
+        ws, sequence = common[:2]
+        size = self.call(6, 11, ws)[1]
+        before = self.contents(ws, size)
+        self.assertNotEqual(self.call(64, 8, ws, sequence, self.buffer(16), 2)[0], 0)
+        self.assertNotEqual(self.contents(ws, size), before)
         self.assertEqual(self.cached_file_contents(cache), original)
 
     def test_find_claim_many_limit_requires_discarding_private_set(self):

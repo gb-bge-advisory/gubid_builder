@@ -2170,6 +2170,7 @@ libraries 9, 18, 25, 26, 60, 61 and 62. It returns int64 values:
 | 5 | private write set, sequence, descriptor scratch, vector, verify scratch, input image, bitmap scratch, target scratch, index batch, image batch, packed page-ID input | number of claimed pages |
 | 6 | private write set, sequence, descriptor scratch, vector, verify scratch, bitmap scratch, target scratch, index batch, image batch, packed page-ID input | number of retired pages |
 | 7 | private write set, sequence, descriptor scratch, vector, verify scratch, bitmap scratch, target scratch, index batch, image batch, page-ID vector | number of retired pages |
+| 8 | private write set, sequence, packed page-ID output, staged-page limit | count selected, possibly short if no free pages remain |
 
 Descriptor scratch is 32 bytes; all page and image buffers are exactly 4096
 bytes. Claim operations require a 16-byte index batch and an 8192-byte image
@@ -2198,6 +2199,9 @@ on a private write set. The caller must retire all references first; discard
 the private set after failure. Operation 7 has the same retirement semantics
 for an input numeric vector distinct from the bitmap workspace vector.
 `release_rooted_bitmap_tree` uses operation 7 after inventorying the tree.
+Operation 8 supplies operation 4's temporary vector, zero-filled page and
+scratch buffers with scoped cleanup. Its private write set and output must be
+discarded after failure or short selection; it does not establish ownership.
 
 The caller must prove claimed pages are genuinely free and unreserved, and
 released pages have no live or staged references and are not reserved; this
@@ -3306,8 +3310,8 @@ the pivot, insert a value, rebalance, resize, commit, or validate graph
 semantics; the caller can retry an insertion separately in the same write set.
 
 `plan_rooted_bitmap_pages` validates the rooted view in Python and uses library
-64 operation 4 to select lowest free pages through temporary claims on a
-private write-set copy. It does not reserve pages in the original set or anticipate reclamation,
+64 operation 8 to select lowest free pages through temporary claims on a
+private write-set copy, with workspaces managed in GUBID. It does not reserve pages in the original set or anticipate reclamation,
 and requires enough write-set capacity and staged-page and ownership budget
 for those temporary claims. It fails if insufficient free pages exist or a
 candidate already has a staged image. Keep the same exclusive lock, cache

@@ -3592,15 +3592,9 @@ def plan_rooted_bitmap_pages(runtime, write_set, count, *, other_pages=(),
         if count > (2**63 - 1) // 8:
             raise ValueError("Bitmap directory page count is too large")
         selected = buffer(count * 8)
-        sequence, descriptor, verify = buffer(len(descriptors)), buffer(32), buffer(4096)
-        image, bitmap, target = buffer(4096), buffer(4096), buffer(4096)
-        indexes, images = buffer(16), buffer(8192)
-        ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
-        resources.callback(_invoke, runtime, 7, 10, ids)
+        sequence = buffer(len(descriptors))
         runtime.write_buffer(sequence, descriptors)
-        _invoke(runtime, 6, 14, image, 0, 4096, 0)
-        found = _invoke(runtime, 64, 4, private, sequence, descriptor, ids, verify,
-                        image, bitmap, target, indexes, images, selected, max_staged_pages)
+        found = _invoke(runtime, 64, 8, private, sequence, selected, max_staged_pages)
         if found != count:
             raise ValueError("Bitmap directory has insufficient free pages")
         data = runtime.read_buffer(selected, count * 8)
