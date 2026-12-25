@@ -3864,9 +3864,11 @@ updates, optionally preceded by automatic update-target compaction. The graph
 update wrapper exposes `reclaim_replaced_inline`, independently of its
 precompaction option and limit. Operations 101–102 add a subsequent removal
 phase, and their wrapper exposes the same flag with or without update-target
-precompaction. Each phase must still validate independently. The
-create/update/remove wrapper does not yet enable this retry. Private-failure
-requirements remain unchanged.
+precompaction. Operations 103–108 compose the retry across the creation,
+update and removal phases, including selected or automatic creation
+precompaction and automatic update precompaction. The create/edit/remove
+wrapper exposes the same default-off flag. Each phase must still validate
+independently, and private-failure requirements remain unchanged.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

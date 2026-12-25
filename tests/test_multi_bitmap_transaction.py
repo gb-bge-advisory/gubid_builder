@@ -224,9 +224,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 103)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 109)))
         intentions = read_library(self.loaded[68]._name)
-        self.assertEqual([item["external_id"] for item in intentions["exports"]], list(range(1, 103)))
+        self.assertEqual([item["external_id"] for item in intentions["exports"]], list(range(1, 109)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -4787,6 +4787,61 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                  closing(bitmap_directory._iter_validated_rooted_catalog_records(
                     runtime, target, range(1, 10), **scan)) as b:
                 self.assertEqual(list(a), list(b))
+        new_node = remove_node + 3
+        creations = [{"op": "constant", "id": new_node, "value": "", "intention": ""}]
+        updates = graph_growth + [{"op": "constant", "node": new_node, "value": "new"}]
+        deletes = removals + [{"op": "remove_node", "node": new_node}]
+        create_limits = wide_text_limits | {"max_records": 10}
+        create_normal = self.buffer(size)
+        self.assertEqual(self.call(6, 15, text_seed, 0, create_normal, 0, size), (0, 0))
+        bitmap_directory.stage_rooted_bitmap_create_batch(
+            runtime, create_normal, creations, **create_limits, max_operations=1)
+        stage_rooted_bitmap_graph_batch(
+            runtime, create_normal,
+            {"format": "gubid-graph-batch", "version": 1, "operations": updates + deletes},
+            **create_limits, max_operations=9, max_touched_rows=6, max_edits=6, max_edit_bytes=8000)
+        failed = self.buffer(size)
+        self.assertEqual(self.call(6, 15, text_seed, 0, failed, 0, size), (0, 0))
+        failed_before = self.contents(failed, size)
+        for invalid_deletes, creation_auto, creation_limit, update_auto, update_limit, flag in (
+                ([{"op": "remove_edge", "id": 999}], False, 0, False, 0, True),
+                (deletes, True, 1, False, 0, True),
+                (deletes, False, 0, True, 6, True),
+                (deletes, False, 0, False, 0, 1)):
+            with self.assertRaises(ValueError):
+                bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                    runtime, failed, creations, updates, invalid_deletes, **create_limits, max_operations=10,
+                    max_intention_bytes=5500, max_constant_bytes=5551, auto_compact_creations=creation_auto,
+                    max_compactions=creation_limit, auto_compact_updates=update_auto,
+                    max_update_compactions=update_limit, reclaim_replaced_inline=flag)
+            self.assertEqual(self.contents(failed, size), failed_before)
+        for selected, creation_auto, update_auto, expected_operation in (
+                ((), False, False, 104), (((2, new_node),), False, False, 105),
+                ((), True, False, 106), ((), True, True, 107), ((), False, True, 108),
+                (((2, new_node),), False, True, 108)):
+            target = self.buffer(size)
+            self.assertEqual(self.call(6, 15, text_seed, 0, target, 0, size), (0, 0))
+            create_before = self.contents(target, size)
+            options = dict(compactions=selected, max_compactions=2, auto_compact_creations=creation_auto,
+                           auto_compact_updates=update_auto, max_update_compactions=7)
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                with self.assertRaises(ValueError):
+                    bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                        runtime, target, creations, updates, deletes, **create_limits, max_operations=10,
+                        max_intention_bytes=5500, max_constant_bytes=5551, **options)
+                self.assertEqual(self.contents(target, size), create_before)
+                with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                    self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                        runtime, target, creations, updates, deletes, **create_limits, max_operations=10,
+                        max_intention_bytes=5500, max_constant_bytes=5551, reclaim_replaced_inline=True, **options),
+                        {"created_nodes": 1, "created_edges": 0, "updates": 7,
+                         "removed_nodes": 1, "removed_edges": 1, "removed_bindings": 0})
+                self.assertEqual(sum(call.args[1:3] == (68, expected_operation) for call in native.call_args_list), 1)
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, create_normal, range(1, 10), **scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, target, range(1, 10), **scan)) as b:
+                self.assertEqual(list(a), list(b))
         property_updates = [{"op": "entry", "node": 999},
                             {"op": "constant", "node": remove_node, "value": -(2**63)},
                             {"op": "intention", "node": remove_node, "value": "\u00e9"},
@@ -8294,6 +8349,33 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     {"updates": 5, "nodes": 1, "edges": 0, "bindings": 0})
             with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                     runtime, phase_normal, range(1, 11), **scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, target, range(1, 11), **scan)) as b:
+                self.assertEqual(list(a), list(b))
+        new_id = 1000002
+        creations = [{"op": "constant", "id": new_id, "value": b"", "intention": ""}]
+        updates = property_growth + [{"op": "constant", "node": new_id, "value": "aabb"}]
+        deletes = [{"op": "remove_node", "node": new_id}]
+        create_normal = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, create_normal, 0, size), (0, 0))
+        bitmap_directory.stage_rooted_bitmap_create_batch(
+            runtime, create_normal, creations, **wide_limits, max_operations=1)
+        stage_rooted_bitmap_graph_batch(
+            runtime, create_normal, {"format": "gubid-graph-batch", "version": 1, "operations": updates + deletes},
+            **wide_limits, max_operations=7, max_touched_rows=5, max_edits=5, max_edit_bytes=8000)
+        for creation_auto, update_auto in ((False, False), (True, False), (True, True), (False, True)):
+            target = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+                self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                    runtime, target, creations, updates, deletes, **wide_limits, max_operations=8,
+                    max_intention_bytes=5500, max_constant_bytes=5550, auto_compact_creations=creation_auto,
+                    auto_compact_updates=update_auto, max_compactions=2, max_update_compactions=6,
+                    reclaim_replaced_inline=True),
+                    {"created_nodes": 1, "created_edges": 0, "updates": 6,
+                     "removed_nodes": 1, "removed_edges": 0, "removed_bindings": 0})
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, create_normal, range(1, 11), **scan)) as a, \
                  closing(bitmap_directory._iter_validated_rooted_catalog_records(
                     runtime, target, range(1, 11), **scan)) as b:
                 self.assertEqual(list(a), list(b))

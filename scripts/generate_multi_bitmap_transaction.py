@@ -219,6 +219,7 @@
 102: compact_update_remove_replacing(set, directory, table_count, updates, removals, operation_limit, value_limit,
                                      staged_limit, record_limit, byte_limit, footprint_limit, totals, removed,
                                      intention_byte_limit, constant_byte_limit, compaction_limit) -> operation count
+103-108: creation, update and removal compositions with compacted replacement retries.
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -329,6 +330,7 @@ Operations 94-95 retry ordered physical and logical constant updates.
 Operations 96-97 compose compacted retries with grouped property updates.
 Operations 98-100 compose these retries with graph updates and target compaction.
 Operations 101-102 compose them with a subsequent removal phase.
+Operations 103-108 include them in creation, update and removal phases.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -5030,7 +5032,7 @@ def build():
                                 "splitting, overflow reclamation or publication.",
                return_argument_intention="Number of staged graph operations.")
 
-    def stage_create_edit_remove_draft(block, args):
+    def stage_create_edit_remove_draft(block, args, *, compact_replacement=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
         for index in (7, 8, 9, 10, 11, 12, 15, 16):
@@ -5070,7 +5072,9 @@ def build():
             "Stage creations and validate the intermediate draft.")
         s.require(eq(v(created), v(physical)), state)
         creations = s.declare(op("add", v(nodes), v(edges)), "Count logical creations.")
-        edited = s.declare(g.call(updates_removals_fn, updates_removals_args,
+        function, arguments = ((replace_updates_removals_fn, replace_updates_removals_args)
+                               if compact_replacement else (updates_removals_fn, updates_removals_args))
+        edited = s.declare(g.call(function, arguments,
             (a(args, 0), a(args, 1), a(args, 2), a(args, 5), a(args, 6),
              op("subtract", a(args, 7), v(creations)), a(args, 8), a(args, 9), a(args, 10), a(args, 11),
              a(args, 12), a(args, 13), a(args, 14), a(args, 15), a(args, 16))),
@@ -5100,7 +5104,7 @@ def build():
                                 "overflow reclamation or publication.",
                return_argument_intention="Number of staged logical operations.")
 
-    def plan_create_edit_remove_draft(block, args):
+    def plan_create_edit_remove_draft(block, args, *, compact_replacement=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
         for index in (6, 7, 8, 9, 10, 11, 14, 15):
@@ -5154,7 +5158,9 @@ def build():
                 edges.edge(g.native_call(6, 15, a(args, 3), v(offset), edge_buffer, v(edge_offset), c(56)))
                 edges.edge(g.assign(edge_offset, op("add", v(edge_offset), c(56))))
                 group.edge(g.assign(offset, op("add", v(offset), v(group_length))))
-                result = steps.declare(g.call(create_edit_remove_fn, create_edit_remove_args,
+                function, arguments = ((replace_create_edit_remove_fn, replace_create_edit_remove_args)
+                                       if compact_replacement else (create_edit_remove_fn, create_edit_remove_args))
+                result = steps.declare(g.call(function, arguments,
                     (a(args, 0), a(args, 1), a(args, 2), node_buffer, edge_buffer, a(args, 4), a(args, 5),
                      a(args, 6), a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11), a(args, 12),
                      a(args, 13), a(args, 14), a(args, 15))), "Stage the grouped creation and edit phases.")
@@ -5255,7 +5261,7 @@ def build():
                                 "preserves logical contents but does not insert, split, reclaim or publish.",
                return_argument_intention="Compacted leaf page ID.")
 
-    def compact_and_plan_graph_draft(block, args):
+    def compact_and_plan_graph_draft(block, args, *, compact_replacement=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
         for index in (7, 8, 9, 10, 11, 12, 13, 16, 17):
@@ -5280,7 +5286,9 @@ def build():
         compact.edge(g.call(compact_leaf_fn, compact_leaf_args,
                             (a(args, 0), a(args, 1), v(table), v(key), a(args, 10))))
         compact.edge(g.assign(index, op("add", v(index), c(1))))
-        result = s.declare(g.call(plan_create_edit_remove_fn, plan_create_edit_remove_args,
+        function, arguments = ((replace_plan_create_edit_remove_fn, replace_plan_create_edit_remove_args)
+                               if compact_replacement else (plan_create_edit_remove_fn, plan_create_edit_remove_args))
+        result = s.declare(g.call(function, arguments,
             (a(args, 0), a(args, 1), a(args, 2), a(args, 4), a(args, 5), a(args, 6), a(args, 8),
              a(args, 9), a(args, 10), a(args, 11), a(args, 12), a(args, 13), a(args, 14), a(args, 15),
              a(args, 16), a(args, 17))), "Stage the graph phases after compaction.")
@@ -5359,7 +5367,7 @@ def build():
                                 "discard the private set on failure. No split, allocation or publication.",
                return_argument_intention="Insertion result or minus one on leaf bounds failure.")
 
-    def compact_creation_leaves_and_plan(block, args):
+    def compact_creation_leaves_and_plan(block, args, *, compact_replacement=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable input, catalog and compaction limit.")
         s.require(eq(op("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
@@ -5429,7 +5437,9 @@ def build():
         compact(edges, v(edge_table), v(edge_key))
         entries.edge(g.assign(offset, op("add", v(offset), v(size))))
         entries.edge(g.assign(count, op("add", v(count), c(1))))
-        return g.call(plan_create_edit_remove_fn, plan_create_edit_remove_args,
+        function, arguments = ((replace_plan_create_edit_remove_fn, replace_plan_create_edit_remove_args)
+                               if compact_replacement else (plan_create_edit_remove_fn, plan_create_edit_remove_args))
+        return g.call(function, arguments,
                       tuple(a(args, i) for i in range(16))), s.position
 
     compact_creation_fn, compact_creation_args = g.function(87, ("int64",) * 17, "int64",
@@ -5588,7 +5598,7 @@ def build():
                                 "discards private set and outputs on failure. No split or publication.",
                return_argument_intention="Number of staged graph operations.")
 
-    def compact_creation_and_update_phases(block, args):
+    def compact_creation_and_update_phases(block, args, *, compact_replacement=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
         for index in (6, 7, 8, 9, 10, 11, 14, 15, 16, 17):
@@ -5607,7 +5617,9 @@ def build():
             (a(args, 0), a(args, 1), a(args, 2), a(args, 3), v(first), v(second),
              *(a(args, i) for i in range(6, 17)))), "Compact and validate the creation phase.")
         phases.require(le(v(created), a(args, 6)), state)
-        edited = phases.declare(g.call(compact_updates_remove_fn, compact_updates_remove_args,
+        function, arguments = ((replace_compact_updates_remove_fn, replace_compact_updates_remove_args)
+                               if compact_replacement else (compact_updates_remove_fn, compact_updates_remove_args))
+        edited = phases.declare(g.call(function, arguments,
             (a(args, 0), a(args, 1), a(args, 2), a(args, 4), a(args, 5),
              op("subtract", a(args, 6), v(created)), *(a(args, i) for i in range(7, 16)), a(args, 17))),
             "Compact update targets after creations, then stage updates and removals.")
@@ -5646,7 +5658,7 @@ def build():
                                 "No split or publication.",
                return_argument_intention="Number of staged logical graph operations.")
 
-    def compact_selected_and_update_phases(block, args):
+    def compact_selected_and_update_phases(block, args, *, compact_replacement=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
         for index in (7, 8, 9, 10, 11, 12, 13, 16, 17, 18):
@@ -5665,7 +5677,9 @@ def build():
             (a(args, 0), a(args, 1), a(args, 2), a(args, 3), a(args, 4), v(first), v(second),
              *(a(args, i) for i in range(7, 18)))), "Apply selected compactions and validate creations.")
         phases.require(le(v(created), a(args, 8)), state)
-        edited = phases.declare(g.call(compact_updates_remove_fn, compact_updates_remove_args,
+        function, arguments = ((replace_compact_updates_remove_fn, replace_compact_updates_remove_args)
+                               if compact_replacement else (compact_updates_remove_fn, compact_updates_remove_args))
+        edited = phases.declare(g.call(function, arguments,
             (a(args, 0), a(args, 1), a(args, 2), a(args, 5), a(args, 6),
              op("subtract", a(args, 8), v(created)), *(a(args, i) for i in range(9, 18)), a(args, 18))),
             "Compact update targets after creations, then stage updates and removals.")
@@ -5898,7 +5912,7 @@ def build():
                                 "splitting, overflow reclamation or publication.",
                return_argument_intention="Number of staged graph updates.")
 
-    g.function(101, ("int64",) * 15, "int64",
+    replace_updates_removals_fn, replace_updates_removals_args = g.function(101, ("int64",) * 15, "int64",
                "Stage graph updates with compacted replacements followed by removals.",
                lambda block, args: stage_updates_and_removals_draft(block, args, compact_replacement=True),
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -5918,7 +5932,7 @@ def build():
                                 "No indexed changes, splitting, overflow reclamation or publication.",
                return_argument_intention="Number of staged graph operations.")
 
-    g.function(102, ("int64",) * 16, "int64",
+    replace_compact_updates_remove_fn, replace_compact_updates_remove_args = g.function(102, ("int64",) * 16, "int64",
                "Compact update targets and retry replacements before removals.",
                lambda block, args: compact_updates_and_remove(block, args, compact_replacement=True),
                parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -5938,6 +5952,64 @@ def build():
                                 "discards private set and outputs on failure. No indexed changes, splitting, "
                                 "overflow reclamation or publication.",
                return_argument_intention="Number of staged graph operations.")
+
+    creation_common = ("Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                       "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                       "Nonnegative per-tree footprint limit.",
+                       "Distinct 16-byte output receiving final record bytes and count.",
+                       "Distinct 16-byte output receiving removed node and edge counts.",
+                       "Nonnegative maximum cumulative update intention bytes.",
+                       "Nonnegative maximum cumulative encoded constant update bytes.")
+    private_prefix = ("Disposable private active write set bound to a stable exclusively locked cache.",
+                      "Distinct caller-validated directory page.", "Catalog table count, nine or ten.")
+    streams = ("Distinct stable ordered creation stream as in operation 83.",
+               "Distinct stable update stream as in operation 80.",
+               "Distinct removal stream as in operation 67.")
+    result_intention = ("Total logical graph operations, excluding compactions. Creation, update and removal "
+                        "phases each validate independently. Node and constant replacement retries may change "
+                        "map slots. Caller validates ownership and mapping and discards private set and outputs "
+                        "on failure. No indexed changes, splitting, overflow reclamation or publication.")
+    replace_create_edit_remove_fn, replace_create_edit_remove_args = g.function(
+               103, ("int64",) * 17, "int64", "Stage explicit creation and edit phases with replacement retries.",
+               lambda block, args: stage_create_edit_remove_draft(block, args, compact_replacement=True),
+               parameter_intentions=private_prefix + ("Distinct node creation stream as in operation 64.",
+                   "Distinct edge creation stream as in operation 64.", *streams[1:],
+                   "Nonnegative shared logical graph operation limit.") + creation_common,
+               result_intention=result_intention, return_argument_intention="Number of staged logical operations.")
+
+    replace_plan_create_edit_remove_fn, replace_plan_create_edit_remove_args = g.function(
+               104, ("int64",) * 16, "int64", "Group creation and edit phases with replacement retries.",
+               lambda block, args: plan_create_edit_remove_draft(block, args, compact_replacement=True),
+               parameter_intentions=private_prefix + streams + ("Nonnegative shared logical graph operation limit.",)
+                   + creation_common,
+               result_intention=result_intention, return_argument_intention="Number of staged logical operations.")
+
+    g.function(105, ("int64",) * 18, "int64", "Compact selected leaves before phases with replacement retries.",
+               lambda block, args: compact_and_plan_graph_draft(block, args, compact_replacement=True),
+               parameter_intentions=private_prefix + ("Distinct selected table and key pairs.",) + streams +
+                   ("Nonnegative selected compaction limit.", "Nonnegative shared logical graph operation limit.")
+                   + creation_common,
+               result_intention=result_intention, return_argument_intention="Number of staged logical operations.")
+
+    g.function(106, ("int64",) * 17, "int64", "Compact creation targets before phases with replacement retries.",
+               lambda block, args: compact_creation_leaves_and_plan(block, args, compact_replacement=True),
+               parameter_intentions=private_prefix + streams + ("Nonnegative shared logical graph operation limit.",)
+                   + creation_common + ("Nonnegative creation-target compaction limit, including duplicates.",),
+               result_intention=result_intention, return_argument_intention="Number of staged logical operations.")
+
+    g.function(107, ("int64",) * 18, "int64", "Compact creation and update targets with replacement retries.",
+               lambda block, args: compact_creation_and_update_phases(block, args, compact_replacement=True),
+               parameter_intentions=private_prefix + streams + ("Nonnegative shared logical graph operation limit.",)
+                   + creation_common + ("Nonnegative creation-target compaction limit, including duplicates.",
+                                        "Nonnegative update-target compaction limit, including duplicates."),
+               result_intention=result_intention, return_argument_intention="Number of staged logical operations.")
+
+    g.function(108, ("int64",) * 19, "int64", "Compact selected leaves and update targets with replacement retries.",
+               lambda block, args: compact_selected_and_update_phases(block, args, compact_replacement=True),
+               parameter_intentions=private_prefix + ("Distinct selected table and key pairs.",) + streams +
+                   ("Nonnegative selected compaction limit.", "Nonnegative shared logical graph operation limit.")
+                   + creation_common + ("Nonnegative update-target compaction limit, including duplicates.",),
+               result_intention=result_intention, return_argument_intention="Number of staged logical operations.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

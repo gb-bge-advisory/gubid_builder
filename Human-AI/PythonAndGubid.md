@@ -95,6 +95,7 @@ operations 94–95 use compacted replacement retries for ordered constants;
 operations 96–97 compose these retries for grouped property updates;
 operations 98–100 compose them with graph updates and target compaction;
 operations 101–102 add a separately validated removal phase;
+operations 103–108 include retries in creation, update and removal phases;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in
