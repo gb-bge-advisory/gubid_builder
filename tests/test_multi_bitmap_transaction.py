@@ -9637,6 +9637,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             invalid[index] = replacement
             self.assertNotEqual(self.call(68, 85, *invalid)[0], 0)
             self.assertEqual(self.contents(private, size), saved)
+        root_id = self.call(70, 4, directory, 1)[1]
+        source, root, leaf, work, envelope = (self.buffer(length) for length in (2000, 4096, 4096, 4096, 2032))
+        self.write(source, b"b" * 2000)
+        self.assertEqual(self.call(68, 86, private, root_id, 35, source, root, leaf, work, envelope, 0, 10),
+                         (0, -1))
+        self.assertEqual(self.contents(private, size), saved)
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(stage_rooted_bitmap_inline_compact(runtime, ws, 1, 35, b"b" * 1200, **edit_limits), 1)
         self.assertEqual(sum(call.args[1:3] == (68, 86) for call in native.call_args_list), 1)
