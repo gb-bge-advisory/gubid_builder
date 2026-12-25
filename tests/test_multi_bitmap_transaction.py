@@ -9409,6 +9409,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no fitting leaf split"):
             stage_rooted_bitmap_inline_auto(runtime, ws, 1, 35, b"b" * 4010, **edit_limits)
         self.assertEqual(self.contents(ws, size), saved)
+        typed = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, typed, 0, size), (0, 0))
+        _, typed_key, typed_record = encode_catalog_row("text_constants", {"node_id": 35, "value": "b" * 1000})
+        self.assertEqual(stage_rooted_bitmap_inline_auto(
+            runtime, typed, 1, typed_key, typed_record, **edit_limits, _catalog_table=5), (1, 4))
+        self.assertEqual(get_rooted_bitmap_value(runtime, typed, 1, typed_key, **limits, max_value_bytes=4010),
+                         typed_record)
+        self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(stage_rooted_bitmap_inline_auto(runtime, ws, 1, 35, b"b" * 1000, **edit_limits),
                          (1, 4))
         self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits),
