@@ -913,6 +913,10 @@ copy and uses GUBID operation 50 to compose operations 49 and 48, staging
 nodes before edges for forward references, only without indexes or external
 reservations. SQLite validates the initial and final views; this is not the
 general graph batch.
+Operation 51 composes bounded node-keyed reference and constant-kind checks
+across the catalog trees; ownership, records and other graph checks remain
+separate. The experimental draft validator calls it without replacing the
+SQLite-backed publication validation.
 Source library 69 encodes individual checksummed bitmap-directory pages with
 locally validated descriptors and a next-page ID. It does not traverse chains,
 validate cross-page ordering or ownership, or integrate with the catalog.

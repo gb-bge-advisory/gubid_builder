@@ -3695,6 +3695,10 @@ validate ownership and graph semantics.
 Operation 50 composes both record-staging operations on a disposable private
 set. It does not independently validate ownership, graph semantics or
 indexes; callers must discard the set after failure.
+Operation 51 composes node-keyed reference and constant-kind checks for all
+applicable catalog trees. It requires a caller-validated directory and stable
+view; ownership, canonical records, metadata, edges and indexes remain
+separate checks.
 Operation 29 encodes a signed integer value and stages its inline constant
 record in a caller-supplied tree. The caller must establish ownership, handle
 any old overflow value, and validate the referenced node and its kind. It

@@ -1693,7 +1693,6 @@ def validate_rooted_bitmap_catalog_gubid_draft(runtime, write_set, *, table_coun
 def _validate_rooted_catalog_gubid(runtime, write_set, *, table_count, max_records,
                                    max_value_bytes, max_total_bytes):
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
-    from .spec import NodeKind
 
     with ExitStack() as resources:
         def buffer(length=4096):
@@ -1714,15 +1713,8 @@ def _validate_rooted_catalog_gubid(runtime, write_set, *, table_count, max_recor
                                max_value_bytes, max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
                                reference_page, reference_leaf, overflow, buffer(16), totals)
         native_total = int.from_bytes(runtime.read_buffer(totals, 16)[:8], "little")
-        kinds = {4: NodeKind.INTEGER_CONSTANT, 5: NodeKind.TEXT_CONSTANT, 10: NodeKind.BYTES_CONSTANT}
-        for table in (4, 5, 6, 7, *((10,) if table_count == 10 else ())):
-            root = _invoke(runtime, 70, 4, directory, table)
-            if table in kinds:
-                _invoke(runtime, 68, 22, write_set, node_root, root, max_records, max_value_bytes,
-                        int(kinds[table]), node_page, node_leaf, reference_page, reference_leaf, overflow)
-            else:
-                _invoke(runtime, 68, 21, write_set, node_root, root, max_records,
-                        node_page, node_leaf, reference_page, reference_leaf)
+        _invoke(runtime, 68, 51, write_set, directory, table_count, max_records, max_value_bytes,
+                node_page, node_leaf, reference_page, reference_leaf, overflow)
         metadata_root = _invoke(runtime, 70, 4, directory, 1)
         _invoke(runtime, 68, 23, write_set, node_root, metadata_root, node_page, node_leaf,
                 reference_page, reference_leaf, overflow, buffer(32), buffer(72), buffer(40))

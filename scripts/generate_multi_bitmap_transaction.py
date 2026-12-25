@@ -92,6 +92,8 @@
                        root, leaf, work) -> record count
 50: create_graph_records(set, directory, table_count, nodes, edges, node_limit, edge_limit,
                          value_limit, staged_limit, root, leaf, work, record, envelope) -> total count
+51: validate_node_keyed_trees(set, directory, table_count, record_limit, value_limit,
+                              node_root, node_leaf, reference_root, reference_leaf, overflow) -> 1
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -153,6 +155,7 @@ Operation 47 stages a new inline text or byte node and its constant on a private
 Operation 48 stages bounded packed signed-edge records on a private set.
 Operation 49 stages bounded packed inline node and constant records on a private set.
 Operation 50 composes bounded node and edge record staging on a private set.
+Operation 51 validates node-keyed reference trees and constant node kinds.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -1124,7 +1127,7 @@ def build():
         s.require(eq(v(count), v(expected)), state, "binary_format_exception")
         return v(count), s.position
 
-    g.function(22, ("int64",) * 11, "int64",
+    kind_function, kind_args = g.function(22, ("int64",) * 11, "int64",
                "Validate bounded node-keyed references and the referenced node record kinds.",
                validate_node_key_kinds,
                parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -2501,6 +2504,53 @@ def build():
                                 "graph semantics and indexes. Discard the private set and scratch on failure. "
                                 "No split or commit.",
                return_argument_intention="Total node, constant and edge records staged.")
+
+    def validate_node_keyed_trees(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the catalog and distinct stable-view workspaces.")
+        s.require(eq(op("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
+        s.require(le(c(0), a(args, 3)), state)
+        s.require(le(c(0), a(args, 4)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), *(a(args, i) for i in range(5, 10)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 1)), c(4096)), state)
+        node_root = s.declare(call(70, 4, a(args, 1), c(2)), "Locate the node tree.")
+        for table, kind in ((4, K.INTEGER_CONSTANT), (5, K.TEXT_CONSTANT), (6, None), (7, None)):
+            root = s.declare(call(70, 4, a(args, 1), c(table)), f"Locate reference table {table}.")
+            if kind is None:
+                s.edge(g.call(reference_function, reference_args,
+                              (a(args, 0), v(node_root), v(root), a(args, 3),
+                               *(a(args, i) for i in range(5, 9)))))
+            else:
+                s.edge(g.call(kind_function, kind_args,
+                              (a(args, 0), v(node_root), v(root), a(args, 3), a(args, 4), c(int(kind)),
+                               *(a(args, i) for i in range(5, 10)))))
+        binary, _ = s.branch(eq(a(args, 2), c(10)))
+        root = binary.declare(call(70, 4, a(args, 1), c(10)), "Locate the byte-constant tree.")
+        binary.edge(g.call(kind_function, kind_args,
+                           (a(args, 0), v(node_root), v(root), a(args, 3), a(args, 4),
+                            c(int(K.BYTES_CONSTANT)), *(a(args, i) for i in range(5, 10)))))
+        return c(1), s.position
+
+    g.function(51, ("int64",) * 10, "int64",
+               "Validate bounded node-keyed catalog references and constant kinds.",
+               validate_node_keyed_trees,
+               parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.",
+                                     "Catalog table count, either nine or ten.",
+                                     "Nonnegative maximum records per reference tree.",
+                                     "Nonnegative maximum referenced node record bytes.",
+                                     "Distinct 4096-byte node-root scratch.",
+                                     "Distinct 4096-byte node-leaf scratch.",
+                                     "Distinct 4096-byte reference-root scratch.",
+                                     "Distinct 4096-byte reference-leaf scratch.",
+                                     "Distinct 4096-byte overflow scratch."),
+               result_intention="One on success. Caller validates ownership, canonical records, metadata, "
+                                "edge semantics and indexes separately. Scratch may change on failure.",
+               return_argument_intention="One when all node-keyed trees pass.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68
