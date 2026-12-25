@@ -130,6 +130,9 @@ experimental components, not yet a complete independent database engine.
   activation updates and draft validation to GUBID. Python packs updates and
   checks ownership and mapping; the path remains unindexed, inline-only and
   cannot publish.
+- An experimental constant-update wrapper resolves node kinds and encodes
+  constant records in Python before GUBID stages them and checks the draft.
+  It does not use SQLite, but remains unindexed, inline-only and non-publishing.
 - Python reference implementations and SQLite comparisons are useful as
   independent test oracles. They can remain development tools, but a working
   GUBID database must not require them for normal graph storage and edits.
