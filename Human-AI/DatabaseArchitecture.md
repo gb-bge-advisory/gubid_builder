@@ -3735,12 +3735,13 @@ packs updates and checks ownership and table mapping in Python. It bounds
 operation count and cumulative intention bytes, rejects overflow-backed nodes
 and indexed catalogs, and cannot allocate, split or publish. It is an
 experimental interface, not an authorization to switch away from SQLite.
-`stage_rooted_bitmap_constant_updates_gubid_draft` handles ordered integer,
-text and byte constant updates without SQLite. Python resolves existing node
-kinds and encodes records; GUBID operation 66 stages the physical edits and
-checks the initial and final drafts. Its update-byte limit counts encoded
-records, including headers. It is an unindexed, inline-only experimental path
-and cannot allocate, split, reclaim overflow or publish.
+Library 68 operation 73 stages ordered integer, text and byte constant fields
+and checks the initial and final drafts. The experimental
+`stage_rooted_bitmap_constant_updates_gubid_draft` resolves existing node
+kinds and packs fields in Python without SQLite; GUBID encodes the records.
+Its update-byte limit counts encoded records, including headers. It is an
+unindexed, inline-only path and cannot allocate, split, reclaim overflow or
+publish.
 Library 68 operation 72 resolves ordered entry and library-ID updates and
 stages metadata with initial and final draft checks.
 `stage_rooted_bitmap_metadata_updates_gubid_draft` packs fields and checks

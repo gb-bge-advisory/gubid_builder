@@ -136,6 +136,8 @@
                              record_limit, byte_limit, footprint_limit, totals, update_byte_limit) -> update count
 72: update_metadata_draft(set, directory, table_count, updates, operation_limit, value_limit, staged_limit,
                           record_limit, byte_limit, footprint_limit, totals) -> update count
+73: update_constants_draft(set, directory, table_count, updates, operation_limit, value_limit, staged_limit,
+                           record_limit, byte_limit, footprint_limit, totals, update_byte_limit) -> update count
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -221,6 +223,7 @@ Operation 69 checks edge update existence and sequential source-position conflic
 Operation 70 resolves ordered partial edge updates and composes operation 68.
 Operation 71 stages ordered node intention and activation updates with draft checks.
 Operation 72 stages ordered entry and library ID updates with draft checks.
+Operation 73 stages ordered integer, text and byte constant fields with draft checks.
 None validates ownership. Use a private
 write set and discard it after failure. No resize, persistent bitmap directory, integrated catalog,
 graph semantics or platform durability guarantee is provided.
@@ -4188,6 +4191,124 @@ def build():
                                 "discard private set and output on failure. No indexed changes, splitting, "
                                 "overflow reclamation or publication.",
                return_argument_intention="Number of staged metadata updates.")
+
+    def update_constants_draft(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct buffers.")
+        for index in (4, 5, 6, 7, 8, 9, 11):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 10))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure packed constant updates.")
+        count = s.declare(c(0), "Count completed constant updates.")
+        s.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
+        sizes = (16, 4096, 4096, 4096)
+
+        def allocate(steps, depth, scratch):
+            if depth == len(sizes):
+                initial_totals, root, leaf, work = scratch
+                steps.edge(g.call(draft_scoped_function, draft_scoped_args,
+                    (a(args, 0), a(args, 1), a(args, 2), a(args, 7), a(args, 5), a(args, 8), a(args, 9),
+                     initial_totals)))
+                offset = steps.declare(c(0), "Track the next update header.")
+                total = steps.declare(c(0), "Count encoded constant bytes.")
+                updates = steps.loop(op("less", v(offset), v(length)))
+                updates.require(op("less", v(count), a(args, 4)), state)
+                updates.require(le(c(40), op("subtract", v(length), v(offset))), state)
+                table = updates.declare(call(9, 14, a(args, 3), v(offset)), "Read the constant table.")
+                node = updates.declare(call(9, 14, a(args, 3), op("add", v(offset), c(8))), "Read the node ID.")
+                sign = updates.declare(call(9, 14, a(args, 3), op("add", v(offset), c(16))), "Read integer sign.")
+                magnitude = updates.declare(call(9, 14, a(args, 3), op("add", v(offset), c(24))),
+                                            "Read integer magnitude.")
+                payload_length = updates.declare(call(9, 14, a(args, 3), op("add", v(offset), c(32))),
+                                                 "Read the constant payload length.")
+                updates.edge(g.assign(offset, op("add", v(offset), c(40))))
+                valid_table = op("add", eq(v(table), c(4)), op("add", eq(v(table), c(5)), eq(v(table), c(10))))
+                updates.require(eq(valid_table, c(1)), state)
+                bytes_table, _ = updates.branch(eq(v(table), c(10)))
+                bytes_table.require(eq(a(args, 2), c(10)), state)
+                updates.require(op("less", c(0), v(node)), state)
+                updates.require(le(v(payload_length), op("subtract", v(length), v(offset))), state)
+                updates.require(le(v(payload_length), c(4008 - 16)), state)
+                record_length = updates.declare(op("add", c(16), v(payload_length)), "Measure the new record.")
+                integer, variable = updates.branch(eq(v(table), c(4)))
+                integer.require(le(v(sign), c(1)), state)
+                integer.require(eq(v(payload_length), c(0)), state)
+                integer.edge(g.assign(record_length, c(24)))
+                variable.require(eq(v(sign), c(0)), state)
+                variable.require(eq(v(magnitude), c(0)), state)
+                updates.require(le(v(record_length), a(args, 5)), state)
+                updates.require(le(v(record_length), op("subtract", a(args, 11), v(total))), state)
+                updates.edge(g.assign(total, op("add", v(total), v(record_length))))
+                root_id = updates.declare(call(70, 4, a(args, 1), v(table)), "Locate the constant tree.")
+                updates.edge(call(18, 4, a(args, 0), v(root_id), root))
+                child = updates.declare(call(14, 3, root, v(node)), "Route to the constant record.")
+                updates.edge(call(18, 4, a(args, 0), v(child), leaf))
+                exists, _ = updates.branch(le(c(0), call(13, 2, leaf, v(node))))
+                exists.require(op("less", c(32), call(13, 3, leaf, v(node))), state)
+                record = updates.declare(g.native_call(6, 10, v(record_length)), "Allocate the replacement record.")
+                encode, release_record = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+                envelope = encode.declare(g.native_call(6, 10, op("add", v(record_length), c(32))),
+                                          "Allocate the replacement envelope.")
+                stage, release_envelope = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+                result = stage.declare(c(-1), "Track the staging result.")
+                integer_stage, variable_stage = stage.branch(eq(v(table), c(4)))
+                integer_value = integer_stage.declare(v(magnitude), "Decode the signed integer.")
+                negative, _ = integer_stage.branch(eq(v(sign), c(1)))
+                negative.edge(g.assign(integer_value, op("subtract", op("subtract", c(0), v(magnitude)), c(1))))
+                integer_stage.edge(g.assign(result, g.call(stage_integer_fields_fn, stage_integer_fields_args,
+                    (a(args, 0), v(root_id), v(node), v(integer_value), v(record), root, leaf, work, v(envelope)))))
+                variable_stage.edge(g.assign(result, g.call(stage_constant_fields_fn, stage_constant_fields_args,
+                    (a(args, 0), v(root_id), v(node), a(args, 3), v(offset), v(payload_length), v(record),
+                     root, leaf, work, v(envelope), v(table), a(args, 2)))))
+                stage.require(le(c(0), v(result)), state)
+                stage.require(le(call(18, 3, a(args, 0)), a(args, 6)), state)
+                release_envelope.edge(g.native_call(6, 17, v(envelope)))
+                encode.edge(g.call(BUILTINS["scoped_cleanup"],
+                                   (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                   (stage.block, release_envelope.block)))
+                release_record.edge(g.native_call(6, 17, v(record)))
+                updates.edge(g.call(BUILTINS["scoped_cleanup"],
+                                    (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                    (encode.block, release_record.block)))
+                updates.edge(g.assign(offset, op("add", v(offset), v(payload_length))))
+                updates.edge(g.assign(count, op("add", v(count), c(1))))
+                steps.edge(g.call(draft_scoped_function, draft_scoped_args,
+                    (a(args, 0), a(args, 1), a(args, 2), a(args, 7), a(args, 5), a(args, 8), a(args, 9),
+                     a(args, 10))))
+                return
+            handle = steps.declare(g.native_call(6, 10, c(sizes[depth])),
+                                   f"Allocate constant-update workspace {depth + 1}.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, depth + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, 0, ())
+        return v(count), s.position
+
+    g.function(73, ("int64",) * 12, "int64",
+               "Stage ordered constant updates with experimental draft validation.",
+               update_constants_draft,
+               parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                     "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                                     "Distinct entries: u63 table, node ID, integer sign, integer magnitude, "
+                                     "payload length and text/byte payload. Unused fields are zero.",
+                                     "Nonnegative maximum updates.", "Nonnegative maximum record bytes.",
+                                     "Nonnegative maximum staged pages.", "Nonnegative maximum total catalog records.",
+                                     "Nonnegative maximum total catalog record bytes.",
+                                     "Nonnegative per-tree logical footprint limit.",
+                                     "Distinct 16-byte output receiving final record bytes and count.",
+                                     "Nonnegative maximum cumulative encoded constant bytes."),
+               result_intention="Number of updates; caller validates ownership and mapping and discards private set "
+                                "and output on failure. No indexed changes, splitting, overflow reclamation "
+                                "or publication.",
+               return_argument_intention="Number of staged constant updates.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

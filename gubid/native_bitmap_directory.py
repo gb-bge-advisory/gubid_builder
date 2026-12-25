@@ -4453,12 +4453,12 @@ def stage_rooted_bitmap_constant_updates_gubid_draft(
         max_total_bytes, max_operations, max_update_bytes):
     """Experimentally stage ordered constant updates without SQLite.
 
-    Python resolves node kinds and encodes records; GUBID stages inline edits
-    and validates the draft. This unindexed path cannot publish or split.
+    Python resolves node kinds and packs fields; GUBID encodes records and
+    validates the draft. This unindexed path cannot publish or split.
     """
     import re
     from .catalog_interchange import decode_catalog_record
-    from .migration import _number, encode_catalog_row
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number, _signed
     from .spec import NodeKind
 
     for number, name in ((max_operations, "operation limit"), (max_update_bytes, "update byte limit")):
@@ -4468,13 +4468,14 @@ def stage_rooted_bitmap_constant_updates_gubid_draft(
         raise ValueError("Graph operation limit exceeded")
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
-    if _invoke(runtime, 6, 11, write_set) > max_write_set_bytes:
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
         raise ValueError("Bitmap directory write-set byte limit exceeded")
     limits = dict(table_count=table_count, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
                   max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                   max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
     validate_rooted_bitmap_catalog_gubid_draft(runtime, write_set, **limits)
-    edits, total = [], 0
+    packed, total = bytearray(), 0
     for operation in operations:
         if type(operation) is not dict or operation.keys() != {"op", "node", "value"} or operation["op"] != "constant":
             raise ValueError("Invalid constant update")
@@ -4486,24 +4487,48 @@ def stage_rooted_bitmap_constant_updates_gubid_draft(
         kind = decode_catalog_record(2, node, record, table_count=table_count)[1]["kind"]
         value = operation["value"]
         if kind == NodeKind.INTEGER_CONSTANT:
-            table = "integer_constants"
+            sign, magnitude = _signed(value)
+            table, data, record_size = 4, b"", 24
         elif kind == NodeKind.TEXT_CONSTANT:
-            table = "text_constants"
+            if not isinstance(value, str):
+                raise ValueError("Text constant must be a string")
+            sign, magnitude = 0, _number(0)
+            table, data = 5, value.encode("utf-8")
+            record_size = 16 + len(data)
         elif kind == NodeKind.BYTES_CONSTANT:
             if not isinstance(value, str) or re.fullmatch(r"(?:[0-9a-fA-F]{2})*", value) is None:
                 raise ValueError("Bytes constant must be an even-length hexadecimal string")
-            value, table = bytes.fromhex(value), "bytes_constants"
+            sign, magnitude = 0, _number(0)
+            table, data = 10, bytes.fromhex(value)
+            record_size = 16 + len(data)
         else:
             raise ValueError("Node is not a supported constant")
-        physical, key, data = encode_catalog_row(table, {"node_id": node, "value": value}, table_count=table_count)
-        total += len(data)
+        total += record_size
         if total > max_update_bytes:
             raise ValueError("Graph update byte limit exceeded")
-        edits.append(("put", physical, key, data))
-    stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
-        runtime, write_set, edits, **limits, max_write_set_bytes=max_write_set_bytes,
-        max_staged_pages=max_staged_pages, max_edits=max_operations, max_edit_bytes=max_update_bytes)
-    return {"updates": len(edits)}
+        if len(packed) > (2**63 - 1) - 40 - len(data):
+            raise ValueError("Graph constant update stream exceeds limit")
+        packed.extend(_number(table) + _number(node) + _number(sign) + magnitude + _number(len(data)) + data)
+    validation = limits | {"other_pages": ()}
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory, source, totals = (buffer(length) for length in (size, 4096, len(packed), 16))
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        _rooted_catalog_tables(runtime, private, **validation)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        runtime.write_buffer(source, bytes(packed))
+        count = _invoke(runtime, 68, 73, private, directory, table_count, source, max_operations,
+                        max_value_bytes, max_staged_pages, max_records, max_total_bytes,
+                        ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, max_update_bytes)
+        if count != len(operations):
+            raise ValueError("Graph constant update count changed during staging")
+        _rooted_catalog_tables(runtime, private, **validation)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+    return {"updates": count}
 
 
 def stage_rooted_bitmap_metadata_updates_gubid_draft(

@@ -223,7 +223,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 73)))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 74)))
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -4303,10 +4303,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         stage_rooted_bitmap_graph_batch(
             runtime, constant_normal, {"format": "gubid-graph-batch", "version": 1, "operations": constant_updates},
             **removal_limits, max_operations=2, max_touched_rows=2, max_edits=2, max_edit_bytes=100)
-        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
                 runtime, constant_direct, constant_updates, **removal_limits, max_operations=2, max_update_bytes=48),
                 {"updates": 2})
+        self.assertEqual(sum(call.args[1:3] == (68, 73) for call in native.call_args_list), 1)
         self.assertEqual(get_rooted_bitmap_value(runtime, constant_direct, 4, remove_node, **limits, max_value_bytes=100),
                          get_rooted_bitmap_value(runtime, constant_normal, 4, remove_node, **limits, max_value_bytes=100))
         constant_before = self.contents(constant_direct, size)
@@ -4790,8 +4792,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             metadata_update_args[3] = self.buffer(len(payload))
             self.write(metadata_update_args[3], payload)
             self.assertNotEqual(self.call(68, 72, *metadata_update_args)[0], 0)
+        self.write(metadata_update_args[3], (1).to_bytes(8, "little") + (1).to_bytes(8, "little"))
         metadata_update_args[10] = raw_directory
         self.assertNotEqual(self.call(68, 72, *metadata_update_args)[0], 0)
+        constant_update_args = [raw_removal, raw_directory, 9, self.buffer(8), 1, 100, 23, 5, 250, 500000,
+                                raw_totals, 100]
+        self.assertNotEqual(self.call(68, 73, *constant_update_args)[0], 0)
+        for fields, tail in (((4, remove_node, 2, 0, 0), b""), ((5, remove_node, 0, 0, 1), b"\xff"),
+                             ((10, remove_node, 0, 0, 0), b""), ((5, remove_node, 0, 1, 0), b"")):
+            payload = b"".join(field.to_bytes(8, "little") for field in fields) + tail
+            constant_update_args[3] = self.buffer(len(payload))
+            self.write(constant_update_args[3], payload)
+            self.assertNotEqual(self.call(68, 73, *constant_update_args)[0], 0)
+        payload = b"".join(field.to_bytes(8, "little") for field in (4, remove_node, 0, 0, 0))
+        constant_update_args[3] = self.buffer(len(payload))
+        self.write(constant_update_args[3], payload)
+        constant_update_args[10] = raw_directory
+        self.assertNotEqual(self.call(68, 73, *constant_update_args)[0], 0)
         self.assertEqual(self.contents(raw_removal, size), removal_before)
         for invalid in ([{"op": "remove_node", "node": remove_node}],
                         [{"op": "remove_edge", "id": 7}],

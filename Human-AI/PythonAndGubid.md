@@ -70,6 +70,7 @@ operations 68–69 encode full edge updates and check sequential position confli
 operation 70 resolves ordered partial edge updates;
 operation 71 stages ordered node intention and activation updates;
 operation 72 resolves and stages ordered metadata updates;
+operation 73 stages ordered integer, text and byte constant updates;
 these are not yet complete graph
 mutations or index updates.
 The library registry is in
@@ -131,8 +132,8 @@ experimental components, not yet a complete independent database engine.
   activation updates and draft validation to GUBID. Python packs updates and
   checks ownership and mapping; the path remains unindexed, inline-only and
   cannot publish.
-- An experimental constant-update wrapper resolves node kinds and encodes
-  constant records in Python before GUBID stages them and checks the draft.
+- An experimental constant-update wrapper resolves node kinds and packs
+  constant fields in Python before GUBID encodes them and checks the draft.
   It does not use SQLite, but remains unindexed, inline-only and non-publishing.
 - An experimental metadata-update wrapper packs ordered entry and library-ID
   updates and delegates field resolution, encoding and draft checks to GUBID.
