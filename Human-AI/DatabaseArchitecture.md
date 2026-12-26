@@ -2442,12 +2442,10 @@ Library 77 operation 20 compares two strictly edge-ID-ordered pair streams,
 counting or collecting outgoing/incoming deletions and insertions. It checks
 pair-field agreement and ordering; callers establish key validity and discard
 outputs on failure. It does not stage index edits or publish.
-Indexed graph staging uses it to compare the collected pairs; Python still
-stages index mutations.
+Python still stages index mutations by default.
 Library 77 operation 21 sorts bounded packed 24- or 32-byte keys in unsigned
 lexicographic order using a distinct equally sized workspace. Callers validate
 key semantics and discard both buffers on failure.
-Indexed graph staging uses it to order changes before applying index edits.
 Library 77 operation 22 stages ordered deletions followed by insertions into
 existing nonempty leaves, bounded by key and staged-page limits. It cannot
 split, allocate or remove a leaf's last key. The caller validates ownership
@@ -2461,6 +2459,7 @@ operation 22 without copying keys through Python.
 Library 77 operation 23 combines ordered-pair differencing and lexicographic
 key sorting in a two-pass interface. Callers validate input keys and discard
 outputs and workspaces on failure; it does not edit indexes or publish.
+Indexed graph staging invokes this coordinator.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit

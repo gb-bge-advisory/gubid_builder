@@ -184,12 +184,11 @@ autopilot inbox and question/answer file protocol.
   Operation 20 compares two strictly edge-ID-ordered pair streams and counts
   or collects outgoing/incoming deletions and insertions. It checks matching
   pair fields and ordering; callers establish key validity and discard
-  outputs on failure. Indexed graph staging uses it for key differences.
-  Python still stages index mutations; publication is separate.
+  outputs on failure. Python still stages index mutations by default;
+  publication is separate.
   Operation 21 sorts packed 24- or 32-byte keys in unsigned lexicographic
   order using a distinct equally sized workspace. Callers establish key
-  validity and discard both buffers on failure. Indexed graph staging uses
-  it to order changes before applying index edits.
+  validity and discard both buffers on failure.
   Operation 22 stages ordered deletions then insertions into existing
   nonempty adjacency leaves on a disposable private write set. It cannot
   split, allocate or remove a leaf's last key; callers validate ownership
@@ -199,8 +198,8 @@ autopilot inbox and question/answer file protocol.
   support allocation, splits and retirement. In batch mode the sorted native
   key buffers are passed directly to operation 22.
   Operation 23 combines ordered pair differencing and lexicographic sorting
-  into a bounded two-pass interface. Callers establish key validity and
-  discard outputs and workspaces after failure.
+  into a bounded two-pass interface. Indexed staging invokes this coordinator.
+  Callers establish key validity and discard outputs and workspaces after failure.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,

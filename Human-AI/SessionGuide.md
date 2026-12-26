@@ -35,8 +35,8 @@ enabled, or 79:19 when constant-update splitting is additionally enabled.
 Python still packs inputs and validates ownership
 around a private copy; this does not maintain indexes or publish.
 Indexed graph staging uses GUBID 77:19 to collect primary edge key pairs
-before and after mutation, 77:20 to find key changes and 77:21 to sort
-them; Python still stages index edits.
+before and after mutation and 77:23 to find and sort key changes; Python
+still stages index edits by default.
 Explicit-root and discovered indexed graph wrappers and their apply variants
 optionally batch existing-leaf edits through 77:22; that mode rejects
 splitting, allocation and last-key removal and keeps the existing private-copy

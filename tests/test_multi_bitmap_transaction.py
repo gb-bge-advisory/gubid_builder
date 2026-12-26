@@ -6042,7 +6042,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         differences = []
 
         def fail_difference(call, library, operation, *args):
-            if (library, operation) == (77, 20):
+            if (library, operation) == (77, 23):
                 differences.append(1)
                 if len(differences) == 2:
                     raise RuntimeError("injected pair difference failure")
@@ -6053,28 +6053,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 stage_rooted_bitmap_indexed_graph_batch(runtime, ws, 22, 23, update, **indexed_limits)
         self.assertEqual(len(differences), 2)
         self.assertEqual(self.contents(ws, size), saved)
-        sorts = []
-
-        def fail_sort(call, library, operation, *args):
-            if (library, operation) == (77, 21):
-                sorts.append(1)
-                if len(sorts) == 3:
-                    raise RuntimeError("injected key sorting failure")
-            return invoke(call, library, operation, *args)
-
-        with patch.object(bitmap_directory, "_invoke", side_effect=fail_sort):
-            with self.assertRaisesRegex(RuntimeError, "injected key sorting"):
-                stage_rooted_bitmap_indexed_graph_batch(runtime, ws, 22, 23, update, **indexed_limits)
-        self.assertEqual(len(sorts), 3)
-        self.assertEqual(self.contents(ws, size), saved)
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             updated = stage_rooted_bitmap_indexed_graph_batch(runtime, ws, 22, 23, update, **indexed_limits)
         self.assertEqual(sum(call.args[1:3] == (77, 19) for call in native.call_args_list), 4)
-        self.assertEqual(sum(call.args[1:3] == (77, 20) for call in native.call_args_list), 2)
-        self.assertEqual(sum(call.args[1:3] == (77, 21) for call in native.call_args_list), 4)
+        self.assertEqual(sum(call.args[1:3] == (77, 23) for call in native.call_args_list), 2)
         collected = [call.args[12] for call in native.call_args_list
                      if call.args[1:3] == (77, 19) and call.args[8] == 1]
-        differences = [call.args[3:5] for call in native.call_args_list if call.args[1:3] == (77, 20)]
+        differences = [call.args[3:5] for call in native.call_args_list if call.args[1:3] == (77, 23)]
         self.assertEqual(differences, [tuple(collected), tuple(collected)])
         self.assertEqual((updated["outgoing_changes"], updated["incoming_changes"]), (2, 2))
         self.assertEqual(validate_rooted_bitmap_catalog_adjacency(
@@ -6149,7 +6134,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             batch_result = stage_rooted_bitmap_indexed_graph_batch(
                 runtime, batch_target, 22, 23, batch_edit, **many_limits, batch_existing_index_leaves=True)
         self.assertEqual(sum(call.args[1:3] == (77, 22) for call in native.call_args_list), 2)
-        sorted_handles = [call.args[3] for call in native.call_args_list if call.args[1:3] == (77, 21)]
+        sorted_handles = next(call.args[8:12] for call in native.call_args_list
+                              if call.args[1:3] == (77, 23) and call.args[6] == 1)
         batched_handles = [call.args[5:7] for call in native.call_args_list if call.args[1:3] == (77, 22)]
         self.assertEqual(batched_handles, [tuple(sorted_handles[:2]), tuple(sorted_handles[2:])])
         self.assertEqual(batch_result, stage_rooted_bitmap_indexed_graph_batch(

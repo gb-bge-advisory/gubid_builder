@@ -6199,8 +6199,8 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
                 return handle
 
             summary = buffer(32)
-            empty = [buffer(0) for _ in range(4)]
-            _invoke(runtime, 77, 20, before, after, max_scanned_edges, 0, summary, *empty)
+            empty = [buffer(0) for _ in range(8)]
+            _invoke(runtime, 77, 23, before, after, max_scanned_edges, 0, summary, *empty)
             raw_counts = runtime.read_buffer(summary, 32)
             counts = [int.from_bytes(raw_counts[offset:offset + 8], "little") for offset in range(0, 32, 8)]
             lengths = (24, 24, 32, 32)
@@ -6209,14 +6209,12 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
                 output = _invoke(runtime, 6, 10, count * length)
                 (owner if batch_existing_index_leaves else resources).callback(_invoke, runtime, 6, 17, output)
                 outputs.append(output)
-            _invoke(runtime, 77, 20, before, after, max_scanned_edges, 1, summary, *outputs)
+            workspaces = [buffer(count * length) for count, length in zip(counts, lengths)]
+            _invoke(runtime, 77, 23, before, after, max_scanned_edges, 1, summary, *outputs, *workspaces)
             if runtime.read_buffer(summary, 32) != raw_counts:
                 raise ValueError("Rooted edge changes changed during collection")
             results = []
             for output, count, length in zip(outputs, counts, lengths):
-                workspace = buffer(count * length)
-                if _invoke(runtime, 77, 21, output, workspace, length, max_scanned_edges) != count:
-                    raise ValueError("Rooted edge changes changed during sorting")
                 if not batch_existing_index_leaves:
                     data = runtime.read_buffer(output, count * length)
                     results.append([data[offset:offset + length] for offset in range(0, len(data), length)])
