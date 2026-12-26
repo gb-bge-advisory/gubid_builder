@@ -13134,6 +13134,27 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             build_runtime.assert_not_called()
         self.assertEqual(path.read_bytes(), before)
 
+    def test_indexed_apply_forwards_existing_leaf_batch_mode(self):
+        options = dict(directory_path=".", database_name="db", temporary_name="tmp", journal_name="journal",
+                       table_count=9, max_children=1, max_scanned_edges=3, max_directory_pages=1,
+                       max_ranges=1, max_file_pages=20, max_owned_pages=18, max_write_set_bytes=1000,
+                       max_staged_pages=10, max_value_bytes=100, max_records=10, max_total_bytes=1000,
+                       max_operations=2, max_touched_rows=3, max_edits=3, max_edit_bytes=100)
+        document = {"format": "gubid-graph-batch", "version": 1, "operations": []}
+        with patch("gubid.native_catalog._catalog_names"), patch("gubid.native_catalog._require_posix_publication"), \
+             patch.object(bitmap_directory, "stage_rooted_bitmap_indexed_graph_batch", return_value={}) as stage, \
+             patch.object(bitmap_directory, "commit_rooted_bitmap_indexed_catalog", return_value=2):
+            self.assertEqual(bitmap_directory.apply_rooted_bitmap_indexed_graph_batch(
+                None, 1, 2, 3, document, 4, 5, **options, batch_existing_index_leaves=True),
+                {"committed_pages": 2})
+            self.assertIs(stage.call_args.kwargs["batch_existing_index_leaves"], True)
+        with patch("gubid.native_catalog._catalog_names"), patch("gubid.native_catalog._require_posix_publication"), \
+             patch.object(bitmap_directory, "stage_discoverable_rooted_bitmap_graph_batch", return_value={}) as stage, \
+             patch.object(bitmap_directory, "commit_discoverable_rooted_bitmap_catalog", return_value=2):
+            self.assertEqual(bitmap_directory.apply_discoverable_rooted_bitmap_graph_batch(
+                None, 1, document, 4, 5, **options, batch_existing_index_leaves=True), {"committed_pages": 2})
+            self.assertIs(stage.call_args.kwargs["batch_existing_index_leaves"], True)
+
     def test_seeded_discovered_indexed_graph_batches_match_sqlite(self):
         from gubid.database import initialize
 
@@ -13240,8 +13261,28 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             if operation == "update_edge":
                 item["position"] = rng.randrange(-20, 0)
             document = {"format": "gubid-graph-batch", "version": 1, "operations": [item]}
+            if edge_id == edge_ids[0]:
+                original = self.contents(ws, size)
+                invoke, calls = bitmap_directory._invoke, []
+
+                def fail_second_batch(call, library, operation, *args):
+                    if (library, operation) == (77, 22):
+                        calls.append(1)
+                        if len(calls) == 2:
+                            raise RuntimeError("injected discovered index batch failure")
+                    return invoke(call, library, operation, *args)
+
+                with patch.object(bitmap_directory, "_invoke", side_effect=fail_second_batch):
+                    with self.assertRaisesRegex(RuntimeError, "injected discovered index batch"):
+                        bitmap_directory.stage_discoverable_rooted_bitmap_graph_batch(
+                            runtime, ws, document, **graph_limits, batch_existing_index_leaves=True)
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(self.contents(ws, size), original)
             expected = apply_batch(sqlite, document)
-            actual = bitmap_directory.stage_discoverable_rooted_bitmap_graph_batch(runtime, ws, document, **graph_limits)
+            with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                actual = bitmap_directory.stage_discoverable_rooted_bitmap_graph_batch(
+                    runtime, ws, document, **graph_limits, batch_existing_index_leaves=True)
+            self.assertEqual(sum(call.args[1:3] == (77, 22) for call in native.call_args_list), 2)
             self.assertEqual(actual["graph"], expected)
             verify_edges()
         destination = self.root / "discovered-index-export.sqlite"

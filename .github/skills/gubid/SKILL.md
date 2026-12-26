@@ -194,8 +194,9 @@ autopilot inbox and question/answer file protocol.
   nonempty adjacency leaves on a disposable private write set. It cannot
   split, allocate or remove a leaf's last key; callers validate ownership
   and graph/index parity and discard the private set on failure. The
-  explicit-root indexed graph wrapper offers this as an opt-in restricted
-  mode; its default continues to support allocation, splits and retirement.
+  explicit-root and discovered indexed graph wrappers and their apply
+  variants offer this as an opt-in restricted mode; defaults continue to
+  support allocation, splits and retirement.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,

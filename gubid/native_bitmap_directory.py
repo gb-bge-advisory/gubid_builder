@@ -6286,12 +6286,14 @@ def stage_discoverable_rooted_bitmap_graph_batch(runtime, write_set, document, *
                                                  max_scanned_edges, other_pages=(), max_directory_pages, max_ranges,
                                                  max_file_pages, max_owned_pages, max_write_set_bytes,
                                                  max_staged_pages, max_value_bytes, max_records, max_total_bytes,
-                                                 max_operations, max_touched_rows, max_edits, max_edit_bytes):
+                                                 max_operations, max_touched_rows, max_edits, max_edit_bytes,
+                                                 batch_existing_index_leaves=False):
     """Stage version 3 graph edits and discovered indexes together privately.
 
     Requires a stable exclusive view and complete external reservations.
     Publication is separate; discard the original after an unexpected final
-    copy failure.
+    copy failure. Optional existing-leaf batching has the same split and
+    last-key restrictions as the explicit-root wrapper.
     """
     limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
                   max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
@@ -6315,7 +6317,8 @@ def stage_discoverable_rooted_bitmap_graph_batch(runtime, write_set, document, *
             runtime, private, metadata["outgoing_root"], metadata["incoming_root"], document,
             **(limits | {"other_pages": (*other_pages, metadata["manifest_page"])}), **validation,
             max_staged_pages=max_staged_pages, max_operations=max_operations, max_touched_rows=max_touched_rows,
-            max_edits=max_edits, max_edit_bytes=max_edit_bytes)
+            max_edits=max_edits, max_edit_bytes=max_edit_bytes,
+            batch_existing_index_leaves=batch_existing_index_leaves)
         _invoke(runtime, 18, 4, private, 1, source)
         _invoke(runtime, 76, 12, source, directory)
         _invoke(runtime, 76, 11, directory, metadata["manifest_page"])
@@ -6332,7 +6335,7 @@ def apply_discoverable_rooted_bitmap_graph_batch(runtime, write_set, document, j
                                                  max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                                  max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
                                                  max_total_bytes, max_operations, max_touched_rows, max_edits,
-                                                 max_edit_bytes):
+                                                 max_edit_bytes, batch_existing_index_leaves=False):
     """Stage and journal discovered indexed graph edits under one stable lock.
 
     Stage failures before replacement preserve the original write set; commit
@@ -6352,7 +6355,8 @@ def apply_discoverable_rooted_bitmap_graph_batch(runtime, write_set, document, j
                       max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
     graph = stage_discoverable_rooted_bitmap_graph_batch(
         runtime, write_set, document, **limits, **validation, max_operations=max_operations,
-        max_touched_rows=max_touched_rows, max_edits=max_edits, max_edit_bytes=max_edit_bytes)
+        max_touched_rows=max_touched_rows, max_edits=max_edits, max_edit_bytes=max_edit_bytes,
+        batch_existing_index_leaves=batch_existing_index_leaves)
     profile = document.get("profile", "draft") if document.get("semantic", False) else "draft"
     committed = commit_discoverable_rooted_bitmap_catalog(
         runtime, write_set, journal, transaction, directory_path=directory_path, database_name=database_name,
@@ -6366,7 +6370,8 @@ def apply_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
                                             max_scanned_edges, other_pages=(), max_directory_pages, max_ranges,
                                             max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages,
                                             max_value_bytes, max_records, max_total_bytes, max_operations,
-                                            max_touched_rows, max_edits, max_edit_bytes):
+                                            max_touched_rows, max_edits, max_edit_bytes,
+                                            batch_existing_index_leaves=False):
     """Stage indexed graph edits and journal the validated final catalog.
 
     The exclusive view and complete reservations must remain stable.
@@ -6388,7 +6393,7 @@ def apply_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
         max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
         max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
         max_operations=max_operations, max_touched_rows=max_touched_rows, max_edits=max_edits,
-        max_edit_bytes=max_edit_bytes)
+        max_edit_bytes=max_edit_bytes, batch_existing_index_leaves=batch_existing_index_leaves)
     profile = document.get("profile", "draft") if document.get("semantic", False) else "draft"
     committed = commit_rooted_bitmap_indexed_catalog(
         runtime, write_set, outgoing_root_page, incoming_root_page, journal, transaction,
