@@ -1177,6 +1177,9 @@ splits with allocation, reclamation, or both in the unindexed graph-update
 draft. Operations 79:45–46 add removals and creations for unindexed
 multi-phase drafts; indexed drafts use 80:10 for edge-pair snapshots around
 79:46.
+Low-level 79:47 inserts physical export and import records with bounded
+splits. The caller validates references, binding semantics, ownership and
+reservations and discards a failed private draft; there is no publication.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

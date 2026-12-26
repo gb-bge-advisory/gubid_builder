@@ -232,7 +232,7 @@ def build():
                           "discards the private set and scratch on any failure. No indexes or publication."),
         return_argument_intention="New leaf page ID, or zero when no split was needed.")
 
-    def insert_creation_records(block, args, *, allow_overflow=False):
+    def insert_creation_records(block, args, *, allow_overflow=False, binding_only=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the catalog and bounded creation stream.")
         s.require(eq(g.binary("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
@@ -265,7 +265,7 @@ def build():
         size = entries.declare(call(9, 14, a(args, 3), g.binary("add", v(offset), c(16))), "Read the record size.")
         entries.edge(g.assign(offset, g.binary("add", v(offset), c(24))))
         allowed = c(0)
-        for table_id in (2, 3, 4, 5, 8, 9, 10):
+        for table_id in ((6, 7) if binding_only else (2, 3, 4, 5, 8, 9, 10)):
             allowed = g.binary("add", allowed, eq(v(table), c(table_id)))
         entries.require(eq(allowed, c(1)), state)
         entries.require(le(v(table), a(args, 2)), state)
@@ -2396,6 +2396,27 @@ def build():
                           "Each phase validates the graph; caller proves ownership and mapping and discards "
                           "private set and outputs on failure. No indexed updates or publication."),
         return_argument_intention="The number of completed graph operations.")
+    g.function(
+        47, ("int64",) * 22, "int64",
+        "Insert physical public export and library import records with bounded splits.",
+        lambda block, args: insert_creation_records(block, args, binding_only=True),
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated catalog directory page.", "Catalog table count, nine or ten.",
+                              "Distinct physical binding stream: table, positive key, byte length and record.",
+                              "Distinct complete caller-validated bitmap descriptor sequence.",
+                              "Distinct 32-byte descriptor scratch.", "Numeric vector for bitmap IDs.",
+                              "Distinct 4096-byte verification scratch.", "Distinct 4096-byte root scratch.",
+                              "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte left leaf scratch.",
+                              "Distinct 4096-byte right leaf scratch.", "Distinct 4096-byte bitmap scratch.",
+                              "Distinct 4096-byte target scratch.", "Distinct 16-byte index batch scratch.",
+                              "Distinct 8192-byte image batch scratch.", "Distinct 8-byte planned-page scratch.",
+                              "Nonnegative maximum staged pages.", "Distinct 4096-byte leaf workspace.",
+                              "Nonnegative maximum record count.", "Nonnegative maximum total record bytes.",
+                              "Nonnegative maximum newly split leaves."),
+        result_intention=("Number of newly inserted bindings. Only tables six and seven are accepted; existing "
+                          "keys are rejected. Caller validates binding semantics, graph references, ownership, "
+                          "mapping and reservations and discards the private set on failure. No publication."),
+        return_argument_intention="The number of inserted binding records.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

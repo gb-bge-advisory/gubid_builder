@@ -4309,6 +4309,10 @@ these operations. Operations 79:42–44 combine node and constant splits with
 allocation, reclamation, or both in the unindexed graph-update draft.
 Operations 79:45–46 add removals and creations for unindexed multi-phase
 drafts; 80:10 collects edge-pair snapshots around 79:46 for indexed drafts.
+Low-level 79:47 inserts physical export and import records with bounded
+splits. It rejects existing keys; callers validate references, binding
+semantics, ownership and reservations and discard failed private drafts.
+Wrapper integration and publication remain separate.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.

@@ -1587,6 +1587,49 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             invalid[index] = replacement
             self.assertNotEqual(self.call(79, 4, *invalid)[0], 0)
             self.assertEqual(self.contents(private, size), saved)
+        bindings = [encode_catalog_row("public_functions", {"node_id": node, "external_id": node},
+                                       table_count=table_count) for node in range(100, 160)]
+        bindings.append(encode_catalog_row(
+            "library_imports", {"local_node_id": 200, "library_id": 123, "external_id": 1,
+                                "source": 0, "bundle_version": None}, table_count=table_count))
+        binding_data = b"".join(table.to_bytes(8, "little") + key.to_bytes(8, "little") +
+                                len(value).to_bytes(8, "little") + value for table, key, value in bindings)
+        binding_source, binding_draft = self.buffer(len(binding_data)), self.buffer(size)
+        self.write(binding_source, binding_data)
+        self.assertEqual(self.call(6, 15, ws, 0, binding_draft, 0, size), (0, 0))
+        binding_args = args.copy()
+        binding_args[0], binding_args[3], binding_args[19], binding_args[20], binding_args[21] = (
+            binding_draft, binding_source, len(bindings), sum(len(value) for _, _, value in bindings), 2)
+        for index, replacement in ((1, binding_source), (2, 8), (19, -1), (20, -1), (21, -1),
+                                   (19, len(bindings) - 1), (20, binding_args[20] - 1), (21, 0)):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
+            invalid = binding_args.copy()
+            invalid[0], invalid[index] = failed, replacement
+            self.assertNotEqual(self.call(79, 47, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+        first_binding = binding_data[:24 + len(bindings[0][2])]
+        for data in (b"\x00" * 23, b"\x02" + binding_data[1:], binding_data[:-1],
+                     first_binding + first_binding):
+            failed, source = self.buffer(size), self.buffer(len(data))
+            self.write(source, data)
+            self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
+            invalid = binding_args.copy()
+            invalid[0], invalid[3] = failed, source
+            self.assertNotEqual(self.call(79, 47, *invalid)[0], 0)
+            self.assertEqual(self.contents(source, len(data)), data)
+            self.assertEqual(self.contents(ws, size), saved)
+        no_bindings = binding_args.copy()
+        no_bindings[3], no_bindings[19], no_bindings[20], no_bindings[21] = self.buffer(0), 0, 0, 0
+        self.assertEqual(self.call(79, 47, *no_bindings), (0, 0))
+        self.assertEqual(self.call(79, 47, *binding_args), (0, len(bindings)))
+        self.assertEqual(self.call(18, 4, binding_draft, 14, root), (0, 1))
+        self.assertGreater(self.call(14, 2, root)[1], 1)
+        for table, key, value in bindings:
+            self.assertEqual(get_rooted_bitmap_value(runtime, binding_draft, table, key, **limits,
+                                                     max_value_bytes=100), value)
+        validate_rooted_bitmap_directory(runtime, binding_draft, **limits)
+        self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.call(79, 4, *args), (0, 3))
         self.assertEqual(stage_rooted_bitmap_catalog_edits(
             runtime, reference, [("put", *record) for record in records], **options,
@@ -3558,7 +3601,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 47)))
+                         list(range(1, 48)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
