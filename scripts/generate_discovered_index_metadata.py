@@ -2099,7 +2099,7 @@ def build():
         allocate(s, (c(4096), v(pages), c(32)))
         return v(result), s.position
 
-    g.function(
+    scoped_directory_function, scoped_directory_arguments = g.function(
         34, ("int64",) * 8, "int64", "Collect a bitmap-directory chain with scoped workspaces.",
         collect_directory_scoped,
         parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -2190,7 +2190,7 @@ def build():
         buffers(s, (c(4096), c(4096), c(4096), v(pages), c(32), c(4096)), tree_work)
         return v(result), s.position
 
-    g.function(
+    scoped_ownership_function, scoped_ownership_arguments = g.function(
         35, ("int64",) * 6, "int64", "Validate bitmap ownership with scoped workspaces.",
         validate_ownership_scoped,
         parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -2202,6 +2202,97 @@ def build():
         result_intention=("Count of validated ordinary tree and reserved pages. Caller supplies complete "
                           "roots, descriptors and reservations, keeps the exclusive view stable, and "
                           "validates graph semantics separately; no publication."),
+        return_argument_intention="Number of validated ordinary owned pages.")
+
+    def validate_directory_ownership_scoped(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct caller buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3), a(args, 8))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        for index in (4, 5, 6, 7):
+            s.require(op("less", c(0), a(args, index)), state, "bounds_exception")
+        s.require(op("equal", g.native_call(6, 11, a(args, 8)), c(24)), state, "bounds_exception")
+        file_pages = s.declare(call(11, 6, v(cache)), "Measure the fixed-size file.")
+        s.require(op("equal", op("less", v(file_pages), c(2)), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("less", a(args, 6), v(file_pages)), c(0)), state, "bounds_exception")
+        external_bytes = s.declare(g.native_call(6, 11, a(args, 3)), "Measure external reservations.")
+        s.require(op("equal", op("remainder", v(external_bytes), c(8)), c(0)), state, "bounds_exception")
+        external = s.declare(op("divide", v(external_bytes), c(8)), "Count external reservations.")
+        s.require(op("equal", op("less", a(args, 7), v(external)), c(0)), state, "bounds_exception")
+        available = op("subtract", v(file_pages), c(2))
+        s.require(op("equal", op("less", available, v(external)), c(0)), state, "bounds_exception")
+        result = s.declare(c(0), "Return the validated ordinary-page count.")
+
+        def buffers(steps, sizes, callback, scratch=()):
+            if not sizes:
+                callback(steps, scratch)
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[0]), "Allocate a scoped directory buffer.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            buffers(body, sizes[1:], callback, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        def count_directory(steps, work):
+            counts, empty_pages, empty_ranges = work
+            directory_pages = steps.declare(g.call(
+                scoped_directory_function, scoped_directory_arguments,
+                (a(args, 0), a(args, 2), a(args, 4), a(args, 5), c(0), counts, empty_pages, empty_ranges)),
+                "Count bitmap-directory pages and descriptors.")
+            steps.require(op("equal", v(directory_pages), call(9, 14, counts, c(0))), state, "bounds_exception")
+            ranges = steps.declare(call(9, 14, counts, c(8)), "Read the descriptor count.")
+            steps.require(op("equal", op("less", op("subtract", a(args, 7), v(external)), v(directory_pages)),
+                             c(0)), state, "bounds_exception")
+            steps.require(op("equal", op("less", op("subtract", available, v(external)), v(directory_pages)),
+                             c(0)), state, "bounds_exception")
+            reserved = steps.declare(op("add", v(external), v(directory_pages)), "Count all reservations.")
+            steps.require(op("equal", op("less", c((2**63 - 1) // 8), v(reserved)), c(0)),
+                          state, "bounds_exception")
+            steps.require(op("equal", op("less", c((2**63 - 1) // 32), v(ranges)), c(0)),
+                          state, "bounds_exception")
+
+            def validate(body, outputs):
+                page_ids, sequence, reservations = outputs
+                collected = body.declare(g.call(
+                    scoped_directory_function, scoped_directory_arguments,
+                    (a(args, 0), a(args, 2), a(args, 4), a(args, 5), c(1), counts, page_ids, sequence)),
+                    "Collect and validate the stable directory chain.")
+                body.require(op("equal", v(collected), v(directory_pages)), state, "bounds_exception")
+                body.require(op("equal", call(9, 14, counts, c(0)), v(directory_pages)), state, "bounds_exception")
+                body.require(op("equal", call(9, 14, counts, c(8)), v(ranges)), state, "bounds_exception")
+                body.edge(g.native_call(6, 15, page_ids, c(0), reservations, c(0),
+                                        op("multiply", v(directory_pages), c(8))))
+                body.edge(g.native_call(6, 15, a(args, 3), c(0), reservations,
+                                        op("multiply", v(directory_pages), c(8)), v(external_bytes)))
+                body.edge(g.assign(result, g.call(
+                    scoped_ownership_function, scoped_ownership_arguments,
+                    (a(args, 0), a(args, 1), sequence, reservations, a(args, 6), a(args, 7)))))
+                body.edge(call(9, 15, a(args, 8), c(0), v(result)))
+                body.edge(call(9, 15, a(args, 8), c(8), v(directory_pages)))
+                body.edge(call(9, 15, a(args, 8), c(16), v(ranges)))
+
+            buffers(steps, (op("multiply", v(directory_pages), c(8)),
+                            op("multiply", v(ranges), c(32)), op("multiply", v(reserved), c(8))), validate)
+
+        buffers(s, (c(16), c(0), c(0)), count_directory)
+        return v(result), s.position
+
+    g.function(
+        36, ("int64",) * 9, "int64", "Validate a directory and bitmap ownership with scoped workspaces.",
+        validate_directory_ownership_scoped,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Distinct complete tree-root byte buffer.", "First directory page ID, at least two.",
+                              "Distinct packed eight-byte page IDs for complete external reservations.",
+                              "Positive maximum directory pages.", "Positive maximum bitmap descriptors.",
+                              "Positive maximum fixed-size file pages.", "Positive maximum ordinary owned pages.",
+                              "Distinct 24-byte output receiving ordinary, directory and descriptor counts."),
+        result_intention=("Validated ordinary-page count. Caller supplies complete roots and external reservations, "
+                          "keeps the exclusive view stable and validates graph semantics; no publication."),
         return_argument_intention="Number of validated ordinary owned pages.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77

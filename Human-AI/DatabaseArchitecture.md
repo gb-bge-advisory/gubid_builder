@@ -2379,6 +2379,10 @@ reservations; the caller must establish their completeness, keep the view
 stable and validate graph semantics. Experimental GUBID draft validation and
 graph drafts use it; Python still collects directory outputs and packs
 reservations.
+Library 77 operation 36 composes the bounded directory passes and scoped
+ownership validation, adding directory pages to caller-supplied external
+reservations. The caller supplies complete roots and reservations and
+validates graph semantics. It is not yet integrated into Python orchestration.
 
 Library 77 operation 18 validates packed ordinary page IDs against the file
 page count and transfers them to an exactly sized numeric vector. The

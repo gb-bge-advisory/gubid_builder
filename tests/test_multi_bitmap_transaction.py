@@ -3705,6 +3705,20 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory._validate_bitmap_directory_gubid(
                 runtime, ws, roots, 6, other_pages=(), **limits), expected)
         self.assertEqual(sum(call.args[1:3] == (77, 35) for call in native.call_args_list), 1)
+        ownership_summary, no_external = self.buffer(24), self.buffer(0)
+        directory_ownership = [ws, roots, 6, no_external, 2, 2, 13, 8, ownership_summary]
+        self.assertEqual(self.call(77, 36, *directory_ownership), (0, 8))
+        self.assertEqual(self.contents(ownership_summary, 24),
+                         (8).to_bytes(8, "little") + (2).to_bytes(8, "little") * 2)
+        duplicate_directory = self.buffer(8)
+        self.write(duplicate_directory, (6).to_bytes(8, "little"))
+        for index, replacement in ((1, ownership_summary), (2, 13), (3, self.buffer(7)),
+                                   (3, duplicate_directory), (4, 1), (5, 1), (6, 12), (7, 7),
+                                   (8, self.buffer(16))):
+            invalid = directory_ownership.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 36, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
         for overrides in ({"max_file_pages": 12}, {"max_owned_pages": 7}, {"other_pages": (6,)}):
             with self.assertRaises((ValueError, NativeCatalogError)):
                 bitmap_directory._validate_bitmap_directory_gubid(
@@ -3744,6 +3758,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.write(one_root, (2).to_bytes(8, "little"))
         self.assertEqual(validate_bitmap_directory(runtime, ws, one_root, 6,
                                                    other_pages=(4, 8, 10), **limits), expected)
+        external = self.buffer(24)
+        self.write(external, b"".join(page.to_bytes(8, "little") for page in (4, 8, 10)))
+        self.assertEqual(self.call(77, 36, ws, one_root, 6, external, 2, 2, 13, 8, ownership_summary), (0, 8))
         with self.assertRaises(ValueError):
             validate_bitmap_directory(runtime, ws, one_root, 6, **limits)
         for overrides in ({"max_file_pages": 12}, {"max_owned_pages": 7},

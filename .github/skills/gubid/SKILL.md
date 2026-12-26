@@ -173,6 +173,9 @@ autopilot inbox and question/answer file protocol.
   Callers must supply complete roots and reservations and retain the stable
   exclusive view. Experimental GUBID draft validation and graph drafts use
   it; Python still gathers and packs the caller's reservations.
+  Library 77 operation 36 composes directory collection and scoped ownership
+  validation; callers supply complete roots and external reservations. It
+  does not validate graph semantics or publish and is not yet integrated.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged
   tree after full validation; it is a low-level building block, not yet used
   directly by graph edge pagination. Operation 4 returns bounded packed key
