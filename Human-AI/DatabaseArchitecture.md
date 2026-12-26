@@ -4043,6 +4043,11 @@ complete graph semantics, ownership and failure disposal remain caller duties.
 Library 79 operation 7 combines inline and overflow insertion for bounded
 physical creation streams with per-record overflow and total split budgets.
 The caller still validates the complete graph and owns the private draft.
+Library 79 operation 8 composes initial graph validation, split-capable
+physical creation and the independently validated update/removal phases in
+one GUBID call. It counts logical creations from physical node and signed-edge
+records and requires each constant-kind node to be followed by its matching
+constant; callers still prove ownership and discard failed private drafts.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

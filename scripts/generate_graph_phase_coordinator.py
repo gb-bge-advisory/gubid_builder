@@ -78,11 +78,12 @@ def build():
         return_argument_intention="Number of staged graph operations.")
 
     split_imports = {}
-    for library, operation, count in ((9, 14, 2), (13, 2, 2), (13, 5, 6), (13, 8, 2), (14, 3, 2),
+    for library, operation, count in ((7, 1, 1), (7, 10, 1), (9, 14, 2), (9, 15, 3),
+                                      (13, 2, 2), (13, 5, 6), (13, 8, 2), (14, 3, 2),
                                       (18, 3, 1), (18, 4, 3), (18, 5, 3), (18, 9, 1),
                                       (27, 3, 1), (27, 4, 1), (27, 13, 1), (32, 4, 1), (32, 8, 1),
-                                      (64, 9, 4), (68, 38, 6), (68, 41, 16), (68, 86, 10),
-                                      (68, 141, 12), (68, 146, 11), (70, 4, 2)):
+                                      (64, 9, 4), (68, 38, 6), (68, 41, 16), (68, 56, 8), (68, 86, 10),
+                                      (68, 141, 12), (68, 146, 11), (68, 252, 25), (70, 4, 2)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call storage library {library}:{operation}.")
         prototype, arguments = g.prototype(("int64",) * count, "int64")
         g.edge(function, prototype, 1, 0)
@@ -477,7 +478,7 @@ def build():
                           "Caller proves ownership, mapping and reservations, validates graph semantics and "
                           "discards the private set and scratch on any failure. No indexes or publication."),
         return_argument_intention="New leaf page ID, or zero when no split was needed.")
-    g.function(
+    creation_function, creation_arguments = g.function(
         7, ("int64",) * 23, "int64", "Stage bounded graph creations with inline and overflow splits.",
         lambda block, args: insert_creation_records(block, args, allow_overflow=True),
         parameter_intentions=creation_intentions + ("Nonnegative maximum overflow pages per record.",),
@@ -486,6 +487,156 @@ def build():
                           "ownership, mapping and reservations, validates the complete graph and discards private "
                           "set and scratch on failure. No indexes or publication."),
         return_argument_intention="The number of newly staged physical records.")
+
+    def split_graph_phases(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct phase buffers.")
+        s.require(eq(g.binary("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
+        for index in (6, 7, 8, 9, 10, 11, 14, 15, 17, 23, 24):
+            s.require(le(c(0), a(args, index)), state)
+        for index in range(18, 23):
+            s.require(le(a(args, index), c(1)), state)
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 3, 4, 5, 12, 13, 16, 25)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 1)), c(4096)), state)
+        for index in (12, 13, 25):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(16)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 8)), state)
+        descriptor_length = s.declare(g.native_call(6, 11, a(args, 16)), "Measure bitmap descriptors.")
+        s.require(eq(g.binary("remainder", v(descriptor_length), c(32)), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure physical creation records.")
+        offset = s.declare(c(0), "Track the next framed record.")
+        physical = s.declare(c(0), "Count physical creations.")
+        nodes = s.declare(c(0), "Count logical node creations.")
+        edges = s.declare(c(0), "Count logical edge creations.")
+        total = s.declare(c(0), "Bound physical creation bytes.")
+        expected_table = s.declare(c(0), "Track the constant required by the preceding node.")
+        expected_key = s.declare(c(0), "Track the matching constant key.")
+        entries = s.loop(g.binary("less", v(offset), v(length)))
+        entries.require(g.binary("less", v(physical), a(args, 9)), state)
+        entries.require(le(c(24), g.binary("subtract", v(length), v(offset))), state)
+        table = entries.declare(call(9, 14, a(args, 3), v(offset)), "Read the physical table.")
+        key = entries.declare(call(9, 14, a(args, 3), g.binary("add", v(offset), c(8))), "Read the record key.")
+        size = entries.declare(call(9, 14, a(args, 3), g.binary("add", v(offset), c(16))), "Read the record size.")
+        entries.edge(g.assign(offset, g.binary("add", v(offset), c(24))))
+        allowed = c(0)
+        for table_id in (2, 3, 4, 5, 8, 9, 10):
+            allowed = g.binary("add", allowed, eq(v(table), c(table_id)))
+        entries.require(eq(allowed, c(1)), state)
+        entries.require(le(v(table), a(args, 2)), state)
+        entries.require(g.binary("less", c(0), v(key)), state)
+        entries.require(le(v(size), a(args, 7)), state)
+        entries.require(le(v(size), g.binary("subtract", v(length), v(offset))), state)
+        entries.require(le(v(size), g.binary("subtract", a(args, 10), v(total))), state)
+        awaiting, _ = entries.branch(g.binary("less", c(0), v(expected_table)))
+        awaiting.require(eq(v(table), v(expected_table)), state)
+        awaiting.require(eq(v(key), v(expected_key)), state)
+        node, _ = entries.branch(eq(v(table), c(2)))
+        node.require(eq(v(expected_table), c(0)), state)
+        node.require(le(c(32), v(size)), state)
+        node.require(g.binary("less", v(nodes), g.binary("subtract", a(args, 6), v(edges))), state)
+        node.edge(g.assign(nodes, g.binary("add", v(nodes), c(1))))
+        node.require(eq(g.native_call(6, 12, a(args, 3), g.binary("add", v(offset), c(8))), c(0)), state)
+        kind = node.declare(call(9, 14, a(args, 3), g.binary("add", v(offset), c(16))),
+                            "Read the encoded node kind.")
+        known_kind = c(0)
+        for node_kind in K:
+            known_kind = g.binary("add", known_kind, eq(v(kind), c(int(node_kind))))
+        node.require(eq(known_kind, c(1)), state)
+        for node_kind, constant_table in ((K.INTEGER_CONSTANT, 4), (K.TEXT_CONSTANT, 5), (K.BYTES_CONSTANT, 10)):
+            constant, _ = node.branch(eq(v(kind), c(int(node_kind))))
+            constant.edge(g.assign(expected_table, c(constant_table)))
+            constant.edge(g.assign(expected_key, v(key)))
+        is_constant = g.binary("add", eq(v(table), c(4)),
+                               g.binary("add", eq(v(table), c(5)), eq(v(table), c(10))))
+        constant, _ = entries.branch(eq(is_constant, c(1)))
+        constant.require(eq(v(table), v(expected_table)), state)
+        constant.require(eq(v(key), v(expected_key)), state)
+        constant.edge(g.assign(expected_table, c(0)))
+        is_edge = g.binary("add", eq(v(table), c(3)),
+                           g.binary("add", eq(v(table), c(8)), eq(v(table), c(9))))
+        edge, _ = entries.branch(eq(is_edge, c(1)))
+        edge.require(eq(v(expected_table), c(0)), state)
+        edge.require(g.binary("less", v(edges), g.binary("subtract", a(args, 6), v(nodes))), state)
+        edge.edge(g.assign(edges, g.binary("add", v(edges), c(1))))
+        entries.edge(g.assign(physical, g.binary("add", v(physical), c(1))))
+        entries.edge(g.assign(total, g.binary("add", v(total), v(size))))
+        entries.edge(g.assign(offset, g.binary("add", v(offset), v(size))))
+        s.require(eq(v(expected_table), c(0)), state)
+        s.edge(call(68, 56, a(args, 0), a(args, 1), a(args, 2), a(args, 9), a(args, 7),
+                    a(args, 10), a(args, 11), a(args, 12)))
+        vector = s.declare(call(7, 1, g.binary("divide", v(descriptor_length), c(32))),
+                           "Allocate the bitmap-owner vector.")
+        body, release_vector = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        sizes = (32, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 16, 8192, 8, 4096, 0, 0)
+        changed = s.declare(c(0), "Count staged updates and removals.")
+
+        def allocate(steps, index, scratch):
+            if index == len(sizes):
+                descriptor, verify, root, leaf, left, right, bitmap, target, indexes, images, planned, work, \
+                    empty_nodes, empty_edges = scratch
+                staged = steps.declare(g.call(creation_function, creation_arguments,
+                    (a(args, 0), a(args, 1), a(args, 2), a(args, 3), a(args, 16), descriptor, v(vector),
+                     verify, root, leaf, left, right, bitmap, target, indexes, images, planned, a(args, 8),
+                     work, v(physical), a(args, 10), a(args, 24), a(args, 17))),
+                    "Stage bounded inline and overflow creations.")
+                steps.require(eq(v(staged), v(physical)), state)
+                remaining = g.binary("subtract", a(args, 6), g.binary("add", v(nodes), v(edges)))
+                steps.edge(g.assign(changed, call(68, 252, a(args, 0), a(args, 1), a(args, 2),
+                    empty_nodes, empty_edges, a(args, 4), a(args, 5), remaining, a(args, 7), a(args, 8),
+                    a(args, 9), a(args, 10), a(args, 11), a(args, 12), a(args, 13), a(args, 14), a(args, 15),
+                    a(args, 16), a(args, 17), *(a(args, index) for index in range(18, 24)))))
+                return
+            handle = steps.declare(g.native_call(6, 10, c(sizes[index])),
+                                   f"Allocate split-phase workspace {index + 1}.")
+            inner, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(inner, index + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (inner.block, cleanup.block)))
+
+        allocate(body, 0, ())
+        release_vector.edge(call(7, 10, v(vector)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, release_vector.block)))
+        s.edge(call(9, 15, a(args, 25), c(0), v(nodes)))
+        s.edge(call(9, 15, a(args, 25), c(8), v(edges)))
+        return g.binary("add", g.binary("add", v(nodes), v(edges)), v(changed)), s.position
+
+    g.function(
+        8, ("int64",) * 26, "int64", "Stage split creations and validated graph update/removal phases.",
+        split_graph_phases,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct stable physical creation stream of u63 table, key, length and bytes; "
+                              "constant-kind nodes must be immediately followed by their matching constant.",
+                              "Distinct packed graph update stream.", "Distinct packed graph removal stream.",
+                              "Nonnegative shared logical operation limit.", "Nonnegative maximum record bytes.",
+                              "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                              "Nonnegative maximum catalog bytes.", "Nonnegative per-tree footprint limit.",
+                              "Distinct 16-byte output receiving final record bytes and count.",
+                              "Distinct 16-byte output receiving removed node and edge counts.",
+                              "Nonnegative maximum cumulative update intention bytes.",
+                              "Nonnegative maximum cumulative encoded constant update bytes.",
+                              "Distinct caller-validated bitmap descriptor sequence.",
+                              "Nonnegative maximum allocated or retired overflow pages per record.",
+                              "Zero or one to compact update targets.", "Zero or one to allocate update overflow.",
+                              "Zero or one to retire replaced overflow chains.", "Zero or one to compact replacements.",
+                              "Zero or one to retire removed overflow chains.",
+                              "Nonnegative update-target compaction limit.",
+                              "Nonnegative creation leaf split limit.",
+                              "Distinct 16-byte output receiving created node and edge counts."),
+        result_intention=("Total logical creations, updates and removals. The stream pairs new constant nodes "
+                          "with matching constant records; each phase validates draft graph "
+                          "semantics. Caller proves ownership, mapping and reservations and discards private set "
+                          "and outputs on failure. No update/removal splitting, indexes or publication."),
+        return_argument_intention="The number of staged logical graph operations.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

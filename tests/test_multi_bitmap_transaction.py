@@ -986,6 +986,81 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, overflow_phase_reference, range(1, 11), **overflow_scan)) as b:
             self.assertEqual(list(a), list(b))
+        update_data = bitmap_directory._pack_property_updates(overflow_updates, 4, 0, 0, allow_edges=True)
+        removal_data = bitmap_directory._pack_graph_removals(overflow_removals, 4)
+        update_source, removal_source = self.buffer(len(update_data)), self.buffer(len(removal_data))
+        self.write(update_source, bytes(update_data))
+        self.write(removal_source, bytes(removal_data))
+        totals, removed, created = self.buffer(16), self.buffer(16), self.buffer(16)
+        coordinated = self.buffer(size)
+        self.assertEqual(self.call(6, 15, dense, 0, coordinated, 0, size), (0, 0))
+        phase_args = [coordinated, directory, table_count, overflow_source, update_source, removal_source,
+                      4, 4061, pages - 2, 10, 16000, 4096 * 507, totals, removed, 0, 0, sequence,
+                      limits["max_owned_pages"], 0, 1, 1, 0, 1, 0, 1, created]
+        for index, replacement in ((3, update_source), (6, -1), (12, removed), (18, 2), (24, -1), (25, totals)):
+            invalid = phase_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(79, 8, *invalid)[0], 0)
+            self.assertEqual(self.contents(coordinated, size), dense_before)
+        for index, replacement in ((6, 3), (7, 4008), (9, 2), (10, 100), (24, 0)):
+            disposable = self.buffer(size)
+            self.assertEqual(self.call(6, 15, dense, 0, disposable, 0, size), (0, 0))
+            invalid = phase_args.copy()
+            invalid[0], invalid[index] = disposable, replacement
+            self.assertNotEqual(self.call(79, 8, *invalid)[0], 0)
+            self.assertEqual(self.contents(dense, size), dense_before)
+        bad_removal = bitmap_directory._pack_graph_removals([{"op": "remove_edge", "id": 999}], 4)
+        bad_source, disposable = self.buffer(len(bad_removal)), self.buffer(size)
+        self.write(bad_source, bytes(bad_removal))
+        self.assertEqual(self.call(6, 15, dense, 0, disposable, 0, size), (0, 0))
+        invalid = phase_args.copy()
+        invalid[0], invalid[5] = disposable, bad_source
+        self.assertNotEqual(self.call(79, 8, *invalid)[0], 0)
+        self.assertEqual(self.contents(dense, size), dense_before)
+        empty_nodes, empty_updates, empty_removals = self.buffer(0), self.buffer(0), self.buffer(0)
+        node_only = overflow_packed[:24 + len(overflow_records[0][2])]
+        node_source, disposable = self.buffer(len(node_only)), self.buffer(size)
+        self.write(node_source, node_only)
+        self.assertEqual(self.call(6, 15, dense, 0, disposable, 0, size), (0, 0))
+        invalid = phase_args.copy()
+        invalid[0], invalid[3], invalid[4], invalid[5] = disposable, node_source, empty_updates, empty_removals
+        self.assertNotEqual(self.call(79, 8, *invalid)[0], 0)
+        self.assertEqual(self.contents(dense, size), dense_before)
+        wrong_key = bytearray(overflow_packed)
+        constant_offset = 24 + len(overflow_records[0][2])
+        wrong_key[constant_offset + 8:constant_offset + 16] = (26).to_bytes(8, "little")
+        bad_edge = encode_catalog_row("edges", {
+            "id": 3, "source_id": 0, "target_id": 999, "kind": 1, "position": 0}, table_count=10)
+        edge_only = (bad_edge[0].to_bytes(8, "little") + bad_edge[1].to_bytes(8, "little") +
+                     len(bad_edge[2]).to_bytes(8, "little") + bad_edge[2])
+        unknown_node = encode_catalog_row("raw_nodes", {
+            "id": 50, "kind": 999, "intention": "", "activated": 1}, table_count=10)
+        unknown_stream = (unknown_node[0].to_bytes(8, "little") + unknown_node[1].to_bytes(8, "little") +
+                          len(unknown_node[2]).to_bytes(8, "little") + unknown_node[2])
+        for data in (bytes(wrong_key), edge_only, unknown_stream):
+            disposable, bad_creation = self.buffer(size), self.buffer(len(data))
+            self.write(bad_creation, data)
+            self.assertEqual(self.call(6, 15, dense, 0, disposable, 0, size), (0, 0))
+            invalid = phase_args.copy()
+            invalid[0], invalid[3], invalid[4], invalid[5] = disposable, bad_creation, empty_updates, empty_removals
+            self.assertNotEqual(self.call(79, 8, *invalid)[0], 0)
+            self.assertEqual(self.contents(dense, size), dense_before)
+        empty_set = self.buffer(size)
+        self.assertEqual(self.call(6, 15, dense, 0, empty_set, 0, size), (0, 0))
+        empty_args = phase_args.copy()
+        empty_args[0], empty_args[3], empty_args[4], empty_args[5], empty_args[6] = (
+            empty_set, empty_nodes, empty_updates, empty_removals, 0)
+        self.assertEqual(self.call(79, 8, *empty_args), (0, 0))
+        self.assertEqual(self.contents(created, 16), bytes(16))
+        self.assertEqual(self.contents(empty_set, size), dense_before)
+        self.assertEqual(self.call(79, 8, *phase_args), (0, 4))
+        self.assertEqual(self.contents(created, 16), (1).to_bytes(8, "little") * 2)
+        self.assertEqual(self.contents(removed, 16), bytes(8) + (1).to_bytes(8, "little"))
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, coordinated, range(1, 11), **overflow_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, overflow_phase_reference, range(1, 11), **overflow_scan)) as b:
+            self.assertEqual(list(a), list(b))
         self.assertEqual(self.contents(dense, size), dense_before)
         self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
@@ -1132,7 +1207,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         [1, 2, 3, 4, 5, 6, 7])
+                         [1, 2, 3, 4, 5, 6, 7, 8])
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -13961,6 +14036,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "extern int64_t gubid_lib_79_fn_5(" + ", ".join(["int64_t"] * 8 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_6(" + ", ".join(["int64_t"] * 23 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_7(" + ", ".join(["int64_t"] * 23 + ["int64_t *"]) + ");\n"
+            "extern int64_t gubid_lib_79_fn_8(" + ", ".join(["int64_t"] * 26 + ["int64_t *"]) + ");\n"
             "int main(void) { int64_t result = -1; "
             "return gubid_lib_68_fn_1(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "
             "&result) == 0 || gubid_lib_79_fn_1(" + ", ".join(["0"] * 30 + ["&result"]) + ") == 0 || "
@@ -13969,7 +14045,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "gubid_lib_79_fn_4(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0 || "
             "gubid_lib_79_fn_5(" + ", ".join(["0"] * 8 + ["&result"]) + ") == 0 || "
             "gubid_lib_79_fn_6(" + ", ".join(["0"] * 23 + ["&result"]) + ") == 0 || "
-            "gubid_lib_79_fn_7(" + ", ".join(["0"] * 23 + ["&result"]) + ") == 0; }\n")
+            "gubid_lib_79_fn_7(" + ", ".join(["0"] * 23 + ["&result"]) + ") == 0 || "
+            "gubid_lib_79_fn_8(" + ", ".join(["0"] * 26 + ["&result"]) + ") == 0; }\n")
         subprocess.run([base.CC, str(source), "-Wl,--start-group", *archives,
                         "-Wl,--end-group", "-o", str(executable)], check=True)
         subprocess.run([str(executable)], check=True)

@@ -959,6 +959,11 @@ It is a physical-record primitive, not complete graph-batch coordination.
 Operation 7 stages a bounded physical creation stream containing both inline
 and oversized node or constant records, with per-record overflow-page and
 overall split budgets. The caller validates and owns the complete draft.
+Operation 8 validates the initial graph, stages split-capable physical
+creations and invokes the validated update/removal phases in one GUBID call.
+Its physical stream requires each constant-kind node to be immediately
+followed by its matching constant. Python has not yet switched the
+split-phase wrapper to this operation.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.
