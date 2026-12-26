@@ -1036,7 +1036,7 @@ def build():
         loop.edge(g.assign(index, op("add", v(index), c(1))))
         return v(total), s.position
 
-    g.function(
+    index_reservations_function, index_reservations_arguments = g.function(
         16, ("int64",) * 16, "int64",
         "Discover and collect the manifest and owned adjacency tree page IDs.",
         discover_index_reservations,
@@ -2294,6 +2294,44 @@ def build():
         result_intention=("Validated ordinary-page count. Caller supplies complete roots and external reservations, "
                           "keeps the exclusive view stable and validates graph semantics; no publication."),
         return_argument_intention="Number of validated ordinary owned pages.")
+
+    def discover_index_reservations_scoped(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct caller buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 4))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        result = s.declare(c(0), "Return the number of discovered index reservations.")
+
+        def allocate(steps, sizes, scratch=()):
+            if not sizes:
+                steps.edge(g.assign(result, g.call(
+                    index_reservations_function, index_reservations_arguments,
+                    (*(a(args, index) for index in range(5)), *scratch))))
+                return
+            handle = steps.declare(g.native_call(6, 10, c(sizes[0])), "Allocate a scoped index workspace.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, sizes[1:], (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, (4096, 4096, 4096, 4096, 4096, 24, 24, 24, 32, 32, 32))
+        return v(result), s.position
+
+    g.function(
+        37, ("int64",) * 5, "int64", "Discover index reservations with scoped workspaces.",
+        discover_index_reservations_scoped,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Nonnegative maximum index children.", "Nonnegative maximum reserved pages.",
+                              "Zero to count, one to collect.",
+                              "Distinct empty count-mode buffer or exact eight-byte-per-page output."),
+        result_intention=("Number of discovered page IDs. Caller keeps the exclusive view stable across "
+                          "passes, validates ownership and graph semantics, and discards output on failure."),
+        return_argument_intention="Number of discovered index reservation IDs.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

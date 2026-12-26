@@ -44,6 +44,8 @@ Library 77:36 combines bounded bitmap-directory collection with scoped
 tree/bitmap ownership validation in experimental GUBID draft validation.
 Python still provides complete roots and external reservations, holds the
 stable view and coordinates discovered-format projections.
+Library 77:37 scopes the temporary page and key buffers used by the
+version-three index metadata inspector's reservation discovery passes.
 Library 68 also provides direct node and signed-edge field encoding, inline
 staging, integer/text/byte-constant, metadata and export/import field staging,
 private creation of inline integer, text or byte nodes with their constants,

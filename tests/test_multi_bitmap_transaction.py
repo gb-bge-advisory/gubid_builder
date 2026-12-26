@@ -3984,6 +3984,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(77, 16, *reserve_args), (0, 0))
         reserve_args[3] = 1
         self.assertEqual(self.call(77, 16, *reserve_args), (0, 0))
+        scoped_args = [ws, 0, 0, 0, self.buffer(0)]
+        self.assertEqual(self.call(77, 37, *scoped_args), (0, 0))
+        scoped_args[3] = 1
+        self.assertEqual(self.call(77, 37, *scoped_args), (0, 0))
         self.assertEqual(self.contents(ws, len(saved)), saved)
         self.assertNotEqual(self.call(77, 1, ws, directory_page, directory_page,
                                       outgoing_page, incoming_page, 0)[0], 0)
@@ -4020,13 +4024,37 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                   "ownership": expected | {"ordinary_pages": 8}}
         size = self.call(6, 11, ws)[1]
         saved = self.contents(ws, size)
-        self.assertEqual(inspect(runtime, ws, max_children=0, **limits), result)
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(inspect(runtime, ws, max_children=0, **limits), result)
+        self.assertEqual(sum(call.args[1:3] == (77, 37) for call in native.call_args_list), 2)
+        underlying = bitmap_directory._invoke
+
+        def fail_index_collection(call, library, operation, *values):
+            output = underlying(call, library, operation, *values)
+            if (library, operation) == (77, 37) and values[3] == 1:
+                raise RuntimeError("injected index collection failure")
+            return output
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_index_collection):
+            with self.assertRaisesRegex(RuntimeError, "injected index collection"):
+                inspect(runtime, ws, max_children=0, **limits)
+        self.assertEqual(self.contents(ws, size), saved)
         reserve_args[2], reserve_args[3] = 3, 0
         self.assertEqual(self.call(77, 16, *reserve_args), (0, 3))
         reserve_args[3], reserve_args[4] = 1, self.buffer(24)
         self.assertEqual(self.call(77, 16, *reserve_args), (0, 3))
         self.assertEqual(self.contents(reserve_args[4], 24),
                          b"".join(page.to_bytes(8, "little") for page in (4, 8, 10)))
+        scoped_args[2], scoped_args[3], scoped_args[4] = 3, 0, self.buffer(0)
+        self.assertEqual(self.call(77, 37, *scoped_args), (0, 3))
+        scoped_args[3], scoped_args[4] = 1, self.buffer(24)
+        self.assertEqual(self.call(77, 37, *scoped_args), (0, 3))
+        self.assertEqual(self.contents(scoped_args[4], 24), self.contents(reserve_args[4], 24))
+        for index, replacement in ((1, -1), (2, 2), (3, 2), (4, self.buffer(16)), (4, ws)):
+            invalid = scoped_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 37, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
         for index, replacement in ((2, 2), (3, 2), (4, self.buffer(16)),
                                    (5, reserve_args[6]), (10, reserve_args[11])):
             invalid = reserve_args.copy()
@@ -4084,6 +4112,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(77, 16, *reserve_args), (0, 4))
         self.assertEqual(self.contents(reserve_args[4], 32),
                          b"".join(page.to_bytes(8, "little") for page in (4, 8, 11, 10)))
+        scoped_args[1], scoped_args[2], scoped_args[4] = 1, 4, self.buffer(32)
+        self.assertEqual(self.call(77, 37, *scoped_args), (0, 4))
+        self.assertEqual(self.contents(scoped_args[4], 32), self.contents(reserve_args[4], 32))
         self.assertNotEqual(self.call(77, 1, *discovery, 0)[0], 0)
         self.assertEqual(self.call(77, 1, *discovery, 1), (0, 4))
         self.assertEqual(inspect(runtime, ws, max_children=1, **limits),

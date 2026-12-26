@@ -30,6 +30,8 @@ Library 77:35 provides the scoped tree/bitmap ownership check used by
 experimental GUBID draft validation and graph drafts via 77:36.
 Library 77:36 combines bounded directory collection with scoped ownership
 validation and is used in experimental GUBID draft validation and graph drafts.
+Library 77:37 scopes the scratch buffers for bounded version-three index
+reservation discovery and is used by the index metadata inspector.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates

@@ -173,6 +173,9 @@ autopilot inbox and question/answer file protocol.
   it indirectly through 77:36; Python packs external reservations.
   Library 77 operation 36 composes directory collection and scoped ownership
   validation; experimental GUBID draft validation and graph drafts use it.
+  Library 77 operation 37 scopes the temporary buffers for version-three index
+  reservation discovery; the index metadata inspector performs the count and
+  collection passes.
   Callers supply complete roots and external reservations. It does not validate
   graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged

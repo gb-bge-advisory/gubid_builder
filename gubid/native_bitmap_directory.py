@@ -600,8 +600,7 @@ def inspect_rooted_bitmap_index_metadata(runtime, write_set, *, max_children, ot
                 return handle
 
             empty = buffer(0)
-            scratch = [buffer(4096) for _ in range(4)]
-            keys = [buffer(24) for _ in range(3)] + [buffer(32) for _ in range(3)]
+            scratch = [buffer(4096) for _ in range(3)]
             manifest = _invoke(runtime, 76, 10, page)
             if manifest >= pages:
                 raise ValueError("Adjacency manifest page lies outside the file")
@@ -618,9 +617,9 @@ def inspect_rooted_bitmap_index_metadata(runtime, write_set, *, max_children, ot
                     if runtime.read_buffer(root_page, 9)[8] != direction:
                         raise ValueError("Adjacency index direction mismatch")
             args = (write_set, max_children, max_owned_pages - len(other_pages))
-            found = _invoke(runtime, 77, 16, *args, 0, empty, page, *scratch, *keys)
+            found = _invoke(runtime, 77, 37, *args, 0, empty)
             packed = buffer(found * 8)
-            actual = _invoke(runtime, 77, 16, *args, 1, packed, page, *scratch, *keys)
+            actual = _invoke(runtime, 77, 37, *args, 1, packed)
             if actual != found:
                 raise ValueError("Adjacency metadata changed during inspection")
             if found:

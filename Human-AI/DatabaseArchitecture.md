@@ -2381,6 +2381,11 @@ ownership validation, adding directory pages to caller-supplied external
 reservations. The caller supplies complete roots and reservations and
 validates graph semantics. Experimental GUBID draft validation and graph
 drafts use it; Python supplies the external reservations.
+Library 77 operation 37 wraps version-three index reservation discovery in
+scoped page and key buffers. Count mode requires an empty output; collection
+requires an exactly sized output after counting under a stable exclusive view.
+Callers must separately validate complete ownership and graph semantics and
+discard output on failure. The index metadata inspector uses both passes.
 
 Library 77 operation 18 validates packed ordinary page IDs against the file
 page count and transfers them to an exactly sized numeric vector. The
