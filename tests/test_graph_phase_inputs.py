@@ -2,6 +2,7 @@ import ctypes
 import json
 import os
 from pathlib import Path
+import random
 import shutil
 import tempfile
 import unittest
@@ -103,6 +104,38 @@ class GraphPhaseInputTests(unittest.TestCase):
         finally:
             for handle in buffers:
                 self.assertEqual(self.call(runtime, 6, 17, handle)[0], 0)
+
+    def test_seeded_interleaved_streams_and_mismatches(self):
+        rng = random.Random(907)
+        runtime, validator = self.libraries[6], self.libraries[78]
+        for case in range(20):
+            grouped = [bytearray(), bytearray()]
+            ordered = bytearray()
+            entries = rng.randrange(1, 7)
+            for _ in range(entries):
+                family = rng.randrange(2)
+                size = rng.randrange(16, 97) if family == 0 else 56
+                payload = bytes(rng.randrange(256) for _ in range(size))
+                grouped[family].extend(payload)
+                ordered.extend(family.to_bytes(8, "little") + size.to_bytes(8, "little") + payload)
+            buffers = []
+            try:
+                for data in (*grouped, ordered):
+                    error, handle = self.call(runtime, 6, 10, len(data))
+                    self.assertEqual(error, 0)
+                    buffers.append(handle)
+                    self.write(handle, data)
+                budget = sum(len(data) for data in grouped)
+                self.assertEqual(self.call(validator, 78, 1, *buffers, entries, budget), (0, entries), case)
+                changed = bytearray(ordered)
+                index = rng.randrange(16, len(changed))
+                changed[index] ^= 0x80
+                self.write(buffers[2], changed)
+                self.assertNotEqual(self.call(validator, 78, 1, *buffers, entries, budget)[0], 0, case)
+                self.assertEqual(self.contents(buffers[2], len(changed)), bytes(changed))
+            finally:
+                for handle in buffers:
+                    self.assertEqual(self.call(runtime, 6, 17, handle)[0], 0)
 
     @unittest.skipUnless(MINGW and MINGW_AR, "Windows cross-compiler and archiver required")
     def test_windows_cross_build(self):
