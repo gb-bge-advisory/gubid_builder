@@ -4110,6 +4110,11 @@ outside the operation.
 The experimental catalog replacement wrapper invokes operation 15 on a private
 copy with pre/post ownership and draft-graph validation. It rejects missing
 or overflow-backed old values and does not maintain indexes or publish.
+Library 79 operation 16 resolves logical integer, text and hexadecimal byte
+constant updates and stages inline records with a shared split budget. Existing
+overflow-backed constants and oversized replacements are rejected. The caller
+checks ownership and graph semantics and discards a failed private draft;
+indexed updates and publication remain separate.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

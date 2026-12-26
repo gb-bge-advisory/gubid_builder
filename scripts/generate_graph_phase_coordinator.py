@@ -1225,6 +1225,141 @@ def build():
                           "reservations, validates the graph and discards the private set on failure. "
                           "No indexes or publication."),
         return_argument_intention="The number of completed physical replacements.")
+
+    for library, operation, count in ((68, 74, 5), (68, 75, 2), (32, 1, 2), (32, 3, 4), (32, 7, 4)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call graph library {library}:{operation}.")
+        prototype, arguments = g.prototype(("int64",) * count, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": library, "external_id": operation,
+                          "source": 0, "bundle_version": None})
+        split_imports[library, operation] = function, arguments
+
+    def update_inline_constants(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the catalog and bounded logical update stream.")
+        s.require(eq(g.binary("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
+        for index in (17, 19, 20, 21, 22):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (1, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 1)), c(4096)), state)
+        s.edge(g.native_call(6, 11, a(args, 4)))
+        for index, size in ((5, 32), (7, 4096), (8, 4096), (9, 4096), (10, 4096), (11, 4096),
+                            (12, 4096), (13, 4096), (14, 16), (15, 8192), (16, 8), (18, 4096)):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 17)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure logical constant updates.")
+        offset = s.declare(c(0), "Track the next update.")
+        count = s.declare(c(0), "Count completed updates.")
+        total = s.declare(c(0), "Count encoded constant bytes.")
+        splits = s.declare(c(0), "Count newly split leaves.")
+        updates = s.loop(g.binary("less", v(offset), v(length)))
+        updates.require(g.binary("less", v(count), a(args, 19)), state)
+        updates.require(le(c(40), g.binary("subtract", v(length), v(offset))), state)
+        node = updates.declare(call(9, 14, a(args, 3), v(offset)), "Read the constant node ID.")
+        category = updates.declare(call(9, 14, a(args, 3), g.binary("add", v(offset), c(8))),
+                                   "Read integer or string category.")
+        sign = updates.declare(call(9, 14, a(args, 3), g.binary("add", v(offset), c(16))), "Read integer sign.")
+        magnitude = updates.declare(call(9, 14, a(args, 3), g.binary("add", v(offset), c(24))),
+                                    "Read integer magnitude.")
+        payload = updates.declare(call(9, 14, a(args, 3), g.binary("add", v(offset), c(32))),
+                                  "Read the input byte count.")
+        updates.edge(g.assign(offset, g.binary("add", v(offset), c(40))))
+        updates.require(g.binary("less", c(0), v(node)), state)
+        updates.require(le(v(category), c(1)), state)
+        updates.require(le(v(payload), g.binary("subtract", v(length), v(offset))), state)
+        table = updates.declare(c(4), "Select the constant table.")
+        encoded = updates.declare(v(payload), "Select the encoded payload size.")
+        integer, string = updates.branch(eq(v(category), c(0)))
+        integer.require(le(v(sign), c(1)), state)
+        integer.require(eq(v(payload), c(0)), state)
+        string.require(eq(v(sign), c(0)), state)
+        string.require(eq(v(magnitude), c(0)), state)
+        string.edge(g.assign(table, call(68, 74, a(args, 0), a(args, 1), a(args, 2), v(node), a(args, 22))))
+        binary, _ = string.branch(eq(v(table), c(10)))
+        binary.require(eq(g.binary("remainder", v(payload), c(2)), c(0)), state)
+        binary.edge(g.assign(encoded, g.binary("divide", v(payload), c(2))))
+        updates.require(le(v(encoded), c(3992)), state)
+        size = updates.declare(g.binary("add", c(16), v(encoded)), "Measure the encoded record.")
+        fixed, _ = updates.branch(eq(v(table), c(4)))
+        fixed.edge(g.assign(size, c(24)))
+        updates.require(le(v(size), c(4008)), state)
+        updates.require(le(v(size), a(args, 22)), state)
+        updates.require(le(v(size), g.binary("subtract", a(args, 20), v(total))), state)
+        root = updates.declare(call(70, 4, a(args, 1), v(table)), "Locate the constant tree.")
+        updates.edge(call(18, 4, a(args, 0), v(root), a(args, 8)))
+        child = updates.declare(call(14, 3, a(args, 8), v(node)), "Locate the old constant.")
+        updates.edge(call(18, 4, a(args, 0), v(child), a(args, 9)))
+        updates.require(le(c(0), call(13, 2, a(args, 9), v(node))), state)
+        old_size = updates.declare(call(13, 3, a(args, 9), v(node)), "Measure the old envelope.")
+        old = updates.declare(g.native_call(6, 10, v(old_size)), "Allocate the old envelope.")
+        check, release_old = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        check.edge(call(13, 4, a(args, 9), v(node), v(old), c(0)))
+        check.require(eq(call(23, 3, v(old)), c(0)), state)
+        release_old.edge(g.native_call(6, 17, v(old)))
+        updates.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (check.block, release_old.block)))
+        record = updates.declare(g.native_call(6, 10, v(size)), "Allocate the encoded replacement.")
+        encode, release_record = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        int_record, variable = encode.branch(eq(v(table), c(4)))
+        value = int_record.declare(v(magnitude), "Decode the signed integer.")
+        negative, _ = int_record.branch(eq(v(sign), c(1)))
+        negative.edge(g.assign(value, g.binary("subtract", g.binary("subtract", c(0), v(magnitude)), c(1))))
+        int_record.edge(call(32, 1, v(value), v(record)))
+        text_record, bytes_record = variable.branch(eq(v(table), c(5)))
+        text_record.edge(call(32, 3, a(args, 3), v(offset), v(payload), v(record)))
+        hex_source = bytes_record.declare(g.native_call(6, 10, v(payload)), "Allocate hexadecimal input.")
+        copy, release_hex = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        copy.edge(g.native_call(6, 15, a(args, 3), v(offset), v(hex_source), c(0), v(payload)))
+        decoded = copy.declare(g.native_call(6, 10, v(encoded)), "Allocate decoded bytes.")
+        decode, release_decoded = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        decode.require(eq(call(68, 75, v(hex_source), v(decoded)), v(encoded)), state)
+        decode.edge(call(32, 7, v(decoded), c(0), v(encoded), v(record)))
+        release_decoded.edge(g.native_call(6, 17, v(decoded)))
+        copy.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (decode.block, release_decoded.block)))
+        release_hex.edge(g.native_call(6, 17, v(hex_source)))
+        bytes_record.edge(g.call(BUILTINS["scoped_cleanup"],
+                                 (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                 (copy.block, release_hex.block)))
+        envelope = encode.declare(g.native_call(6, 10, g.binary("add", v(size), c(32))),
+                                  "Allocate the replacement envelope.")
+        stage, release_envelope = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        page = stage.declare(g.call(replace_function, replace_arguments,
+                             (a(args, 0), v(root), v(node), v(record), *(a(args, i) for i in range(4, 19)),
+                              v(envelope), v(table))), "Stage the constant update.")
+        split, _ = stage.branch(g.binary("less", c(0), v(page)))
+        split.require(g.binary("less", v(splits), a(args, 21)), state)
+        split.edge(g.assign(splits, g.binary("add", v(splits), c(1))))
+        release_envelope.edge(g.native_call(6, 17, v(envelope)))
+        encode.edge(g.call(BUILTINS["scoped_cleanup"],
+                           (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                           (stage.block, release_envelope.block)))
+        release_record.edge(g.native_call(6, 17, v(record)))
+        updates.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (encode.block, release_record.block)))
+        updates.edge(g.assign(offset, g.binary("add", v(offset), v(payload))))
+        updates.edge(g.assign(total, g.binary("add", v(total), v(size))))
+        updates.edge(g.assign(count, g.binary("add", v(count), c(1))))
+        return v(count), s.position
+
+    g.function(
+        16, ("int64",) * 23, "int64", "Stage logical inline constant updates with split retries.",
+        update_inline_constants,
+        parameter_intentions=creation_intentions[:3] +
+                             ("Distinct logical constant update stream accepted by library 68:76.",) +
+                             creation_intentions[4:] + ("Nonnegative maximum record bytes.",),
+        result_intention=("Number of ordered updates. Old and new constants must be inline. Caller proves "
+                          "ownership, mapping and reservations, validates graph semantics and discards "
+                          "the private set on failure. No indexes or publication."),
+        return_argument_intention="The number of completed logical constant updates.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

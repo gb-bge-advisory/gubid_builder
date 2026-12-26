@@ -1015,6 +1015,11 @@ ownership, graph semantics and indexes; failed private drafts are discarded.
 `stage_rooted_bitmap_catalog_replacements_gubid_draft` adds private-copy
 ownership and draft-graph checks, and rejects missing and overflow-backed
 old values. It remains unindexed and non-publishing.
+Operation 16 stages ordered logical integer, text and hexadecimal byte
+constant updates with a shared split budget. It rejects overflow-backed old
+constants and oversized new records. Callers validate ownership and graph
+semantics and discard failed private drafts; indexes and publication remain
+unsupported.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.
