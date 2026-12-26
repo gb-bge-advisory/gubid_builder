@@ -1172,7 +1172,9 @@ in 80:9, which collects edge-pair snapshots around 79:38. None publishes.
 Low-level operations 79:39–41 combine split-capable constant replacements
 with old-chain reclamation, new overflow allocation, or both. Callers validate
 ownership and discard failed private drafts; the standalone constant-update
-draft uses these operations. Multi-phase graph drafts do not yet use them.
+draft uses these operations. Operations 79:42–44 combine node and constant
+splits with allocation, reclamation, or both in the unindexed graph-update
+draft. Multi-phase graph drafts do not yet use these operations.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

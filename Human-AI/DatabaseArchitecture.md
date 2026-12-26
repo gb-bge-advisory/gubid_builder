@@ -4305,7 +4305,9 @@ drafts; 80:9 collects edge-pair snapshots around 79:38 for indexed drafts.
 Low-level 79:39–41 combine split-capable constant replacements with old-chain
 reclamation, new overflow allocation, or both. Callers validate ownership
 and discard failed private drafts. The standalone constant-update draft uses
-these operations; multi-phase graph drafts do not yet use them.
+these operations. Operations 79:42–44 combine node and constant splits with
+allocation, reclamation, or both in the unindexed graph-update draft.
+Multi-phase graph drafts do not yet use these operations.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.

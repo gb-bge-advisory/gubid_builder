@@ -5408,10 +5408,8 @@ def stage_rooted_bitmap_graph_updates_gubid_draft(
     Overflow allocation and reclamation are independent and opt-in; compacted
     replacement may change map slots. Opt-in node splitting supports node
     overflow allocation and reclamation independently.
-    Constant splitting is a separate opt-in when node
-    splitting is enabled; other families cannot split. With node splitting,
-    constant overflow allocation and reclamation may be enabled independently when
-    constant splitting is disabled. It does not publish.
+    Constant splitting is a separate opt-in when node splitting is enabled;
+    other families cannot split. It does not publish.
     """
     if type(auto_compact_updates) is not bool:
         raise ValueError("Invalid automatic graph compaction flag")
@@ -5439,7 +5437,7 @@ def stage_rooted_bitmap_graph_updates_gubid_draft(
         constant_overflow = (36 if allocate_overflow and reclaim_overflow else
                              35 if allocate_overflow else 29 if reclaim_overflow else 0)
         if (auto_compact_updates or reclaim_replaced_inline or
-                (constant_overflow and (auto_split_constant_updates or max_constant_splits))):
+                (constant_overflow and not auto_split_constant_updates and max_constant_splits)):
             raise ValueError("Incompatible split node update and overflow modes")
         node_operations = [item for item in operations if item["op"] in ("intention", "activation")]
         other_operations = [item for item in operations if item["op"] not in (
@@ -5520,10 +5518,12 @@ def _stage_rooted_bitmap_split_node_graph_updates_gubid_draft(
         else:
             constant_source = buffer(len(constants))
             runtime.write_buffer(constant_source, bytes(constants))
-            count = _invoke(runtime, 79, 17, private, directory, table_count, node_source, constant_source,
+            operation = {0: 17, 35: 42, 29: 43, 36: 44}[constant_overflow]
+            count = _invoke(runtime, 79, operation, private, directory, table_count, node_source, constant_source,
                             other_source, max_operations, max_value_bytes, max_staged_pages, max_records,
                             max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals,
-                            max_intention_bytes, max_constant_bytes, sequence, max_node_splits, max_constant_splits)
+                            max_intention_bytes, max_constant_bytes, sequence, max_node_splits, max_constant_splits,
+                            *((max_owned_pages,) if constant_overflow else ()))
         if count != expected_count:
             raise ValueError("Graph property update count changed during staging")
         _rooted_catalog_tables(runtime, private, **validation)

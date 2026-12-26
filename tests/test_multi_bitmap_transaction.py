@@ -1402,7 +1402,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                           "max_constant_splits": 1}
         for overrides in ({"auto_split_node_updates": False}, {"auto_split_constant_updates": 1},
                           {"max_constant_splits": -1}, {"max_node_splits": 0}, {"max_constant_splits": 0},
-                          {"allocate_overflow": True}, {"auto_compact_updates": True},
+                          {"auto_compact_updates": True},
                           {"max_owned_pages": owned_before}, {"max_operations": 3}):
             with self.assertRaises((ValueError, NativeCatalogError)):
                 bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
@@ -1957,6 +1957,55 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                  closing(bitmap_directory._iter_validated_rooted_catalog_records(
                     runtime, reference, range(1, 11), **constant_overflow_scan)) as b:
                 self.assertEqual(list(a), list(b))
+        node_and_constant_overflow = self.buffer(size)
+        self.assertEqual(self.call(6, 15, constant_overflow_base, 0, node_and_constant_overflow, 0, size), (0, 0))
+        update_wrapper(runtime, node_and_constant_overflow,
+                       [{"op": "intention", "node": 1000000, "value": "r" * 5000}],
+                       **constant_overflow_options, max_operations=1, max_update_bytes=5000, allocate_overflow=True)
+        for base, allocate, reclaim, operation in ((constant_inline_base, True, False, 42),
+                                                    (node_and_constant_overflow, False, True, 43),
+                                                    (node_and_constant_overflow, True, True, 44)):
+            actual, reference = self.buffer(size), self.buffer(size)
+            for target_set in (actual, reference):
+                self.assertEqual(self.call(6, 15, base, 0, target_set, 0, size), (0, 0))
+            original = self.contents(base, size)
+            node_replacements = [{"op": "intention", "node": 20, "value": "b" * 2000},
+                                 {"op": "intention", "node": 30 if not reclaim else 1000000,
+                                  "value": "q" * 5000 if allocate else "small"}]
+            constant_replacements = [{"op": "constant", "node": 41, "value": "t" * 2000},
+                                     {"op": "constant", "node": 1000000,
+                                      "value": "ab" * 5000 if allocate else "ab"}]
+            update_wrapper(runtime, reference, node_replacements, **constant_overflow_options,
+                           max_operations=2, max_update_bytes=7000, auto_split_updates=True, max_splits=2,
+                           allocate_overflow=allocate, reclaim_overflow=reclaim)
+            const_wrapper(runtime, reference, constant_replacements, **constant_overflow_options,
+                          max_operations=2, max_update_bytes=7032, auto_split_updates=True, max_splits=2,
+                          allocate_overflow=allocate, reclaim_overflow=reclaim)
+            bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+                runtime, reference, other_updates, **constant_overflow_options, max_operations=1,
+                max_intention_bytes=0, max_constant_bytes=0)
+            joint_options = constant_overflow_options | {
+                "max_operations": 5, "max_intention_bytes": 7000, "max_constant_bytes": 7032,
+                "auto_split_node_updates": True, "max_node_splits": 2,
+                "auto_split_constant_updates": True, "max_constant_splits": 2,
+                "allocate_overflow": allocate, "reclaim_overflow": reclaim}
+            for limit in ("max_node_splits", "max_constant_splits"):
+                with self.assertRaises((ValueError, NativeCatalogError)):
+                    bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+                        runtime, actual, node_replacements + constant_replacements + other_updates,
+                        **(joint_options | {limit: 0}))
+                self.assertEqual(self.contents(actual, size), original)
+            with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                self.assertEqual(bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+                    runtime, actual, node_replacements + constant_replacements + other_updates,
+                    **joint_options), {"updates": 5})
+            self.assertEqual(sum(call.args[1:3] == (79, operation) for call in native.call_args_list), 1)
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, actual, range(1, 11), **constant_overflow_scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, reference, range(1, 11), **constant_overflow_scan)) as b:
+                self.assertEqual(list(a), list(b))
+            validate_rooted_bitmap_directory(runtime, actual, **limits)
         large_options = overflow_options | {"max_value_bytes": 6000, "max_total_bytes": 24000}
         large_scan = overflow_scan | {"max_value_bytes": 6000, "max_total_bytes": 24000}
         for node, reclaim, operation in ((20, False, 33), (1000000, True, 34)):
@@ -2064,7 +2113,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "auto_split_node_updates": True, "max_node_splits": 2,
             "allocate_overflow": True, "reclaim_overflow": True}
         for overrides in ({"max_node_splits": 0}, {"allocate_overflow": False}, {"reclaim_overflow": False},
-                          {"auto_split_constant_updates": True}, {"max_constant_splits": 1}):
+                          {"max_constant_splits": 1}):
             with self.assertRaises((ValueError, NativeCatalogError)):
                 bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
                     runtime, wrapped_overflow, combined_updates, **(combined_options | overrides))
@@ -3328,7 +3377,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 42)))
+                         list(range(1, 45)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

@@ -139,8 +139,8 @@ before delegating automatic compaction and the phases to library 68.
 Library 79 also provides bounded GUBID planning and staging of rooted leaf
 splits, used by experimental split-capable graph creation and update drafts.
 Its update-only draft combines node splitting with independently selected
-node and constant overflow allocation and reclamation; constant splitting
-is not supported in that combination.
+node and constant overflow allocation and reclamation, with optional constant
+splitting.
 The unindexed update/removal draft also supports these modes and independently
 selected removal-chain reclamation, as does the unindexed three-phase draft
 with split-capable creations. Indexed three-phase drafts use library 80:7 to
@@ -158,7 +158,8 @@ uses 79:35 or 79:36 for node and constant overflow allocation with splits;
 Indexed three-phase drafts use 80:9 around 79:38.
 Low-level 79:39–41 combine constant splits with overflow reclamation,
 allocation, or both. The standalone constant-update draft uses them;
-multi-phase graph drafts do not yet use them.
+the unindexed graph-update draft uses 79:42–44 for joint node/constant splits
+with those modes. Multi-phase graph drafts do not yet use them.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are

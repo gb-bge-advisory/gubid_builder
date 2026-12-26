@@ -1462,12 +1462,14 @@ def build():
                           "the private set on failure. No indexes or publication."),
         return_argument_intention="The number of completed logical constant updates.")
 
-    def split_node_constant_graph_updates(block, args):
+    def split_node_constant_graph_updates(block, args, *, overflow_mode=0):
         s = Steps(block)
         state = s.declare(c(0), "Check limits and distinct graph-update buffers.")
         s.require(eq(g.binary("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
         for index in (6, 7, 8, 9, 10, 11, 13, 14, 16, 17):
             s.require(le(c(0), a(args, index)), state)
+        if overflow_mode:
+            s.require(le(c(0), a(args, 18)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 3, 4, 5, 12, 15)))
         for index, first in enumerate(handles):
@@ -1507,11 +1509,16 @@ def build():
         other_entries.edge(g.assign(others, g.binary("add", v(others), c(1))))
         empty = s.declare(g.native_call(6, 10, c(0)), "Allocate the empty other-update stream.")
         body, release_empty = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
-        nodes = body.declare(g.call(split_graph_updates_function, split_graph_updates_arguments,
-            (a(args, 0), a(args, 1), a(args, 2), a(args, 3), v(empty),
-             g.binary("subtract", g.binary("subtract", a(args, 6), v(constants)), v(others)),
-             a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11), a(args, 12),
-             a(args, 13), c(0), a(args, 15), a(args, 16))), "Stage and validate node updates.")
+        node_function, node_arguments = (
+            (node_reclaim_graph_functions[2] if overflow_mode == 2 else node_allocation_graph_functions[overflow_mode])
+            if overflow_mode else (split_graph_updates_function, split_graph_updates_arguments))
+        node_args = (a(args, 0), a(args, 1), a(args, 2), a(args, 3), v(empty),
+                     g.binary("subtract", g.binary("subtract", a(args, 6), v(constants)), v(others)),
+                     a(args, 7), a(args, 8), a(args, 9), a(args, 10), a(args, 11), a(args, 12),
+                     a(args, 13), c(0), a(args, 15), a(args, 16))
+        nodes = body.declare(g.call(node_function, node_arguments,
+                                    node_args + ((a(args, 18),) if overflow_mode else ())),
+                             "Stage and validate node updates.")
         vector = body.declare(call(7, 1, g.binary("divide", v(descriptors), c(32))),
                               "Allocate the bitmap-owner vector.")
         staged_constants = body.declare(c(0), "Count staged constant updates.")
@@ -1522,11 +1529,16 @@ def build():
         def allocate(steps, index, scratch):
             if index == len(sizes):
                 descriptor, verify, root, leaf, left, right, bitmap, target, indexes, images, planned, workspace = scratch
-                steps.edge(g.assign(staged_constants, g.call(constant_updates_function, constant_updates_arguments,
-                    (a(args, 0), a(args, 1), a(args, 2), a(args, 4), a(args, 15), descriptor, v(vector), verify,
-                     root, leaf, left, right, bitmap, target, indexes, images, planned, a(args, 8), workspace,
-                     g.binary("subtract", g.binary("subtract", a(args, 6), v(nodes)), v(others)),
-                     a(args, 14), a(args, 17), a(args, 7)))))
+                constant_function, constant_arguments = (constant_overflow_functions[overflow_mode] if overflow_mode
+                                                         else (constant_updates_function, constant_updates_arguments))
+                constant_args = (a(args, 0), a(args, 1), a(args, 2), a(args, 4), a(args, 15), descriptor,
+                                 v(vector), verify, root, leaf, left, right, bitmap, target, indexes, images,
+                                 planned, a(args, 8), workspace,
+                                 g.binary("subtract", g.binary("subtract", a(args, 6), v(nodes)), v(others)),
+                                 a(args, 14), a(args, 17), a(args, 7))
+                steps.edge(g.assign(staged_constants, g.call(
+                    constant_function, constant_arguments,
+                    constant_args + ((a(args, 18),) if overflow_mode else ()))))
                 steps.require(eq(v(staged_constants), v(constants)), state)
                 steps.edge(g.assign(staged_others, call(
                     68, 80, a(args, 0), a(args, 1), a(args, 2), a(args, 5),
@@ -2200,11 +2212,12 @@ def build():
                           "and reclamation. Each phase validates the graph; caller proves ownership and mapping "
                           "and discards private set and outputs on failure. No indexed updates or publication."),
         return_argument_intention="The number of completed graph operations.")
+    constant_overflow_functions = {}
     for external, reclaim, allocate, description in (
             (39, True, False, "reclaims old overflow and rejects new overflow"),
             (40, False, True, "allocates new overflow and rejects old overflow"),
             (41, True, True, "allocates new and reclaims old overflow")):
-        g.function(
+        constant_overflow_functions[int(allocate) + 2 * int(reclaim)] = g.function(
             external, ("int64",) * 24, "int64",
             f"Stage split constant updates that {description}.",
             lambda block, args, reclaim=reclaim, allocate=allocate: update_inline_constants(
@@ -2219,6 +2232,34 @@ def build():
                               "reservations, validates the graph and discards the private set and scratch on "
                               "failure. No indexes or publication."),
             return_argument_intention="The number of completed constant updates.")
+    for external, mode, description in (
+            (42, 1, "allocate new node and constant overflow; reject old overflow"),
+            (43, 2, "reclaim old node and constant overflow; reject new overflow"),
+            (44, 3, "allocate new and reclaim old node and constant overflow")):
+        g.function(
+            external, ("int64",) * 19, "int64",
+            f"Stage split node and constant updates and {description}.",
+            lambda block, args, mode=mode: split_node_constant_graph_updates(block, args, overflow_mode=mode),
+            parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                  "Distinct caller-validated catalog directory page.",
+                                  "Catalog table count, nine or ten.",
+                                  "Distinct stable logical node-update stream accepted by library 68:71.",
+                                  "Distinct stable logical constant-update stream accepted by library 68:76.",
+                                  "Distinct graph-update stream excluding node and constant families.",
+                                  "Nonnegative shared operation limit.", "Nonnegative maximum record bytes.",
+                                  "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                                  "Nonnegative maximum catalog bytes.", "Nonnegative per-tree footprint limit.",
+                                  "Distinct 16-byte output receiving final record bytes and count.",
+                                  "Nonnegative maximum cumulative node intention bytes.",
+                                  "Nonnegative maximum cumulative encoded constant bytes.",
+                                  "Distinct caller-validated bitmap descriptor sequence.",
+                                  "Nonnegative maximum node leaf splits.",
+                                  "Nonnegative maximum constant leaf splits.",
+                                  "Nonnegative maximum allocated or retired overflow pages per record."),
+            result_intention=(f"Total node, constant and other graph updates: {description}. Node and constant "
+                              "updates may split. Caller validates ownership and mapping and discards private "
+                              "set and output on failure. No indexed updates or publication."),
+            return_argument_intention="The number of completed graph updates.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document
