@@ -1114,6 +1114,66 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             catalog_wrapper(runtime, overflow_node, [(2, 40, inline_node)],
                             **(catalog_options | {"max_value_bytes": 4061}))
         self.assertEqual(self.contents(overflow_node, size), overflow_saved)
+        logical_nodes = bitmap_directory._pack_node_updates(node_updates, 2, 2000)
+        logical_constants = bitmap_directory._pack_constant_updates(
+            [{"op": "constant", "node": 41, "value": "t" * 2000}], 1, 2016)
+        logical_node_source, logical_constant_source = self.buffer(len(logical_nodes)), self.buffer(len(logical_constants))
+        self.write(logical_node_source, bytes(logical_nodes))
+        self.write(logical_constant_source, bytes(logical_constants))
+        mixed_private, mixed_reference = self.buffer(size), self.buffer(size)
+        for target in (mixed_private, mixed_reference):
+            self.assertEqual(self.call(6, 15, double_base, 0, target, 0, size), (0, 0))
+        mixed_args = [mixed_private, graph_directory, table_count, logical_node_source, logical_constant_source,
+                      other_source, 4, 2032, pages - 2, 20, 15000, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
+                      graph_totals, 2000, 2016, sequence, 1, 1]
+        for index, value in ((1, logical_node_source), (2, 8), (6, -1), (12, other_source), (16, -1), (17, -1)):
+            invalid = mixed_args.copy()
+            invalid[index] = value
+            self.assertNotEqual(self.call(79, 17, *invalid)[0], 0)
+            self.assertEqual(self.contents(mixed_private, size), double_saved)
+        for index, value in ((6, 3), (16, 0), (17, 0), (13, 1999), (14, 2015)):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, double_base, 0, failed, 0, size), (0, 0))
+            limited = mixed_args.copy()
+            limited[0], limited[index] = failed, value
+            self.assertNotEqual(self.call(79, 17, *limited)[0], 0)
+            self.assertEqual(self.contents(double_base, size), double_saved)
+        for operations in (node_updates, [{"op": "constant", "node": 41, "value": "t" * 2000}]):
+            data = bitmap_directory._pack_property_updates(operations, len(operations), 2000, 2016, allow_edges=True)
+            invalid_source, failed = self.buffer(len(data)), self.buffer(size)
+            self.write(invalid_source, bytes(data))
+            self.assertEqual(self.call(6, 15, double_base, 0, failed, 0, size), (0, 0))
+            invalid = mixed_args.copy()
+            invalid[0], invalid[5] = failed, invalid_source
+            self.assertNotEqual(self.call(79, 17, *invalid)[0], 0)
+            self.assertEqual(self.contents(failed, size), double_saved)
+        bad_other = bitmap_directory._pack_property_updates([{"op": "entry", "node": 999}], 1, 0, 0,
+                                                            allow_edges=True)
+        bad_source, failed = self.buffer(len(bad_other)), self.buffer(size)
+        self.write(bad_source, bytes(bad_other))
+        self.assertEqual(self.call(6, 15, double_base, 0, failed, 0, size), (0, 0))
+        invalid = mixed_args.copy()
+        invalid[0], invalid[5] = failed, bad_source
+        self.assertNotEqual(self.call(79, 17, *invalid)[0], 0)
+        self.assertEqual(self.contents(double_base, size), double_saved)
+        self.assertEqual(self.call(79, 17, *mixed_args), (0, 4))
+        self.assertEqual(update_wrapper(runtime, mixed_reference, node_updates, **(double_options | {
+            "max_operations": 2, "max_update_bytes": 2000}), auto_split_updates=True, max_splits=1),
+            {"updates": 2})
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+            runtime, mixed_reference, [{"op": "constant", "node": 41, "value": "t" * 2000}],
+            **double_options, max_operations=1, max_update_bytes=2016, auto_split_updates=True, max_splits=1),
+            {"updates": 1})
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+            runtime, mixed_reference, other_updates, **double_options, max_operations=1, max_intention_bytes=0,
+            max_constant_bytes=0), {"updates": 1})
+        self.assertEqual(self.contents(mixed_private, size), self.contents(mixed_reference, size))
+        empty_mixed = mixed_args.copy()
+        empty_mixed[0], empty_mixed[3], empty_mixed[4], empty_mixed[5], empty_mixed[6] = (
+            double_base, self.buffer(0), self.buffer(0), self.buffer(0), 0)
+        empty_mixed[13], empty_mixed[14], empty_mixed[16], empty_mixed[17] = 0, 0, 0, 0
+        self.assertEqual(self.call(79, 17, *empty_mixed), (0, 0))
+        self.assertEqual(self.contents(double_base, size), double_saved)
         const_base, const_private, const_reference = self.buffer(size), self.buffer(size), self.buffer(size)
         self.assertEqual(self.call(6, 15, double_base, 0, const_base, 0, size), (0, 0))
         bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
@@ -1771,6 +1831,28 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, const_reference, range(1, 10), **scan)) as b:
             self.assertEqual(list(a), list(b))
+        mixed_nodes = bitmap_directory._pack_node_updates(node_updates, 2, 4)
+        mixed_other = bitmap_directory._pack_property_updates(
+            [{"op": "library_id", "value": 55}], 1, 0, 0, allow_edges=True)
+        mixed_node_source, mixed_other_source, mixed_totals = (
+            self.buffer(len(mixed_nodes)), self.buffer(len(mixed_other)), self.buffer(16))
+        self.write(mixed_node_source, bytes(mixed_nodes))
+        self.write(mixed_other_source, bytes(mixed_other))
+        mixed_target, mixed_reference = self.buffer(size), self.buffer(size)
+        for target in (mixed_target, mixed_reference):
+            self.assertEqual(self.call(6, 15, direct, 0, target, 0, size), (0, 0))
+        mixed_args = [mixed_target, physical_directory, 9, mixed_node_source, const_source, mixed_other_source,
+                      5, 100, pages - 2, 8, 1000, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), mixed_totals,
+                      4, 43, sequence, 0, 0]
+        self.assertEqual(self.call(79, 17, *mixed_args), (0, 5))
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+            runtime, mixed_reference, node_updates + const_updates + [{"op": "library_id", "value": 55}],
+            **options, max_operations=5, max_intention_bytes=4, max_constant_bytes=43), {"updates": 5})
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, mixed_target, range(1, 10), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, mixed_reference, range(1, 10), **scan)) as b:
+            self.assertEqual(list(a), list(b))
         graph_default, graph_split = self.buffer(size), self.buffer(size)
         for target in (graph_default, graph_split):
             self.assertEqual(self.call(6, 15, direct, 0, target, 0, size), (0, 0))
@@ -1912,7 +1994,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
+                         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17])
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -14933,6 +15015,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "extern int64_t gubid_lib_79_fn_14(" + ", ".join(["int64_t"] * 22 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_15(" + ", ".join(["int64_t"] * 22 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_16(" + ", ".join(["int64_t"] * 23 + ["int64_t *"]) + ");\n"
+            "extern int64_t gubid_lib_79_fn_17(" + ", ".join(["int64_t"] * 18 + ["int64_t *"]) + ");\n"
             "int main(void) { int64_t result = -1; "
             "return gubid_lib_68_fn_1(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "
             "&result) == 0 || gubid_lib_79_fn_1(" + ", ".join(["0"] * 30 + ["&result"]) + ") == 0 || "
@@ -14950,7 +15033,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "gubid_lib_79_fn_13(" + ", ".join(["0"] * 18 + ["&result"]) + ") == 0 || "
             "gubid_lib_79_fn_14(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0 || "
             "gubid_lib_79_fn_15(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0 || "
-            "gubid_lib_79_fn_16(" + ", ".join(["0"] * 23 + ["&result"]) + ") == 0; }\n")
+            "gubid_lib_79_fn_16(" + ", ".join(["0"] * 23 + ["&result"]) + ") == 0 || "
+            "gubid_lib_79_fn_17(" + ", ".join(["0"] * 18 + ["&result"]) + ") == 0; }\n")
         subprocess.run([base.CC, str(source), "-Wl,--start-group", *archives,
                         "-Wl,--end-group", "-o", str(executable)], check=True)
         subprocess.run([str(executable)], check=True)

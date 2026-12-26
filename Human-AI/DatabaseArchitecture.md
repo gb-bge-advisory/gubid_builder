@@ -4119,6 +4119,12 @@ The experimental constant-update wrapper enables this with
 `auto_split_updates` and `max_splits`, validating the draft and ownership on
 a private copy. Update overflow allocation and reclamation are incompatible
 with this mode.
+Library 79 operation 17 coordinates split-capable node and constant updates
+with metadata and edge updates, sharing an operation limit while retaining
+separate split budgets. Node updates precede constants and other families;
+graph validation occurs at phase boundaries. The caller validates ownership
+and discards failed private drafts. Overflow updates, indexes and publication
+remain unsupported.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

@@ -1024,6 +1024,11 @@ unsupported.
 `auto_split_updates` and `max_splits`, validating the draft and ownership
 on a private copy. Overflow allocation and reclamation cannot be combined
 with this mode.
+Operation 17 coordinates split-capable node and constant updates followed by
+metadata and edge updates, with separate split budgets and one shared
+operation limit. It groups updates by family, validates the graph, and
+requires caller-owned private drafts and ownership checks. Overflow updates,
+indexes and publication are unsupported.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.
