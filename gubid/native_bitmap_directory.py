@@ -4766,7 +4766,20 @@ def _prepare_rooted_bitmap_binding_inserts(bindings, *, max_value_bytes, max_edi
 
     if not isinstance(bindings, (list, tuple)) or len(bindings) > max_edits:
         raise ValueError("Bitmap directory binding count exceeds limit")
-    if not bindings or not all(type(binding) is dict for binding in bindings):
+    logical_items = [binding for binding in bindings if type(binding) is dict]
+    if logical_items and len(logical_items) != len(bindings):
+        physical_items = [binding for binding in bindings if type(binding) is not dict]
+        logical_data, logical_size, _ = _prepare_rooted_bitmap_binding_inserts(
+            logical_items, max_value_bytes=max_value_bytes, max_edits=max_edits, max_edit_bytes=max_edit_bytes)
+        physical_data = _pack_rooted_bitmap_binding_inserts(
+            physical_items, max_value_bytes=max_value_bytes, max_edits=max_edits, max_edit_bytes=max_edit_bytes)
+        frame_bytes = logical_size + len(physical_data)
+        if frame_bytes >= 2**63 or frame_bytes - 24 * len(bindings) > max_edit_bytes:
+            raise ValueError("Bitmap directory binding bytes exceed limit")
+        segments = [(True, 48 if binding["op"] == "export" else 64) if type(binding) is dict else
+                    (False, 24 + len(binding[2])) for binding in bindings]
+        return (logical_data, logical_size, physical_data, segments), frame_bytes, "mixed"
+    if not logical_items:
         packed = _pack_rooted_bitmap_binding_inserts(
             bindings, max_value_bytes=max_value_bytes, max_edits=max_edits, max_edit_bytes=max_edit_bytes)
         return packed, len(packed), False
@@ -4810,7 +4823,24 @@ def _prepare_rooted_bitmap_binding_inserts(bindings, *, max_value_bytes, max_edi
 def _binding_insert_buffer(runtime, buffer, prepared, *, max_edits, max_edit_bytes):
     packed, frame_bytes, logical = prepared
     source = buffer(frame_bytes)
-    if logical:
+    if logical == "mixed":
+        logical_data, logical_size, physical_data, segments = packed
+        fields, encoded, physical = buffer(len(logical_data)), buffer(logical_size), buffer(len(physical_data))
+        runtime.write_buffer(fields, bytes(logical_data))
+        runtime.write_buffer(physical, bytes(physical_data))
+        if _invoke(runtime, 79, 49, fields, encoded, max_edits, max_edit_bytes) != logical_size:
+            raise ValueError("Bitmap directory binding encoding length changed")
+        logical_offset = physical_offset = destination = 0
+        for is_logical, size in segments:
+            input_buffer = encoded if is_logical else physical
+            offset = logical_offset if is_logical else physical_offset
+            _invoke(runtime, 6, 15, input_buffer, offset, source, destination, size)
+            if is_logical:
+                logical_offset += size
+            else:
+                physical_offset += size
+            destination += size
+    elif logical:
         fields = buffer(len(packed))
         runtime.write_buffer(fields, bytes(packed))
         if _invoke(runtime, 79, 49, fields, source, max_edits, max_edit_bytes) != frame_bytes:

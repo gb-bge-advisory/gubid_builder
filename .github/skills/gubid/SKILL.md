@@ -1196,8 +1196,8 @@ Library 79:49 encodes bounded fixed-width logical binding fields into 79:47
 physical frames using GUBID codecs. It does not stage records or validate
 catalog membership, reserved IDs, references or executable/library semantics;
 discard its output after failure. The binding-insert and three-phase draft
-wrappers use it for nonempty all-logical inputs; mixed or physical inputs
-retain the Python physical-frame path. Python validates standard imports.
+wrappers use it for logical inputs, including mixed logical and physical
+streams. Python validates standard imports and packs supplied physical frames.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

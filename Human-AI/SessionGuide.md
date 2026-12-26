@@ -89,8 +89,8 @@ with 80:2 for index staging.
 Binding-insert inputs may be logical export/import dictionaries with explicit
 node IDs; Python checks standard imports against the bundle.
 Library 79:49 offers bounded GUBID encoding of logical fields to physical
-binding frames; draft wrappers use it for nonempty all-logical inputs, while
-mixed and physical inputs retain Python packing. Python checks standard catalog
+binding frames; draft wrappers use it for logical inputs, including mixed
+streams. Python packs supplied physical frames and checks standard catalog
 membership; draft validation is not executable/library validation.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking

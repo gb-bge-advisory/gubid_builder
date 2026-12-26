@@ -171,9 +171,9 @@ Low-level 80:11 collects edge pairs around 79:48 but does not itself maintain
 indexes or publish; indexed draft wrappers use it alongside 80:2.
 Python checks logical export/import dictionaries with explicit node IDs,
 including standard imports against the bundled catalog.
-For nonempty all-logical inputs the draft wrappers use library 79:49 to encode
-physical binding frames in GUBID. Mixed and physical inputs retain Python
-physical-frame packing; Python still validates the logical inputs.
+Draft wrappers use library 79:49 to encode logical binding frames in GUBID,
+including in mixed streams. Python validates logical inputs and packs supplied
+physical frames.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are
