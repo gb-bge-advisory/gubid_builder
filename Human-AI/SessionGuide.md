@@ -81,8 +81,9 @@ multi-phase drafts. Indexed three-phase drafts use 80:10 around 79:46.
 Low-level 79:47 adds split-capable physical export/import insertion; callers
 validate binding semantics and ownership. The unindexed binding-insert draft
 wrapper adds private-copy and draft validation without publication.
-Low-level 79:48 coordinates graph phases followed by binding inserts; indexed
-integration and publication remain separate.
+Low-level 79:48 coordinates graph phases followed by binding inserts; the
+unindexed three-phase draft wrapper supports it with all split modes enabled.
+Indexed integration and publication remain separate.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain

@@ -1733,6 +1733,58 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, phase_binding_reference, range(1, table_count + 1), **scan_bindings)) as b:
             self.assertEqual(list(a), list(b))
         validate_rooted_bitmap_directory(runtime, phase_binding_draft, **limits)
+        integrated_binding, integrated_reference = self.buffer(size), self.buffer(size)
+        for target_set in (integrated_binding, integrated_reference):
+            self.assertEqual(self.call(6, 15, binding_seed, 0, target_set, 0, size), (0, 0))
+        large_binding_options = binding_options | {"max_value_bytes": 6100, "max_total_bytes": 30000}
+        integrated_updates = [{"op": "intention", "node": 201, "value": "i" * 5000}]
+        integrated_options = large_binding_options | {
+            "max_operations": 63, "max_intention_bytes": 5000, "max_constant_bytes": 0,
+            "auto_split_creations": True, "max_creation_splits": 2, "auto_split_node_updates": True,
+            "max_node_splits": 0, "auto_split_constant_updates": True, "max_constant_splits": 0,
+            "allocate_overflow": True, "reclaim_overflow": True, "binding_inserts": phase_bindings,
+            "max_binding_splits": 2}
+        for overrides in ({"max_operations": 62}, {"max_binding_splits": 0},
+                          {"max_binding_splits": True}, {"auto_split_constant_updates": False},
+                          {"binding_inserts": [phase_bindings[0], phase_bindings[0]]}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                triple_wrapper(runtime, integrated_binding, phase_nodes, integrated_updates, [],
+                               **(integrated_options | overrides))
+            self.assertEqual(self.contents(integrated_binding, size), binding_saved)
+        invoke_integrated = bitmap_directory._invoke
+
+        def fail_integrated_binding(call, library, selected, *values):
+            result = invoke_integrated(call, library, selected, *values)
+            if (library, selected) == (79, 48):
+                raise RuntimeError("injected graph and binding failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_integrated_binding):
+            with self.assertRaisesRegex(RuntimeError, "injected graph and binding"):
+                triple_wrapper(runtime, integrated_binding, phase_nodes, integrated_updates, [], **integrated_options)
+        self.assertEqual(self.contents(integrated_binding, size), binding_saved)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(triple_wrapper(runtime, integrated_binding, phase_nodes, integrated_updates, [],
+                                            **integrated_options),
+                             {"created_nodes": 1, "created_edges": 0, "updates": 1, "removed_nodes": 0,
+                              "removed_edges": 0, "removed_bindings": 0, "created_bindings": 61})
+        self.assertEqual(sum(call.args[1:3] == (79, 48) for call in native.call_args_list), 1)
+        bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+            runtime, integrated_reference, phase_nodes, **large_binding_options, max_operations=1,
+            auto_split_creations=True, max_splits=2)
+        update_wrapper(runtime, integrated_reference, integrated_updates, **large_binding_options,
+                       max_operations=1, max_update_bytes=5000, allocate_overflow=True, reclaim_overflow=True)
+        self.assertEqual(binding_wrapper(runtime, integrated_reference, phase_bindings,
+                                         **(binding_limits | {"max_value_bytes": 6100,
+                                                              "max_total_bytes": 30000})), len(phase_bindings))
+        large_binding_scan = scan_bindings | {"max_value_bytes": 6100, "max_total_bytes": 30000}
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, integrated_binding, range(1, table_count + 1), **large_binding_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, integrated_reference, range(1, table_count + 1), **large_binding_scan)) as b:
+            self.assertEqual(list(a), list(b))
+        validate_rooted_bitmap_directory(runtime, integrated_binding, **limits)
         self.assertEqual(self.call(79, 4, *args), (0, 3))
         self.assertEqual(stage_rooted_bitmap_catalog_edits(
             runtime, reference, [("put", *record) for record in records], **options,

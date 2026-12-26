@@ -4705,28 +4705,9 @@ def stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
         return outcome
 
 
-def stage_rooted_bitmap_binding_inserts_gubid_draft(
-        runtime, write_set, bindings, *, table_count, max_directory_pages, max_ranges, max_file_pages,
-        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records, max_total_bytes,
-        max_edits, max_edit_bytes, max_splits):
-    """Insert physical export and import records on an unindexed private draft.
+def _pack_rooted_bitmap_binding_inserts(bindings, *, max_value_bytes, max_edits, max_edit_bytes):
+    from .migration import MAX_INLINE, _number
 
-    Bindings are (table, key, encoded record) tuples. All keys must be absent.
-    Draft validation does not establish executable/library semantics or authorize
-    publication. The caller keeps the exclusive view stable and discards the
-    original after an unexpected final-copy failure.
-    """
-    from .migration import MAX_INLINE, PAGE_SIZE, _number
-
-    if type(table_count) is not int or table_count not in (9, 10):
-        raise ValueError("Invalid catalog table count")
-    for number, name in ((max_staged_pages, "staged-page limit"), (max_value_bytes, "value byte limit"),
-                         (max_edits, "edit limit"), (max_edit_bytes, "edit byte limit"),
-                         (max_splits, "split limit")):
-        if type(number) is not int or not 0 <= number < 2**63:
-            raise ValueError(f"Invalid bitmap directory {name}")
-    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
-        raise ValueError("Invalid bitmap directory write-set byte limit")
     if not isinstance(bindings, (list, tuple)) or len(bindings) > max_edits:
         raise ValueError("Bitmap directory binding count exceeds limit")
     packed, total = bytearray(), 0
@@ -4743,6 +4724,33 @@ def stage_rooted_bitmap_binding_inserts_gubid_draft(
         if total > max_edit_bytes or len(packed) > (2**63 - 1) - 24 - len(value):
             raise ValueError("Bitmap directory binding bytes exceed limit")
         packed.extend(_number(table) + encoded_key + _number(len(value)) + value)
+    return packed
+
+
+def stage_rooted_bitmap_binding_inserts_gubid_draft(
+        runtime, write_set, bindings, *, table_count, max_directory_pages, max_ranges, max_file_pages,
+        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records, max_total_bytes,
+        max_edits, max_edit_bytes, max_splits):
+    """Insert physical export and import records on an unindexed private draft.
+
+    Bindings are (table, key, encoded record) tuples. All keys must be absent.
+    Draft validation does not establish executable/library semantics or authorize
+    publication. The caller keeps the exclusive view stable and discards the
+    original after an unexpected final-copy failure.
+    """
+    from .migration import PAGE_SIZE
+
+    if type(table_count) is not int or table_count not in (9, 10):
+        raise ValueError("Invalid catalog table count")
+    for number, name in ((max_staged_pages, "staged-page limit"), (max_value_bytes, "value byte limit"),
+                         (max_edits, "edit limit"), (max_edit_bytes, "edit byte limit"),
+                         (max_splits, "split limit")):
+        if type(number) is not int or not 0 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    packed = _pack_rooted_bitmap_binding_inserts(bindings, max_value_bytes=max_value_bytes,
+                                                  max_edits=max_edits, max_edit_bytes=max_edit_bytes)
     size = _invoke(runtime, 6, 11, write_set)
     if size > max_write_set_bytes:
         raise ValueError("Bitmap directory write-set byte limit exceeded")
@@ -5772,7 +5780,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         reclaim_removed_overflow=False, allocate_creation_overflow=False,
         auto_split_creations=False, max_creation_splits=0,
         auto_split_node_updates=False, max_node_splits=0,
-        auto_split_constant_updates=False, max_constant_splits=0, _reserved_pages=(), _pair_output=None):
+        auto_split_constant_updates=False, max_constant_splits=0, binding_inserts=None, max_binding_splits=0,
+        _reserved_pages=(), _pair_output=None):
     """Stage explicit creations, updates and removals in three valid draft phases.
 
     Creation stages nodes before edges, followed by updates and then removals.
@@ -5791,6 +5800,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     requires node splitting. With constant splitting disabled, constant update
     overflow and removal reclamation can be selected independently. Other
     update and removal phases cannot split; none of these paths publish.
+    Optional physical binding inserts run after the graph phases with their
+    own split limit. This requires all three split modes and is unindexed.
     The private reservation argument is for
     internal coordinators that validate and maintain external indexes.
     """
@@ -5814,6 +5825,11 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         raise ValueError("Invalid automatic constant update split flag")
     if type(max_constant_splits) is not int or not 0 <= max_constant_splits < 2**63:
         raise ValueError("Invalid constant update split limit")
+    if type(max_binding_splits) is not int or not 0 <= max_binding_splits < 2**63:
+        raise ValueError("Invalid binding split limit")
+    if binding_inserts is not None and (not auto_split_creations or not auto_split_node_updates or
+                                        not auto_split_constant_updates or _pair_output is not None):
+        raise ValueError("Binding inserts require unindexed split graph phases")
     if auto_split_constant_updates and not auto_split_node_updates:
         raise ValueError("Split constant updates require split node update mode")
     if _pair_output is not None and (not auto_split_creations or
@@ -5879,7 +5895,11 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     packed_updates = _pack_property_updates(updates, max_operations, max_intention_bytes, max_constant_bytes,
                                             allow_edges=True)
     packed_removals = _pack_graph_removals(removals, max_operations)
-    if len(creations) + len(updates) + len(removals) > max_operations:
+    packed_bindings = (_pack_rooted_bitmap_binding_inserts(
+        binding_inserts, max_value_bytes=max_value_bytes, max_edits=max_operations, max_edit_bytes=max_total_bytes)
+        if binding_inserts is not None else None)
+    binding_count = len(binding_inserts) if binding_inserts is not None else 0
+    if len(creations) + len(updates) + len(removals) + binding_count > max_operations:
         raise ValueError("Graph operation limit exceeded")
     if auto_split_node_updates:
         node_operations = [item for item in updates if item["op"] in ("intention", "activation")]
@@ -5938,7 +5958,12 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                     coordinated = bool(overflow_mode)
                     extra = ((max_owned_pages, overflow_mode, int(reclaim_removed_overflow)) if coordinated else
                              (max_owned_pages,) if reclaim_removed_overflow else ())
-                    if _pair_output is None:
+                    if packed_bindings is not None:
+                        binding_source = buffer(len(packed_bindings))
+                        runtime.write_buffer(binding_source, bytes(packed_bindings))
+                        count = _invoke(runtime, 79, 48, *arguments, max_owned_pages, overflow_mode,
+                                        int(reclaim_removed_overflow), binding_source, max_binding_splits)
+                    elif _pair_output is None:
                         operation = 46 if coordinated else 21 if reclaim_removed_overflow else 19
                         count = _invoke(runtime, 79, operation, *arguments, *extra)
                     else:
@@ -5992,8 +6017,10 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                         "removed_edges": sum(item["op"] == "remove_edge" for item in removals),
                         "removed_bindings": sum(item["op"] in ("remove_export", "remove_import")
                                                 for item in removals)}
-            if count != len(creations) + len(updates) + len(removals) or outcome != expected:
+            if count != len(creations) + len(updates) + len(removals) + binding_count or outcome != expected:
                 raise ValueError("Graph phase counts changed during staging")
+            if packed_bindings is not None:
+                outcome["created_bindings"] = binding_count
             _rooted_catalog_tables(runtime, private, **validation)
             _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
             return outcome
