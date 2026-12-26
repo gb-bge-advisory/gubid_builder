@@ -810,14 +810,16 @@ def build():
                           "source": 0, "bundle_version": None})
         split_imports[library, operation] = function, arguments
 
-    def update_inline_nodes(block, args, *, reclaim_old=False):
+    def update_inline_nodes(block, args, *, reclaim_old=False, allocate_new=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the node-update limits and distinct live buffers.")
         s.require(g.binary("less", c(0), a(args, 1)), state)
         for index in (16, 18, 19, 20, 21):
             s.require(le(c(0), a(args, index)), state)
-        if reclaim_old:
+        if reclaim_old or allocate_new:
             s.require(le(c(0), a(args, 22)), state)
+        if allocate_new:
+            s.require(eq(g.binary("add", eq(a(args, 23), c(9)), eq(a(args, 23), c(10))), c(1)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), *(a(args, index) for index in
                    (2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17)))
@@ -893,31 +895,52 @@ def build():
         replace.edge(g.assign(text_offset, v(offset)))
         replace.edge(g.assign(text_size, v(payload)))
         toggle.edge(g.assign(active, v(active_value)))
-        body.require(le(v(text_size), c(3976)), state)
+        if not allocate_new:
+            body.require(le(v(text_size), c(3976)), state)
+        else:
+            body.require(le(v(text_size), c(2**63 - 33)), state)
         body.require(le(g.binary("add", v(text_size), c(32)), a(args, 18)), state)
         record = body.declare(g.native_call(6, 10, g.binary("add", v(text_size), c(32))),
                               "Allocate the new node record.")
         encode, release_record = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
         encode.edge(call(27, 14, v(kind), v(active), v(text), v(text_offset), v(text_size), v(record)))
-        envelope = encode.declare(g.native_call(6, 10, g.binary("add", v(text_size), c(64))),
-                                  "Allocate the new inline envelope.")
-        stage, release_envelope = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
-        page = stage.declare(g.call(replace_function, replace_arguments,
-                             (a(args, 0), a(args, 1), v(key), v(record),
-                              *(a(args, index) for index in range(3, 18)), v(envelope), c(2))),
-                             "Stage the node update.")
-        split, _ = stage.branch(g.binary("less", c(0), v(page)))
-        split.require(g.binary("less", v(splits), a(args, 21)), state)
-        split.edge(g.assign(splits, g.binary("add", v(splits), c(1))))
-        if reclaim_old:
-            retire, _ = stage.branch(g.binary("less", c(0), v(first_page)))
-            retire.edge(g.call(scoped_retire_function, scoped_retire_arguments,
-                               (a(args, 0), a(args, 3), v(first_page), a(args, 22))))
-            stage.require(le(call(18, 3, a(args, 0)), a(args, 16)), state)
-        release_envelope.edge(g.native_call(6, 17, v(envelope)))
-        encode.edge(g.call(BUILTINS["scoped_cleanup"],
-                           (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
-                           (stage.block, release_envelope.block)))
+        def retire_old(steps):
+            if reclaim_old:
+                retire, _ = steps.branch(g.binary("less", c(0), v(first_page)))
+                retire.edge(g.call(scoped_retire_function, scoped_retire_arguments,
+                                   (a(args, 0), a(args, 3), v(first_page), a(args, 22))))
+                steps.require(le(call(18, 3, a(args, 0)), a(args, 16)), state)
+
+        def stage_inline(steps):
+            envelope = steps.declare(g.native_call(6, 10, g.binary("add", v(text_size), c(64))),
+                                     "Allocate the new inline envelope.")
+            stage, release_envelope = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            page = stage.declare(g.call(replace_function, replace_arguments,
+                                 (a(args, 0), a(args, 1), v(key), v(record),
+                                  *(a(args, index) for index in range(3, 18)), v(envelope), c(2))),
+                                 "Stage the node update.")
+            split, _ = stage.branch(g.binary("less", c(0), v(page)))
+            split.require(g.binary("less", v(splits), a(args, 21)), state)
+            split.edge(g.assign(splits, g.binary("add", v(splits), c(1))))
+            retire_old(stage)
+            release_envelope.edge(g.native_call(6, 17, v(envelope)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (stage.block, release_envelope.block)))
+
+        if allocate_new:
+            inline, external = encode.branch(le(v(text_size), c(3976)))
+            stage_inline(inline)
+            external.require(eq(call(68, 4, a(args, 0), a(args, 1), v(key), a(args, 7), a(args, 8)), c(1)),
+                             state)
+            external.edge(call(13, 8, a(args, 8), a(args, 17)))
+            external.edge(call(18, 5, a(args, 0), v(child), a(args, 8)))
+            external.require(eq(call(68, 141, a(args, 0), a(args, 3), a(args, 1), v(key), v(kind), v(active),
+                                     v(record), c(32), v(text_size), a(args, 23), a(args, 16), a(args, 22)),
+                                c(1)), state)
+            retire_old(external)
+        else:
+            stage_inline(encode)
         release_record.edge(g.native_call(6, 17, v(record)))
         body.edge(g.call(BUILTINS["scoped_cleanup"],
                          (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
@@ -2024,6 +2047,34 @@ def build():
                           "cannot split. Each phase validates the graph; caller proves ownership and mapping "
                           "and discards private set and outputs on failure. No indexed updates or publication."),
         return_argument_intention="The number of completed graph operations.")
+    function = g.node(K.EXTERNAL_FUNCTION, "Call storage library 68:141.")
+    prototype, arguments = g.prototype(("int64",) * 12, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 68, "external_id": 141,
+                      "source": 0, "bundle_version": None})
+    split_imports[68, 141] = function, arguments
+    for external, reclaim, description in (
+            (33, False, "rejects old overflow nodes"),
+            (34, True, "reclaims old overflow nodes")):
+        g.function(
+            external, ("int64",) * 24, "int64",
+            f"Stage split node replacements with overflow allocation; {description}.",
+            lambda block, args, reclaim=reclaim: update_inline_nodes(
+                block, args, reclaim_old=reclaim, allocate_new=True),
+            parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                  "Caller-validated node tree root page ID.",
+                                  "Distinct stable logical node-update stream accepted by library 68:71.",
+                                  *creation_intentions[4:17], "Nonnegative maximum staged pages.",
+                                  "Distinct 4096-byte leaf workspace.", "Nonnegative maximum node record bytes.",
+                                  "Nonnegative maximum updates.", "Nonnegative maximum intention bytes.",
+                                  "Nonnegative maximum leaf splits.",
+                                  "Nonnegative maximum allocated or retired overflow pages per replacement.",
+                                  "Catalog table count, nine or ten."),
+            result_intention=(f"Number of ordered updates. New nodes may be inline or allocated overflow; "
+                              f"this operation {description}. Caller proves ownership, mapping and reservations, "
+                              "validates the graph and discards the private set and scratch on failure. "
+                              "No indexes or publication."),
+            return_argument_intention="The number of completed node updates.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

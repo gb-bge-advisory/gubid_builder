@@ -1161,7 +1161,8 @@ respectively, in the unindexed graph-update draft. Operations 31 and 32 add
 removals and split-capable creations respectively; unindexed multi-phase drafts
 use them when update reclamation is enabled. Library 80:8 collects edge-pair snapshots
 around 79:32 for indexed drafts. New node overflow allocation with splitting
-remains unsupported. None publishes.
+is available at low level in 79:33 (reject old overflow) and 79:34 (reclaim
+old overflow); graph drafts do not yet use them. None publishes.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

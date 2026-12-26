@@ -151,6 +151,8 @@ draft uses it, while the unindexed graph-update draft uses 79:29 or 79:30 to
 combine it with constant reclamation or allocation and reclamation. Unindexed
 multi-phase drafts use 79:31 or 79:32 to add removals and creations. Indexed
 three-phase drafts use 80:8 for their edge-pair snapshots around 79:32.
+Low-level 79:33 and 79:34 add new node overflow allocation alongside splits;
+draft wrappers do not yet use them.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are
