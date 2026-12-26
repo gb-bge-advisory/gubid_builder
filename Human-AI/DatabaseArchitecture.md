@@ -4315,6 +4315,10 @@ semantics, ownership and reservations and discard failed private drafts.
 The unindexed binding-insert draft wrapper calls 79:47 on a private copy and
 validates the draft before and after insertion. It does not publish or validate
 executable/library semantics.
+Low-level 79:48 coordinates validated graph phases followed by binding
+insertion with an independent binding split limit and a shared operation
+limit. Callers discard failed drafts and outputs; indexed integration and
+publication remain separate.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.

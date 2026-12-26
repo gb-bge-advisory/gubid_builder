@@ -2366,7 +2366,7 @@ def build():
                       (body.block, release_updates.block)))
         return g.binary("add", v(created), v(changed)), s.position
 
-    g.function(
+    joint_overflow_creation_function, joint_overflow_creation_arguments = g.function(
         46, ("int64",) * 27, "int64",
         "Stage split creations and joint split updates with independent overflow modes.",
         joint_overflow_creation_phases,
@@ -2396,7 +2396,7 @@ def build():
                           "Each phase validates the graph; caller proves ownership and mapping and discards "
                           "private set and outputs on failure. No indexed updates or publication."),
         return_argument_intention="The number of completed graph operations.")
-    g.function(
+    binding_insert_function, binding_insert_arguments = g.function(
         47, ("int64",) * 22, "int64",
         "Insert physical public export and library import records with bounded splits.",
         lambda block, args: insert_creation_records(block, args, binding_only=True),
@@ -2417,6 +2417,95 @@ def build():
                           "keys are rejected. Caller validates binding semantics, graph references, ownership, "
                           "mapping and reservations and discards the private set on failure. No publication."),
         return_argument_intention="The number of inserted binding records.")
+
+    def graph_phases_with_bindings(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct graph and binding buffers.")
+        s.require(le(c(0), a(args, 8)), state)
+        s.require(le(c(0), a(args, 28)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (1, 3, 4, 5, 6, 7, 14, 15, 18, 23, 27)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 27)), "Measure physical binding records.")
+        offset = s.declare(c(0), "Track the next framed binding.")
+        count = s.declare(c(0), "Count bindings against the shared operation limit.")
+        entries = s.loop(g.binary("less", v(offset), v(length)))
+        entries.require(g.binary("less", v(count), a(args, 8)), state)
+        entries.require(le(c(24), g.binary("subtract", v(length), v(offset))), state)
+        size = entries.declare(call(9, 14, a(args, 27), g.binary("add", v(offset), c(16))),
+                               "Read the binding record size.")
+        entries.edge(g.assign(offset, g.binary("add", v(offset), c(24))))
+        entries.require(le(v(size), g.binary("subtract", v(length), v(offset))), state)
+        entries.edge(g.assign(offset, g.binary("add", v(offset), v(size))))
+        entries.edge(g.assign(count, g.binary("add", v(count), c(1))))
+        graph_args = tuple(a(args, index) if index != 8 else g.binary("subtract", a(args, 8), v(count))
+                           for index in range(27))
+        changed = s.declare(g.call(joint_overflow_creation_function, joint_overflow_creation_arguments, graph_args),
+                            "Stage and validate graph phases before bindings.")
+        descriptors = s.declare(g.native_call(6, 11, a(args, 18)), "Measure bitmap descriptors.")
+        s.require(eq(g.binary("remainder", v(descriptors), c(32)), c(0)), state)
+        vector = s.declare(call(7, 1, g.binary("divide", v(descriptors), c(32))),
+                           "Allocate the bitmap-owner vector.")
+        body, release_vector = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        sizes = (32, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 16, 8192, 8, 4096)
+
+        def allocate(steps, index, scratch):
+            if index == len(sizes):
+                descriptor, verify, root, leaf, left, right, bitmap, target, indexes, images, planned, work = scratch
+                inserted = steps.declare(g.call(binding_insert_function, binding_insert_arguments,
+                    (a(args, 0), a(args, 1), a(args, 2), a(args, 27), a(args, 18), descriptor, v(vector),
+                     verify, root, leaf, left, right, bitmap, target, indexes, images, planned, a(args, 10),
+                     work, v(count), a(args, 12), a(args, 28))), "Insert the physical binding records.")
+                steps.require(eq(v(inserted), v(count)), state)
+                steps.edge(call(68, 56, a(args, 0), a(args, 1), a(args, 2), a(args, 11), a(args, 9),
+                                a(args, 12), a(args, 13), a(args, 14)))
+                return
+            handle = steps.declare(g.native_call(6, 10, c(sizes[index])),
+                                   f"Allocate binding-phase workspace {index + 1}.")
+            inner, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(inner, index + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (inner.block, cleanup.block)))
+
+        allocate(body, 0, ())
+        release_vector.edge(call(7, 10, v(vector)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, release_vector.block)))
+        return g.binary("add", v(changed), v(count)), s.position
+
+    g.function(
+        48, ("int64",) * 29, "int64",
+        "Stage split graph phases followed by split-capable binding inserts.",
+        graph_phases_with_bindings,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated catalog directory page.", "Catalog table count, nine or ten.",
+                              "Distinct physical graph creation stream.", "Distinct logical node update stream.",
+                              "Distinct logical constant update stream.",
+                              "Distinct graph-update stream excluding node and constant families.",
+                              "Distinct logical removal stream.", "Nonnegative shared operation limit.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                              "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                              "Nonnegative per-tree footprint limit.", "Distinct 16-byte record totals output.",
+                              "Distinct 16-byte removal counts output.", "Nonnegative node intention byte limit.",
+                              "Nonnegative constant update byte limit.", "Distinct bitmap descriptor sequence.",
+                              "Nonnegative creation overflow-page limit.", "Nonnegative creation split limit.",
+                              "Nonnegative node update split limit.", "Nonnegative constant update split limit.",
+                              "Distinct 16-byte creation counts output.", "Nonnegative update overflow-page limit.",
+                              "Update overflow mode, zero through three.",
+                              "Zero or one to reclaim removed overflow chains.",
+                              "Distinct physical binding insertion stream.",
+                              "Nonnegative maximum binding leaf splits."),
+        result_intention=("Total graph operations and newly inserted bindings. Graph phases precede binding "
+                          "inserts and each intermediate draft must be valid. Caller validates ownership, "
+                          "reservations and executable/library semantics and discards failed private drafts "
+                          "and outputs. No index edits or publication."),
+        return_argument_intention="The number of completed graph operations and binding inserts.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document
