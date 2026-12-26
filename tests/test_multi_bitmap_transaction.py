@@ -15920,22 +15920,30 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         binding_document = {"format": "gubid-graph-batch", "version": 1, "operations": [
             {"op": "library_id", "value": 123},
             {"op": "node", "as": "function", "kind": int(NodeKind.FUNCTION_DEFINITION), "intention": "binding"},
+            {"op": "node", "as": "foreign", "kind": int(NodeKind.EXTERNAL_FUNCTION), "intention": "import"},
             {"op": "edge", "source": 0, "target": "function", "kind": 1, "position": 10},
-            {"op": "export", "node": "function", "external_id": 42}]}
+            {"op": "export", "node": "function", "external_id": 42},
+            {"op": "import", "node": "foreign", "library_id": 123, "external_id": 9}]}
         binding_result = apply_batch(binding_sqlite, binding_document)
         function_id, binding_edge = binding_result["aliases"]["function"], binding_result["edges"][0]
+        foreign_id = binding_result["aliases"]["foreign"]
         binding_creations = [
             {"op": "node", "id": function_id, "kind": int(NodeKind.FUNCTION_DEFINITION), "intention": "binding"},
+            {"op": "node", "id": foreign_id, "kind": int(NodeKind.EXTERNAL_FUNCTION), "intention": "import"},
             {"op": "edge", "id": binding_edge, "source": 0, "target": function_id, "kind": 1, "position": 10}]
         binding_updates = [{"op": "library_id", "value": 123}]
         binding_record = {"op": "export", "node": function_id, "external_id": 42}
+        physical_import = encode_catalog_row(
+            "library_imports", {"local_node_id": foreign_id, "library_id": 123, "external_id": 9,
+                                "source": 0, "bundle_version": None})
         indexed_binding, binding_before = self.buffer(size), self.contents(phased, size)
         self.assertEqual(self.call(6, 15, phased, 0, indexed_binding, 0, size), (0, 0))
         binding_stage = bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft
-        binding_phase_limits = phase_limits | {"max_operations": 4, "max_node_splits": 0,
-                                                "max_constant_splits": 0, "binding_inserts": [binding_record],
+        binding_phase_limits = phase_limits | {"max_operations": 6, "max_node_splits": 0,
+                                                "max_constant_splits": 0,
+                                                "binding_inserts": [binding_record, physical_import],
                                                 "max_binding_splits": 0}
-        for overrides in ({"max_operations": 3}, {"max_binding_splits": True},
+        for overrides in ({"max_operations": 5}, {"max_binding_splits": True},
                           {"binding_inserts": [binding_record, binding_record]}):
             with self.assertRaises((ValueError, NativeCatalogError)):
                 binding_stage(runtime, indexed_binding, binding_creations, binding_updates, [],
@@ -15958,7 +15966,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             indexed_binding_result = binding_stage(
                 runtime, indexed_binding, binding_creations, binding_updates, [], **binding_phase_limits)
-        self.assertEqual(indexed_binding_result["graph"]["created_bindings"], 1)
+        self.assertEqual(indexed_binding_result["graph"]["created_bindings"], 2)
         self.assertEqual((indexed_binding_result["outgoing_changes"],
                           indexed_binding_result["incoming_changes"]), (1, 1))
         self.assertEqual(sum(call.args[1:3] == (80, 11) for call in native.call_args_list), 1)
