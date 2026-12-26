@@ -4059,6 +4059,64 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
 
+    def test_gubid_batches_both_adjacency_indexes(self):
+        _, before, file_id, _, ws, _, _, _, _, _ = self.rooted_overflow_fixture(20)
+        size = self.call(6, 11, ws)[1]
+        image = self.buffer()
+        keys = (
+            [outgoing_key(0, number, number) for number in (1, 2, 3, 4)],
+            [incoming_key(1, 0, number, number) for number in (1, 2, 3, 4)])
+        expected = []
+        for kind, root_id, leaf_id, items in ((OUTGOING, 10, 8, keys[0]), (INCOMING, 11, 9, keys[1])):
+            leaf = empty_leaf(kind)
+            for key in items[:3]:
+                leaf, _ = insert_leaf(leaf, key)
+            root = insert_root(empty_root(kind), items[0], leaf_id)
+            for page_id, content in ((root_id, root), (leaf_id, leaf)):
+                self.write(image, content)
+                self.assertEqual(self.call(18, 5, ws, page_id, image)[0], 0)
+            expected_root, leaves, changed, _ = delete_tree(root, {leaf_id: leaf}, items[0])
+            self.assertTrue(changed)
+            expected_root, leaves, changed, _ = insert_tree(expected_root, leaves, items[3])
+            self.assertTrue(changed)
+            expected.extend(((root_id, expected_root), (leaf_id, leaves[leaf_id])))
+        saved = self.contents(ws, size)
+        sources = []
+        for data in (keys[0][0], keys[0][3], keys[1][0], keys[1][3]):
+            handle = self.buffer(len(data))
+            self.write(handle, data)
+            sources.append(handle)
+        private = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+        scratch = [self.buffer(), self.buffer(), *[self.buffer(24) for _ in range(4)],
+                   *[self.buffer(32) for _ in range(4)],
+                   self.buffer(16), self.buffer(8192), self.buffer(8), self.buffer()]
+        args = [private, 10, 11, *sources, 4, 1, 20, *scratch]
+        for index, replacement in ((2, 10), (7, -1), (8, -1), (9, -1), (4, sources[0]), (16, sources[2])):
+            invalid = args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 24, *invalid)[0], 0)
+            self.assertEqual(self.contents(private, size), saved)
+        self.assertEqual(self.call(77, 24, *args), (0, 4))
+        for page_id, content in expected:
+            self.assertEqual(self.call(18, 4, private, page_id, image)[0], 0)
+            self.assertEqual(self.contents(image), content)
+        self.assertEqual(self.contents(ws, size), saved)
+        missing = self.buffer(32)
+        self.write(missing, incoming_key(1, 0, 99, 99))
+        for index, replacement in ((7, 3), (5, missing)):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
+            limited = args.copy()
+            limited[0], limited[index] = failed, replacement
+            self.assertNotEqual(self.call(77, 24, *limited)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+        empty = args.copy()
+        empty[0], empty[3:7], empty[7] = ws, [self.buffer(0) for _ in range(4)], 0
+        self.assertEqual(self.call(77, 24, *empty), (0, 0))
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.read_locked(file_id), before)
+
     def test_gubid_splits_and_inserts_private_adjacency_pages(self):
         for kind in (OUTGOING, INCOMING):
             key = (lambda n: outgoing_key(n, 0, n)) if kind == OUTGOING else \

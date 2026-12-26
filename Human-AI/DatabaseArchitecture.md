@@ -2460,6 +2460,11 @@ Library 77 operation 23 combines ordered-pair differencing and lexicographic
 key sorting in a two-pass interface. Callers validate input keys and discard
 outputs and workspaces on failure; it does not edit indexes or publish.
 Indexed graph staging invokes this coordinator.
+Library 77 operation 24 coordinates existing-leaf edit batches for both
+adjacency indexes under one operation budget. The caller validates ownership
+and graph/index parity and discards the private write set after failure; the
+split, allocation, last-key and publication restrictions of operation 22
+remain.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit

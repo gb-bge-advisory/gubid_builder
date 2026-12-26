@@ -1442,7 +1442,7 @@ def build():
             loop.edge(g.assign(offset, op("add", v(offset), c(1))))
         return op("add", v(counts[0]), v(counts[1])), s.position
 
-    g.function(
+    batch_existing_function, batch_existing_args = g.function(
         22, ("int64",) * 18, "int64", "Stage ordered existing-leaf adjacency deletions and insertions.",
         batch_existing_leaf_edits,
         parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -1499,6 +1499,53 @@ def build():
         result_intention=("Zero after counting or collecting changes in unsigned key order. Caller ensures key "
                           "validity and discards outputs and scratch on failure; no index edits or publication."),
         return_argument_intention="Zero after successful comparison and sorting.")
+
+    def batch_both_adjacency_indexes(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the shared limits, roots and distinct workspaces.")
+        s.require(op("equal", op("equal", a(args, 1), a(args, 2)), c(0)), state, "bounds_exception")
+        for index in (7, 8, 9):
+            s.require(op("equal", op("less", a(args, index), c(0)), c(0)), state, "bounds_exception")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (*range(3, 7), *range(10, 24))))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        remaining = s.declare(a(args, 7), "Share one operation limit across both indexes.")
+        total = s.declare(c(0), "Count all staged key edits.")
+        for root, delete, insert, width, scratch in (
+                (1, 3, 4, 24, (12, 13, 14, 15)),
+                (2, 5, 6, 32, (16, 17, 18, 19))):
+            count = s.declare(g.call(batch_existing_function, batch_existing_args,
+                (a(args, 0), a(args, root), a(args, delete), a(args, insert), v(remaining),
+                 a(args, 8), a(args, 9), c(width), a(args, 10), a(args, 11),
+                 *(a(args, index) for index in scratch), *(a(args, index) for index in range(20, 24)))),
+                "Stage one bounded index batch.")
+            s.require(op("equal", op("less", v(remaining), v(count)), c(0)), state)
+            s.edge(g.assign(remaining, op("subtract", v(remaining), v(count))))
+            s.edge(g.assign(total, op("add", v(total), v(count))))
+        return v(total), s.position
+
+    g.function(
+        24, ("int64",) * 24, "int64", "Stage existing-leaf edits in both adjacency indexes.",
+        batch_both_adjacency_indexes,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Already-owned outgoing adjacency root.", "Distinct already-owned incoming root.",
+                              "Distinct packed outgoing deletions.", "Distinct packed outgoing insertions.",
+                              "Distinct packed incoming deletions.", "Distinct packed incoming insertions.",
+                              "Nonnegative shared key-operation limit.", "Nonnegative maximum index children.",
+                              "Nonnegative maximum staged pages.", "Distinct 4096-byte root scratch.",
+                              "Distinct 4096-byte leaf scratch.", "Distinct 24-byte outgoing separator scratch.",
+                              "Distinct 24-byte outgoing minimum scratch.", "Distinct 24-byte outgoing maximum scratch.",
+                              "Distinct 24-byte outgoing query scratch.", "Distinct 32-byte incoming separator scratch.",
+                              "Distinct 32-byte incoming minimum scratch.", "Distinct 32-byte incoming maximum scratch.",
+                              "Distinct 32-byte incoming query scratch.", "Distinct 16-byte batch index scratch.",
+                              "Distinct 8192-byte batch image scratch.", "Distinct 8-byte single index scratch.",
+                              "Distinct 4096-byte single image scratch."),
+        result_intention=("Total key edits across outgoing then incoming indexes. Only existing nonempty leaves "
+                          "are supported; no splitting, page allocation or last-key removal. Caller validates "
+                          "ownership and graph/index parity and discards private set on failure; no publication."),
+        return_argument_intention="Number of successfully staged key edits.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document
