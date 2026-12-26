@@ -6237,13 +6237,11 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
             max_operations=max_operations, max_touched_rows=max_touched_rows,
             max_edits=max_edits, max_edit_bytes=max_edit_bytes)
         streams, counts = changes(before, keys(private, resources), resources)
-        for root_page, other_root, deleted_keys, inserted_keys, delete_count, insert_count in (
-                (outgoing_root_page, incoming_root_page, streams[0], streams[1], counts[0], counts[1]),
-                (incoming_root_page, outgoing_root_page, streams[2], streams[3], counts[2], counts[3])):
-            if batch_existing_index_leaves:
-                if not delete_count and not insert_count:
-                    continue
-                width = 24 if root_page == outgoing_root_page else 32
+        if batch_existing_index_leaves:
+            count = sum(counts)
+            if count >= 2**63:
+                raise ValueError("Adjacency batch edit count exceeds limit")
+            if count:
                 with ExitStack() as batch:
                     def buffer(length):
                         handle = _invoke(runtime, 6, 10, length)
@@ -6251,27 +6249,29 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
                         return handle
 
                     scratch = [buffer(length) for length in
-                               (4096, 4096, width, width, width, width, 16, 8192, 8, 4096)]
-                    count = delete_count + insert_count
-                    if _invoke(runtime, 77, 22, private, root_page, deleted_keys, inserted_keys,
-                               count, max_children, max_staged_pages, width, *scratch) != count:
+                               (4096, 4096, 24, 24, 24, 24, 32, 32, 32, 32, 16, 8192, 8, 4096)]
+                    if _invoke(runtime, 77, 24, private, outgoing_root_page, incoming_root_page,
+                               *streams, count, max_children, max_staged_pages, *scratch) != count:
                         raise ValueError("Adjacency batch edit count changed during staging")
-                continue
-            _, other_leaves = _read_rooted_bitmap_adjacency_tree_pages(
-                runtime, private, other_root, max_children=max_children, max_file_pages=max_file_pages)
-            index_limits = limits | {"other_pages": (*other_pages, other_root, *other_leaves)}
-            for key in deleted_keys:
-                deleted, _ = delete_rooted_bitmap_adjacency_key(
-                    runtime, private, root_page, key, max_children=max_children, **index_limits,
-                    max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
-                if not deleted:
-                    raise ValueError("Adjacency index is missing a deleted key")
-            for key in inserted_keys:
-                inserted, _ = insert_rooted_bitmap_adjacency_key(
-                    runtime, private, root_page, key, max_children=max_children, **index_limits,
-                    max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
-                if not inserted:
-                    raise ValueError("Adjacency index already contains a new key")
+        else:
+            for root_page, other_root, deleted_keys, inserted_keys in (
+                    (outgoing_root_page, incoming_root_page, streams[0], streams[1]),
+                    (incoming_root_page, outgoing_root_page, streams[2], streams[3])):
+                _, other_leaves = _read_rooted_bitmap_adjacency_tree_pages(
+                    runtime, private, other_root, max_children=max_children, max_file_pages=max_file_pages)
+                index_limits = limits | {"other_pages": (*other_pages, other_root, *other_leaves)}
+                for key in deleted_keys:
+                    deleted, _ = delete_rooted_bitmap_adjacency_key(
+                        runtime, private, root_page, key, max_children=max_children, **index_limits,
+                        max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
+                    if not deleted:
+                        raise ValueError("Adjacency index is missing a deleted key")
+                for key in inserted_keys:
+                    inserted, _ = insert_rooted_bitmap_adjacency_key(
+                        runtime, private, root_page, key, max_children=max_children, **index_limits,
+                        max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
+                    if not inserted:
+                        raise ValueError("Adjacency index already contains a new key")
         profile = document.get("profile", "draft") if document.get("semantic", False) else "draft"
         validate_rooted_bitmap_catalog_adjacency(
             runtime, private, outgoing_root_page, incoming_root_page, profile=profile, **limits, **catalog_limits)

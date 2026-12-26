@@ -6175,27 +6175,27 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(6, 15, clone, 0, target, 0, size), (0, 0))
         batch_calls = []
 
-        def fail_second_batch(call, library, operation, *args):
-            if (library, operation) == (77, 22):
+        def fail_batch(call, library, operation, *args):
+            if (library, operation) == (77, 24):
                 batch_calls.append(1)
-                if len(batch_calls) == 2:
-                    raise RuntimeError("injected index batch failure")
+                invoke(call, library, operation, *args)
+                raise RuntimeError("injected index batch failure")
             return invoke(call, library, operation, *args)
 
-        with patch.object(bitmap_directory, "_invoke", side_effect=fail_second_batch):
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_batch):
             with self.assertRaisesRegex(RuntimeError, "injected index batch"):
                 stage_rooted_bitmap_indexed_graph_batch(
                     runtime, batch_target, 22, 23, batch_edit, **many_limits, batch_existing_index_leaves=True)
-        self.assertEqual(len(batch_calls), 2)
+        self.assertEqual(len(batch_calls), 1)
         self.assertEqual(self.contents(batch_target, size), clone_before)
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             batch_result = stage_rooted_bitmap_indexed_graph_batch(
                 runtime, batch_target, 22, 23, batch_edit, **many_limits, batch_existing_index_leaves=True)
-        self.assertEqual(sum(call.args[1:3] == (77, 22) for call in native.call_args_list), 2)
+        self.assertEqual(sum(call.args[1:3] == (77, 24) for call in native.call_args_list), 1)
         sorted_handles = next(call.args[8:12] for call in native.call_args_list
                               if call.args[1:3] == (77, 23) and call.args[6] == 1)
-        batched_handles = [call.args[5:7] for call in native.call_args_list if call.args[1:3] == (77, 22)]
-        self.assertEqual(batched_handles, [tuple(sorted_handles[:2]), tuple(sorted_handles[2:])])
+        batched_handles = next(call.args[6:10] for call in native.call_args_list if call.args[1:3] == (77, 24))
+        self.assertEqual(batched_handles, sorted_handles)
         self.assertEqual(batch_result, stage_rooted_bitmap_indexed_graph_batch(
             runtime, batch_reference, 22, 23, batch_edit, **many_limits))
         self.assertEqual(self.contents(batch_target, size), self.contents(batch_reference, size))
@@ -13345,24 +13345,24 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 original = self.contents(ws, size)
                 invoke, calls = bitmap_directory._invoke, []
 
-                def fail_second_batch(call, library, operation, *args):
-                    if (library, operation) == (77, 22):
+                def fail_batch(call, library, operation, *args):
+                    if (library, operation) == (77, 24):
                         calls.append(1)
-                        if len(calls) == 2:
-                            raise RuntimeError("injected discovered index batch failure")
+                        invoke(call, library, operation, *args)
+                        raise RuntimeError("injected discovered index batch failure")
                     return invoke(call, library, operation, *args)
 
-                with patch.object(bitmap_directory, "_invoke", side_effect=fail_second_batch):
+                with patch.object(bitmap_directory, "_invoke", side_effect=fail_batch):
                     with self.assertRaisesRegex(RuntimeError, "injected discovered index batch"):
                         bitmap_directory.stage_discoverable_rooted_bitmap_graph_batch(
                             runtime, ws, document, **graph_limits, batch_existing_index_leaves=True)
-                self.assertEqual(len(calls), 2)
+                self.assertEqual(len(calls), 1)
                 self.assertEqual(self.contents(ws, size), original)
             expected = apply_batch(sqlite, document)
             with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
                 actual = bitmap_directory.stage_discoverable_rooted_bitmap_graph_batch(
                     runtime, ws, document, **graph_limits, batch_existing_index_leaves=True)
-            self.assertEqual(sum(call.args[1:3] == (77, 22) for call in native.call_args_list), 2)
+            self.assertEqual(sum(call.args[1:3] == (77, 24) for call in native.call_args_list), 1)
             self.assertEqual(actual["graph"], expected)
             verify_edges()
         destination = self.root / "discovered-index-export.sqlite"

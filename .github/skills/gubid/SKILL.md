@@ -194,15 +194,16 @@ autopilot inbox and question/answer file protocol.
   split, allocate or remove a leaf's last key; callers validate ownership
   and graph/index parity and discard the private set on failure. The
   explicit-root and discovered indexed graph wrappers and their apply
-  variants offer this as an opt-in restricted mode; defaults continue to
-  support allocation, splits and retirement. In batch mode the sorted native
-  key buffers are passed directly to operation 22.
+  variants offer the dual-index coordinator as an opt-in restricted mode;
+  defaults continue to support allocation, splits and retirement. In batch
+  mode sorted native key buffers are passed directly to operation 24.
   Operation 23 combines ordered pair differencing and lexicographic sorting
   into a bounded two-pass interface. Indexed staging invokes this coordinator.
   Callers establish key validity and discard outputs and workspaces after failure.
   Operation 24 stages both outgoing and incoming existing-leaf edit streams
   under one operation budget on a disposable private write set. Its split,
   allocation, last-key, validation and publication restrictions match 22.
+  The opt-in indexed graph wrappers invoke this coordinator.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,

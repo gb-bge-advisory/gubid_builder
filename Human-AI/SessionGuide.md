@@ -38,7 +38,7 @@ Indexed graph staging uses GUBID 77:19 to collect primary edge key pairs
 before and after mutation and 77:23 to find and sort key changes; Python
 still stages index edits by default.
 Explicit-root and discovered indexed graph wrappers and their apply variants
-optionally batch existing-leaf edits through 77:22; that mode rejects
+optionally batch existing-leaf edits through 77:24; that mode rejects
 splitting, allocation and last-key removal and keeps the existing private-copy
 and parity checks.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
@@ -52,8 +52,8 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The newest pinned Windows launcher
-`Windows-Validation/20261226-gubid-discovered-batched-index-leaves/validate.ps1` includes
-GUBID discovered existing-leaf index batching and earlier work; it validates the commit that
+`Windows-Validation/20261226-gubid-dual-index-batches/validate.ps1` includes
+GUBID dual-index existing-leaf batching and earlier work; it validates the commit that
 introduces the launcher.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced
