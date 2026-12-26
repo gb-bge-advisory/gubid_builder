@@ -968,6 +968,9 @@ Operation 9 replaces one existing inline record with compact-and-split retry.
 Its conservative pivot planner can reject feasible replacements; callers
 coordinate old overflow reclamation, ownership and graph validation, and
 discard the private draft on failure. It does not update indexes or publish.
+`replace_rooted_bitmap_inline_gubid_auto` exposes this primitive with a
+private-copy boundary and pre/post ownership checks; it rejects missing keys
+and overflow-backed old values. Graph and index validation remain separate.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

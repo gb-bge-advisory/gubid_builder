@@ -12780,6 +12780,41 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.read_locked(file_id), before)
         self.assertEqual(self.contents(ws, size), saved)
 
+    def test_gubid_inline_replacement_wrapper(self):
+        _, before, file_id, _, ws, runtime, _, _, limits, _ = self.rooted_overflow_fixture()
+        limits["max_owned_pages"] = 6
+        size = self.call(6, 11, ws)[1]
+        options = limits | {"max_write_set_bytes": size, "max_staged_pages": 10, "max_value_bytes": 2000}
+        for key in (10, 20, 30):
+            self.assertEqual(stage_rooted_bitmap_inline_auto(runtime, ws, 1, key, b"a" * 1000, **options), (1, 0))
+        saved = self.contents(ws, size)
+        replace = bitmap_directory.replace_rooted_bitmap_inline_gubid_auto
+        for key, value, overrides in (
+                (42, b"old overflow", {}), (25, b"missing", {}), (20, b"x" * 2000, {}),
+                (10, b"x" * 2001, {}), (10, b"ok", {"max_owned_pages": 4}),
+                (10, b"ok", {"max_staged_pages": 0}), (10, b"ok", {"other_pages": (5,)})):
+            with self.subTest(key=key, overrides=overrides):
+                with self.assertRaises((ValueError, NativeCatalogError)):
+                    replace(runtime, ws, 1, key, value, **(options | overrides))
+                self.assertEqual(self.contents(ws, size), saved)
+        reference = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, reference, 0, size), (0, 0))
+        direct = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, direct, 0, size), (0, 0))
+        self.assertEqual(replace(runtime, direct, 1, 10, b"ok", **options), (0, 0))
+        self.assertEqual(stage_rooted_bitmap_inline_auto(
+            runtime, reference, 1, 10, b"ok", **options, reclaim_replaced_inline=True), (0, 0))
+        self.assertEqual(self.contents(direct, size), self.contents(reference, size))
+        self.assertEqual(self.call(6, 15, ws, 0, reference, 0, size), (0, 0))
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(replace(runtime, ws, 1, 10, b"b" * 2000, **options), (0, 4))
+            self.assertEqual(sum(call.args[1:3] == (79, 9) for call in native.call_args_list), 1)
+        self.assertEqual(stage_rooted_bitmap_inline_auto(
+            runtime, reference, 1, 10, b"b" * 2000, **options,
+            reclaim_replaced_inline=True, gubid_split_planning=True), (0, 4))
+        self.assertEqual(self.contents(ws, size), self.contents(reference, size))
+        self.assertEqual(self.read_locked(file_id), before)
+
     def test_gubid_inserts_overflow_with_automatic_split(self):
         _, before, file_id, _, ws, runtime, _, _, limits, expected = self.rooted_overflow_fixture()
         limits["max_owned_pages"] = 8

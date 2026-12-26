@@ -4053,6 +4053,10 @@ retrying after a bounded split when needed. Its pivot planner is conservative
 and may reject feasible replacements. Ownership, old overflow reclamation,
 graph validation and disposal of a failed draft remain caller duties; this
 primitive does not update indexes, coordinate graph updates or publish.
+The experimental `replace_rooted_bitmap_inline_gubid_auto` wrapper adds
+private-copy isolation and pre/post ownership validation; it rejects missing
+keys and overflow-backed existing values. The existing automatic insertion
+and replacement wrapper is unchanged.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

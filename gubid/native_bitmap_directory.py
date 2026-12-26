@@ -3710,6 +3710,72 @@ def stage_rooted_bitmap_inline_auto(runtime, write_set, table, key, value, *, ot
         return inserted, new_leaf
 
 
+def replace_rooted_bitmap_inline_gubid_auto(runtime, write_set, table, key, value, *, other_pages=(),
+                                              max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                              max_write_set_bytes, max_staged_pages, max_value_bytes,
+                                              _catalog_table=0):
+    """Replace an existing inline value with GUBID compaction and split retry.
+
+    The exclusive view must remain stable. Existing overflow values are
+    rejected; graph semantics, indexes and publication remain caller duties.
+    """
+    for number, name in ((table, "table"), (key, "key"), (max_write_set_bytes, "write-set byte limit")):
+        if type(number) is not int or not 1 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    for number, name in ((max_staged_pages, "staged-page limit"), (max_value_bytes, "value byte limit")):
+        if type(number) is not int or not 0 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    if not isinstance(value, bytes) or len(value) > min(max_value_bytes, 4008):
+        raise ValueError("Bitmap directory inline value exceeds limit")
+    if type(_catalog_table) is not int or _catalog_table not in range(11):
+        raise ValueError("Invalid bitmap directory catalog table")
+    _invoke(runtime, 18, 3, write_set)
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory, root_page, leaf, left, right = (
+            buffer(length) for length in (size, 4096, 4096, 4096, 4096, 4096))
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        validate_rooted_bitmap_directory(runtime, private, **limits)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        root = _invoke(runtime, 70, 4, directory, table)
+        if not root:
+            raise ValueError("Bitmap directory table does not exist")
+        _invoke(runtime, 18, 4, private, root, root_page)
+        child = _invoke(runtime, 14, 3, root_page, key)
+        _invoke(runtime, 18, 4, private, child, leaf)
+        if _invoke(runtime, 13, 2, leaf, key) == -1:
+            raise ValueError("Bitmap directory key does not exist")
+        previous = buffer(_invoke(runtime, 13, 3, leaf, key))
+        _invoke(runtime, 13, 4, leaf, key, previous, 0)
+        if _invoke(runtime, 23, 3, previous) != 0:
+            raise ValueError("Bitmap directory replacement requires an inline value")
+        descriptors, _ = read_bitmap_directory(
+            runtime, private, _invoke(runtime, 70, 8, directory),
+            max_pages=max_directory_pages, max_ranges=max_ranges)
+        sequence, descriptor, verify = buffer(len(descriptors)), buffer(32), buffer(4096)
+        bitmap, target, indexes, images, planned = buffer(4096), buffer(4096), buffer(16), buffer(8192), buffer(8)
+        work, source, envelope = buffer(4096), buffer(len(value)), buffer(len(value) + 32)
+        ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
+        resources.callback(_invoke, runtime, 7, 10, ids)
+        runtime.write_buffer(sequence, descriptors)
+        runtime.write_buffer(source, value)
+        page = _invoke(runtime, 79, 9, private, root, key, source, sequence, descriptor, ids, verify,
+                       root_page, leaf, left, right, bitmap, target, indexes, images, planned,
+                       max_staged_pages, work, envelope, _catalog_table)
+        validate_rooted_bitmap_directory(runtime, private, **limits)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return 0, page
+
+
 def stage_rooted_bitmap_overflow_auto(runtime, write_set, table, key, value, *, other_pages=(),
                                       max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                       max_write_set_bytes, max_staged_pages, max_value_bytes,
