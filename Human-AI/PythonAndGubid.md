@@ -155,7 +155,7 @@ Low-level 79:33 and 79:34 add new node overflow allocation alongside splits;
 the standalone node-update draft uses them. The unindexed graph-update draft
 uses 79:35 or 79:36 for node and constant overflow allocation with splits;
 79:37 and 79:38 add removals and creations for unindexed multi-phase drafts.
-Indexed integration remains separate.
+Indexed three-phase drafts use 80:9 around 79:38.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are

@@ -454,6 +454,38 @@ def build():
                           "complete reservations and graph/index parity and discards the private set and "
                           "outputs after failure; no index edits or publication."),
         return_argument_intention="Number of successfully staged graph operations.")
+    function = g.node(K.EXTERNAL_FUNCTION, "Call storage library 79:38.")
+    prototype, definitions = g.prototype(("int64",) * 25, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 79, "external_id": 38,
+                      "source": 0, "bundle_version": None})
+    imports[79, 38] = function, definitions
+    g.function(
+        9, ("int64",) * 28, "int64",
+        "Collect pair snapshots around split graph phases with node overflow allocation.",
+        lambda block, args: stage_split_overflow_with_pair_snapshots(block, args, operation=38),
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated directory page.", "Catalog table count, nine or ten.",
+                              "Distinct physical graph creation stream.", "Distinct logical node update stream.",
+                              "Distinct graph-update stream excluding node family zero.",
+                              "Distinct graph removal stream.", "Nonnegative shared operation limit.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                              "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                              "Nonnegative per-tree footprint limit.", "Distinct 16-byte record totals output.",
+                              "Distinct 16-byte removal counts output.", "Nonnegative node intention byte limit.",
+                              "Nonnegative constant update byte limit.", "Distinct validated bitmap sequence.",
+                              "Nonnegative creation overflow-page limit.", "Nonnegative creation split limit.",
+                              "Nonnegative node update split limit.", "Distinct 16-byte creation counts output.",
+                              "Nonnegative update/removal overflow-page limit.",
+                              "Update overflow mode: zero neither, one allocate, two reclaim, three both.",
+                              "Zero or one to reclaim removed overflow chains.",
+                              "Nonnegative edge scan limit.", "Distinct exact pre-phase pair output.",
+                              "Distinct exact post-phase pair output."),
+        result_intention=("Number of graph operations. Node updates may split; the update mode controls node "
+                          "and constant overflow allocation and reclamation. Constant updates cannot split. "
+                          "Caller validates ownership, complete reservations and graph/index parity and discards "
+                          "the private set and outputs after failure; no index edits or publication."),
+        return_argument_intention="Number of successfully staged graph operations.")
     document = g.document()
     document["metadata"][0]["library_id"] = 80
     return document
