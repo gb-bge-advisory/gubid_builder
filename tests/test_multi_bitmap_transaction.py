@@ -1791,6 +1791,48 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
             runtime, overflow_private, **{key: value for key, value in overflow_options.items()
                                           if key not in ("max_write_set_bytes", "max_staged_pages")})
+        split_base = self.buffer(size)
+        self.assertEqual(self.call(6, 15, dense, 0, split_base, 0, size), (0, 0))
+        split_creations = [
+            {"op": "edge", "id": -1, "source": 0, "target": 1000000, "kind": 1, "position": 0},
+            {"op": "constant", "id": 1000000, "value": b"\x00\xff" * 2022 + b"x",
+             "intention": "n" * 3977},
+        ]
+        bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+            runtime, split_base, split_creations, **overflow_options, max_operations=2,
+            auto_split_creations=True, allocate_overflow=True, max_splits=2)
+        split_updates = [{"op": "intention", "node": 31, "value": "u" * 3000}]
+        split_removals = [{"op": "remove_edge", "id": -1}, {"op": "remove_node", "node": 1000000}]
+        split_nodes = bitmap_directory._pack_node_updates(split_updates, 1, 3000)
+        split_removal_data = bitmap_directory._pack_graph_removals(split_removals, 2)
+        split_nodes_source, split_removal_source, split_empty_constants, split_empty_other = (
+            self.buffer(length) for length in (len(split_nodes), len(split_removal_data), 0, 0))
+        self.write(split_nodes_source, bytes(split_nodes))
+        self.write(split_removal_source, bytes(split_removal_data))
+        split_reclaim, split_reference = self.buffer(size), self.buffer(size)
+        for target_set in (split_reclaim, split_reference):
+            self.assertEqual(self.call(6, 15, split_base, 0, target_set, 0, size), (0, 0))
+        split_reclaim_args = [split_reclaim, directory, table_count, split_nodes_source, split_empty_constants,
+                              split_empty_other, split_removal_source, 3, 4061, pages - 2, 10, 16000,
+                              ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), self.buffer(16), self.buffer(16),
+                              3000, 0, sequence, 2, 0, 2]
+        for index, value in ((20, -1), (20, 0), (7, 2), (18, 0)):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, split_base, 0, failed, 0, size), (0, 0))
+            invalid = split_reclaim_args.copy()
+            invalid[0], invalid[index] = failed, value
+            self.assertNotEqual(self.call(79, 20, *invalid)[0], 0)
+        bitmap_directory.stage_rooted_bitmap_node_updates_gubid_draft(
+            runtime, split_reference, split_updates, **overflow_options, max_operations=1,
+            max_update_bytes=3000, auto_split_updates=True, max_splits=2)
+        bitmap_directory.stage_rooted_bitmap_remove_batch_gubid_draft(
+            runtime, split_reference, split_removals, **overflow_options, max_operations=2, reclaim_overflow=True)
+        self.assertEqual(self.call(79, 20, *split_reclaim_args), (0, 3))
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, split_reclaim, range(1, 11), **overflow_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, split_reference, range(1, 11), **overflow_scan)) as b:
+            self.assertEqual(list(a), list(b))
         overflow_logical = [
             {"op": "edge", "id": -1, "source": 0, "target": 25, "kind": 1, "position": 0},
             {"op": "constant", "id": 25, "value": b"\x00\xff" * 2022 + b"x", "intention": "n" * 3977},
@@ -2348,7 +2390,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19])
+                         list(range(1, 21)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

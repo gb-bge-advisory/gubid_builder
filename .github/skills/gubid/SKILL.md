@@ -1113,6 +1113,11 @@ and publication remain unsupported.
 The three-phase wrapper invokes operation 19 when creation, node update and
 constant update splitting are enabled, validating ownership around a private
 copy.
+Operation 20 combines split-capable inline node and constant updates with
+removal-chain overflow reclamation under one operation budget. It is a
+low-level private-draft operation: callers validate ownership and discard
+failed drafts and outputs. Update overflow, indexes and publication remain
+unsupported; no wrapper currently invokes it.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for
 pre-phase key pairs, graph phases and post-phase key pairs, passing both
 buffers to 80:2 for index maintenance on private copies. Python packs inputs,

@@ -4233,6 +4233,10 @@ and publication remain unsupported.
 The three-phase wrapper invokes operation 19 when creation, node update and
 constant update splitting are enabled, validating ownership around a private
 copy.
+Library 79 operation 20 combines split-capable inline node and constant
+updates with bounded reclamation of removed overflow chains. Callers validate
+ownership and discard failed private drafts and outputs. Update overflow,
+indexes and publication remain unsupported; no wrapper currently invokes it.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
