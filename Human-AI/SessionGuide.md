@@ -35,7 +35,10 @@ enabled, or 79:19 when constant-update splitting is additionally enabled.
 Python still packs inputs and validates ownership
 around a private copy; this does not maintain indexes or publish.
 The experimental explicit-root and discovered indexed three-phase wrappers
-combine 79:19 with 77:33 on private copies, checking initial and final parity.
+coordinate graph phases and index maintenance on private copies, checking
+initial and final parity. Opt-in update/removal overflow modes use 80:5 and
+79:8 instead of update splitting; node and constant update split limits must
+be zero in these modes.
 Python still packs operations and validates ownership; experimental draft
 catalog and index validation runs without SQLite. Publication is separate.
 Explicit-root and discovered draft validators do not authorize a switch.
@@ -73,8 +76,8 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The newest pinned Windows launcher
-`Windows-Validation/20261226-gubid-native-pair-collection/validate.ps1`
-includes native pre-phase pair collection and earlier work; it validates
+`Windows-Validation/20261226-gubid-indexed-overflow-phases/validate.ps1`
+includes indexed overflow phases and earlier work; it validates
 the commit that introduces the launcher.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced

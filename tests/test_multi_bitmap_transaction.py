@@ -1932,7 +1932,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(79, 8, *empty_args), (0, 0))
         self.assertEqual(self.contents(created, 16), bytes(16))
         self.assertEqual(self.contents(empty_set, size), dense_before)
+        overflow_coordinated, old_pairs, new_pairs = self.buffer(size), self.buffer(0), self.buffer(0)
+        self.assertEqual(self.call(6, 15, dense, 0, overflow_coordinated, 0, size), (0, 0))
+        overflow_pair_args = [overflow_coordinated, *phase_args[1:], 1, old_pairs, new_pairs]
+        overflow_pair_args[12], overflow_pair_args[13], overflow_pair_args[25] = (
+            self.buffer(16) for _ in range(3))
+        for index, replacement in ((26, -1), (27, overflow_source), (28, old_pairs),
+                                   (27, self.buffer(56)), (28, self.buffer(56))):
+            disposable = self.buffer(size)
+            self.assertEqual(self.call(6, 15, dense, 0, disposable, 0, size), (0, 0))
+            invalid = overflow_pair_args.copy()
+            invalid[0], invalid[index] = disposable, replacement
+            self.assertNotEqual(self.call(80, 5, *invalid)[0], 0)
+            self.assertEqual(self.contents(dense, size), dense_before)
+        self.assertEqual(self.call(80, 5, *overflow_pair_args), (0, 4))
         self.assertEqual(self.call(79, 8, *phase_args), (0, 4))
+        self.assertEqual(self.contents(overflow_coordinated, size), self.contents(coordinated, size))
         self.assertEqual(self.contents(created, 16), (1).to_bytes(8, "little") * 2)
         self.assertEqual(self.contents(removed, 16), bytes(8) + (1).to_bytes(8, "little"))
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
@@ -2343,7 +2358,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         [1, 2, 3, 4])
+                         [1, 2, 3, 4, 5])
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -6639,6 +6654,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                        "max_write_set_bytes": size, "max_staged_pages": 28,
                                        "max_operations": 2, "max_touched_rows": 3,
                                        "max_edits": 3, "max_edit_bytes": 1000}
+        overflow_explicit = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, overflow_explicit, 0, size), (0, 0))
+        overflow_options = {key: value for key, value in indexed_limits.items()
+                            if key not in ("max_touched_rows", "max_edits", "max_edit_bytes")}
+        overflow_options |= {"max_operations": 1, "max_value_bytes": 6100, "max_total_bytes": 12000,
+                             "max_intention_bytes": 6000, "max_constant_bytes": 0, "max_creation_splits": 0,
+                             "max_node_splits": 0, "max_constant_splits": 0}
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            overflow_result = bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
+                runtime, overflow_explicit, 22, 23, [],
+                [{"op": "intention", "node": edge["target_id"], "value": "i" * 6000}], [],
+                **overflow_options, allocate_update_overflow=True)
+        self.assertEqual(overflow_result["graph"]["updates"], 1)
+        self.assertEqual((overflow_result["outgoing_changes"], overflow_result["incoming_changes"]), (0, 0))
+        self.assertEqual(sum(call.args[1:3] == (80, 5) for call in native.call_args_list), 1)
+        self.assertIn(b"i" * 6000, get_rooted_bitmap_value(
+            runtime, overflow_explicit, 2, edge["target_id"], **limits,
+            other_pages=(22, 23, 24, 25), max_value_bytes=6100))
+        self.assertEqual(self.contents(ws, size), saved)
         update = {"format": "gubid-graph-batch", "version": 1,
                   "operations": [{"op": "update_edge", "id": edge["id"], "position": 5}]}
         with patch.object(bitmap_directory, "insert_rooted_bitmap_adjacency_key",
@@ -14175,6 +14210,94 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         apply_batch(phase_sqlite, phase_document)
         with CatalogSnapshot(phase_sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, phased, **snapshot_limits)["edges"], 1)
+        overflow_sqlite = self.root / "discovered-index-overflow-reference.sqlite"
+        initialize(overflow_sqlite)
+        apply_batch(overflow_sqlite, phase_document)
+        overflow_updates = [{"op": "intention", "node": node_id, "value": "i" * 6000},
+                            {"op": "update_edge", "id": edge_id, "position": -2}]
+        overflow_removals = [{"op": "remove_edge", "id": edge_id}]
+        overflow_document = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "edge", "source": 0, "target": node_id, "kind": 1, "position": 10},
+            *overflow_updates, *overflow_removals]}
+        overflow_graph = apply_batch(overflow_sqlite, overflow_document)
+        new_edge_id, = overflow_graph["edges"]
+        overflow_creations = [{"op": "edge", "id": new_edge_id, "source": 0, "target": node_id,
+                               "kind": 1, "position": 10}]
+        overflow_limits = phase_limits | {"max_operations": 4, "max_value_bytes": 6100,
+                                          "max_total_bytes": 12000, "max_intention_bytes": 6000,
+                                          "max_node_splits": 0, "max_constant_splits": 0}
+        overflow_draft = self.buffer(size)
+        self.assertEqual(self.call(6, 15, phased, 0, overflow_draft, 0, size), (0, 0))
+        overflow_before = self.contents(overflow_draft, size)
+        overflow_stage = bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft
+        for overrides in ({"allocate_update_overflow": 1}, {"allocate_update_overflow": True, "max_node_splits": 1}):
+            with self.assertRaises(ValueError):
+                overflow_stage(runtime, overflow_draft, overflow_creations, overflow_updates, overflow_removals,
+                               **(overflow_limits | overrides))
+            self.assertEqual(self.contents(overflow_draft, size), overflow_before)
+        invoke = bitmap_directory._invoke
+
+        def fail_after_overflow(call, library, operation, *values):
+            value = invoke(call, library, operation, *values)
+            if (library, operation) == (80, 5):
+                raise RuntimeError("injected overflow phase failure")
+            return value
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_after_overflow):
+            with self.assertRaisesRegex(RuntimeError, "injected overflow phase"):
+                overflow_stage(runtime, overflow_draft, overflow_creations, overflow_updates, overflow_removals,
+                               **overflow_limits, allocate_update_overflow=True)
+        self.assertEqual(self.contents(overflow_draft, size), overflow_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            overflow_result = overflow_stage(
+                runtime, overflow_draft, overflow_creations, overflow_updates, overflow_removals,
+                **overflow_limits, allocate_update_overflow=True, reclaim_update_overflow=True,
+                reclaim_removed_overflow=True)
+        self.assertEqual((overflow_result["graph"]["created_edges"], overflow_result["graph"]["updates"],
+                          overflow_result["graph"]["removed_edges"]), (1, 2, 1))
+        self.assertEqual((overflow_result["outgoing_changes"], overflow_result["incoming_changes"]), (2, 2))
+        self.assertEqual(sum(call.args[1:3] == (80, 5) for call in native.call_args_list), 1)
+        overflow_snapshot_limits = snapshot_limits | {"max_value_bytes": 6100, "max_total_bytes": 12000}
+        with CatalogSnapshot(overflow_sqlite, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, overflow_draft, **overflow_snapshot_limits)["edges"], 1)
+        before_reclaim = validate_native(runtime, overflow_draft, table_count=9,
+                                         **overflow_snapshot_limits)["metadata"]["ownership"]["ordinary_pages"]
+        removed_overflow = self.buffer(size)
+        self.assertEqual(self.call(6, 15, overflow_draft, 0, removed_overflow, 0, size), (0, 0))
+        removed_before = self.contents(removed_overflow, size)
+        remove_operations = [{"op": "remove_edge", "id": new_edge_id},
+                             {"op": "remove_node", "node": node_id}]
+        removal_limits = overflow_limits | {"max_operations": 2, "max_intention_bytes": 0}
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            overflow_stage(runtime, removed_overflow, [], [], remove_operations, **removal_limits)
+        self.assertEqual(self.contents(removed_overflow, size), removed_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            removed_result = overflow_stage(runtime, removed_overflow, [], [], remove_operations,
+                                            **removal_limits, reclaim_removed_overflow=True)
+        self.assertEqual((removed_result["graph"]["removed_nodes"], removed_result["graph"]["removed_edges"]),
+                         (1, 1))
+        removal_sqlite = self.root / "discovered-index-overflow-removal-reference.sqlite"
+        initialize(removal_sqlite)
+        apply_batch(removal_sqlite, phase_document)
+        apply_batch(removal_sqlite, overflow_document)
+        apply_batch(removal_sqlite, {"format": "gubid-graph-batch", "version": 1, "operations": remove_operations})
+        with CatalogSnapshot(removal_sqlite, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, removed_overflow, **overflow_snapshot_limits)["edges"], 0)
+        self.assertLess(validate_native(runtime, removed_overflow, table_count=9,
+                                        **overflow_snapshot_limits)["metadata"]["ownership"]["ordinary_pages"],
+                        before_reclaim)
+        shrink = [{"op": "intention", "node": node_id, "value": "small"}]
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            overflow_stage(runtime, overflow_draft, [], shrink, [],
+                           **(overflow_limits | {"max_operations": 1, "max_intention_bytes": 5}),
+                           reclaim_update_overflow=True)
+        apply_batch(overflow_sqlite, {"format": "gubid-graph-batch", "version": 1, "operations": shrink})
+        after_reclaim = validate_native(runtime, overflow_draft, table_count=9,
+                                        **overflow_snapshot_limits)["metadata"]["ownership"]["ordinary_pages"]
+        self.assertLess(after_reclaim, before_reclaim)
+        with CatalogSnapshot(overflow_sqlite, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, overflow_draft, **overflow_snapshot_limits)["edges"], 1)
         metadata = validate_native(runtime, phased, table_count=9, **snapshot_limits)["metadata"]
         _, leaves = bitmap_directory._read_rooted_bitmap_adjacency_tree_pages(
             runtime, phased, metadata["outgoing_root"], max_children=1, max_file_pages=80)

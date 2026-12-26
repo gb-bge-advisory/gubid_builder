@@ -2509,7 +2509,9 @@ coordinate 80:3 pre-phase edge pairs and the split-capable 79:19 graph phases
 and post-phase edge pairs, passing both outputs to 80:2 index maintenance.
 Python packs operations, sizes the output, validates ownership and reserves index pages; experimental
 GUBID draft validation and index parity checks run without SQLite. Each graph
-phase must be valid; update overflow modes and publication remain unsupported.
+phase must be valid. Optional update overflow allocation, replacement-chain
+reclamation and removal-chain reclamation use 80:5 and 79:8, requiring zero
+node and constant update split limits. Publication remains separate.
 Library 80:2 combines 77:23 key differences and 77:33 dual-index staging with
 scoped native workspaces. It is a low-level private-draft operation;
 the caller supplies both ordered pair streams and validates ownership and parity.

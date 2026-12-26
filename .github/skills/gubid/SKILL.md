@@ -1118,7 +1118,10 @@ pre-phase key pairs, graph phases and post-phase key pairs, passing both
 buffers to 80:2 for index maintenance on private copies. Python packs inputs,
 sizes the output, validates ownership and reserves both indexes; experimental
 GUBID draft validation and index parity checks run without SQLite. Every graph
-phase must be valid; update overflow modes and publication remain unsupported.
+phase must be valid. Opt-in update overflow allocation and reclamation use
+80:5 and 79:8 instead; `allocate_update_overflow`, `reclaim_update_overflow`
+and `reclaim_removed_overflow` require zero node/constant update split limits.
+Publication is separate.
 Library 80:2 combines sorted edge-pair differences and split-capable dual-index
 staging on a private write set using scoped native workspaces. It does not
 validate graph/index parity or publish; callers discard failed drafts.
