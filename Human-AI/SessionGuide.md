@@ -39,6 +39,11 @@ combine 79:19 with 77:33 on private copies, checking initial and final parity.
 Python still packs operations and validates ownership; experimental draft
 catalog and index validation runs without SQLite. Publication is separate.
 Explicit-root and discovered draft validators do not authorize a switch.
+Experimental library 80:1 stages the three graph phases and collects their
+post-phase adjacency key pairs on a private write set, using scoped native
+workspaces and an exactly sized caller-provided pair buffer. It does not yet
+edit indexes or publish; callers validate ownership, reservations and parity
+and discard the private set and outputs after failure.
 Indexed graph staging uses GUBID 77:19 to collect primary edge key pairs
 before and after mutation and 77:23 to find and sort key changes; Python
 still stages index edits by default.
@@ -66,9 +71,9 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The newest pinned Windows launcher
-`Windows-Validation/20261226-gubid-batched-index-retirement/validate.ps1` includes
-GUBID batched index leaf retirement and earlier work; it validates the commit that
-introduces the launcher.
+`Windows-Validation/20261226-gubid-sqlite-free-indexed-drafts/validate.ps1`
+includes SQLite-free indexed draft validation and earlier work; it validates
+the commit that introduces the launcher.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced
 documents. Native Windows snapshot `a079882` passed 950 tests with 131 skipped,
@@ -77,9 +82,10 @@ including the snapshot fix. Native Windows snapshot `d6741c1` later passed
 skipped; snapshot `be73809` passed 990 tests with 131 skipped.
 Native Windows snapshot `6ba6343` passed 1,006 tests with 131 skips.
 The older overflow-creation launcher snapshot `19527c0` also passed 1,006
-tests with 131 skips; neither result qualifies subsequent commits.
-Native validation of newer snapshots remains pending. POSIX-only publication and recovery remain
-skipped or unsupported on Windows.
+tests with 131 skips. The split-index-batches snapshot `1d158a6` passed 1,029
+tests with 132 skips and no failures or errors. These results do not qualify
+later commits. Native validation of newer snapshots remains pending. POSIX-only
+publication and recovery remain skipped or unsupported on Windows.
 Native Windows snapshot `0176b5c` passed 943 tests with 130 skipped, including
 the fix for six earlier SQLite cleanup failures.
 

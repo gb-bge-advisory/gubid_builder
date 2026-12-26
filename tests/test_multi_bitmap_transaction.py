@@ -71,6 +71,7 @@ from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
 from gubid.stdlib import import_source
 from scripts.generate_multi_bitmap_transaction import build as generate
 from scripts.generate_graph_phase_coordinator import build as generate_graph_phase_coordinator
+from scripts.generate_indexed_graph_coordinator import build as generate_indexed_graph_coordinator
 from scripts.generate_page_io import PAGE_SIZE
 from tests.test_page_io import Value, value
 from tests.test_journal import journal_image
@@ -113,6 +114,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         import_source(77, cls.root / "discovered-index-metadata.sqlite")
         import_source(78, cls.root / "graph-phase-inputs.sqlite")
         import_source(79, cls.root / "graph-phase-coordinator.sqlite")
+        import_source(80, cls.root / "indexed-graph-coordinator.sqlite")
         cls.transaction_manifests, cls.coordinator_manifests = {}, {}
         for linkage in ("static", "shared"):
             directory = cls.root / "build" / "compiled-data"
@@ -179,7 +181,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                         cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
                         libraries=dependencies)
                     cls.loaded[library] = ctypes.CDLL(str(artifact))
-                _, _, artifact, _ = build_library(
+                _, _, artifact, metadata_manifest = build_library(
                     cls.root / "discovered-index-metadata.sqlite", "transaction-discovered-index-metadata-shared",
                     cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
                     libraries=[directory / "verifier-write-set-shared.library.json",
@@ -188,6 +190,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                cls.all_manifests["shared"]["page"], manifest, directory_manifest, root_manifest,
                                *(metadata_manifests[library] for library in (71, 72, 73, 75, 76))])
                 cls.loaded[77] = ctypes.CDLL(str(artifact))
+                _, _, artifact, _ = build_library(
+                    cls.root / "indexed-graph-coordinator.sqlite", "transaction-indexed-graph-coordinator-shared",
+                    cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
+                    libraries=[metadata_manifest, coordinator_manifest, root_manifest,
+                               directory / "verifier-write-set-shared.library.json"])
+                cls.loaded[80] = ctypes.CDLL(str(artifact))
 
     @classmethod
     def tearDownClass(cls):
@@ -1295,7 +1303,38 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             limited[0], limited[index] = failed, value
             self.assertNotEqual(self.call(79, 19, *limited)[0], 0)
             self.assertEqual(self.contents(triple_base, size), triple_saved)
+        coordinated = self.buffer(size)
+        self.assertEqual(self.call(6, 15, triple_base, 0, coordinated, 0, size), (0, 0))
+        pair_output = self.buffer(0)
+        coordinated_args = [coordinated, *split_triple_args[1:], 1, pair_output]
+        for index, replacement in ((24, -1), (25, triple_source)):
+            invalid = coordinated_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(80, 1, *invalid)[0], 0)
+            self.assertEqual(self.contents(coordinated, size), triple_saved)
+        for limit, output in ((0, self.buffer(56)), (1, self.buffer(1))):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, triple_base, 0, failed, 0, size), (0, 0))
+            limited = [failed, *split_triple_args[1:], limit, output]
+            if limit == 0:
+                # The removal leaves no edges, so test the scan limit on an unchanged graph instead.
+                limited[3:8] = [self.buffer(0) for _ in range(5)]
+                limited[8] = 0
+            self.assertNotEqual(self.call(80, 1, *limited)[0], 0)
+            self.assertEqual(self.contents(triple_base, size), triple_saved)
+        self.assertEqual(self.call(80, 1, *coordinated_args), (0, 6))
         self.assertEqual(self.call(79, 19, *split_triple_args), (0, 6))
+        self.assertEqual(self.contents(coordinated, size), self.contents(triple_private, size))
+        unchanged = self.buffer(size)
+        self.assertEqual(self.call(6, 15, triple_base, 0, unchanged, 0, size), (0, 0))
+        pairs = self.buffer(56)
+        no_changes = [unchanged, *split_triple_args[1:], 1, pairs]
+        no_changes[3:8] = [self.buffer(0) for _ in range(5)]
+        no_changes[8] = 0
+        no_changes[14], no_changes[15], no_changes[23] = (self.buffer(16) for _ in range(3))
+        self.assertEqual(self.call(80, 1, *no_changes), (0, 0))
+        self.assertEqual(self.contents(pairs, 56), outgoing_key(0, 0, 1) + incoming_key(20, 0, 0, 1))
+        self.assertEqual(self.contents(unchanged, size), triple_saved)
         self.assertEqual(self.contents(triple_created, 16), (1).to_bytes(8, "little") + bytes(8))
         self.assertEqual(self.contents(triple_removed, 16), bytes(8) + (1).to_bytes(8, "little"))
         self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
@@ -2281,6 +2320,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19])
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
+                                         exported["node_id"])["functions"][0]["signature"]
+            self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
+            self.assertTrue(signature["returns"][0]["intention"])
+        indexed_coordinator = generate_indexed_graph_coordinator()
+        self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
+                         indexed_coordinator)
+        self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]], [1])
+        for exported in indexed_coordinator["public_functions"]:
+            signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
@@ -16506,6 +16554,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                                "bitmap-directory-page", "bitmap-root-directory",
                                                "adjacency-keys", "adjacency-leaf", "adjacency-root",
                                                "adjacency-manifest", "indexed-root-directory")),
+                ("indexed-graph-coordinator", ("discovered-index-metadata", "graph-phase-coordinator",
+                                                "bitmap-root-directory", "write-set")),
             ):
                 _, _, artifact, manifests[name] = build_library(
                     self.root / f"{name}.sqlite", f"transaction-{name}-windows-{linkage}",
