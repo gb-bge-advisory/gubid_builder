@@ -2366,7 +2366,10 @@ ownership by itself.
 Library 77 operation 34 wraps operation 17 with scoped GUBID page, cycle-marker,
 descriptor and numeric-vector workspaces. It retains the two-pass, exact-output
 contract and the caller's independent ownership and stable-view obligations;
-`read_bitmap_directory_gubid` invokes it for both passes.
+`read_bitmap_directory_gubid` invokes it for both passes. Experimental GUBID
+draft validation uses that reader and operation 18 for reservation loading
+before the full ownership check; standard catalog validation retains the
+Python directory reader.
 
 Library 77 operation 18 validates packed ordinary page IDs against the file
 page count and transfers them to an exactly sized numeric vector. The

@@ -1676,7 +1676,7 @@ def _iter_validated_rooted_catalog_records(runtime, write_set, tables, *, max_va
 
 def _rooted_catalog_tables(runtime, write_set, *, table_count, other_pages, max_directory_pages,
                            max_ranges, max_file_pages, max_owned_pages,
-                           max_value_bytes, max_records, max_total_bytes):
+                           max_value_bytes, max_records, max_total_bytes, _gubid_directory=False):
     if type(table_count) is not int or table_count not in (9, 10):
         raise ValueError("Native catalog requires nine or ten tables")
     for number, name in ((max_value_bytes, "value byte limit"), (max_records, "record limit"),
@@ -1685,7 +1685,14 @@ def _rooted_catalog_tables(runtime, write_set, *, table_count, other_pages, max_
             raise ValueError(f"Invalid bitmap directory {name}")
     limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
-    view = validate_rooted_bitmap_directory(runtime, write_set, **limits)
+    if _gubid_directory:
+        with _rooted_view(runtime, write_set) as (roots, head, count):
+            view = _validate_bitmap_directory(
+                runtime, write_set, roots, head, **limits, directory_reader=read_bitmap_directory_gubid,
+                reservation_loader=lambda rt, packed, ids, pages: _invoke(rt, 77, 18, packed, ids, pages))
+            view["table_count"] = count
+    else:
+        view = validate_rooted_bitmap_directory(runtime, write_set, **limits)
     if view["table_count"] != table_count:
         raise ValueError("Bitmap directory does not contain the required catalog tables")
     with ExitStack() as resources:
@@ -1756,7 +1763,7 @@ def validate_rooted_bitmap_catalog_gubid_draft(runtime, write_set, *, table_coun
         runtime, write_set, table_count=table_count, other_pages=other_pages,
         max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
         max_owned_pages=max_owned_pages, max_value_bytes=max_value_bytes, max_records=max_records,
-        max_total_bytes=max_total_bytes)
+        max_total_bytes=max_total_bytes, _gubid_directory=True)
     count, total = _validate_rooted_catalog_gubid(
         runtime, write_set, table_count=table_count, max_records=max_records,
         max_value_bytes=max_value_bytes, max_total_bytes=max_total_bytes)

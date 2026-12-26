@@ -7445,9 +7445,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(validate_rooted_bitmap_catalog(runtime, ws, **validation),
                              {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
-        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "read_bitmap_directory",
+                          side_effect=AssertionError("Python directory reader must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as draft_native:
             self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, ws, **validation),
                              {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
+        self.assertEqual(sum(call.args[1:3] == (77, 34) for call in draft_native.call_args_list), 2)
+        self.assertEqual(sum(call.args[1:3] == (77, 18) for call in draft_native.call_args_list), 1)
         self.assertEqual(validate.call_count, 1)
         self.assertEqual(sum(call.args[1:3] == (68, 56) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (68, 57) for call in native.call_args_list), 1)

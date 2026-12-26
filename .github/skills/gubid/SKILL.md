@@ -162,7 +162,9 @@ autopilot inbox and question/answer file protocol.
   Library 77 operation 34 wraps bounded directory-chain counting or
   collection in scoped GUBID workspaces. It needs exact output buffers and
   separate ownership validation; `read_bitmap_directory_gubid` invokes it
-  for both passes.
+  for both passes. Experimental GUBID draft validation uses that reader and
+  77:18 for reservation loading before full ownership validation; standard
+  catalog validation retains the Python reader.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged
   tree after full validation; it is a low-level building block, not yet used
   directly by graph edge pagination. Operation 4 returns bounded packed key
