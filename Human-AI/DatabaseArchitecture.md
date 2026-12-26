@@ -2432,6 +2432,10 @@ validate ownership in Python. For catalog parity, GUBID library 68 operation
 operations 18 and 17 to collect records and extract primary rows.
 Library 77 operation 12 composes these scans with sorting, encoding and
 index comparison; Python allocates bounded workspaces between the two passes.
+Library 77 operation 19 separately counts staged edges or collects encoded
+key pairs in signed edge-ID order without requiring the indexes to match.
+The caller validates ownership and graph semantics, maintains a stable view
+and discards workspaces on failure. It does not update indexes or publish.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit

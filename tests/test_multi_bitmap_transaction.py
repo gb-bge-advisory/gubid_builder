@@ -5774,6 +5774,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             invalid[index] = replacement
             self.assertNotEqual(self.call(77, 12, *invalid)[0], 0)
             self.assertEqual(self.contents(ws, size), saved)
+        pair_args = [ws, 8, 18, 20, 1, 0, *[self.buffer(0) for _ in range(4)],
+                     *[self.buffer() for _ in range(3)], self.buffer(32), self.buffer(88),
+                     self.buffer(56), self.buffer(24), self.buffer(32)]
+        self.assertEqual(self.call(77, 19, *pair_args), (0, 1))
+        pair_args[5:10] = [1, self.buffer(72), self.buffer(40), self.buffer(40), self.buffer(56)]
+        self.assertEqual(self.call(77, 19, *pair_args), (0, 1))
+        self.assertEqual(self.contents(pair_args[9], 56), out_key + in_key)
+        for index, replacement in ((4, 0), (5, 2), (8, pair_args[7]), (9, self.buffer(55)),
+                                   (16, pair_args[17])):
+            invalid = pair_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 19, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
         for overrides in ({"max_scanned_edges": 0}, {"max_children": 0}, {"other_pages": (24,)}):
             with self.assertRaises((ValueError, NativeCatalogError)):
                 validate_rooted_bitmap_catalog_adjacency(

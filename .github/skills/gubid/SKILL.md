@@ -176,6 +176,10 @@ autopilot inbox and question/answer file protocol.
   Operations 7 and 8 construct the first leaf or remove a leaf's last key on
   private page buffers; rooted helpers use these before Python claims or
   releases pages and stages the tree.
+  Operation 19 counts staged primary edges or collects their encoded
+  outgoing/incoming key pairs in signed edge-ID order without index parity
+  validation. The caller validates ownership and graph semantics and discards
+  outputs on failure; indexed graph staging still uses Python key collection.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,

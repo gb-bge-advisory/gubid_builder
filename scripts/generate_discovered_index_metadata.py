@@ -1162,6 +1162,50 @@ def build():
                               "Fixed file page count; every ID must be at least two and below this bound."),
         result_intention="Number of copied page IDs; discard the vector after unexpected write failure.",
         return_argument_intention="Number of validated and copied page IDs.")
+
+    def collect_catalog_index_pairs(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct buffers.")
+        s.require(op("equal", op("less", a(args, 4), c(0)), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("add", op("equal", a(args, 5), c(0)),
+                                op("equal", a(args, 5), c(1))), c(1)), state, "bounds_exception")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in range(6, 18)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        count = s.declare(call(68, 19, *(a(args, index) for index in
+            (0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15))), "Scan the signed edge trees.")
+        collecting, counting = s.branch(op("equal", a(args, 5), c(1)))
+        collecting.require(op("equal", g.call(sort_function, sort_args, (a(args, 7), a(args, 8))),
+                                    v(count)), state)
+        collecting.require(op("equal", g.call(encode_function, encode_args,
+                                              (a(args, 7), a(args, 9), a(args, 16), a(args, 17))),
+                                    v(count)), state)
+        for index in (8, 9):
+            counting.require(op("equal", g.native_call(6, 11, a(args, index)), c(0)),
+                             state, "bounds_exception")
+        return v(count), s.position
+
+    g.function(
+        19, ("int64",) * 18, "int64",
+        "Count or collect staged primary edges as ordered adjacency key pairs.",
+        collect_catalog_index_pairs,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Caller-validated positive-edge root.", "Caller-validated negative-edge root.",
+                              "Caller-validated special-edge root.", "Nonnegative maximum scanned edges.",
+                              "Zero to count, one to collect.",
+                              "Distinct empty count-mode buffer or exact 72-byte-per-edge physical workspace.",
+                              "Distinct empty count-mode buffer or exact 40-byte-per-edge primary workspace.",
+                              "Distinct empty count-mode buffer or equally sized primary sort workspace.",
+                              "Distinct empty count-mode buffer or exact 56-byte-per-edge key-pair output.",
+                              "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                              "Distinct 4096-byte overflow scratch.", "Distinct 32-byte envelope scratch.",
+                              "Distinct 88-byte envelope scratch.", "Distinct 56-byte edge-record scratch.",
+                              "Distinct 24-byte outgoing-key workspace.", "Distinct 32-byte incoming-key workspace."),
+        result_intention=("Number of scanned edges. Pairs are ordered by signed edge ID; caller validates "
+                          "catalog ownership and graph semantics and discards outputs on failure."),
+        return_argument_intention="Number of physical edges scanned.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document
