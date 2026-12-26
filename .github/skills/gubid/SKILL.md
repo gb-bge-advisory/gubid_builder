@@ -979,6 +979,9 @@ Operation 11 resolves ordered node intention and activation updates and
 stages inline replacements with a shared split budget. It rejects old and new
 overflow nodes. The caller validates the graph and ownership around the
 private draft; it does not maintain indexes or publish.
+`stage_rooted_bitmap_node_updates_gubid_draft` can opt in with
+`auto_split_updates` and `max_splits`; the wrapper checks graph semantics and
+ownership before and after. This mode cannot allocate or reclaim overflow.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

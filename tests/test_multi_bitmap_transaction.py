@@ -768,6 +768,39 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         empty_args = node_args.copy()
         empty_args[2], empty_args[19], empty_args[20], empty_args[21] = self.buffer(0), 0, 0, 0
         self.assertEqual(self.call(79, 11, *empty_args), (0, 0))
+        wrapped = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, wrapped, 0, size), (0, 0))
+        update_options = options | {"max_value_bytes": 2032, "max_operations": 2, "max_update_bytes": 2000}
+        update_wrapper = bitmap_directory.stage_rooted_bitmap_node_updates_gubid_draft
+        initial_owned = validate_rooted_bitmap_directory(runtime, ws, **limits)["ordinary_pages"]
+        for overrides in ({"auto_split_updates": 1}, {"auto_split_updates": True, "max_splits": -1},
+                          {"auto_split_updates": True, "allocate_overflow": True},
+                          {"auto_split_updates": True, "reclaim_overflow": True},
+                          {"auto_split_updates": True, "max_splits": 0},
+                          {"auto_split_updates": True, "max_splits": 1, "max_owned_pages": initial_owned}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                update_wrapper(runtime, wrapped, node_updates, **(update_options | overrides))
+            self.assertEqual(self.contents(wrapped, size), update_saved)
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(update_wrapper(
+                runtime, wrapped, node_updates, **update_options, auto_split_updates=True, max_splits=1),
+                {"updates": 2})
+            self.assertEqual(sum(call.args[1:3] == (79, 11) for call in native.call_args_list), 1)
+        self.assertEqual(self.contents(wrapped, size), self.contents(update_private, size))
+        default = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, default, 0, size), (0, 0))
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(update_wrapper(runtime, default, node_updates[1:], **update_options), {"updates": 1})
+            self.assertFalse(any(call.args[1:3] == (79, 11) for call in native.call_args_list))
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(update_wrapper(runtime, default, [], **update_options,
+                                            auto_split_updates=True, max_splits=0), {"updates": 0})
+            self.assertEqual(sum(call.args[1:3] == (79, 11) for call in native.call_args_list), 1)
+        overflow_saved = self.contents(overflow_node, size)
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            update_wrapper(runtime, overflow_node, [{"op": "activation", "node": 40, "value": 0}],
+                           **(update_options | {"max_value_bytes": 4061}), auto_split_updates=True, max_splits=1)
+        self.assertEqual(self.contents(overflow_node, size), overflow_saved)
         records = [
             encode_catalog_row("raw_nodes", {"id": 25, "kind": int(NodeKind.TEXT_CONSTANT),
                                              "intention": "b" * 1000, "activated": 1}, table_count=table_count),
@@ -1181,6 +1214,20 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, reference, range(1, 10), **scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, direct, range(1, 10), **scan)) as b:
+            self.assertEqual(list(a), list(b))
+        node_default, node_split = self.buffer(size), self.buffer(size)
+        for target in (node_default, node_split):
+            self.assertEqual(self.call(6, 15, direct, 0, target, 0, size), (0, 0))
+        node_updates = [{"op": "intention", "node": 7, "value": "nine"},
+                        {"op": "activation", "node": 7, "value": 0}]
+        for target, mode in ((node_default, {}), (node_split, {"auto_split_updates": True, "max_splits": 0})):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_node_updates_gubid_draft(
+                runtime, target, node_updates, **options, max_operations=2, max_update_bytes=4, **mode),
+                {"updates": 2})
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, node_default, range(1, 10), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, node_split, range(1, 10), **scan)) as b:
             self.assertEqual(list(a), list(b))
         phased_reference, phased_direct, phased_default = self.buffer(size), self.buffer(size), self.buffer(size)
         self.assertEqual(self.call(6, 15, reference, 0, phased_reference, 0, size), (0, 0))

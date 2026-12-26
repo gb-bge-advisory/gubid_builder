@@ -4068,6 +4068,10 @@ bounded splits. It preserves node kinds and rejects overflow-backed old or
 oversized new nodes. The caller validates graph semantics and ownership
 before and after and discards the draft on failure; indexes and publication
 are unsupported.
+The experimental node-update wrapper can opt in to operation 11 with
+`auto_split_updates` and `max_splits`. It validates graph and ownership on a
+private copy; overflow allocation and reclamation cannot be combined with this
+mode. Existing default behavior remains unchanged.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
