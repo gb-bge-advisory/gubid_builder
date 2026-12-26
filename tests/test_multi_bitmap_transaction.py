@@ -12059,6 +12059,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(6, 15, ws, 0, clone, 0, size), (0, 0))
         self.assertEqual(stage_rooted_bitmap_overflow_auto_split(
             runtime, clone, 1, 43, b"small overflow", **edit_limits), (1, (4,), 0))
+        no_split = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, no_split, 0, size), (0, 0))
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(stage_rooted_bitmap_overflow_auto_split(
+                runtime, no_split, 1, 43, b"small overflow", **edit_limits, gubid_split_planning=True), (1, (4,), 0))
+            self.assertFalse(any(call.args[1:3] == (79, 2) for call in native.call_args_list))
+        self.assertEqual(self.contents(no_split, size), self.contents(clone, size))
         self.assertEqual(self.call(6, 17, clone), (0, 0))
         for key in (10, 20, 30):
             self.assertEqual(stage_rooted_bitmap_inline(runtime, ws, 1, key, b"a" * 1275, **edit_limits), 1)
@@ -12067,8 +12074,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             stage_rooted_bitmap_overflow_auto_split(
                 runtime, ws, 1, 35, b"overflow", **(edit_limits | {"max_owned_pages": 6}))
         self.assertEqual(self.contents(ws, size), saved)
+        planned = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, planned, 0, size), (0, 0))
+        with self.assertRaises(ValueError):
+            stage_rooted_bitmap_overflow_auto_split(
+                runtime, planned, 1, 35, b"overflow", **edit_limits, gubid_split_planning=1)
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            stage_rooted_bitmap_overflow_auto_split(
+                runtime, planned, 1, 35, b"overflow",
+                **(edit_limits | {"max_owned_pages": 6}), gubid_split_planning=True)
+        self.assertEqual(self.contents(planned, size), saved)
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(stage_rooted_bitmap_overflow_auto_split(
+                runtime, planned, 1, 35, b"overflow", **edit_limits, gubid_split_planning=True), (1, (8,), 4))
+            self.assertTrue(any(call.args[1:3] == (79, 2) for call in native.call_args_list))
         self.assertEqual(stage_rooted_bitmap_overflow_auto_split(runtime, ws, 1, 35, b"overflow", **edit_limits),
                          (1, (8,), 4))
+        self.assertEqual(self.contents(planned, size), self.contents(ws, size))
         self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits),
                          expected | {"ordinary_pages": 7})
         self.assertEqual(self.read_locked(file_id), before)
@@ -12289,6 +12311,27 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no fitting leaf split"):
             stage_rooted_bitmap_inline_auto(runtime, ws, 1, 35, b"b" * 4010, **edit_limits)
         self.assertEqual(self.contents(ws, size), saved)
+        planned, legacy, no_split = self.buffer(size), self.buffer(size), self.buffer(size)
+        for target in (planned, legacy, no_split):
+            self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+        with self.assertRaises(ValueError):
+            stage_rooted_bitmap_inline_auto(runtime, planned, 1, 35, b"b" * 1000,
+                                            **edit_limits, gubid_split_planning=1)
+        for options, payload in ((edit_limits | {"max_owned_pages": 5}, b"b" * 1000),
+                                 (edit_limits, b"b" * 4010)):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                stage_rooted_bitmap_inline_auto(runtime, planned, 1, 35, payload,
+                                                **options, gubid_split_planning=True)
+            self.assertEqual(self.contents(planned, size), saved)
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(stage_rooted_bitmap_inline_auto(
+                runtime, no_split, 1, 10, b"short", **edit_limits, gubid_split_planning=True), (0, 0))
+            self.assertFalse(any(call.args[1:3] == (79, 2) for call in native.call_args_list))
+            self.assertEqual(stage_rooted_bitmap_inline_auto(
+                runtime, planned, 1, 35, b"b" * 1000, **edit_limits, gubid_split_planning=True), (1, 4))
+            self.assertTrue(any(call.args[1:3] == (79, 2) for call in native.call_args_list))
+        self.assertEqual(stage_rooted_bitmap_inline_auto(runtime, legacy, 1, 35, b"b" * 1000, **edit_limits), (1, 4))
+        self.assertEqual(self.contents(planned, size), self.contents(legacy, size))
         typed = self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, typed, 0, size), (0, 0))
         _, typed_key, typed_record = encode_catalog_row("text_constants", {"node_id": 35, "value": "b" * 1000})
@@ -12412,8 +12455,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with self.assertRaises((ValueError, NativeCatalogError)):
             stage_rooted_bitmap_inline_auto(runtime, ws, 1, 42, b"b" * 1000, **edit_limits)
         self.assertEqual(self.contents(ws, size), saved)
+        planned = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, planned, 0, size), (0, 0))
+        self.assertEqual(stage_rooted_bitmap_inline_auto(runtime, planned, 1, 42, b"b" * 1000,
+                                                         **edit_limits, reclaim_overflow=True,
+                                                         gubid_split_planning=True), (0, 4))
         self.assertEqual(stage_rooted_bitmap_inline_auto(runtime, ws, 1, 42, b"b" * 1000,
                                                          **edit_limits, reclaim_overflow=True), (0, 4))
+        self.assertEqual(self.contents(planned, size), self.contents(ws, size))
         self.assertEqual(validate_rooted_bitmap_directory(runtime, ws, **limits),
                          expected | {"ordinary_pages": 4})
         self.assertEqual(self.read_locked(file_id), before)

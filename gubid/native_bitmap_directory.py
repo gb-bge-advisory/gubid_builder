@@ -3672,13 +3672,17 @@ def _choose_rooted_bitmap_pivot(runtime, write_set, table, key, new_size):
 def stage_rooted_bitmap_inline_auto(runtime, write_set, table, key, value, *, other_pages=(),
                                     max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                     max_write_set_bytes, max_staged_pages, max_value_bytes,
-                                    reclaim_overflow=False, _catalog_table=0, reclaim_replaced_inline=False):
+                                    reclaim_overflow=False, _catalog_table=0, reclaim_replaced_inline=False,
+                                    gubid_split_planning=False):
     """Stage an inline value, compacting or splitting its leaf when needed.
 
     Returns (inserted, new leaf ID), with zero for the ID when no split was
     needed. Planning uses currently free pages and does not reserve them.
     Reclaiming a replaced inline map record is opt-in and may change its slot.
+    GUBID-authored split planning is separately opt-in.
     """
+    if type(gubid_split_planning) is not bool:
+        raise ValueError("Invalid GUBID split planning flag")
     limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                   max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
@@ -3695,9 +3699,12 @@ def stage_rooted_bitmap_inline_auto(runtime, write_set, table, key, value, *, ot
         private = _invoke(runtime, 6, 10, size)
         resources.callback(_invoke, runtime, 6, 17, private)
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
-        pivot = _choose_rooted_bitmap_pivot(runtime, private, table, key, 32 + len(value))
-        new_leaf, = plan_rooted_bitmap_pages(runtime, private, 1, **limits)
-        split_rooted_bitmap_leaf(runtime, private, table, pivot, new_leaf, **limits)
+        if gubid_split_planning:
+            new_leaf = split_rooted_bitmap_leaf_gubid_auto(runtime, private, table, key, 32 + len(value), **limits)
+        else:
+            pivot = _choose_rooted_bitmap_pivot(runtime, private, table, key, 32 + len(value))
+            new_leaf, = plan_rooted_bitmap_pages(runtime, private, 1, **limits)
+            split_rooted_bitmap_leaf(runtime, private, table, pivot, new_leaf, **limits)
         inserted = stage_rooted_bitmap_inline_compact(runtime, private, table, key, value, **options)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
         return inserted, new_leaf
@@ -3731,12 +3738,15 @@ def stage_rooted_bitmap_overflow_auto(runtime, write_set, table, key, value, *, 
 def stage_rooted_bitmap_overflow_auto_split(runtime, write_set, table, key, value, *, other_pages=(),
                                             max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                             max_write_set_bytes, max_staged_pages, max_value_bytes,
-                                            reclaim_overflow=False, _catalog_table=0):
+                                            reclaim_overflow=False, _catalog_table=0, gubid_split_planning=False):
     """Stage an overflow value, splitting its leaf if the envelope does not fit.
 
     Returns (inserted, overflow page IDs, new leaf ID). A zero leaf ID means
     no split was needed. Planning uses free pages, not reclaimed old pages.
+    GUBID-authored split planning is separately opt-in.
     """
+    if type(gubid_split_planning) is not bool:
+        raise ValueError("Invalid GUBID split planning flag")
     limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages,
                   max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                   max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
@@ -3755,10 +3765,14 @@ def stage_rooted_bitmap_overflow_auto_split(runtime, write_set, table, key, valu
         private = _invoke(runtime, 6, 10, size)
         resources.callback(_invoke, runtime, 6, 17, private)
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
-        pivot = _choose_rooted_bitmap_pivot(runtime, private, table, key, 32)
-        new_leaf, *pages = plan_rooted_bitmap_pages(runtime, private, count + 1, **limits)
-        split_rooted_bitmap_leaf(runtime, private, table, pivot, new_leaf, **limits)
-        inserted = stage_rooted_bitmap_overflow(runtime, private, table, key, value, pages, **options)
+        if gubid_split_planning:
+            new_leaf = split_rooted_bitmap_leaf_gubid_auto(runtime, private, table, key, 32, **limits)
+            inserted, pages = stage_rooted_bitmap_overflow_auto(runtime, private, table, key, value, **options)
+        else:
+            pivot = _choose_rooted_bitmap_pivot(runtime, private, table, key, 32)
+            new_leaf, *pages = plan_rooted_bitmap_pages(runtime, private, count + 1, **limits)
+            split_rooted_bitmap_leaf(runtime, private, table, pivot, new_leaf, **limits)
+            inserted = stage_rooted_bitmap_overflow(runtime, private, table, key, value, pages, **options)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
         return inserted, tuple(pages), new_leaf
 

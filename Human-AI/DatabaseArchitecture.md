@@ -4011,6 +4011,9 @@ automatic graph-creation splitting remains future work.
 `split_rooted_bitmap_leaf_gubid_auto` wraps this primitive with a private copy
 and complete rooted ownership checks before and after the split. The caller
 still maintains the locked stable view and validates graph semantics.
+The inline and overflow auto-split helpers can opt in to this planner with
+`gubid_split_planning`; their original planners remain the default. Python
+still coordinates the failed insertion, split and retry on a private copy.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
