@@ -1678,7 +1678,8 @@ def build():
     g.imports.append({"local_node_id": function, "library_id": 68, "external_id": 169,
                       "source": 0, "bundle_version": None})
     split_imports[68, 169] = function, arguments
-    g.function(
+    split_overflow_functions = {}
+    split_overflow_functions[3] = g.function(
         22, ("int64",) * 17, "int64",
         "Stage split inline node updates and overflow-capable constant updates.",
         lambda block, args: split_node_graph_updates(block, args, constant_overflow=169),
@@ -1710,7 +1711,7 @@ def build():
     for external, operation, description in (
             (23, 167, "allocate constant overflow; old overflow records are rejected"),
             (24, 121, "retire old constant overflow; new overflow records are rejected")):
-        g.function(
+        split_overflow_functions[1 if external == 23 else 2] = g.function(
             external, ("int64",) * 17, "int64",
             f"Stage split inline node updates and {description}.",
             lambda block, args, operation=operation: split_node_graph_updates(
@@ -1734,6 +1735,72 @@ def build():
                               "and mapping and discards private set and output on failure. "
                               "No indexed updates or publication."),
             return_argument_intention="The number of completed graph updates.")
+
+    def split_overflow_updates_and_removals(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct phase buffers.")
+        for index in (6, 18, 19, 20):
+            s.require(le(c(0), a(args, index)), state)
+        s.require(le(a(args, 19), c(3)), state)
+        s.require(le(a(args, 20), c(1)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 3, 4, 5, 12, 13, 16)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 13)), c(16)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 5)), "Measure logical removals.")
+        s.require(eq(g.binary("remainder", v(length), c(24)), c(0)), state)
+        removal_count = s.declare(g.binary("divide", v(length), c(24)), "Count logical removals.")
+        s.require(le(v(removal_count), a(args, 6)), state)
+        updated = s.declare(c(0), "Count staged graph updates.")
+        for mode in range(4):
+            selected, _ = s.branch(eq(a(args, 19), c(mode)))
+            function, arguments = (split_graph_updates_function, split_graph_updates_arguments) if mode == 0 \
+                else split_overflow_functions[mode]
+            update_args = (*(a(args, index) for index in range(5)),
+                           g.binary("subtract", a(args, 6), v(removal_count)),
+                           *(a(args, index) for index in range(7, 13)),
+                           *(a(args, index) for index in range(14, 18)))
+            selected.edge(g.assign(updated, g.call(
+                function, arguments, update_args + ((a(args, 18),) if mode else ()))))
+        removed = s.declare(c(0), "Count staged graph removals.")
+        reclaim, keep = s.branch(eq(a(args, 20), c(1)))
+        def removal_args():
+            return (a(args, 0), a(args, 1), a(args, 2), a(args, 5), v(removal_count),
+                    *(a(args, index) for index in range(7, 14)))
+
+        reclaim.edge(g.assign(removed, call(68, 209, *removal_args(), a(args, 16), a(args, 18))))
+        keep.edge(g.assign(removed, call(68, 67, *removal_args())))
+        s.require(eq(v(removed), v(removal_count)), state)
+        return g.binary("add", v(updated), v(removed)), s.position
+
+    g.function(
+        25, ("int64",) * 21, "int64",
+        "Stage split-node graph updates and removals with independent overflow modes.",
+        split_overflow_updates_and_removals,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated catalog directory page.", "Catalog table count, nine or ten.",
+                              "Distinct stable logical node-update stream accepted by operation 11.",
+                              "Distinct stable graph-update stream as in 68:80, excluding node family zero.",
+                              "Distinct stable logical removal stream as in 68:67.",
+                              "Nonnegative shared operation limit.", "Nonnegative maximum record bytes.",
+                              "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                              "Nonnegative maximum catalog bytes.", "Nonnegative per-tree footprint limit.",
+                              "Distinct 16-byte output receiving final record bytes and count.",
+                              "Distinct 16-byte output receiving removed node and edge counts.",
+                              "Nonnegative maximum cumulative node intention bytes.",
+                              "Nonnegative maximum cumulative encoded constant bytes.",
+                              "Distinct caller-validated bitmap descriptor sequence.",
+                              "Nonnegative maximum node leaf splits.",
+                              "Nonnegative maximum allocated or retired overflow pages per record.",
+                              "Constant overflow mode: zero neither, one allocate, two reclaim, three both.",
+                              "Zero or one to reclaim removed overflow chains."),
+        result_intention=("Total graph updates and removals. Node updates must be inline and can split; "
+                          "constant updates cannot split. Each phase validates the graph; caller proves "
+                          "ownership and mapping and discards private set and outputs on failure. "
+                          "No indexed updates or publication."),
+        return_argument_intention="The number of completed graph updates and removals.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

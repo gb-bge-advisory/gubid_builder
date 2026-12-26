@@ -1145,6 +1145,9 @@ Operation 22 combines inline node splitting with constant overflow allocation
 and reclamation; operations 23 and 24 provide allocation-only and
 reclamation-only variants. The update-only graph draft supports these modes.
 Constant splitting, indexed changes and publication remain unsupported.
+Operation 25 adds a validated removal phase and independent removal-chain
+reclamation; the unindexed update/removal draft supports these combinations
+when constant splitting is disabled.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

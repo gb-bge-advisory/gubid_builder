@@ -968,8 +968,6 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         phase_wrapper = bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft
         phase_options = graph_options | {"max_operations": 4}
         for overrides in ({"auto_split_node_updates": 1}, {"auto_split_node_updates": True, "max_node_splits": -1},
-                          {"auto_split_node_updates": True, "allocate_overflow": True},
-                          {"auto_split_node_updates": True, "reclaim_removed_overflow": True},
                           {"auto_split_node_updates": True, "reclaim_replaced_inline": True},
                           {"auto_split_node_updates": True, "auto_compact_updates": True},
                           {"auto_split_node_updates": True, "max_node_splits": 0}):
@@ -1906,6 +1904,84 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, reference, range(1, 11), **overflow_scan)) as b:
                 self.assertEqual(list(a), list(b))
             validate_rooted_bitmap_directory(runtime, actual, **limits)
+        edge_removals = [{"op": "remove_edge", "id": -1}]
+        edge_removal_data = bitmap_directory._pack_graph_removals(edge_removals, 1)
+        edge_removal_source = self.buffer(len(edge_removal_data))
+        self.write(edge_removal_source, edge_removal_data)
+        for base, updates, mode, removed, removal_source, reclaim_removed in (
+                (split_base, [], 0, edge_removals, edge_removal_source, False),
+                (split_base, [], 0, edge_removals, edge_removal_source, True),
+                (inline_base, constant_updates, 1, edge_removals, edge_removal_source, False),
+                (split_base, short_constant, 2, edge_removals, edge_removal_source, False),
+                (split_base, constant_updates, 3, split_removals, split_removal_source, True)):
+            actual, reference = self.buffer(size), self.buffer(size)
+            for target_set in (actual, reference):
+                self.assertEqual(self.call(6, 15, base, 0, target_set, 0, size), (0, 0))
+            data = bitmap_directory._pack_property_updates(updates, 1, 0, 4061, allow_edges=True)
+            source = self.buffer(len(data))
+            self.write(source, data)
+            count = 1 + len(updates) + len(removed)
+            args = [actual, directory, table_count, split_nodes_source, source, removal_source,
+                    count, 4061, pages - 2, 10, 16000, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
+                    self.buffer(16), self.buffer(16), 3000, 4061, sequence, 2, 2, mode, int(reclaim_removed)]
+            for index, value in ((6, count - 1), (18, -1), (19, 4), (20, 2)):
+                failed = self.buffer(size)
+                self.assertEqual(self.call(6, 15, base, 0, failed, 0, size), (0, 0))
+                invalid = args.copy()
+                invalid[0], invalid[index] = failed, value
+                self.assertNotEqual(self.call(79, 25, *invalid)[0], 0)
+            bitmap_directory.stage_rooted_bitmap_node_updates_gubid_draft(
+                runtime, reference, split_updates, **overflow_options, max_operations=1,
+                max_update_bytes=3000, auto_split_updates=True, max_splits=2)
+            if updates:
+                bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+                    runtime, reference, updates, **overflow_options, max_operations=1,
+                    max_update_bytes=4061, allocate_overflow=bool(mode & 1), reclaim_overflow=bool(mode & 2))
+            bitmap_directory.stage_rooted_bitmap_remove_batch_gubid_draft(
+                runtime, reference, removed, **overflow_options, max_operations=len(removed),
+                reclaim_overflow=reclaim_removed)
+            self.assertEqual(self.call(79, 25, *args), (0, count))
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, actual, range(1, 11), **overflow_scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, reference, range(1, 11), **overflow_scan)) as b:
+                self.assertEqual(list(a), list(b))
+            validate_rooted_bitmap_directory(runtime, actual, **limits)
+            wrapped = self.buffer(size)
+            self.assertEqual(self.call(6, 15, base, 0, wrapped, 0, size), (0, 0))
+            original = self.contents(wrapped, size)
+            phase_options = combined_options | {
+                "max_operations": count, "allocate_overflow": bool(mode & 1),
+                "reclaim_overflow": bool(mode & 2), "reclaim_removed_overflow": reclaim_removed}
+            if mode == 3:
+                def fail_phase(call, library, operation, *values):
+                    result = underlying(call, library, operation, *values)
+                    if (library, operation) == (79, 25):
+                        raise RuntimeError("injected overflow phase failure")
+                    return result
+
+                with patch.object(bitmap_directory, "_invoke", side_effect=fail_phase):
+                    with self.assertRaisesRegex(RuntimeError, "injected overflow phase"):
+                        bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft(
+                            runtime, wrapped, split_updates + updates, removed, **phase_options)
+                self.assertEqual(self.contents(wrapped, size), original)
+                with self.assertRaises(ValueError):
+                    bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft(
+                        runtime, wrapped, split_updates + updates, removed,
+                        **(phase_options | {"auto_split_constant_updates": True}))
+                self.assertEqual(self.contents(wrapped, size), original)
+            with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                self.assertEqual(bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft(
+                    runtime, wrapped, split_updates + updates, removed, **phase_options),
+                    {"updates": 1 + len(updates), "nodes": int(len(removed) == 2),
+                     "edges": 1, "bindings": 0})
+            selected = 25 if mode or reclaim_removed else 13
+            self.assertEqual(sum(call.args[1:3] == (79, selected) for call in native.call_args_list), 1)
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, wrapped, range(1, 11), **overflow_scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, reference, range(1, 11), **overflow_scan)) as b:
+                self.assertEqual(list(a), list(b))
         split_reclaim, split_reference = self.buffer(size), self.buffer(size)
         for target_set in (split_reclaim, split_reference):
             self.assertEqual(self.call(6, 15, split_base, 0, target_set, 0, size), (0, 0))

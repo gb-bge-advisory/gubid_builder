@@ -4277,6 +4277,9 @@ Library 79 operations 23 and 24 provide allocation-only and reclamation-only
 variants, respectively. They reject old or new constant overflow records
 when the corresponding reclamation or allocation mode is disabled; the
 update-only graph draft supports these modes with node splitting.
+Library 79 operation 25 adds a removal phase with independently selected
+removal-chain reclamation. The unindexed update/removal draft uses it for
+these modes when constant splitting is disabled; each phase must be valid.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.

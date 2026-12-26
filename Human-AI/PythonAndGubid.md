@@ -141,6 +141,8 @@ splits, used by experimental split-capable graph creation and update drafts.
 Its update-only draft combines inline node splitting with independently
 selected constant overflow allocation and reclamation; constant splitting
 and node overflow are not supported in that combination.
+The unindexed update/removal draft also supports these modes and independently
+selected removal-chain reclamation.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are
