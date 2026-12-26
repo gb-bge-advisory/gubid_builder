@@ -79,9 +79,10 @@ def build():
 
     split_imports = {}
     for library, operation, count in ((9, 14, 2), (13, 2, 2), (13, 5, 6), (13, 8, 2), (14, 3, 2),
-                                      (18, 3, 1), (18, 4, 3), (18, 9, 1), (64, 9, 4), (68, 38, 6),
-                                      (70, 4, 2),
-                                      (68, 41, 16), (68, 86, 10)):
+                                      (18, 3, 1), (18, 4, 3), (18, 5, 3), (18, 9, 1),
+                                      (27, 3, 1), (27, 4, 1), (27, 13, 1), (32, 4, 1), (32, 8, 1),
+                                      (64, 9, 4), (68, 38, 6), (68, 41, 16), (68, 86, 10),
+                                      (68, 141, 12), (68, 146, 11), (70, 4, 2)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call storage library {library}:{operation}.")
         prototype, arguments = g.prototype(("int64",) * count, "int64")
         g.edge(function, prototype, 1, 0)
@@ -362,7 +363,7 @@ def build():
         fits.require(eq(v(result), c(1)), state)
         return v(outcome), s.position
 
-    g.function(
+    probe_function, probe_arguments = g.function(
         5, ("int64",) * 8, "int64", "Probe a new leaf entry without staging changes.", probe_insert,
         parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
                               "Caller-validated tree root page ID.", "Positive new record key.",
@@ -374,6 +375,83 @@ def build():
                           "or zero if it does not fit. Rejects existing keys. The write set is not staged; "
                           "caller proves ownership, mapping and reservations."),
         return_argument_intention="Fit status: direct one, compacted two, or no fit zero.")
+
+    def insert_overflow(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the catalog, limits and distinct byte handles.")
+        s.require(g.binary("less", c(0), a(args, 1)), state)
+        s.require(g.binary("less", c(0), a(args, 2)), state)
+        s.require(le(c(0), a(args, 17)), state)
+        s.require(eq(g.binary("add", eq(a(args, 21), c(9)), eq(a(args, 21), c(10))), c(1)), state)
+        s.require(le(c(0), a(args, 22)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.edge(g.native_call(6, 11, a(args, 4)))
+        for index, size in ((5, 32), (7, 4096), (8, 4096), (9, 4096), (10, 4096), (11, 4096),
+                            (12, 4096), (13, 4096), (14, 16), (15, 8192), (16, 8), (18, 4096), (19, 32)):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the oversized encoded record.")
+        s.require(g.binary("less", c(4008), v(length)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 17)), state)
+        node, constant = s.branch(eq(a(args, 20), c(2)))
+        node.edge(call(27, 13, a(args, 3)))
+        text, binary = constant.branch(eq(a(args, 20), c(5)))
+        text.edge(call(32, 4, a(args, 3)))
+        binary.require(eq(a(args, 20), c(10)), state)
+        binary.require(eq(a(args, 21), c(10)), state)
+        binary.edge(call(32, 8, a(args, 3)))
+        fit = s.declare(g.call(probe_function, probe_arguments,
+                        (a(args, 0), a(args, 1), a(args, 2), c(32),
+                         a(args, 8), a(args, 9), a(args, 18), a(args, 19))),
+                        "Probe the overflow reference before allocating pages.")
+        compact, _ = s.branch(eq(v(fit), c(2)))
+        compact.edge(call(18, 4, a(args, 0), a(args, 1), a(args, 8)))
+        child = compact.declare(call(14, 3, a(args, 8), a(args, 2)), "Locate the leaf to compact.")
+        compact.edge(call(18, 4, a(args, 0), v(child), a(args, 9)))
+        compact.edge(call(13, 8, a(args, 9), a(args, 18)))
+        compact.edge(call(18, 5, a(args, 0), v(child), a(args, 9)))
+        compact.require(le(call(18, 3, a(args, 0)), a(args, 17)), state)
+        page = s.declare(c(0), "Return zero when no split is needed.")
+        split, _ = s.branch(eq(v(fit), c(0)))
+        split.edge(g.assign(page, g.call(split_function, split_arguments,
+                   (a(args, 0), a(args, 1), a(args, 2), c(32),
+                    *(a(args, index) for index in range(4, 18))))))
+        result = s.declare(c(0), "Stage the new overflow-backed record.")
+        node, constant = s.branch(eq(a(args, 20), c(2)))
+        node.edge(g.assign(result, call(68, 141, a(args, 0), a(args, 4), a(args, 1), a(args, 2),
+                                       call(27, 3, a(args, 3)), call(27, 4, a(args, 3)),
+                                       a(args, 3), c(32), g.binary("subtract", v(length), c(32)),
+                                       a(args, 21), a(args, 17), a(args, 22))))
+        constant.edge(g.assign(result, call(68, 146, a(args, 0), a(args, 4), a(args, 1), a(args, 2),
+                                           a(args, 20), a(args, 3), c(16),
+                                           g.binary("subtract", v(length), c(16)),
+                                           a(args, 21), a(args, 17), a(args, 22))))
+        s.require(eq(v(result), c(1)), state)
+        return v(page), s.position
+
+    g.function(
+        6, ("int64",) * 23, "int64", "Insert an overflow record with bounded automatic splitting.", insert_overflow,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Caller-validated tree root page ID.", "Positive insertion key.",
+                              "Distinct encoded node, text constant or byte constant record over 4008 bytes.",
+                              "Distinct complete caller-validated bitmap descriptor sequence.",
+                              "Distinct 32-byte descriptor scratch.", "Numeric vector for bitmap IDs.",
+                              "Distinct 4096-byte verification scratch.", "Distinct 4096-byte root scratch.",
+                              "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte left leaf scratch.",
+                              "Distinct 4096-byte right leaf scratch.", "Distinct 4096-byte bitmap scratch.",
+                              "Distinct 4096-byte target scratch.", "Distinct 16-byte index batch scratch.",
+                              "Distinct 8192-byte image batch scratch.", "Distinct 8-byte planned-page scratch.",
+                              "Nonnegative maximum staged pages.", "Distinct 4096-byte leaf workspace.",
+                              "Distinct 32-byte envelope scratch.", "Catalog table ID: node 2, text 5 or bytes 10.",
+                              "Catalog table count, nine or ten.", "Nonnegative maximum overflow pages."),
+        result_intention=("Zero if no split was needed, otherwise the new leaf page ID. Only insertion succeeds. "
+                          "Caller proves ownership, mapping and reservations, validates graph semantics and "
+                          "discards the private set and scratch on any failure. No indexes or publication."),
+        return_argument_intention="New leaf page ID, or zero when no split was needed.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

@@ -4037,6 +4037,10 @@ Library 79 operation 5 probes whether a proposed new envelope fits directly,
 after compaction or not at all, using only scratch pages and leaving the write
 set unstaged. It rejects existing keys and is a building block for planning
 overflow insertion before allocating pages.
+Library 79 operation 6 uses that probe to compact or split first, then allocates
+and links one oversized node, text constant or byte constant on a disposable
+private draft. It enforces staged-page and per-record overflow-page limits;
+complete graph semantics, ownership and failure disposal remain caller duties.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
