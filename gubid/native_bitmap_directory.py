@@ -5083,14 +5083,15 @@ def stage_rooted_bitmap_graph_updates_gubid_draft(
         runtime, write_set, operations, *, table_count, max_directory_pages, max_ranges, max_file_pages,
         max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
         max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes, auto_compact_updates=False,
-        max_compactions=0, reclaim_replaced_inline=False, reclaim_overflow=False, allocate_overflow=False):
+        max_compactions=0, reclaim_replaced_inline=False, reclaim_overflow=False, allocate_overflow=False,
+        auto_split_node_updates=False, max_node_splits=0):
     """Stage independent property and partial edge updates on an unindexed private draft.
 
     GUBID groups the input stream, preserving order within each family.
     Optional automatic target compaction does not guarantee that updates fit.
     Overflow allocation and reclamation are independent and opt-in; compacted
-    replacement may change map slots. This experimental path cannot split or
-    publish.
+    replacement may change map slots. Opt-in node splitting supports inline
+    old and new nodes; other update families cannot split. It does not publish.
     """
     if type(auto_compact_updates) is not bool:
         raise ValueError("Invalid automatic graph compaction flag")
@@ -5102,8 +5103,26 @@ def stage_rooted_bitmap_graph_updates_gubid_draft(
         raise ValueError("Invalid overflow allocation flag")
     if type(max_compactions) is not int or not 0 <= max_compactions < 2**63:
         raise ValueError("Invalid graph compaction limit")
+    if type(auto_split_node_updates) is not bool:
+        raise ValueError("Invalid automatic node update split flag")
+    if type(max_node_splits) is not int or not 0 <= max_node_splits < 2**63:
+        raise ValueError("Invalid node update split limit")
     packed = _pack_property_updates(operations, max_operations, max_intention_bytes, max_constant_bytes,
                                     allow_edges=True)
+    if auto_split_node_updates:
+        if auto_compact_updates or reclaim_replaced_inline or reclaim_overflow or allocate_overflow:
+            raise ValueError("Split node updates cannot combine with graph compaction or overflow modes")
+        node_operations = [item for item in operations if item["op"] in ("intention", "activation")]
+        other_operations = [item for item in operations if item["op"] not in ("intention", "activation")]
+        nodes = _pack_node_updates(node_operations, max_operations, max_intention_bytes)
+        others = _pack_property_updates(other_operations, max_operations, 0, max_constant_bytes, allow_edges=True)
+        return _stage_rooted_bitmap_split_node_graph_updates_gubid_draft(
+            runtime, write_set, nodes, others, len(operations), table_count=table_count,
+            max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+            max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+            max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+            max_total_bytes=max_total_bytes, max_operations=max_operations, max_intention_bytes=max_intention_bytes,
+            max_constant_bytes=max_constant_bytes, max_node_splits=max_node_splits)
     if allocate_overflow:
         operation = 167 + 4 * auto_compact_updates + 2 * reclaim_overflow + reclaim_replaced_inline
     elif reclaim_overflow:
@@ -5120,6 +5139,51 @@ def stage_rooted_bitmap_graph_updates_gubid_draft(
         max_total_bytes=max_total_bytes, max_operations=max_operations, max_intention_bytes=max_intention_bytes,
         max_constant_bytes=max_constant_bytes, max_compactions=max_compactions, reclaim_overflow=reclaim_overflow,
         allocate_overflow=allocate_overflow)
+
+
+def _stage_rooted_bitmap_split_node_graph_updates_gubid_draft(
+        runtime, write_set, nodes, others, expected_count, *, table_count, max_directory_pages,
+        max_ranges, max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
+        max_records, max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes, max_node_splits):
+    from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
+
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+        raise ValueError("Invalid bitmap directory staged-page limit")
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    validation = dict(table_count=table_count, other_pages=(), max_directory_pages=max_directory_pages,
+                      max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory, node_source, other_source, totals = (
+            buffer(length) for length in (size, PAGE_SIZE, len(nodes), len(others), 16))
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        _rooted_catalog_tables(runtime, private, **validation)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        runtime.write_buffer(node_source, bytes(nodes))
+        runtime.write_buffer(other_source, bytes(others))
+        descriptors, _ = read_bitmap_directory(
+            runtime, private, _invoke(runtime, 70, 8, directory),
+            max_pages=max_directory_pages, max_ranges=max_ranges)
+        sequence = buffer(len(descriptors))
+        runtime.write_buffer(sequence, descriptors)
+        count = _invoke(runtime, 79, 12, private, directory, table_count, node_source, other_source,
+                        max_operations, max_value_bytes, max_staged_pages, max_records, max_total_bytes,
+                        ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, max_intention_bytes,
+                        max_constant_bytes, sequence, max_node_splits)
+        if count != expected_count:
+            raise ValueError("Graph property update count changed during staging")
+        _rooted_catalog_tables(runtime, private, **validation)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+    return {"updates": count}
 
 
 def stage_rooted_bitmap_updates_and_removals_gubid_draft(

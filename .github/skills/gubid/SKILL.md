@@ -986,6 +986,9 @@ Operation 12 combines split-capable node updates with other graph-update
 families on a private draft, using a shared operation budget and validating
 graph semantics. Its other-update stream must exclude node-family entries;
 ownership, indexes and publication remain separate.
+`stage_rooted_bitmap_graph_updates_gubid_draft` offers this through
+`auto_split_node_updates` and `max_node_splits`. This mode excludes update
+precompaction, compacted replacement of other families, and overflow modes.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

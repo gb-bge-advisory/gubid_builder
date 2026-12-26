@@ -4076,6 +4076,10 @@ Library 79 operation 12 combines split-aware node updates with the other
 independent graph-update families, preserving order within each family and
 enforcing a shared operation budget. It validates the initial and final graph
 but not ownership or indexes, and does not allocate/reclaim overflow or publish.
+The experimental graph-update wrapper exposes operation 12 behind
+`auto_split_node_updates`, with private-copy ownership checks. Update
+precompaction, compacted replacement of other families and overflow modes
+cannot be combined with this option; the default path is unchanged.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
