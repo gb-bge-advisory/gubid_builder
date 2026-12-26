@@ -784,7 +784,6 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         initial_owned = validate_rooted_bitmap_directory(runtime, ws, **limits)["ordinary_pages"]
         for overrides in ({"auto_split_updates": 1}, {"auto_split_updates": True, "max_splits": -1},
                           {"auto_split_updates": True, "allocate_overflow": True},
-                          {"auto_split_updates": True, "reclaim_overflow": True},
                           {"auto_split_updates": True, "max_splits": 0},
                           {"auto_split_updates": True, "max_splits": 1, "max_owned_pages": initial_owned}):
             with self.assertRaises((ValueError, NativeCatalogError)):
@@ -1851,6 +1850,27 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, reclaimed_reference, range(1, 11), **overflow_scan)) as b:
             self.assertEqual(list(a), list(b))
         validate_rooted_bitmap_directory(runtime, reclaimed_nodes, **limits)
+        reclaimed_wrapped = self.buffer(size)
+        self.assertEqual(self.call(6, 15, split_base, 0, reclaimed_wrapped, 0, size), (0, 0))
+        reclaim_options = overflow_options | {"max_operations": 2, "max_update_bytes": 3005,
+                                               "auto_split_updates": True, "max_splits": 2}
+        for overrides in ({"max_splits": 0}, {"allocate_overflow": True}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                update_wrapper(runtime, reclaimed_wrapped, reclaim_nodes,
+                               **(reclaim_options | overrides), reclaim_overflow=True)
+            self.assertEqual(self.contents(reclaimed_wrapped, size), base_before)
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            update_wrapper(runtime, reclaimed_wrapped, reclaim_nodes, **reclaim_options)
+        self.assertEqual(self.contents(reclaimed_wrapped, size), base_before)
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(update_wrapper(runtime, reclaimed_wrapped, reclaim_nodes, **reclaim_options,
+                                            reclaim_overflow=True), {"updates": 2})
+            self.assertEqual(sum(call.args[1:3] == (79, 28) for call in native.call_args_list), 1)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, reclaimed_wrapped, range(1, 11), **overflow_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, reclaimed_reference, range(1, 11), **overflow_scan)) as b:
+            self.assertEqual(list(a), list(b))
         constant_updates = [{"op": "constant", "node": 1000000, "value": "ab" * 4000}]
         constant_data = bitmap_directory._pack_property_updates(constant_updates, 1, 0, 4061, allow_edges=True)
         constant_stream = self.buffer(len(constant_data))

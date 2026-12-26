@@ -5040,7 +5040,8 @@ def stage_rooted_bitmap_node_updates_gubid_draft(
     Every node must exist. Opt-in allocation uses currently free pages for
     oversized replacements; separate opt-in reclamation retires old chains.
     Compacted inline replacement may change the map slot. Opt-in splitting
-    supports only inline old and new nodes. This path cannot resize or publish.
+    supports inline new nodes and, with reclamation enabled, overflow-backed
+    old nodes. This path cannot resize or publish.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
 
@@ -5054,8 +5055,8 @@ def stage_rooted_bitmap_node_updates_gubid_draft(
         raise ValueError("Invalid automatic node update split flag")
     if type(max_splits) is not int or not 0 <= max_splits < 2**63:
         raise ValueError("Invalid node update split limit")
-    if auto_split_updates and (reclaim_overflow or allocate_overflow):
-        raise ValueError("Split node updates do not support overflow allocation or reclamation")
+    if auto_split_updates and allocate_overflow:
+        raise ValueError("Split node updates do not support overflow allocation")
     packed = _pack_node_updates(operations, max_operations, max_update_bytes)
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
@@ -5092,9 +5093,11 @@ def stage_rooted_bitmap_node_updates_gubid_draft(
             resources.callback(_invoke, runtime, 7, 10, ids)
             runtime.write_buffer(sequence, descriptors)
             root_id = _invoke(runtime, 70, 4, directory, 2)
-            count = _invoke(runtime, 79, 11, private, root_id, source, sequence, descriptor, ids, verify,
+            operation = 28 if reclaim_overflow else 11
+            extra = (max_owned_pages,) if reclaim_overflow else ()
+            count = _invoke(runtime, 79, operation, private, root_id, source, sequence, descriptor, ids, verify,
                             root, leaf, left, right, bitmap, target, indexes, images, planned, max_staged_pages,
-                            work, max_value_bytes, max_operations, max_update_bytes, max_splits)
+                            work, max_value_bytes, max_operations, max_update_bytes, max_splits, *extra)
             _invoke(runtime, 68, 56, private, directory, table_count, max_records, max_value_bytes,
                     max_total_bytes, footprint, totals)
         elif reclaim_overflow or allocate_overflow:

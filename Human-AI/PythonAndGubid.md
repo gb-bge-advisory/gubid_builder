@@ -146,8 +146,8 @@ selected removal-chain reclamation, as does the unindexed three-phase draft
 with split-capable creations. Indexed three-phase drafts use library 80:7 to
 collect edge pairs around the latter operation before maintaining both indexes.
 Low-level library 79:28 additionally handles split-capable inline node
-replacements that reclaim old overflow records, but is not yet integrated
-into those Python draft wrappers.
+replacements that reclaim old overflow records. The standalone node-update
+draft uses it; multi-phase graph drafts do not yet use it.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are

@@ -4287,7 +4287,9 @@ workspaces. Operation 28 stages split-capable inline node replacements and
 reclaims old overflow-backed node records; new node records must remain inline.
 Both require caller-validated ownership, a stable exclusive view and disposal
 of failed private drafts. They do not publish or maintain indexes, and the
-high-level graph wrappers do not yet use operation 28.
+standalone node-update draft uses operation 28 when both splitting and old
+overflow reclamation are enabled. New overflow allocation with splitting and
+integration into multi-phase graph drafts remain unsupported.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.
