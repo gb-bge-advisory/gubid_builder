@@ -440,7 +440,9 @@ def _validate_bitmap_directory(runtime, write_set, roots, first_page, *, other_p
 
 def _validate_bitmap_directory_gubid(runtime, write_set, roots, first_page, *, other_pages,
                                      max_directory_pages, max_ranges, max_file_pages, max_owned_pages):
-    for value, name in ((roots, "roots"), (max_file_pages, "maximum file pages"),
+    for value, name in ((roots, "roots"), (first_page, "first page"),
+                        (max_directory_pages, "maximum directory pages"), (max_ranges, "maximum ranges"),
+                        (max_file_pages, "maximum file pages"),
                         (max_owned_pages, "maximum owned pages")):
         if type(value) is not int or not 1 <= value < 2**63:
             raise ValueError(f"Invalid bitmap directory {name}")
@@ -448,26 +450,23 @@ def _validate_bitmap_directory_gubid(runtime, write_set, roots, first_page, *, o
         raise ValueError("Invalid bitmap directory reservations")
     if any(type(page) is not int or not 2 <= page < 2**63 for page in other_pages):
         raise ValueError("Invalid bitmap directory reservation")
-    cache = _invoke(runtime, 18, 9, write_set)
-    if _invoke(runtime, 11, 6, cache) > max_file_pages:
-        raise ValueError("Bitmap directory file page limit exceeded")
-    descriptors, directory_pages = read_bitmap_directory_gubid(
-        runtime, write_set, first_page, max_pages=max_directory_pages, max_ranges=max_ranges)
-    reservations = (*directory_pages, *other_pages)
-    if len(reservations) > max_owned_pages:
-        raise ValueError("Bitmap directory ownership limit exceeded")
     with ExitStack() as resources:
         def buffer(length):
             handle = _invoke(runtime, 6, 10, length)
             resources.callback(_invoke, runtime, 6, 17, handle)
             return handle
 
-        sequence, packed = buffer(len(descriptors)), buffer(len(reservations) * 8)
-        runtime.write_buffer(sequence, descriptors)
-        runtime.write_buffer(packed, b"".join(page.to_bytes(8, "little") for page in reservations))
-        count = _invoke(runtime, 77, 35, write_set, roots, sequence, packed, max_file_pages, max_owned_pages)
-    return {"ordinary_pages": count, "bitmap_ranges": len(descriptors) // 32,
-            "directory_pages": directory_pages}
+        packed, summary = buffer(len(other_pages) * 8), buffer(24)
+        if other_pages:
+            runtime.write_buffer(packed, b"".join(page.to_bytes(8, "little") for page in other_pages))
+        count = _invoke(runtime, 77, 36, write_set, roots, first_page, packed,
+                        max_directory_pages, max_ranges, max_file_pages, max_owned_pages, summary)
+        data = runtime.read_buffer(summary, 24)
+        ordinary, directory_count, range_count = (int.from_bytes(data[offset:offset + 8], "little")
+                                                   for offset in (0, 8, 16))
+        if count != ordinary:
+            raise ValueError("Bitmap directory ownership count changed during validation")
+    return {"ordinary_pages": ordinary, "bitmap_ranges": range_count, "directory_page_count": directory_count}
 
 
 def commit_bitmap_directory(runtime, write_set, roots, first_page, journal, transaction, *,

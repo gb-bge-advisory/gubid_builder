@@ -1864,7 +1864,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                     **update_reclaim_options)
         self.assertEqual(result, {"updates": 1, "nodes": 1, "edges": 1, "bindings": 0})
         self.assertEqual(sum(call.args[1:3] == (79, 20) for call in native.call_args_list), 1)
-        self.assertGreaterEqual(sum(call.args[1:3] == (77, 34) for call in native.call_args_list), 6)
+        self.assertGreaterEqual(sum(call.args[1:3] == (77, 34) for call in native.call_args_list), 2)
+        self.assertGreaterEqual(sum(call.args[1:3] == (77, 36) for call in native.call_args_list), 2)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, wrapped_update_reclaim, range(1, 11), **overflow_scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
@@ -1913,6 +1914,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(list(a), list(b))
         wrapped_split_reclaim = self.buffer(size)
         self.assertEqual(self.call(6, 15, split_base, 0, wrapped_split_reclaim, 0, size), (0, 0))
+        underlying = bitmap_directory._invoke
+        ownership_checks = 0
+
+        def fail_final_ownership(call, library, operation, *values):
+            nonlocal ownership_checks
+            result = underlying(call, library, operation, *values)
+            if (library, operation) == (77, 36):
+                ownership_checks += 1
+                if ownership_checks == 2:
+                    raise RuntimeError("injected final ownership failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_final_ownership):
+            with self.assertRaisesRegex(RuntimeError, "injected final ownership"):
+                bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                    runtime, wrapped_split_reclaim, triple_creations, split_updates, split_removals,
+                    **overflow_options, max_operations=4, max_intention_bytes=3000, max_constant_bytes=0,
+                    auto_split_creations=True, auto_split_node_updates=True, auto_split_constant_updates=True,
+                    max_creation_splits=2, max_node_splits=2, max_constant_splits=0, reclaim_removed_overflow=True)
+        self.assertEqual(self.contents(wrapped_split_reclaim, size), split_base_saved)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
              patch.object(bitmap_directory, "read_bitmap_directory",
                           side_effect=AssertionError("Python directory reader must not be used")), \
@@ -1925,7 +1946,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual((result["created_nodes"], result["updates"], result["removed_nodes"],
                           result["removed_edges"]), (1, 1, 1, 1))
         self.assertEqual(sum(call.args[1:3] == (79, 21) for call in native.call_args_list), 1)
-        self.assertGreaterEqual(sum(call.args[1:3] == (77, 34) for call in native.call_args_list), 6)
+        self.assertGreaterEqual(sum(call.args[1:3] == (77, 34) for call in native.call_args_list), 2)
+        self.assertGreaterEqual(sum(call.args[1:3] == (77, 36) for call in native.call_args_list), 2)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, wrapped_split_reclaim, range(1, 11), **overflow_scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
@@ -3703,8 +3725,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.contents(ws, size), saved)
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(bitmap_directory._validate_bitmap_directory_gubid(
-                runtime, ws, roots, 6, other_pages=(), **limits), expected)
-        self.assertEqual(sum(call.args[1:3] == (77, 35) for call in native.call_args_list), 1)
+                runtime, ws, roots, 6, other_pages=(), **limits),
+                {"ordinary_pages": 8, "bitmap_ranges": 2, "directory_page_count": 2})
+        self.assertEqual(sum(call.args[1:3] == (77, 36) for call in native.call_args_list), 1)
         ownership_summary, no_external = self.buffer(24), self.buffer(0)
         directory_ownership = [ws, roots, 6, no_external, 2, 2, 13, 8, ownership_summary]
         self.assertEqual(self.call(77, 36, *directory_ownership), (0, 8))
@@ -3758,6 +3781,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.write(one_root, (2).to_bytes(8, "little"))
         self.assertEqual(validate_bitmap_directory(runtime, ws, one_root, 6,
                                                    other_pages=(4, 8, 10), **limits), expected)
+        self.assertEqual(bitmap_directory._validate_bitmap_directory_gubid(
+            runtime, ws, one_root, 6, other_pages=(4, 8, 10), **limits),
+            {"ordinary_pages": 8, "bitmap_ranges": 2, "directory_page_count": 2})
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            bitmap_directory._validate_bitmap_directory_gubid(
+                runtime, ws, one_root, 6, other_pages=(4, 8, 8), **limits)
+        self.assertEqual(self.contents(ws, size), saved)
         external = self.buffer(24)
         self.write(external, b"".join(page.to_bytes(8, "little") for page in (4, 8, 10)))
         self.assertEqual(self.call(77, 36, ws, one_root, 6, external, 2, 2, 13, 8, ownership_summary), (0, 8))
@@ -7495,8 +7525,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as draft_native:
             self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, ws, **validation),
                              {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
-        self.assertEqual(sum(call.args[1:3] == (77, 34) for call in draft_native.call_args_list), 2)
-        self.assertEqual(sum(call.args[1:3] == (77, 35) for call in draft_native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (77, 36) for call in draft_native.call_args_list), 1)
         self.assertEqual(validate.call_count, 1)
         self.assertEqual(sum(call.args[1:3] == (68, 56) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (68, 57) for call in native.call_args_list), 1)

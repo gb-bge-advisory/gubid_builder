@@ -21,18 +21,15 @@ still uses Python to collect page images and check ownership. Library 77 also
 supports staged-tree lower-bound and bounded key-page operations; one-shot
 indexed graph reads now use the latter, while cached views retain Python pages.
 The GUBID-backed bitmap-directory reader uses 77:34 scoped native workspaces
-for both bounded collection passes; Python still allocates the exact outputs
-and checks the counts. Experimental GUBID draft validation also uses this
-reader and 77:18 for reservation loading before the full ownership check;
-update/removal and three-phase GUBID draft staging and indexed descriptor
-preparation also use the GUBID-backed reader. The standard validation path
-retains the Python directory reader, and Python still coordinates ownership
-and projections.
+for both bounded collection passes; Python allocates the exact outputs and
+checks the counts. Update/removal and three-phase GUBID draft staging and
+indexed descriptor preparation also use the GUBID-backed reader. The standard
+validation path retains the Python directory reader, and Python still supplies
+external reservations and coordinates projections.
 Library 77:35 provides the scoped tree/bitmap ownership check used by
-experimental GUBID draft validation and graph drafts. Python still gathers
-and packs complete reservations and coordinates discovered projections.
+experimental GUBID draft validation and graph drafts via 77:36.
 Library 77:36 combines bounded directory collection with scoped ownership
-validation; it is not yet integrated.
+validation and is used in experimental GUBID draft validation and graph drafts.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates
@@ -95,8 +92,8 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The newest pinned Windows launcher
-`Windows-Validation/20261226-gubid-native-ownership-validation/validate.ps1`
-includes scoped native ownership validation and earlier work; it validates
+`Windows-Validation/20261226-gubid-combined-directory-ownership/validate.ps1`
+includes combined directory and ownership validation and earlier work; it validates
 the commit that introduces the launcher.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced

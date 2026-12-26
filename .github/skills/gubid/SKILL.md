@@ -162,20 +162,19 @@ autopilot inbox and question/answer file protocol.
   Library 77 operation 34 wraps bounded directory-chain counting or
   collection in scoped GUBID workspaces. It needs exact output buffers and
   separate ownership validation; `read_bitmap_directory_gubid` invokes it
-  for both passes. Experimental GUBID draft validation uses that reader and
-  77:18 for reservation loading before full ownership validation; standard
-  catalog validation retains the Python reader. The update/removal and
-  three-phase GUBID drafts and indexed coordinator also use the GUBID-backed
+  for both passes. Standard catalog validation retains the Python reader. The
+  update/removal and three-phase GUBID drafts and indexed coordinator use the GUBID-backed
   reader when preparing descriptors; Python still coordinates ownership and
   handles projections.
   Library 77 operation 35 scopes the tree and bitmap ownership workspaces and
   validates a caller-supplied descriptor sequence and packed reservations.
   Callers must supply complete roots and reservations and retain the stable
-  exclusive view. Experimental GUBID draft validation and graph drafts use
-  it; Python still gathers and packs the caller's reservations.
+  exclusive view. Experimental GUBID draft validation and graph drafts invoke
+  it indirectly through 77:36; Python packs external reservations.
   Library 77 operation 36 composes directory collection and scoped ownership
-  validation; callers supply complete roots and external reservations. It
-  does not validate graph semantics or publish and is not yet integrated.
+  validation; experimental GUBID draft validation and graph drafts use it.
+  Callers supply complete roots and external reservations. It does not validate
+  graph semantics or publish.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged
   tree after full validation; it is a low-level building block, not yet used
   directly by graph edge pagination. Operation 4 returns bounded packed key

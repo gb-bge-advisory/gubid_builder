@@ -40,6 +40,10 @@ rows and coordinates ownership and the stable view; GUBID library 77 collects
 index reservation page IDs, traverses bitmap-directory chains and transfers
 reservation IDs into ownership vectors for discovered checks, and libraries 68, 77 and 71 scan catalog edge
 trees, extract, sort, encode and validate their index keys.
+Library 77:36 combines bounded bitmap-directory collection with scoped
+tree/bitmap ownership validation in experimental GUBID draft validation.
+Python still provides complete roots and external reservations, holds the
+stable view and coordinates discovered-format projections.
 Library 68 also provides direct node and signed-edge field encoding, inline
 staging, integer/text/byte-constant, metadata and export/import field staging,
 private creation of inline integer, text or byte nodes with their constants,
@@ -130,8 +134,8 @@ with optional target compaction. The three-phase wrapper can independently
 opt in to overflow creation and creation-target compaction through library 79.
 It invokes library 78's bounded ordered-versus-grouped creation stream check
 before delegating automatic compaction and the phases to library 68.
-Library 79 also provides bounded GUBID planning and staging of a rooted leaf
-split; graph creation does not yet invoke that split automatically.
+Library 79 also provides bounded GUBID planning and staging of rooted leaf
+splits, used by experimental split-capable graph creation and update drafts.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are

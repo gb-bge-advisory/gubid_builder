@@ -2366,23 +2366,21 @@ ownership by itself.
 Library 77 operation 34 wraps operation 17 with scoped GUBID page, cycle-marker,
 descriptor and numeric-vector workspaces. It retains the two-pass, exact-output
 contract and the caller's independent ownership and stable-view obligations;
-`read_bitmap_directory_gubid` invokes it for both passes. Experimental GUBID
-draft validation uses that reader and operation 18 for reservation loading
-before the full ownership check; standard catalog validation retains the
-Python directory reader. Update/removal and three-phase GUBID draft staging
-use the GUBID-backed reader for ownership checks and descriptor preparation,
+`read_bitmap_directory_gubid` invokes it for both passes. Standard catalog
+validation retains the Python directory reader. Update/removal and three-phase
+GUBID draft staging use the GUBID-backed reader for descriptor preparation,
 as does the indexed coordinator when preparing index staging. Python still
-handles ownership orchestration and discovered-format projections.
+handles external reservations and discovered-format projections.
 Library 77 operation 35 validates tree and bitmap ownership using scoped native
 buffers and vectors. It accepts a complete descriptor sequence and packed
 reservations; the caller must establish their completeness, keep the view
 stable and validate graph semantics. Experimental GUBID draft validation and
-graph drafts use it; Python still collects directory outputs and packs
-reservations.
+graph drafts invoke it through 77:36.
 Library 77 operation 36 composes the bounded directory passes and scoped
 ownership validation, adding directory pages to caller-supplied external
 reservations. The caller supplies complete roots and reservations and
-validates graph semantics. It is not yet integrated into Python orchestration.
+validates graph semantics. Experimental GUBID draft validation and graph
+drafts use it; Python supplies the external reservations.
 
 Library 77 operation 18 validates packed ordinary page IDs against the file
 page count and transfers them to an exactly sized numeric vector. The
