@@ -1,6 +1,6 @@
 """Generate GUBID discovery of versioned directory and index-root pages."""
 
-from gubid.spec import NodeKind as K
+from gubid.spec import BUILTINS, NodeKind as K
 from scripts.generate_page_io import Graph, print_document
 
 
@@ -1112,7 +1112,7 @@ def build():
         s.edge(call(9, 15, a(args, 5), c(8), v(total_ranges)))
         return v(total_pages), s.position
 
-    g.function(
+    directory_chain_function, directory_chain_arguments = g.function(
         17, ("int64",) * 12, "int64",
         "Count page envelopes or collect and validate a bounded staged bitmap-directory chain.",
         collect_directory_chain,
@@ -2036,6 +2036,81 @@ def build():
                           "and full-leaf splits. Caller validates ownership, reservations and graph/index parity "
                           "and discards the private write set on failure; no publication or resize."),
         return_argument_intention="Number of successfully staged key edits.")
+    g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["scoped_cleanup"])
+    for name in ("scoped_body_argument", "scoped_finally_argument"):
+        g.node(K.ARGUMENT_DEFINITION, node_id=BUILTINS[name])
+    for operation in (10, 17):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call positioned-buffer operation {operation}.")
+        prototype, definitions = g.prototype(("int64",), "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 6, "external_id": operation,
+                          "source": 1, "bundle_version": 7})
+        g.native[6, operation] = function, definitions
+    for operation in (1, 10):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call numeric vector operation {operation}.")
+        prototype, definitions = g.prototype(("int64",), "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 7, "external_id": operation,
+                          "source": 0, "bundle_version": None})
+        imports[7, operation] = function, definitions
+
+    def collect_directory_scoped(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct caller buffers.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 5), a(args, 6), a(args, 7))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        for index in (2, 3):
+            s.require(op("less", c(0), a(args, index)), state, "bounds_exception")
+        s.require(op("equal", op("add", op("equal", a(args, 4), c(0)),
+                                op("equal", a(args, 4), c(1))), c(1)), state, "bounds_exception")
+        page_bytes = s.declare(g.native_call(6, 11, a(args, 6)), "Measure the page output.")
+        range_bytes = s.declare(g.native_call(6, 11, a(args, 7)), "Measure the descriptor output.")
+        s.require(op("equal", op("remainder", v(page_bytes), c(8)), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("remainder", v(range_bytes), c(32)), c(0)), state, "bounds_exception")
+        page_count = op("divide", v(page_bytes), c(8))
+        range_count = op("divide", v(range_bytes), c(32))
+        s.require(op("equal", op("less", a(args, 2), page_count), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("less", a(args, 3), range_count), c(0)), state, "bounds_exception")
+        pages = s.declare(call(11, 6, v(cache)), "Measure the fixed-size file.")
+        result = s.declare(c(0), "Return the number of visited directory pages.")
+
+        def allocate(steps, sizes, scratch=()):
+            if not sizes:
+                ids = steps.declare(call(7, 1, range_count), "Allocate the scoped bitmap-ID vector.")
+                body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+                body.edge(g.assign(result, g.call(directory_chain_function, directory_chain_arguments,
+                    (*(a(args, index) for index in range(8)), *scratch, v(ids)))))
+                cleanup.edge(call(7, 10, v(ids)))
+                steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                                  (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                  (body.block, cleanup.block)))
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[0]), "Allocate a scoped directory workspace.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(body, sizes[1:], (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        allocate(s, (c(4096), v(pages), c(32)))
+        return v(result), s.position
+
+    g.function(
+        34, ("int64",) * 8, "int64", "Collect a bitmap-directory chain with scoped workspaces.",
+        collect_directory_scoped,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "First directory page ID, at least two.", "Positive directory page limit.",
+                              "Positive descriptor limit.", "Zero to count envelopes, one to collect and validate.",
+                              "Distinct 16-byte output receiving page and descriptor counts.",
+                              "Distinct empty count-mode buffer or exact eight-byte-per-page output.",
+                              "Distinct empty count-mode buffer or exact 32-byte-per-descriptor output."),
+        result_intention=("Number of directory pages. The caller keeps the exclusive view stable across passes, "
+                          "validates ownership independently and discards outputs on failure; no publication."),
+        return_argument_intention="Number of visited directory pages.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

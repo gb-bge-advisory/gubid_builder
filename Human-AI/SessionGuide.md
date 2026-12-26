@@ -20,6 +20,8 @@ metadata and validates explicitly located staged adjacency trees. The inspector
 still uses Python to collect page images and check ownership. Library 77 also
 supports staged-tree lower-bound and bounded key-page operations; one-shot
 indexed graph reads now use the latter, while cached views retain Python pages.
+Library 77:34 offers scoped native workspaces for bounded bitmap-directory
+collection; the Python reader does not yet invoke it.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates

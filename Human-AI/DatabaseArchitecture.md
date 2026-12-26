@@ -2363,6 +2363,10 @@ failure; the write set is not modified. The discovered-index ownership
 inspector uses this traversal; the general directory reader remains available
 without library 77. Neither traversal establishes coverage, allocation or
 ownership by itself.
+Library 77 operation 34 wraps operation 17 with scoped GUBID page, cycle-marker,
+descriptor and numeric-vector workspaces. It retains the two-pass, exact-output
+contract and the caller's independent ownership and stable-view obligations;
+it is not yet used by the Python reader.
 
 Library 77 operation 18 validates packed ordinary page IDs against the file
 page count and transfers them to an exactly sized numeric vector. The

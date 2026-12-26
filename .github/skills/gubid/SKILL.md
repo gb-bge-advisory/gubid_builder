@@ -159,6 +159,9 @@ autopilot inbox and question/answer file protocol.
   still collects pages and validates ownership; neither operation validates
   catalog semantics or primary/index parity. The rooted runtime bundle
   includes it; ordinary catalog paths still reject version 3.
+  Library 77 operation 34 wraps bounded directory-chain counting or
+  collection in scoped GUBID workspaces. It needs exact output buffers and
+  separate ownership validation; the Python reader does not yet invoke it.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged
   tree after full validation; it is a low-level building block, not yet used
   directly by graph edge pagination. Operation 4 returns bounded packed key

@@ -3608,6 +3608,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(77, 17, *collect), (0, 2))
         self.assertEqual(self.contents(collect[6], 16), (6).to_bytes(8, "little") + (11).to_bytes(8, "little"))
         self.assertEqual(self.contents(collect[7], 64), descriptors)
+        scoped_count = [ws, 6, 2, 2, 0, self.buffer(16), self.buffer(0), self.buffer(0)]
+        self.assertEqual(self.call(77, 34, *scoped_count), (0, 2))
+        self.assertEqual(self.contents(scoped_count[5], 16), (2).to_bytes(8, "little") * 2)
+        scoped_collect = [ws, 6, 2, 2, 1, self.buffer(16), self.buffer(16), self.buffer(64)]
+        self.assertEqual(self.call(77, 34, *scoped_collect), (0, 2))
+        self.assertEqual(self.contents(scoped_collect[6], 16), self.contents(collect[6], 16))
+        self.assertEqual(self.contents(scoped_collect[7], 64), descriptors)
+        for index, replacement in ((1, 13), (2, 1), (3, 1), (4, 2), (5, scoped_collect[6]),
+                                   (6, self.buffer(8)), (7, self.buffer(32)), (7, self.buffer(65))):
+            invalid = scoped_collect.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 34, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(bitmap_directory.read_bitmap_directory_gubid(runtime, ws, 6, max_pages=2, max_ranges=2),
                          (descriptors, (6, 11)))
         reservations = self.vector([99, 99])
@@ -3633,6 +3646,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(18, 5, ws, 11, cycle_page)[0], 0)
         cycle = self.contents(ws, size)
         self.assertNotEqual(self.call(77, 17, *collect)[0], 0)
+        self.assertNotEqual(self.call(77, 34, *scoped_collect)[0], 0)
         with self.assertRaises(ValueError):
             bitmap_directory.read_bitmap_directory_gubid(runtime, ws, 6, max_pages=2, max_ranges=2)
         self.assertEqual(self.contents(ws, size), cycle)
