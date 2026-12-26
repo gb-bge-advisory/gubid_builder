@@ -5546,9 +5546,9 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
     opt-in; removal-chain reclamation has a separate default-off flag.
     Compacted replacement may change map slots. Opt-in splitting supports
     inline node replacements and optionally constants. Removal reclamation can
-    be combined with splitting. With constant splitting disabled, node and
-    constant overflow allocation and reclamation can be
-    selected independently of removal reclamation. This path does not publish.
+    be combined with splitting. Node and constant overflow allocation and
+    reclamation can be selected independently of removal reclamation.
+    This path does not publish.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
 
@@ -5581,8 +5581,7 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
         raise ValueError("Graph operation limit exceeded")
     if auto_split_node_updates:
         if (auto_compact_updates or reclaim_replaced_inline or
-                ((allocate_overflow or reclaim_overflow) and
-                 (auto_split_constant_updates or max_constant_splits))):
+                ((allocate_overflow or reclaim_overflow) and not auto_split_constant_updates and max_constant_splits)):
             raise ValueError("Incompatible split node update and overflow modes")
         node_operations = [item for item in updates if item["op"] in ("intention", "activation")]
         other_operations = [item for item in updates if item["op"] not in (
@@ -5628,13 +5627,17 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
             if auto_split_constant_updates:
                 constant_source = buffer(len(packed_constants))
                 runtime.write_buffer(constant_source, bytes(packed_constants))
-                count = _invoke(runtime, 79, 20 if reclaim_removed_overflow else 18,
+                overflow_mode = int(allocate_overflow) + 2 * int(reclaim_overflow)
+                coordinated = bool(overflow_mode)
+                operation = 45 if coordinated else 20 if reclaim_removed_overflow else 18
+                extra = ((max_owned_pages, overflow_mode, int(reclaim_removed_overflow)) if coordinated else
+                         (max_owned_pages,) if reclaim_removed_overflow else ())
+                count = _invoke(runtime, 79, operation,
                                 private, directory, table_count, node_source, constant_source,
                                 source, removal_source, max_operations, max_value_bytes, max_staged_pages,
                                 max_records, max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
                                 totals, summary, max_intention_bytes, max_constant_bytes, sequence,
-                                max_node_splits, max_constant_splits,
-                                *((max_owned_pages,) if reclaim_removed_overflow else ()))
+                                max_node_splits, max_constant_splits, *extra)
             else:
                 overflow_mode = int(allocate_overflow) + 2 * int(reclaim_overflow)
                 coordinated = overflow_mode or reclaim_removed_overflow
@@ -5768,7 +5771,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
             raise ValueError("Split node updates require split creation mode")
         if (auto_compact_updates or reclaim_replaced_inline or
                 ((allocate_overflow or reclaim_overflow) and
-                 (auto_split_constant_updates or max_constant_splits))):
+                 ((not auto_split_constant_updates and max_constant_splits) or
+                  (auto_split_constant_updates and _pair_output is not None)))):
             raise ValueError("Incompatible split node update and overflow modes")
     if len(compactions) > (2**63 - 1) // 16:
         raise ValueError("Graph compaction stream exceeds limit")
@@ -5859,8 +5863,12 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                                  totals, summary, max_intention_bytes, max_constant_bytes, sequence, max_owned_pages,
                                  max_creation_splits, max_node_splits, max_constant_splits, created)
                     if _pair_output is None:
-                        count = _invoke(runtime, 79, 21 if reclaim_removed_overflow else 19, *arguments,
-                                        *((max_owned_pages,) if reclaim_removed_overflow else ()))
+                        overflow_mode = int(allocate_overflow) + 2 * int(reclaim_overflow)
+                        coordinated = bool(overflow_mode)
+                        operation = 46 if coordinated else 21 if reclaim_removed_overflow else 19
+                        extra = ((max_owned_pages, overflow_mode, int(reclaim_removed_overflow)) if coordinated else
+                                 (max_owned_pages,) if reclaim_removed_overflow else ())
+                        count = _invoke(runtime, 79, operation, *arguments, *extra)
                     else:
                         pair_limit, before_pairs, after_pairs = _pair_output(
                             edge_count, sum(item["op"] == "remove_edge" for item in removals))

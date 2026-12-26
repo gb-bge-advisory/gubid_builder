@@ -1246,7 +1246,6 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         phase_wrapper = bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft
         for overrides in ({"auto_split_node_updates": False}, {"auto_split_constant_updates": 1},
                           {"max_constant_splits": -1}, {"max_node_splits": 0}, {"max_constant_splits": 0},
-                          {"allocate_overflow": True},
                           {"reclaim_removed_overflow": True, "auto_split_constant_updates": False},
                           {"auto_compact_updates": True}, {"max_operations": 4}):
             with self.assertRaises((ValueError, NativeCatalogError)):
@@ -1366,7 +1365,6 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         for overrides in ({"auto_split_creations": False}, {"auto_split_node_updates": False},
                           {"auto_split_constant_updates": 1}, {"max_constant_splits": -1},
                           {"max_creation_splits": 0}, {"max_node_splits": 0}, {"max_constant_splits": 0},
-                          {"allocate_overflow": True},
                           {"reclaim_removed_overflow": True, "auto_split_constant_updates": False},
                           {"auto_compact_updates": True}, {"max_operations": 5}):
             with self.assertRaises((ValueError, NativeCatalogError), msg=f"accepted overrides: {overrides}"):
@@ -1875,8 +1873,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(6, 15, double_base, 0, constant_overflow_base, 0, size), (0, 0))
         bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
             runtime, constant_overflow_base,
-            [{"op": "constant", "id": 1000000, "value": b"\x00\xff" * 2022 + b"x", "intention": ""}],
-            **constant_overflow_options, max_operations=1, auto_split_creations=True,
+            [{"op": "constant", "id": 1000000, "value": b"\x00\xff" * 2022 + b"x", "intention": ""},
+             {"op": "edge", "id": -1, "source": 0, "target": 1000000, "kind": 1, "position": 0}],
+            **constant_overflow_options, max_operations=2, auto_split_creations=True,
             allocate_overflow=True, max_splits=2)
         self.assertEqual(self.call(6, 15, constant_overflow_base, 0, constant_inline_base, 0, size), (0, 0))
         bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
@@ -2006,6 +2005,85 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, reference, range(1, 11), **constant_overflow_scan)) as b:
                 self.assertEqual(list(a), list(b))
             validate_rooted_bitmap_directory(runtime, actual, **limits)
+            removals = [{"op": "remove_edge", "id": -1}]
+            if allocate and reclaim:
+                removals.append({"op": "remove_node", "node": 1000000})
+            phase_actual, phase_reference = self.buffer(size), self.buffer(size)
+            self.assertEqual(self.call(6, 15, base, 0, phase_actual, 0, size), (0, 0))
+            self.assertEqual(self.call(6, 15, reference, 0, phase_reference, 0, size), (0, 0))
+            bitmap_directory.stage_rooted_bitmap_remove_batch_gubid_draft(
+                runtime, phase_reference, removals, **constant_overflow_options,
+                max_operations=len(removals), reclaim_overflow=allocate and reclaim)
+            phase_options = joint_options | {
+                "max_operations": 5 + len(removals), "reclaim_removed_overflow": allocate and reclaim}
+            for limit in ("max_node_splits", "max_constant_splits"):
+                with self.assertRaises((ValueError, NativeCatalogError)):
+                    bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft(
+                        runtime, phase_actual, node_replacements + constant_replacements + other_updates,
+                        removals, **(phase_options | {limit: 0}))
+                self.assertEqual(self.contents(phase_actual, size), original)
+            if allocate and reclaim:
+                invoke_joint = bitmap_directory._invoke
+
+                def fail_joint_phase(call, library, selected, *values):
+                    result = invoke_joint(call, library, selected, *values)
+                    if (library, selected) == (79, 45):
+                        raise RuntimeError("injected joint phase failure")
+                    return result
+
+                with patch.object(bitmap_directory, "_invoke", side_effect=fail_joint_phase):
+                    with self.assertRaisesRegex(RuntimeError, "injected joint phase"):
+                        bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft(
+                            runtime, phase_actual, node_replacements + constant_replacements + other_updates,
+                            removals, **phase_options)
+                self.assertEqual(self.contents(phase_actual, size), original)
+            with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                phase_result = bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft(
+                    runtime, phase_actual, node_replacements + constant_replacements + other_updates,
+                    removals, **phase_options)
+            self.assertEqual((phase_result["updates"], phase_result["edges"]), (5, 1))
+            self.assertEqual(sum(call.args[1:3] == (79, 45) for call in native.call_args_list), 1)
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, phase_actual, range(1, 11), **constant_overflow_scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, phase_reference, range(1, 11), **constant_overflow_scan)) as b:
+                self.assertEqual(list(a), list(b))
+            validate_rooted_bitmap_directory(runtime, phase_actual, **limits)
+            triple_actual, triple_reference = self.buffer(size), self.buffer(size)
+            self.assertEqual(self.call(6, 15, base, 0, triple_actual, 0, size), (0, 0))
+            self.assertEqual(self.call(6, 15, phase_reference, 0, triple_reference, 0, size), (0, 0))
+            creations = [{"op": "node", "id": 1000001, "kind": int(NodeKind.BLOCK), "intention": "new"}]
+            bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                runtime, triple_reference, creations, **constant_overflow_options, max_operations=1,
+                auto_split_creations=True, max_splits=2)
+            triple_options = phase_options | {"max_operations": 6 + len(removals),
+                                              "auto_split_creations": True, "max_creation_splits": 2}
+            if allocate and reclaim:
+                def fail_joint_triple(call, library, selected, *values):
+                    result = invoke_joint(call, library, selected, *values)
+                    if (library, selected) == (79, 46):
+                        raise RuntimeError("injected joint creation failure")
+                    return result
+
+                with patch.object(bitmap_directory, "_invoke", side_effect=fail_joint_triple):
+                    with self.assertRaisesRegex(RuntimeError, "injected joint creation"):
+                        bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                            runtime, triple_actual, creations, node_replacements + constant_replacements +
+                            other_updates, removals, **triple_options)
+                self.assertEqual(self.contents(triple_actual, size), original)
+            with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                triple_result = bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                    runtime, triple_actual, creations, node_replacements + constant_replacements + other_updates,
+                    removals, **triple_options)
+            self.assertEqual((triple_result["created_nodes"], triple_result["updates"],
+                              triple_result["removed_edges"]), (1, 5, 1))
+            self.assertEqual(sum(call.args[1:3] == (79, 46) for call in native.call_args_list), 1)
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, triple_actual, range(1, 11), **constant_overflow_scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, triple_reference, range(1, 11), **constant_overflow_scan)) as b:
+                self.assertEqual(list(a), list(b))
+            validate_rooted_bitmap_directory(runtime, triple_actual, **limits)
         large_options = overflow_options | {"max_value_bytes": 6000, "max_total_bytes": 24000}
         large_scan = overflow_scan | {"max_value_bytes": 6000, "max_total_bytes": 24000}
         for node, reclaim, operation in ((20, False, 33), (1000000, True, 34)):
@@ -2292,7 +2370,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft(
                         runtime, wrapped, split_updates + updates, removed,
-                        **(phase_options | {"auto_split_constant_updates": True}))
+                        **(phase_options | {"auto_compact_updates": True}))
                 self.assertEqual(self.contents(wrapped, size), original)
             with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
                 self.assertEqual(bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft(
@@ -2492,7 +2570,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "auto_split_node_updates": True, "max_node_splits": 2, "allocate_overflow": True,
             "reclaim_overflow": True, "reclaim_removed_overflow": True}
         for overrides in ({"max_operations": 4}, {"max_node_splits": 0},
-                          {"auto_split_constant_updates": True}, {"allocate_overflow": False},
+                          {"auto_compact_updates": True}, {"allocate_overflow": False},
                           {"reclaim_overflow": False}, {"reclaim_removed_overflow": False}):
             with self.assertRaises((ValueError, NativeCatalogError)):
                 bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
@@ -3377,7 +3455,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 45)))
+                         list(range(1, 47)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

@@ -159,7 +159,8 @@ Indexed three-phase drafts use 80:9 around 79:38.
 Low-level 79:39–41 combine constant splits with overflow reclamation,
 allocation, or both. The standalone constant-update draft uses them;
 the unindexed graph-update draft uses 79:42–44 for joint node/constant splits
-with those modes. Multi-phase graph drafts do not yet use them.
+with those modes. Operations 79:45–46 add removals and creations for unindexed
+multi-phase drafts; indexed integration remains separate.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are

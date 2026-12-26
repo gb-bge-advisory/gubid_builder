@@ -76,7 +76,8 @@ for unindexed multi-phase drafts. Indexed drafts use 80:9 around 79:38.
 Low-level 79:39–41 combine constant splits with old overflow reclamation,
 new overflow allocation, or both. The standalone constant-update draft uses
 them. The unindexed graph-update draft uses 79:42–44 for joint node/constant
-splits with those modes; multi-phase graph drafts do not yet use them.
+splits with those modes; 79:45–46 add removals and creations for unindexed
+multi-phase drafts. Indexed integration remains separate.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain
