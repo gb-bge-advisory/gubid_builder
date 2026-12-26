@@ -1121,6 +1121,8 @@ unsupported; no wrapper currently invokes it.
 Operation 21 adds split-capable inline/overflow creations before operation 20,
 with independent split and overflow limits. It likewise requires caller
 ownership validation and disposal after failure; no wrapper invokes it yet.
+Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
+it does not maintain indexes or publish and is not yet invoked by wrappers.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for
 pre-phase key pairs, graph phases and post-phase key pairs, passing both
 buffers to 80:2 for index maintenance on private copies. Python packs inputs,

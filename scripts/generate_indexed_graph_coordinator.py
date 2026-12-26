@@ -326,6 +326,53 @@ def build():
                           "Caller validates ownership, complete reservations and graph/index parity and "
                           "discards the private set and outputs after failure; no index edits or publication."),
         return_argument_intention="Number of successfully staged graph operations.")
+
+    function = g.node(K.EXTERNAL_FUNCTION, "Call storage library 79:21.")
+    prototype, definitions = g.prototype(("int64",) * 25, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 79, "external_id": 21,
+                      "source": 0, "bundle_version": None})
+    imports[79, 21] = function, definitions
+
+    def stage_split_reclaim_with_pair_snapshots(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct caller buffers.")
+        s.require(op("equal", op("less", a(args, 25), c(0)), c(0)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (1, 3, 4, 5, 6, 7, 14, 15, 18, 23, 26, 27)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state)
+        s.edge(g.call(pair_function, pair_arguments, (a(args, 0), a(args, 1), a(args, 25), a(args, 26))))
+        staged = s.declare(call(79, 21, *(a(args, index) for index in range(25))),
+                           "Stage split graph phases and reclaim removed overflow chains.")
+        s.edge(g.call(pair_function, pair_arguments, (a(args, 0), a(args, 1), a(args, 25), a(args, 27))))
+        return v(staged), s.position
+
+    g.function(
+        6, ("int64",) * 28, "int64",
+        "Collect pair snapshots around split graph phases with removed-overflow reclamation.",
+        stage_split_reclaim_with_pair_snapshots,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated catalog directory page.", "Catalog table count, nine or ten.",
+                              "Distinct stable physical creation stream.", "Distinct logical node update stream.",
+                              "Distinct logical constant update stream.", "Distinct graph-update stream.",
+                              "Distinct graph-removal stream.", "Nonnegative shared operation limit.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                              "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                              "Nonnegative per-tree footprint limit.", "Distinct 16-byte record totals output.",
+                              "Distinct 16-byte removal counts output.", "Nonnegative node intention byte limit.",
+                              "Nonnegative constant update byte limit.", "Distinct validated bitmap sequence.",
+                              "Nonnegative creation overflow-page limit.", "Nonnegative creation split limit.",
+                              "Nonnegative node update split limit.", "Nonnegative constant update split limit.",
+                              "Distinct 16-byte creation counts output.", "Nonnegative retired overflow-page limit.",
+                              "Nonnegative edge scan limit.", "Distinct exact pre-phase pair output.",
+                              "Distinct exact post-phase pair output."),
+        result_intention=("Number of graph operations. Updates require inline old and new records. Caller "
+                          "validates ownership, complete reservations and graph/index parity and discards "
+                          "the private set and outputs after failure; no index edits or publication."),
+        return_argument_intention="Number of successfully staged graph operations.")
     document = g.document()
     document["metadata"][0]["library_id"] = 80
     return document

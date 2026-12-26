@@ -1851,6 +1851,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             invalid[0], invalid[index] = failed, value
             self.assertNotEqual(self.call(79, 21, *invalid)[0], 0)
         self.assertEqual(self.call(79, 21, *triple_args), (0, 4))
+        pair_draft, before_split_pairs, after_split_pairs = self.buffer(size), self.buffer(56), self.buffer(0)
+        self.assertEqual(self.call(6, 15, split_base, 0, pair_draft, 0, size), (0, 0))
+        pair_args = [pair_draft, *triple_args[1:], 1, before_split_pairs, after_split_pairs]
+        pair_args[14], pair_args[15], pair_args[23] = (self.buffer(16) for _ in range(3))
+        for index, value in ((25, -1), (25, 0), (26, triple_source), (27, before_split_pairs),
+                             (26, self.buffer(0)), (27, self.buffer(56))):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, split_base, 0, failed, 0, size), (0, 0))
+            invalid = pair_args.copy()
+            invalid[0], invalid[index] = failed, value
+            self.assertNotEqual(self.call(80, 6, *invalid)[0], 0)
+        self.assertEqual(self.call(80, 6, *pair_args), (0, 4))
+        self.assertEqual(self.contents(before_split_pairs, 56),
+                         outgoing_key(0, 0, -1) + incoming_key(1000000, 0, 0, -1))
+        self.assertEqual(self.contents(pair_draft, size), self.contents(triple_reclaim, size))
         bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
             runtime, split_reference, triple_creations, **overflow_options, max_operations=1,
             auto_split_creations=True, max_splits=2)
@@ -2426,7 +2441,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         [1, 2, 3, 4, 5])
+                         [1, 2, 3, 4, 5, 6])
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

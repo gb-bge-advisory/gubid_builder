@@ -4241,6 +4241,9 @@ Library 79 operation 21 adds split-capable inline/overflow creations before
 operation 20, under a shared operation budget and independent split and
 overflow limits. It is also a low-level private-draft operation, not yet
 integrated into wrappers or indexes.
+Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
+The caller supplies exact-sized buffers, validates ownership and parity, and
+discards failed drafts; this operation does not maintain indexes or publish.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
