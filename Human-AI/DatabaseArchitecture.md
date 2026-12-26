@@ -2469,7 +2469,8 @@ The opt-in indexed graph wrappers invoke operation 24.
 Library 77 operation 25 removes a sole adjacency key, stages the updated root
 and releases its leaf through the bitmap allocator. The caller validates
 ownership, complete reservations and graph/index parity and discards the
-private write set on failure; it does not publish.
+private write set on failure; it does not publish. The rooted adjacency
+deletion wrapper invokes it on a validated private copy for last-key removal.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit

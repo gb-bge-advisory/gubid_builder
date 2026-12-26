@@ -41,6 +41,8 @@ Explicit-root and discovered indexed graph wrappers and their apply variants
 optionally batch existing-leaf edits through 77:24; that mode rejects
 splitting, allocation and last-key removal and keeps the existing private-copy
 and parity checks.
+Rooted adjacency deletion uses 77:25 to remove and release a last-key leaf
+on a validated private copy.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
 Free-page planning, directory-page batch claims and directory/tree retirement
 use GUBID library 64 on a private write set; Python still validates ownership
@@ -52,8 +54,8 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The newest pinned Windows launcher
-`Windows-Validation/20261226-gubid-dual-index-batches/validate.ps1` includes
-GUBID dual-index existing-leaf batching and earlier work; it validates the commit that
+`Windows-Validation/20261226-gubid-adjacency-leaf-retirement/validate.ps1` includes
+GUBID last-key leaf retirement and earlier work; it validates the commit that
 introduces the launcher.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced

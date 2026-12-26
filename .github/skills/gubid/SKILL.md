@@ -207,7 +207,8 @@ autopilot inbox and question/answer file protocol.
   Operation 25 removes a sole adjacency key, stages the updated root and
   releases its leaf through the bitmap allocator on a disposable private
   write set. The caller validates ownership, complete reservations and
-  graph/index parity and discards failures; this does not publish.
+  graph/index parity and discards failures; this does not publish. The rooted
+  adjacency deletion wrapper uses it for last-key retirement.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,
