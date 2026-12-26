@@ -914,6 +914,29 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         empty_phase[14], empty_phase[17] = 0, 0
         self.assertEqual(self.call(79, 13, *empty_phase), (0, 0))
         self.assertEqual(self.contents(phase_base, size), phase_saved)
+        phase_wrapped = self.buffer(size)
+        self.assertEqual(self.call(6, 15, phase_base, 0, phase_wrapped, 0, size), (0, 0))
+        phase_wrapper = bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft
+        phase_options = graph_options | {"max_operations": 4}
+        for overrides in ({"auto_split_node_updates": 1}, {"auto_split_node_updates": True, "max_node_splits": -1},
+                          {"auto_split_node_updates": True, "allocate_overflow": True},
+                          {"auto_split_node_updates": True, "reclaim_removed_overflow": True},
+                          {"auto_split_node_updates": True, "reclaim_replaced_inline": True},
+                          {"auto_split_node_updates": True, "auto_compact_updates": True},
+                          {"auto_split_node_updates": True, "max_node_splits": 0}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                phase_wrapper(runtime, phase_wrapped, combined, removals, **(phase_options | overrides))
+            self.assertEqual(self.contents(phase_wrapped, size), phase_saved)
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            phase_wrapper(runtime, phase_wrapped, combined, [{"op": "remove_edge", "id": 999}],
+                          **phase_options, auto_split_node_updates=True, max_node_splits=1)
+        self.assertEqual(self.contents(phase_wrapped, size), phase_saved)
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(phase_wrapper(runtime, phase_wrapped, combined, removals, **phase_options,
+                                           auto_split_node_updates=True, max_node_splits=1),
+                             {"updates": 3, "nodes": 0, "edges": 1, "bindings": 0})
+            self.assertEqual(sum(call.args[1:3] == (79, 13) for call in native.call_args_list), 1)
+        self.assertEqual(self.contents(phase_wrapped, size), self.contents(phase_private, size))
         records = [
             encode_catalog_row("raw_nodes", {"id": 25, "kind": int(NodeKind.TEXT_CONSTANT),
                                              "intention": "b" * 1000, "activated": 1}, table_count=table_count),
@@ -1357,6 +1380,20 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, graph_default, range(1, 10), **scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, graph_split, range(1, 10), **scan)) as b:
+            self.assertEqual(list(a), list(b))
+        update_remove_default, update_remove_split = self.buffer(size), self.buffer(size)
+        for target in (update_remove_default, update_remove_split):
+            self.assertEqual(self.call(6, 15, direct, 0, target, 0, size), (0, 0))
+        for target, mode in ((update_remove_default, {}),
+                             (update_remove_split, {"auto_split_node_updates": True, "max_node_splits": 0})):
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft(
+                runtime, target, graph_updates, [{"op": "remove_edge", "id": -1}], **options,
+                max_operations=6, max_intention_bytes=4, max_constant_bytes=24, **mode),
+                {"updates": 5, "nodes": 0, "edges": 1, "bindings": 0})
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, update_remove_default, range(1, 10), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, update_remove_split, range(1, 10), **scan)) as b:
             self.assertEqual(list(a), list(b))
         phased_reference, phased_direct, phased_default = self.buffer(size), self.buffer(size), self.buffer(size)
         self.assertEqual(self.call(6, 15, reference, 0, phased_reference, 0, size), (0, 0))

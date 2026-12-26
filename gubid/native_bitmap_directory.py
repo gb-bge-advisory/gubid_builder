@@ -5191,14 +5191,15 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
         max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
         max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes, auto_compact_updates=False,
         max_compactions=0, reclaim_replaced_inline=False, reclaim_overflow=False, allocate_overflow=False,
-        reclaim_removed_overflow=False):
+        reclaim_removed_overflow=False, auto_split_node_updates=False, max_node_splits=0):
     """Stage an update phase followed by removals on an unindexed private draft.
 
     The intermediate updated draft must be valid; removals must leave a valid
     final draft. Optional update-target compaction does not guarantee fit.
     Overflow allocation and replacement-chain reclamation are independent and
     opt-in; removal-chain reclamation has a separate default-off flag.
-    Compacted replacement may change map slots. This path cannot split or publish.
+    Compacted replacement may change map slots. Opt-in splitting supports
+    inline node updates only; this path does not publish.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
 
@@ -5214,11 +5215,26 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
         raise ValueError("Invalid removed overflow reclamation flag")
     if type(max_compactions) is not int or not 0 <= max_compactions < 2**63:
         raise ValueError("Invalid graph compaction limit")
+    if type(auto_split_node_updates) is not bool:
+        raise ValueError("Invalid automatic node update split flag")
+    if type(max_node_splits) is not int or not 0 <= max_node_splits < 2**63:
+        raise ValueError("Invalid node update split limit")
     packed_updates = _pack_property_updates(updates, max_operations, max_intention_bytes, max_constant_bytes,
                                             allow_edges=True)
     packed_removals = _pack_graph_removals(removals, max_operations)
     if len(updates) + len(removals) > max_operations:
         raise ValueError("Graph operation limit exceeded")
+    if auto_split_node_updates:
+        if (auto_compact_updates or reclaim_replaced_inline or reclaim_overflow or
+                allocate_overflow or reclaim_removed_overflow):
+            raise ValueError("Split node updates cannot combine with graph compaction or overflow modes")
+        node_operations = [item for item in updates if item["op"] in ("intention", "activation")]
+        other_operations = [item for item in updates if item["op"] not in ("intention", "activation")]
+        packed_nodes = _pack_node_updates(node_operations, max_operations, max_intention_bytes)
+        packed_updates = _pack_property_updates(other_operations, max_operations, 0, max_constant_bytes,
+                                                allow_edges=True)
+        if type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63:
+            raise ValueError("Invalid bitmap directory staged-page limit")
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
     size = _invoke(runtime, 6, 11, write_set)
@@ -5240,7 +5256,19 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
         _invoke(runtime, 18, 4, private, 1, directory)
         runtime.write_buffer(source, bytes(packed_updates))
         runtime.write_buffer(removal_source, bytes(packed_removals))
-        if reclaim_overflow or allocate_overflow or reclaim_removed_overflow:
+        if auto_split_node_updates:
+            node_source = buffer(len(packed_nodes))
+            runtime.write_buffer(node_source, bytes(packed_nodes))
+            descriptors, _ = read_bitmap_directory(
+                runtime, private, _invoke(runtime, 70, 8, directory),
+                max_pages=max_directory_pages, max_ranges=max_ranges)
+            sequence = buffer(len(descriptors))
+            runtime.write_buffer(sequence, descriptors)
+            count = _invoke(runtime, 79, 13, private, directory, table_count, node_source, source, removal_source,
+                            max_operations, max_value_bytes, max_staged_pages, max_records, max_total_bytes,
+                            ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
+                            max_intention_bytes, max_constant_bytes, sequence, max_node_splits)
+        elif reclaim_overflow or allocate_overflow or reclaim_removed_overflow:
             head = _invoke(runtime, 70, 8, directory)
             descriptors, _ = read_bitmap_directory(
                 runtime, private, head, max_pages=max_directory_pages, max_ranges=max_ranges)
@@ -5259,12 +5287,13 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
             extra = ()
             operation = (102 if auto_compact_updates else 101) if reclaim_replaced_inline else (
                 89 if auto_compact_updates else 81)
-        count = _invoke(runtime, 68, operation,
-                        private, directory, table_count, source, removal_source, max_operations,
-                        max_value_bytes, max_staged_pages, max_records, max_total_bytes,
-                        ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
-                        max_intention_bytes, max_constant_bytes, *((max_compactions,) if auto_compact_updates else ()),
-                        *extra)
+        if not auto_split_node_updates:
+            count = _invoke(runtime, 68, operation,
+                            private, directory, table_count, source, removal_source, max_operations,
+                            max_value_bytes, max_staged_pages, max_records, max_total_bytes,
+                            ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
+                            max_intention_bytes, max_constant_bytes,
+                            *((max_compactions,) if auto_compact_updates else ()), *extra)
         data = runtime.read_buffer(summary, 16)
         node_count, edge_count = int.from_bytes(data[:8], "little"), int.from_bytes(data[8:], "little")
         outcome = {"updates": len(updates), "nodes": node_count, "edges": edge_count,

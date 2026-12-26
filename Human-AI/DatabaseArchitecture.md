@@ -4084,6 +4084,10 @@ Library 79 operation 13 composes split-node graph updates and removals,
 validating both phases under one logical operation budget. Callers must still
 prove ownership and discard failed private drafts and outputs; indexed
 mutations, overflow reclamation and publication remain unsupported.
+The experimental update/removal wrapper offers operation 13 via
+`auto_split_node_updates` and `max_node_splits`, with pre/post ownership
+checks. It excludes graph precompaction and overflow modes; defaults remain
+unchanged.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
