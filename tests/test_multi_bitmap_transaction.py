@@ -13246,6 +13246,28 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         empty[0], empty[2], empty[19], empty[20], empty[21] = ws, self.buffer(0), 0, 0, 0
         self.assertEqual(self.call(79, 10, *empty), (0, 0))
         self.assertEqual(self.contents(ws, size), saved)
+        batch = bitmap_directory.replace_rooted_bitmap_inline_batch_gubid_auto
+        batch_options = options | {"max_records": 2, "max_total_bytes": 2004, "max_splits": 1}
+        wrapped = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, wrapped, 0, size), (0, 0))
+        for changes, overrides in (
+                (records, {"max_records": 1}), (records, {"max_total_bytes": 2003}),
+                (records, {"max_splits": 0}), (records, {"max_owned_pages": 5}),
+                (((10, b"ok"), (25, b"missing")), {}),
+                (((10, b"ok"), (42, b"overflow")), {}),
+                (((10, b"x" * 2001),), {}), (((True, b"invalid"),), {}),
+                (records, {"max_splits": True})):
+            with self.subTest(changes=changes, overrides=overrides):
+                with self.assertRaises((ValueError, NativeCatalogError)):
+                    batch(runtime, wrapped, 1, changes, **(batch_options | overrides))
+                self.assertEqual(self.contents(wrapped, size), saved)
+        self.assertEqual(batch(runtime, wrapped, 1, [], **(batch_options | {
+            "max_records": 0, "max_total_bytes": 0, "max_splits": 0})), 0)
+        self.assertEqual(self.contents(wrapped, size), saved)
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(batch(runtime, wrapped, 1, records, **batch_options), 2)
+            self.assertEqual(sum(call.args[1:3] == (79, 10) for call in native.call_args_list), 1)
+        self.assertEqual(self.contents(wrapped, size), self.contents(reference, size))
         self.assertEqual(self.read_locked(file_id), before)
 
     def test_gubid_inline_replacement_wrapper(self):

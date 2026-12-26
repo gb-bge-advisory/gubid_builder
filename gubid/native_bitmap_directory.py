@@ -3776,6 +3776,92 @@ def replace_rooted_bitmap_inline_gubid_auto(runtime, write_set, table, key, valu
         return 0, page
 
 
+def replace_rooted_bitmap_inline_batch_gubid_auto(
+        runtime, write_set, table, replacements, *, other_pages=(), max_directory_pages, max_ranges,
+        max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
+        max_records, max_total_bytes, max_splits):
+    """Replace ordered inline values in one tree on a private write set.
+
+    Every key must already exist and have an inline value. The caller maintains
+    a stable exclusive view and handles graph validation, indexes and publication.
+    """
+    from .migration import _number
+
+    for number, name in ((table, "table"), (max_write_set_bytes, "write-set byte limit")):
+        if type(number) is not int or not 1 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    for number, name in ((max_staged_pages, "staged-page limit"), (max_value_bytes, "value byte limit"),
+                         (max_records, "record limit"), (max_total_bytes, "total byte limit"),
+                         (max_splits, "split limit")):
+        if type(number) is not int or not 0 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    if not isinstance(replacements, (tuple, list)) or len(replacements) > max_records:
+        raise ValueError("Bitmap directory replacement count exceeds limit")
+    packed, total, keys = bytearray(), 0, set()
+    for item in replacements:
+        if not isinstance(item, (tuple, list)) or len(item) != 2:
+            raise ValueError("Invalid bitmap directory replacement")
+        key, value = item
+        encoded_key = _number(key, positive=True)
+        if not isinstance(value, bytes) or len(value) > min(max_value_bytes, 4008):
+            raise ValueError("Bitmap directory inline value exceeds limit")
+        total += len(value)
+        if total > max_total_bytes or len(packed) > (2**63 - 1) - 16 - len(value):
+            raise ValueError("Bitmap directory replacement bytes exceed limit")
+        packed.extend(encoded_key + _number(len(value)) + value)
+        keys.add(key)
+    _invoke(runtime, 18, 3, write_set)
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory, root_page, leaf, left, right = (
+            buffer(length) for length in (size, 4096, 4096, 4096, 4096, 4096))
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        validate_rooted_bitmap_directory(runtime, private, **limits)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        root = _invoke(runtime, 70, 4, directory, table)
+        if not root:
+            raise ValueError("Bitmap directory table does not exist")
+        _invoke(runtime, 18, 4, private, root, root_page)
+        for key in keys:
+            child = _invoke(runtime, 14, 3, root_page, key)
+            _invoke(runtime, 18, 4, private, child, leaf)
+            if _invoke(runtime, 13, 2, leaf, key) == -1:
+                raise ValueError("Bitmap directory key does not exist")
+            with ExitStack() as previous_resources:
+                previous = _invoke(runtime, 6, 10, _invoke(runtime, 13, 3, leaf, key))
+                previous_resources.callback(_invoke, runtime, 6, 17, previous)
+                _invoke(runtime, 13, 4, leaf, key, previous, 0)
+                if _invoke(runtime, 23, 3, previous) != 0:
+                    raise ValueError("Bitmap directory replacement requires an inline value")
+        descriptors, _ = read_bitmap_directory(
+            runtime, private, _invoke(runtime, 70, 8, directory),
+            max_pages=max_directory_pages, max_ranges=max_ranges)
+        sequence, descriptor, verify = buffer(len(descriptors)), buffer(32), buffer(4096)
+        bitmap, target, indexes, images, planned = buffer(4096), buffer(4096), buffer(16), buffer(8192), buffer(8)
+        work, source = buffer(4096), buffer(len(packed))
+        ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
+        resources.callback(_invoke, runtime, 7, 10, ids)
+        runtime.write_buffer(sequence, descriptors)
+        runtime.write_buffer(source, bytes(packed))
+        count = _invoke(runtime, 79, 10, private, root, source, sequence, descriptor, ids, verify,
+                        root_page, leaf, left, right, bitmap, target, indexes, images, planned,
+                        max_staged_pages, work, 0, max_records, max_total_bytes, max_splits)
+        if count != len(replacements):
+            raise ValueError("Bitmap directory replacement count changed during staging")
+        validate_rooted_bitmap_directory(runtime, private, **limits)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return count
+
+
 def stage_rooted_bitmap_overflow_auto(runtime, write_set, table, key, value, *, other_pages=(),
                                       max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                       max_write_set_bytes, max_staged_pages, max_value_bytes,

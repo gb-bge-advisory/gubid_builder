@@ -976,6 +976,9 @@ and overflow-backed old values. Graph and index validation remain separate.
 Operation 10 stages an ordered bounded stream of inline replacements for one
 tree with a shared split budget. Each key must exist when visited; the caller
 handles old overflow chains and discards the private draft on any failure.
+`replace_rooted_bitmap_inline_batch_gubid_auto` exposes it on a private copy,
+checking ownership and requiring existing inline values. Repeated keys retain
+their stream order; graph and index validation and publication remain separate.
 Operation 11 resolves ordered node intention and activation updates and
 stages inline replacements with a shared split budget. It rejects old and new
 overflow nodes. The caller validates the graph and ownership around the

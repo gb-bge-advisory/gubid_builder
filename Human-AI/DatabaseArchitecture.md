@@ -4063,6 +4063,10 @@ Library 79 operation 10 stages an ordered physical replacement stream in one
 tree with bounded record count, bytes and leaf splits. It does not validate
 whole-graph semantics or handle old overflow chains; a failed batch must be
 discarded and indexes and publication remain separate.
+The experimental `replace_rooted_bitmap_inline_batch_gubid_auto` wrapper
+checks ownership on a private copy and rejects missing or overflow-backed
+old values. Repeated keys are processed in order; graph and index validation
+remain caller responsibilities.
 Library 79 operation 11 resolves ordered logical node intention and activation
 updates against the staged node tree and retries inline replacements with
 bounded splits. It preserves node kinds and rejects overflow-backed old or
