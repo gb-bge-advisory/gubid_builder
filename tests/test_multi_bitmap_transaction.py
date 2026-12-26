@@ -2119,6 +2119,29 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                           creations, node_replacements + constant_replacements + other_updates,
                                           removals, **indexed_joint_options)
                     self.assertEqual(self.contents(indexed_actual, size), indexed_saved)
+                checked_pair_arguments = []
+
+                def check_joint_pair_arguments(call, library, selected, *values):
+                    if (library, selected) == (80, 10):
+                        checked_pair_arguments.append(True)
+                        for index, value in ((27, -1), (27, 0), (28, values[3]),
+                                             (29, values[28]), (28, self.buffer(0)),
+                                             (29, self.buffer(56))):
+                            failed = self.buffer(size)
+                            self.assertEqual(self.call(6, 15, values[0], 0, failed, 0, size), (0, 0))
+                            invalid = list(values)
+                            invalid[0], invalid[index] = failed, value
+                            self.assertNotEqual(self.call(80, 10, *invalid)[0], 0)
+                    return invoke_indexed_joint(call, library, selected, *values)
+
+                with patch.object(bitmap_directory, "_invoke", side_effect=check_joint_pair_arguments):
+                    pair_checked = self.buffer(size)
+                    self.assertEqual(self.call(6, 15, indexed_base, 0, pair_checked, 0, size), (0, 0))
+                    indexed_joint(runtime, pair_checked, roots["outgoing_root"], roots["incoming_root"],
+                                  creations, node_replacements + constant_replacements + other_updates,
+                                  removals, **indexed_joint_options)
+                self.assertEqual(checked_pair_arguments, [True])
+                self.assertEqual(self.contents(indexed_actual, size), indexed_saved)
             with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
                 indexed_result = indexed_joint(
                     runtime, indexed_actual, roots["outgoing_root"], roots["incoming_root"], creations,
@@ -15560,19 +15583,21 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(sum(call.args[1:3] == (80, 9) for call in native.call_args_list), 1)
         with CatalogSnapshot(overflow_sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, split_overflow_draft, **overflow_snapshot_limits)["edges"], 1)
-        joint_overflow_draft = self.buffer(size)
-        self.assertEqual(self.call(6, 15, phased, 0, joint_overflow_draft, 0, size), (0, 0))
-        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
-             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
-            joint_overflow_result = overflow_stage(
-                runtime, joint_overflow_draft, overflow_creations, overflow_updates, overflow_removals,
-                **(overflow_limits | {"max_node_splits": 1, "max_constant_splits": 1}),
-                allocate_update_overflow=True, reclaim_update_overflow=True, reclaim_removed_overflow=True)
-        self.assertEqual((joint_overflow_result["outgoing_changes"],
-                          joint_overflow_result["incoming_changes"]), (2, 2))
-        self.assertEqual(sum(call.args[1:3] == (80, 10) for call in native.call_args_list), 1)
-        with CatalogSnapshot(overflow_sqlite, multi_bitmap=True) as snapshot:
-            self.assertEqual(compare(runtime, snapshot, joint_overflow_draft, **overflow_snapshot_limits)["edges"], 1)
+        for node_split_limit in (0, 1):
+            joint_overflow_draft = self.buffer(size)
+            self.assertEqual(self.call(6, 15, phased, 0, joint_overflow_draft, 0, size), (0, 0))
+            with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+                 patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                joint_overflow_result = overflow_stage(
+                    runtime, joint_overflow_draft, overflow_creations, overflow_updates, overflow_removals,
+                    **(overflow_limits | {"max_node_splits": node_split_limit, "max_constant_splits": 1}),
+                    allocate_update_overflow=True, reclaim_update_overflow=True, reclaim_removed_overflow=True)
+            self.assertEqual((joint_overflow_result["outgoing_changes"],
+                              joint_overflow_result["incoming_changes"]), (2, 2))
+            self.assertEqual(sum(call.args[1:3] == (80, 10) for call in native.call_args_list), 1)
+            with CatalogSnapshot(overflow_sqlite, multi_bitmap=True) as snapshot:
+                self.assertEqual(compare(runtime, snapshot, joint_overflow_draft,
+                                         **overflow_snapshot_limits)["edges"], 1)
         before_reclaim = validate_native(runtime, overflow_draft, table_count=9,
                                          **overflow_snapshot_limits)["metadata"]["ownership"]["ordinary_pages"]
         removed_overflow = self.buffer(size)
