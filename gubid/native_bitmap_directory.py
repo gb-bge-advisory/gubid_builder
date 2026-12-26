@@ -5507,7 +5507,9 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
     Overflow allocation and replacement-chain reclamation are independent and
     opt-in; removal-chain reclamation has a separate default-off flag.
     Compacted replacement may change map slots. Opt-in splitting supports
-    inline node updates and optionally constants; this path does not publish.
+    inline node updates and optionally constants. Removal reclamation can be
+    combined with splitting when both node and constant modes are enabled;
+    this path does not publish.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
 
@@ -5540,8 +5542,10 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
         raise ValueError("Graph operation limit exceeded")
     if auto_split_node_updates:
         if (auto_compact_updates or reclaim_replaced_inline or reclaim_overflow or
-                allocate_overflow or reclaim_removed_overflow):
+                allocate_overflow):
             raise ValueError("Split node updates cannot combine with graph compaction or overflow modes")
+        if reclaim_removed_overflow and not auto_split_constant_updates:
+            raise ValueError("Split node updates with removal reclamation require split constant update mode")
         node_operations = [item for item in updates if item["op"] in ("intention", "activation")]
         other_operations = [item for item in updates if item["op"] not in (
             ("intention", "activation", "constant") if auto_split_constant_updates else ("intention", "activation"))]
@@ -5585,11 +5589,13 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
             if auto_split_constant_updates:
                 constant_source = buffer(len(packed_constants))
                 runtime.write_buffer(constant_source, bytes(packed_constants))
-                count = _invoke(runtime, 79, 18, private, directory, table_count, node_source, constant_source,
+                count = _invoke(runtime, 79, 20 if reclaim_removed_overflow else 18,
+                                private, directory, table_count, node_source, constant_source,
                                 source, removal_source, max_operations, max_value_bytes, max_staged_pages,
                                 max_records, max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
                                 totals, summary, max_intention_bytes, max_constant_bytes, sequence,
-                                max_node_splits, max_constant_splits)
+                                max_node_splits, max_constant_splits,
+                                *((max_owned_pages,) if reclaim_removed_overflow else ()))
             else:
                 count = _invoke(runtime, 79, 13, private, directory, table_count, node_source, source, removal_source,
                                 max_operations, max_value_bytes, max_staged_pages, max_records, max_total_bytes,

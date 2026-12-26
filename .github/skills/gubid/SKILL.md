@@ -1104,7 +1104,7 @@ private drafts and outputs; overflow modes, indexes and publication remain
 unsupported.
 The update/removal wrapper invokes operation 18 when both node and constant
 splitting are enabled, with independent split limits and private-copy
-ownership checks.
+ownership checks; with removal-chain reclamation it invokes operation 20.
 Operation 19 combines split-capable inline/overflow creations, split node
 and constant updates, and validated removals, with three independent split
 budgets and one shared logical operation budget. Callers validate ownership
@@ -1117,7 +1117,7 @@ Operation 20 combines split-capable inline node and constant updates with
 removal-chain overflow reclamation under one operation budget. It is a
 low-level private-draft operation: callers validate ownership and discard
 failed drafts and outputs. Update overflow, indexes and publication remain
-unsupported; no wrapper currently invokes it.
+unsupported.
 Operation 21 adds split-capable inline/overflow creations before operation 20,
 with independent split and overflow limits. The unindexed three-phase
 wrapper invokes it when split node and constant updates and removal

@@ -4225,7 +4225,8 @@ ownership and discard failed private drafts and outputs; overflow modes,
 indexes and publication remain unsupported.
 The update/removal wrapper offers operation 18 when both node and constant
 splitting are enabled, with independent split budgets and private-copy
-ownership checks.
+ownership checks; it uses operation 20 when removed-overflow reclamation is
+also enabled.
 Library 79 operation 19 combines split-capable inline/overflow creations,
 split node and constant updates and validated removals with independent split
 budgets and one shared logical operation budget. Callers validate ownership
@@ -4237,7 +4238,7 @@ copy.
 Library 79 operation 20 combines split-capable inline node and constant
 updates with bounded reclamation of removed overflow chains. Callers validate
 ownership and discard failed private drafts and outputs. Update overflow,
-indexes and publication remain unsupported; no wrapper currently invokes it.
+indexes and publication remain unsupported.
 Library 79 operation 21 adds split-capable inline/overflow creations before
 operation 20, under a shared operation budget and independent split and
 overflow limits. The unindexed three-phase wrapper uses it for split updates

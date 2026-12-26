@@ -1253,7 +1253,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         phase_wrapper = bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft
         for overrides in ({"auto_split_node_updates": False}, {"auto_split_constant_updates": 1},
                           {"max_constant_splits": -1}, {"max_node_splits": 0}, {"max_constant_splits": 0},
-                          {"allocate_overflow": True}, {"reclaim_removed_overflow": True},
+                          {"allocate_overflow": True},
+                          {"reclaim_removed_overflow": True, "auto_split_constant_updates": False},
                           {"auto_compact_updates": True}, {"max_operations": 4}):
             with self.assertRaises((ValueError, NativeCatalogError)):
                 phase_wrapper(runtime, phase_wrapped, phase_updates, mixed_removals,
@@ -1831,6 +1832,38 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(79, 20, *split_reclaim_args), (0, 3))
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, split_reclaim, range(1, 11), **overflow_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, split_reference, range(1, 11), **overflow_scan)) as b:
+            self.assertEqual(list(a), list(b))
+        wrapped_update_reclaim = self.buffer(size)
+        self.assertEqual(self.call(6, 15, split_base, 0, wrapped_update_reclaim, 0, size), (0, 0))
+        split_base_saved = self.contents(split_base, size)
+        update_reclaim = bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft
+        update_reclaim_options = overflow_options | {
+            "max_operations": 3, "max_intention_bytes": 3000, "max_constant_bytes": 0,
+            "auto_split_node_updates": True, "auto_split_constant_updates": True,
+            "max_node_splits": 2, "max_constant_splits": 0, "reclaim_removed_overflow": True}
+        invoke = bitmap_directory._invoke
+
+        def fail_after_reclaim(call, library, operation, *values):
+            result = invoke(call, library, operation, *values)
+            if (library, operation) == (79, 20):
+                raise RuntimeError("injected split reclamation failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_after_reclaim):
+            with self.assertRaisesRegex(RuntimeError, "injected split reclamation"):
+                update_reclaim(runtime, wrapped_update_reclaim, split_updates, split_removals,
+                               **update_reclaim_options)
+        self.assertEqual(self.contents(wrapped_update_reclaim, size), split_base_saved)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            result = update_reclaim(runtime, wrapped_update_reclaim, split_updates, split_removals,
+                                    **update_reclaim_options)
+        self.assertEqual(result, {"updates": 1, "nodes": 1, "edges": 1, "bindings": 0})
+        self.assertEqual(sum(call.args[1:3] == (79, 20) for call in native.call_args_list), 1)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, wrapped_update_reclaim, range(1, 11), **overflow_scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, split_reference, range(1, 11), **overflow_scan)) as b:
             self.assertEqual(list(a), list(b))

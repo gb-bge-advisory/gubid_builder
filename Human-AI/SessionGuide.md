@@ -36,9 +36,9 @@ Python still packs inputs and validates ownership
 around a private copy; this does not maintain indexes or publish.
 Low-level library 79:20 combines inline node/constant update splitting with
 removed-overflow reclamation; 79:21 adds split-capable creations before those
-phases, and 80:6 adds edge-pair snapshots. The unindexed and indexed
-three-phase wrappers use 79:21 and 80:6 respectively for split updates with
-removal reclamation.
+phases, and 80:6 adds edge-pair snapshots. The unindexed update/removal wrapper
+uses 79:20, and the unindexed and indexed three-phase wrappers use 79:21 and
+80:6 respectively for split updates with removal reclamation.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain
