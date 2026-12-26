@@ -2436,12 +2436,13 @@ Library 77 operation 19 separately counts staged edges or collects encoded
 key pairs in signed edge-ID order without requiring the indexes to match.
 The caller validates ownership and graph semantics, maintains a stable view
 and discards workspaces on failure. It does not update indexes or publish.
-Indexed graph staging uses this collector before and after graph changes;
-Python still compares keys and stages the index mutations.
+Indexed graph staging uses this collector before and after graph changes.
 Library 77 operation 20 compares two strictly edge-ID-ordered pair streams,
 counting or collecting outgoing/incoming deletions and insertions. It checks
 pair-field agreement and ordering; callers establish key validity and discard
 outputs on failure. It does not stage index edits or publish.
+Indexed graph staging uses it to compare the collected pairs; Python still
+sorts and stages index mutations.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit

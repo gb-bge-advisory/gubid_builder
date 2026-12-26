@@ -180,11 +180,12 @@ autopilot inbox and question/answer file protocol.
   outgoing/incoming key pairs in signed edge-ID order without index parity
   validation. The caller validates ownership and graph semantics and discards
   outputs on failure. Indexed graph staging uses it before and after the
-  graph phase; Python still compares pairs and stages index mutations.
+  graph phase.
   Operation 20 compares two strictly edge-ID-ordered pair streams and counts
   or collects outgoing/incoming deletions and insertions. It checks matching
   pair fields and ordering; callers establish key validity and discard
-  outputs on failure. Index edits and publication are separate.
+  outputs on failure. Indexed graph staging uses it for key differences;
+  Python still sorts and stages index mutations. Publication is separate.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,

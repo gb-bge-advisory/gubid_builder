@@ -5915,9 +5915,24 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 stage_rooted_bitmap_indexed_graph_batch(runtime, ws, 22, 23, update, **indexed_limits)
         self.assertEqual(len(scans), 4)
         self.assertEqual(self.contents(ws, size), saved)
+        differences = []
+
+        def fail_difference(call, library, operation, *args):
+            if (library, operation) == (77, 20):
+                differences.append(1)
+                if len(differences) == 2:
+                    raise RuntimeError("injected pair difference failure")
+            return invoke(call, library, operation, *args)
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_difference):
+            with self.assertRaisesRegex(RuntimeError, "injected pair difference"):
+                stage_rooted_bitmap_indexed_graph_batch(runtime, ws, 22, 23, update, **indexed_limits)
+        self.assertEqual(len(differences), 2)
+        self.assertEqual(self.contents(ws, size), saved)
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             updated = stage_rooted_bitmap_indexed_graph_batch(runtime, ws, 22, 23, update, **indexed_limits)
         self.assertEqual(sum(call.args[1:3] == (77, 19) for call in native.call_args_list), 4)
+        self.assertEqual(sum(call.args[1:3] == (77, 20) for call in native.call_args_list), 2)
         self.assertEqual((updated["outgoing_changes"], updated["incoming_changes"]), (2, 2))
         self.assertEqual(validate_rooted_bitmap_catalog_adjacency(
             runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)["edges"], 1)

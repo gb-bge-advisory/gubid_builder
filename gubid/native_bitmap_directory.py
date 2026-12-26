@@ -6184,11 +6184,34 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
                              physical, rows, sort, pairs, *scratch)
             if actual != count:
                 raise ValueError("Rooted edge view changed during scan")
-            data = runtime.read_buffer(pairs, count * 56)
-            return ({data[offset:offset + 24] for offset in range(0, len(data), 56)},
-                    {data[offset + 24:offset + 56] for offset in range(0, len(data), 56)})
+            return runtime.read_buffer(pairs, count * 56)
 
-    before_out, before_in = keys(write_set)
+    def changes(before, after):
+        with ExitStack() as resources:
+            def buffer(length):
+                handle = _invoke(runtime, 6, 10, length)
+                resources.callback(_invoke, runtime, 6, 17, handle)
+                return handle
+
+            old, new, summary = buffer(len(before)), buffer(len(after)), buffer(32)
+            runtime.write_buffer(old, before)
+            runtime.write_buffer(new, after)
+            empty = [buffer(0) for _ in range(4)]
+            _invoke(runtime, 77, 20, old, new, max_scanned_edges, 0, summary, *empty)
+            raw_counts = runtime.read_buffer(summary, 32)
+            counts = [int.from_bytes(raw_counts[offset:offset + 8], "little") for offset in range(0, 32, 8)]
+            lengths = (24, 24, 32, 32)
+            outputs = [buffer(count * length) for count, length in zip(counts, lengths)]
+            _invoke(runtime, 77, 20, old, new, max_scanned_edges, 1, summary, *outputs)
+            if runtime.read_buffer(summary, 32) != raw_counts:
+                raise ValueError("Rooted edge changes changed during collection")
+            results = []
+            for output, count, length in zip(outputs, counts, lengths):
+                data = runtime.read_buffer(output, count * length)
+                results.append(sorted(data[offset:offset + length] for offset in range(0, len(data), length)))
+            return results
+
+    before = keys(write_set)
     with ExitStack() as resources:
         private = _invoke(runtime, 6, 10, size)
         resources.callback(_invoke, runtime, 6, 17, private)
@@ -6204,19 +6227,20 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
             max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
             max_operations=max_operations, max_touched_rows=max_touched_rows,
             max_edits=max_edits, max_edit_bytes=max_edit_bytes)
-        after_out, after_in = keys(private)
-        for root_page, other_root, old, new in ((outgoing_root_page, incoming_root_page, before_out, after_out),
-                                                (incoming_root_page, outgoing_root_page, before_in, after_in)):
+        outgoing_deletes, outgoing_inserts, incoming_deletes, incoming_inserts = changes(before, keys(private))
+        for root_page, other_root, deleted_keys, inserted_keys in (
+                (outgoing_root_page, incoming_root_page, outgoing_deletes, outgoing_inserts),
+                (incoming_root_page, outgoing_root_page, incoming_deletes, incoming_inserts)):
             _, other_leaves = _read_rooted_bitmap_adjacency_tree_pages(
                 runtime, private, other_root, max_children=max_children, max_file_pages=max_file_pages)
             index_limits = limits | {"other_pages": (*other_pages, other_root, *other_leaves)}
-            for key in sorted(old - new):
+            for key in deleted_keys:
                 deleted, _ = delete_rooted_bitmap_adjacency_key(
                     runtime, private, root_page, key, max_children=max_children, **index_limits,
                     max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
                 if not deleted:
                     raise ValueError("Adjacency index is missing a deleted key")
-            for key in sorted(new - old):
+            for key in inserted_keys:
                 inserted, _ = insert_rooted_bitmap_adjacency_key(
                     runtime, private, root_page, key, max_children=max_children, **index_limits,
                     max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
@@ -6226,8 +6250,8 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
         validate_rooted_bitmap_catalog_adjacency(
             runtime, private, outgoing_root_page, incoming_root_page, profile=profile, **limits, **catalog_limits)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
-    return {**graph, "outgoing_changes": len(before_out ^ after_out),
-            "incoming_changes": len(before_in ^ after_in)}
+    return {**graph, "outgoing_changes": len(outgoing_deletes) + len(outgoing_inserts),
+            "incoming_changes": len(incoming_deletes) + len(incoming_inserts)}
 
 
 def stage_discoverable_rooted_bitmap_graph_batch(runtime, write_set, document, *, table_count, max_children,
