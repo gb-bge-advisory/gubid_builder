@@ -1806,6 +1806,51 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.buffer(length) for length in (len(split_nodes), len(split_removal_data), 0, 0))
         self.write(split_nodes_source, bytes(split_nodes))
         self.write(split_removal_source, bytes(split_removal_data))
+        reclaim_nodes = split_updates + [{"op": "intention", "node": 1000000, "value": "small"}]
+        reclaim_nodes_data = bitmap_directory._pack_node_updates(reclaim_nodes, 2, 3005)
+        reclaim_nodes_source = self.buffer(len(reclaim_nodes_data))
+        self.write(reclaim_nodes_source, reclaim_nodes_data)
+        reclaimed_nodes, reclaimed_reference = self.buffer(size), self.buffer(size)
+        for target_set in (reclaimed_nodes, reclaimed_reference):
+            self.assertEqual(self.call(6, 15, split_base, 0, target_set, 0, size), (0, 0))
+        base_before = self.contents(split_base, size)
+        self.assertEqual(self.call(18, 4, split_base, 6, node_root), (0, 1))
+        child = self.call(14, 3, node_root, 1000000)[1]
+        self.assertEqual(self.call(18, 4, split_base, child, node_leaf), (0, 1))
+        old_envelope = self.buffer(self.call(13, 3, node_leaf, 1000000)[1])
+        self.assertEqual(self.call(13, 4, node_leaf, 1000000, old_envelope, 0)[0], 0)
+        first_page = self.call(23, 5, old_envelope)[1]
+        self.assertGreater(first_page, 0)
+        retirement = self.buffer(size)
+        self.assertEqual(self.call(6, 15, split_base, 0, retirement, 0, size), (0, 0))
+        for invalid in ((retirement, sequence, 0, 1), (retirement, sequence, first_page, -1),
+                        (retirement, retirement, first_page, 1), (retirement, sequence, first_page, 0)):
+            self.assertNotEqual(self.call(79, 27, *invalid)[0], 0)
+            self.assertEqual(self.contents(split_base, size), base_before)
+        self.assertEqual(self.call(79, 27, retirement, sequence, first_page, 2), (0, 1))
+        reclaim_node_args = node_args.copy() + [2]
+        reclaim_node_args[0], reclaim_node_args[2] = reclaimed_nodes, reclaim_nodes_source
+        reclaim_node_args[18:22] = [4061, 2, 3005, 2]
+        for index, value in ((18, 4008), (19, 1), (20, 3004), (21, 0), (22, -1), (22, 0)):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, split_base, 0, failed, 0, size), (0, 0))
+            invalid = reclaim_node_args.copy()
+            invalid[0], invalid[index] = failed, value
+            self.assertNotEqual(self.call(79, 28, *invalid)[0], 0)
+            self.assertEqual(self.contents(split_base, size), base_before)
+        bitmap_directory.stage_rooted_bitmap_node_updates_gubid_draft(
+            runtime, reclaimed_reference, split_updates, **overflow_options, max_operations=1,
+            max_update_bytes=3000, auto_split_updates=True, max_splits=2)
+        bitmap_directory.stage_rooted_bitmap_node_updates_gubid_draft(
+            runtime, reclaimed_reference, reclaim_nodes[1:], **overflow_options, max_operations=1,
+            max_update_bytes=5, reclaim_overflow=True)
+        self.assertEqual(self.call(79, 28, *reclaim_node_args), (0, 2))
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, reclaimed_nodes, range(1, 11), **overflow_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, reclaimed_reference, range(1, 11), **overflow_scan)) as b:
+            self.assertEqual(list(a), list(b))
+        validate_rooted_bitmap_directory(runtime, reclaimed_nodes, **limits)
         constant_updates = [{"op": "constant", "node": 1000000, "value": "ab" * 4000}]
         constant_data = bitmap_directory._pack_property_updates(constant_updates, 1, 0, 4061, allow_edges=True)
         constant_stream = self.buffer(len(constant_data))
@@ -2864,7 +2909,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 27)))
+                         list(range(1, 29)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

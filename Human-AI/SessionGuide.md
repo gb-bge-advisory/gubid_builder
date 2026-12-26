@@ -59,6 +59,10 @@ independently overflow-aware removal phase, used by the unindexed
 update/removal draft when constant splitting is disabled. Library 79:26
 adds split-capable creations before those phases and is used by the unindexed
 three-phase draft under the same restriction.
+Low-level 79:27 scopes overflow-chain retirement workspaces, and 79:28
+combines inline node replacement splits with reclamation of old overflow-backed
+nodes. Callers remain responsible for ownership, failed-draft disposal and
+publication; graph wrappers do not yet use 79:28.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain

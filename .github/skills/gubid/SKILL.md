@@ -1150,6 +1150,11 @@ reclamation; the unindexed update/removal draft supports these combinations
 when constant splitting is disabled.
 Operation 26 adds split-capable creations before those phases; the unindexed
 three-phase draft supports this combination when constant splitting is disabled.
+Operation 27 retires a bounded overflow chain using scoped workspaces.
+Operation 28 combines split-capable inline node replacements with reclamation
+of old overflow-backed node records. These low-level operations require
+caller-validated ownership, a stable exclusive view and failed-draft disposal;
+operation 28 is not yet used by the graph wrappers. Neither publishes.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for
