@@ -224,6 +224,9 @@ autopilot inbox and question/answer file protocol.
   allocation. It cannot split full leaves; callers validate ownership,
   reservations and graph/index parity and discard failures. Wrapper
   integration and publication are not provided.
+  Operation 30 coordinates these allocation-aware batches across both indexes
+  under one operation budget; the same split, validation and disposal
+  restrictions apply. Wrapper integration remains pending.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,

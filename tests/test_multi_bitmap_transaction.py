@@ -4948,6 +4948,32 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             limited[0], limited[index] = failed, replacement
             self.assertNotEqual(self.call(77, 27, *limited)[0], 0)
             self.assertEqual(self.contents(ws, size), saved)
+        empty_saved = self.contents(private, size)
+        allocated, expected_allocation = self.buffer(size), self.buffer(size)
+        for draft in (allocated, expected_allocation):
+            self.assertEqual(self.call(6, 15, private, 0, draft, 0, size), (0, 0))
+        allocate_args = [allocated, 4, 10, self.buffer(0), out_source, self.buffer(0), in_source, 2, 1, 20,
+                         *scratch, *retirement, self.buffer(0)]
+        for index, replacement in ((2, 4), (7, -1), (8, 0), (34, out_source)):
+            invalid = allocate_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 30, *invalid)[0], 0)
+            self.assertEqual(self.contents(allocated, size), empty_saved)
+        self.assertEqual(self.call(77, 30, *allocate_args), (0, 2))
+        self.assertEqual(insert_rooted_bitmap_adjacency_key(
+            runtime, expected_allocation, 4, out_key, max_children=1, **limits, other_pages=(10,),
+            max_write_set_bytes=size, max_staged_pages=20), (True, 8))
+        self.assertEqual(insert_rooted_bitmap_adjacency_key(
+            runtime, expected_allocation, 10, in_key, max_children=1, **limits, other_pages=(4, 8),
+            max_write_set_bytes=size, max_staged_pages=20), (True, 11))
+        self.assertEqual(self.contents(allocated, size), self.contents(expected_allocation, size))
+        for index, replacement in ((7, 1), (6, self.buffer(32))):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, private, 0, failed, 0, size), (0, 0))
+            invalid = allocate_args.copy()
+            invalid[0], invalid[index] = failed, replacement
+            self.assertNotEqual(self.call(77, 30, *invalid)[0], 0)
+            self.assertEqual(self.contents(private, size), empty_saved)
         self.assertEqual(self.read_locked(file_id), before)
 
     def test_read_owned_rooted_adjacency_pages(self):

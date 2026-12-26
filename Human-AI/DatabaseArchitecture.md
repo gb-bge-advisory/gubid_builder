@@ -2487,6 +2487,9 @@ Library 77 operation 29 batches one index with last-leaf retirement and
 first-leaf allocation, but cannot split full leaves. Callers validate
 ownership, reservations and graph/index parity and discard failed private
 drafts; wrapper integration and publication are not provided.
+Library 77 operation 30 coordinates these batches across both indexes under
+one operation budget, with the same full-leaf split, caller validation and
+failure-disposal restrictions. Wrapper integration remains pending.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit
