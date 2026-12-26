@@ -168,6 +168,10 @@ autopilot inbox and question/answer file protocol.
   three-phase GUBID drafts and indexed coordinator also use the GUBID-backed
   reader when preparing descriptors; Python still validates ownership and
   handles projections.
+  Library 77 operation 35 scopes the tree and bitmap ownership workspaces and
+  validates a caller-supplied descriptor sequence and packed reservations.
+  Callers must supply complete roots and reservations and retain the stable
+  exclusive view; Python ownership orchestration has not yet been switched.
   Library 77 operation 3 returns an inclusive lower-bound key from a staged
   tree after full validation; it is a low-level building block, not yet used
   directly by graph edge pagination. Operation 4 returns bounded packed key

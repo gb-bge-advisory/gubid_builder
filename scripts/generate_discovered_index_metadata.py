@@ -1153,7 +1153,7 @@ def build():
         loop.edge(g.assign(index, op("add", v(index), c(1))))
         return v(count), s.position
 
-    g.function(
+    reservation_function, reservation_arguments = g.function(
         18, ("int64",) * 3, "int64",
         "Validate and transfer packed ordinary page reservations to a numeric vector.",
         unpack_reservations,
@@ -2111,6 +2111,98 @@ def build():
         result_intention=("Number of directory pages. The caller keeps the exclusive view stable across passes, "
                           "validates ownership independently and discards outputs on failure; no publication."),
         return_argument_intention="Number of visited directory pages.")
+
+    for library, operation, count in ((67, 1, 6), (68, 1, 14)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call storage library {library}:{operation}.")
+        prototype, definitions = g.prototype(("int64",) * count, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": library, "external_id": operation,
+                          "source": 0, "bundle_version": None})
+        imports[library, operation] = function, definitions
+
+    def validate_ownership_scoped(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, complete inputs and bounds.")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 2), a(args, 3))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        s.require(op("less", c(0), a(args, 4)), state, "bounds_exception")
+        s.require(op("less", c(0), a(args, 5)), state, "bounds_exception")
+        pages = s.declare(call(11, 6, v(cache)), "Measure the fixed-size file.")
+        s.require(op("equal", op("less", v(pages), c(2)), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("less", a(args, 4), v(pages)), c(0)), state, "bounds_exception")
+        sequence_bytes = s.declare(g.native_call(6, 11, a(args, 2)), "Measure the descriptor sequence.")
+        reservation_bytes = s.declare(g.native_call(6, 11, a(args, 3)), "Measure packed reserved page IDs.")
+        s.require(op("equal", op("remainder", v(sequence_bytes), c(32)), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("remainder", v(reservation_bytes), c(8)), c(0)), state, "bounds_exception")
+        ranges = s.declare(op("divide", v(sequence_bytes), c(32)), "Count bitmap descriptors.")
+        others = s.declare(op("divide", v(reservation_bytes), c(8)), "Count other reserved pages.")
+        s.require(op("equal", op("less", a(args, 5), v(others)), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("less", op("subtract", v(pages), c(2)), v(ranges)), c(0)),
+                  state, "bounds_exception")
+        result = s.declare(c(0), "Return the validated ordinary-page count.")
+
+        def buffers(steps, sizes, callback, scratch=()):
+            if not sizes:
+                callback(steps, scratch)
+                return
+            handle = steps.declare(g.native_call(6, 10, sizes[0]), "Allocate a scoped ownership buffer.")
+            body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            buffers(body, sizes[1:], callback, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (body.block, cleanup.block)))
+
+        def tree_work(steps, scratch):
+            root, leaf, overflow, markers, descriptor, bitmap = scratch
+            tree_args = (a(args, 0), a(args, 1), root, leaf, overflow, markers)
+            trees = steps.declare(call(67, 1, *tree_args), "Count and validate tree-owned pages.")
+            steps.require(op("equal", op("less", op("subtract", a(args, 5), v(others)), v(trees)), c(0)),
+                          state, "bounds_exception")
+            available = op("subtract", op("subtract", v(pages), c(2)), v(ranges))
+            steps.require(op("equal", op("less", available, v(others)), c(0)), state, "bounds_exception")
+            steps.require(op("equal", op("less", op("subtract", available, v(others)), v(trees)), c(0)),
+                          state, "bounds_exception")
+            total = steps.declare(op("add", v(trees), v(others)), "Count ordinary owned pages.")
+            owners = op("add", v(total), v(ranges))
+
+            def vectors(inner, sizes, work=()):
+                if not sizes:
+                    bitmap_ids, tree_ids, other_ids, inventory, owner_ids = work
+                    inner.edge(g.call(reservation_function, reservation_arguments, (a(args, 3), other_ids, v(pages))))
+                    inner.edge(g.assign(result, call(68, 1, *tree_args, a(args, 2), descriptor,
+                                                     bitmap_ids, bitmap, tree_ids, other_ids, inventory, owner_ids)))
+                    inner.require(op("equal", v(result), v(total)), state, "bounds_exception")
+                    return
+                handle = inner.declare(call(7, 1, sizes[0]), "Allocate a scoped ownership vector.")
+                body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+                vectors(body, sizes[1:], (*work, v(handle)))
+                cleanup.edge(call(7, 10, v(handle)))
+                inner.edge(g.call(BUILTINS["scoped_cleanup"],
+                                  (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                                  (body.block, cleanup.block)))
+
+            vectors(steps, (v(ranges), v(trees), v(others), v(total), owners))
+
+        buffers(s, (c(4096), c(4096), c(4096), v(pages), c(32), c(4096)), tree_work)
+        return v(result), s.position
+
+    g.function(
+        35, ("int64",) * 6, "int64", "Validate bitmap ownership with scoped workspaces.",
+        validate_ownership_scoped,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Distinct complete tree-root byte buffer.",
+                              "Distinct complete validated bitmap descriptor sequence.",
+                              "Distinct packed eight-byte page IDs for all other reservations.",
+                              "Positive maximum fixed-size file pages.",
+                              "Positive maximum ordinary tree and reserved pages."),
+        result_intention=("Count of validated ordinary tree and reserved pages. Caller supplies complete "
+                          "roots, descriptors and reservations, keeps the exclusive view stable, and "
+                          "validates graph semantics separately; no publication."),
+        return_argument_intention="Number of validated ordinary owned pages.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

@@ -28,6 +28,8 @@ update/removal and three-phase GUBID draft staging and indexed descriptor
 preparation also use the GUBID-backed reader. The standard validation path
 retains the Python directory reader, and Python still coordinates ownership
 and projections.
+Library 77:35 provides a scoped tree/bitmap ownership check for caller-supplied
+roots, descriptor sequences and packed reservations; it is not yet integrated.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates

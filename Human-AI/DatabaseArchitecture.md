@@ -2373,6 +2373,11 @@ Python directory reader. Update/removal and three-phase GUBID draft staging
 use the GUBID-backed reader for ownership checks and descriptor preparation,
 as does the indexed coordinator when preparing index staging. Python still
 handles ownership orchestration and discovered-format projections.
+Library 77 operation 35 validates tree and bitmap ownership using scoped native
+buffers and vectors. It accepts a complete descriptor sequence and packed
+reservations; the caller must establish their completeness, keep the view
+stable and validate graph semantics. It is not yet used by Python ownership
+orchestration.
 
 Library 77 operation 18 validates packed ordinary page IDs against the file
 page count and transfers them to an exactly sized numeric vector. The

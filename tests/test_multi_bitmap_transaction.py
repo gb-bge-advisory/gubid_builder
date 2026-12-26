@@ -3689,6 +3689,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         limits = dict(max_directory_pages=2, max_ranges=2, max_file_pages=13, max_owned_pages=8)
         expected = {"ordinary_pages": 8, "bitmap_ranges": 2, "directory_pages": (6, 11)}
         self.assertEqual(validate_bitmap_directory(runtime, ws, roots, 6, **limits), expected)
+        reservations_packed = self.buffer(16)
+        self.write(reservations_packed, (6).to_bytes(8, "little") + (11).to_bytes(8, "little"))
+        scoped_ownership = [ws, roots, source, reservations_packed, 13, 8]
+        self.assertEqual(self.call(77, 35, *scoped_ownership), (0, 8))
+        invalid_reservations = self.buffer(16)
+        self.write(invalid_reservations, (6).to_bytes(8, "little") * 2)
+        for index, replacement in ((1, source), (2, self.buffer(63)), (3, self.buffer(7)),
+                                   (3, invalid_reservations), (4, 12), (5, 7)):
+            invalid = scoped_ownership.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(77, 35, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
         inline_limits = limits | {"max_write_set_bytes": self.call(6, 11, ws)[1],
                                   "max_staged_pages": 11, "max_value_bytes": 10}
         saved = self.contents(ws, inline_limits["max_write_set_bytes"])
