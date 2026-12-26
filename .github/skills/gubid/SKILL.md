@@ -1008,6 +1008,10 @@ The three-phase draft wrapper exposes operation 14 when both
 `auto_split_creations` and `auto_split_node_updates` are enabled, using
 `max_creation_splits` and `max_node_splits`. Creation overflow is optional;
 update/removal overflow modes and update precompaction are incompatible.
+Operation 15 stages an ordered physical replacement stream across catalog
+trees with a shared split budget, validating each record for the catalog
+version. The caller coordinates old overflow reclamation and validates
+ownership, graph semantics and indexes; failed private drafts are discarded.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

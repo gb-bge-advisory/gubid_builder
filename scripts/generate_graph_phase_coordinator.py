@@ -1145,6 +1145,86 @@ def build():
                           "Caller proves ownership and mapping and discards private set and outputs on failure. "
                           "No update overflow allocation/reclamation, indexed updates or publication."),
         return_argument_intention="The number of completed logical graph operations.")
+
+    function = g.node(K.EXTERNAL_FUNCTION, "Call graph library 68:12.")
+    prototype, arguments = g.prototype(("int64",) * 4, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 68, "external_id": 12,
+                      "source": 0, "bundle_version": None})
+    split_imports[68, 12] = function, arguments
+
+    def replace_catalog_records(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the catalog and bounded replacement stream.")
+        s.require(eq(g.binary("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
+        for index in (17, 19, 20, 21):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (1, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 1)), c(4096)), state)
+        s.edge(g.native_call(6, 11, a(args, 4)))
+        for index, size in ((5, 32), (7, 4096), (8, 4096), (9, 4096), (10, 4096), (11, 4096),
+                            (12, 4096), (13, 4096), (14, 16), (15, 8192), (16, 8), (18, 4096)):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 17)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the physical replacement stream.")
+        offset = s.declare(c(0), "Track the next framed record.")
+        count = s.declare(c(0), "Count physical replacements.")
+        total = s.declare(c(0), "Count replacement bytes.")
+        splits = s.declare(c(0), "Count newly split leaves.")
+        entries = s.loop(g.binary("less", v(offset), v(length)))
+        entries.require(g.binary("less", v(count), a(args, 19)), state)
+        entries.require(le(c(24), g.binary("subtract", v(length), v(offset))), state)
+        table = entries.declare(call(9, 14, a(args, 3), v(offset)), "Read the catalog table.")
+        key = entries.declare(call(9, 14, a(args, 3), g.binary("add", v(offset), c(8))), "Read the record key.")
+        size = entries.declare(call(9, 14, a(args, 3), g.binary("add", v(offset), c(16))), "Read the record size.")
+        entries.edge(g.assign(offset, g.binary("add", v(offset), c(24))))
+        entries.require(g.binary("less", c(0), v(table)), state)
+        entries.require(le(v(table), a(args, 2)), state)
+        entries.require(g.binary("less", c(0), v(key)), state)
+        entries.require(le(v(size), c(4008)), state)
+        entries.require(le(v(size), g.binary("subtract", v(length), v(offset))), state)
+        entries.require(le(v(size), g.binary("subtract", a(args, 20), v(total))), state)
+        root = entries.declare(call(70, 4, a(args, 1), v(table)), "Locate the caller-validated tree root.")
+        entries.require(g.binary("less", c(1), v(root)), state)
+        record = entries.declare(g.native_call(6, 10, v(size)), "Allocate the exact replacement buffer.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 3), v(offset), v(record), c(0), v(size)))
+        body.edge(call(68, 12, a(args, 2), v(table), v(key), v(record)))
+        envelope = body.declare(g.native_call(6, 10, g.binary("add", v(size), c(32))),
+                                "Allocate its exact envelope buffer.")
+        stage, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        page = stage.declare(g.call(replace_function, replace_arguments,
+                             (a(args, 0), v(root), v(key), v(record), *(a(args, i) for i in range(4, 19)),
+                              v(envelope), v(table))), "Stage one physical replacement.")
+        split, _ = stage.branch(g.binary("less", c(0), v(page)))
+        split.require(g.binary("less", v(splits), a(args, 21)), state)
+        split.edge(g.assign(splits, g.binary("add", v(splits), c(1))))
+        release.edge(g.native_call(6, 17, v(envelope)))
+        body.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (stage.block, release.block)))
+        cleanup.edge(g.native_call(6, 17, v(record)))
+        entries.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (body.block, cleanup.block)))
+        entries.edge(g.assign(offset, g.binary("add", v(offset), v(size))))
+        entries.edge(g.assign(total, g.binary("add", v(total), v(size))))
+        entries.edge(g.assign(count, g.binary("add", v(count), c(1))))
+        return v(count), s.position
+
+    g.function(
+        15, ("int64",) * 22, "int64", "Stage physical catalog replacements with inline splits.",
+        replace_catalog_records, parameter_intentions=creation_intentions,
+        result_intention=("Number of ordered physical replacements across catalog trees. Keys must exist; "
+                          "caller coordinates old overflow reclamation, proves ownership, mapping and "
+                          "reservations, validates the graph and discards the private set on failure. "
+                          "No indexes or publication."),
+        return_argument_intention="The number of completed physical replacements.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

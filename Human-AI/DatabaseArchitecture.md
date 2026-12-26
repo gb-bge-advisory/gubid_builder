@@ -4102,6 +4102,11 @@ The three-phase draft wrapper invokes operation 14 when both creation and node
 update splitting are opted in, checking ownership on the private copy.
 Creation overflow can be enabled separately; update/removal overflow and
 update precompaction cannot be combined with this mode.
+Library 79 operation 15 applies a bounded ordered physical replacement stream
+across catalog trees, validating each record and sharing one leaf-split budget.
+The caller coordinates old overflow reclamation, validates ownership and graph
+semantics, and discards a failed private draft. Indexes and publication remain
+outside the operation.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

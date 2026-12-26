@@ -806,6 +806,48 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         other_source, graph_directory, graph_totals = self.buffer(len(other_data)), self.buffer(), self.buffer(16)
         self.write(other_source, other_data)
         self.assertEqual(self.call(18, 4, ws, 1, graph_directory), (0, 1))
+        physical_records = [(1, 1, metadata), (2, 20, record)]
+        physical_data = b"".join(table.to_bytes(8, "little") + key.to_bytes(8, "little") +
+                                 len(value).to_bytes(8, "little") + value
+                                 for table, key, value in physical_records)
+        physical_source, physical_private = self.buffer(len(physical_data)), self.buffer(size)
+        self.write(physical_source, physical_data)
+        self.assertEqual(self.call(6, 15, ws, 0, physical_private, 0, size), (0, 0))
+        physical_args = [physical_private, graph_directory, table_count, physical_source, sequence, descriptor,
+                         ids, verify_node, node_root, node_leaf, node_left, node_right, node_bitmap, node_target,
+                         node_indexes, node_images, node_planned, pages - 2, node_work,
+                         2, len(metadata) + len(record), 1]
+        for index, value in ((1, physical_source), (2, 8), (17, -1), (19, -1), (20, -1), (21, -1)):
+            invalid = physical_args.copy()
+            invalid[index] = value
+            self.assertNotEqual(self.call(79, 15, *invalid)[0], 0)
+            self.assertEqual(self.contents(physical_private, size), update_saved)
+        for index, value in ((19, 1), (20, len(metadata) + len(record) - 1), (21, 0)):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
+            limited = physical_args.copy()
+            limited[0], limited[index] = failed, value
+            self.assertNotEqual(self.call(79, 15, *limited)[0], 0)
+            self.assertEqual(self.contents(ws, size), update_saved)
+        second = 24 + len(metadata)
+        malformed = (physical_data[:-1], physical_data[:second] + bytes(8) + physical_data[second + 8:],
+                     physical_data[:second + 8] + (999).to_bytes(8, "little") + physical_data[second + 16:],
+                     physical_data[:-1] + b"\xff")
+        for data in malformed:
+            failed, source = self.buffer(size), self.buffer(len(data))
+            self.write(source, data)
+            self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
+            invalid = physical_args.copy()
+            invalid[0], invalid[3] = failed, source
+            self.assertNotEqual(self.call(79, 15, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), update_saved)
+        self.assertEqual(self.call(79, 15, *physical_args), (0, 2))
+        self.assertEqual(self.contents(physical_private, size), self.contents(update_private, size))
+        empty_physical = physical_args.copy()
+        empty_physical[0], empty_physical[3], empty_physical[19], empty_physical[20], empty_physical[21] = (
+            ws, self.buffer(0), 0, 0, 0)
+        self.assertEqual(self.call(79, 15, *empty_physical), (0, 0))
+        self.assertEqual(self.contents(ws, size), update_saved)
         graph_private, graph_reference = self.buffer(size), self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, graph_private, 0, size), (0, 0))
         self.assertEqual(self.call(6, 15, update_private, 0, graph_reference, 0, size), (0, 0))
@@ -1008,6 +1050,36 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                           for key in (40, 41, 42)]
         bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
             runtime, double_base, seed_constants, **double_options, max_operations=3)
+        node_record = encode_catalog_row("raw_nodes", {
+            "id": 20, "kind": int(NodeKind.BLOCK), "intention": "b" * 2000, "activated": 1},
+            table_count=table_count)[2]
+        constant_record = encode_catalog_row("text_constants", {
+            "node_id": 41, "value": "t" * 2000}, table_count=table_count)[2]
+        double_data = b"".join(table.to_bytes(8, "little") + key.to_bytes(8, "little") +
+                               len(value).to_bytes(8, "little") + value
+                               for table, key, value in ((2, 20, node_record), (5, 41, constant_record)))
+        double_source = self.buffer(len(double_data))
+        self.write(double_source, double_data)
+        double_replaced, double_reference = self.buffer(size), self.buffer(size)
+        for target in (double_replaced, double_reference):
+            self.assertEqual(self.call(6, 15, double_base, 0, target, 0, size), (0, 0))
+        double_saved = self.contents(double_base, size)
+        replacement_args = physical_args.copy()
+        replacement_args[0], replacement_args[3], replacement_args[20], replacement_args[21] = (
+            double_replaced, double_source, len(node_record) + len(constant_record), 1)
+        self.assertNotEqual(self.call(79, 15, *replacement_args)[0], 0)
+        self.assertEqual(self.contents(double_base, size), double_saved)
+        self.assertEqual(self.call(6, 15, double_base, 0, double_replaced, 0, size), (0, 0))
+        replacement_args[21] = 2
+        self.assertEqual(self.call(79, 15, *replacement_args), (0, 2))
+        for table, key, value in ((2, 20, node_record), (5, 41, constant_record)):
+            bitmap_directory.replace_rooted_bitmap_inline_gubid_auto(
+                runtime, double_reference, table, key, value, **(edit_limits | {"max_value_bytes": 2032}),
+                _catalog_table=table)
+        self.assertEqual(self.contents(double_replaced, size), self.contents(double_reference, size))
+        bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
+            runtime, double_replaced, **(limits | {"table_count": table_count, "max_value_bytes": 2032,
+                                                  "max_records": 20, "max_total_bytes": 15000}))
         self.assertEqual(self.call(6, 15, double_base, 0, double_private, 0, size), (0, 0))
         new_constant = [{"op": "constant", "id": 43, "value": "t" * 1000, "intention": ""}]
         creation_data, _, _, _ = bitmap_directory._pack_graph_physical_split_creations(
@@ -1433,7 +1505,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(9, 6, file_id, 1, blank), (0, 0))
         self.assertEqual(self.call(11, 4, cache, blank), (0, 0))
         _, ws = self.call(18, 1, cache, pages - 2)
-        sequence, _, _ = self.work(ranges)
+        sequence, _, ids = self.work(ranges)
         tables = tuple((index, index * 2 + 2, index * 2 + 3) for index in range(1, table_count + 1))
         limits = dict(max_directory_pages=1, max_ranges=1, max_file_pages=pages, max_owned_pages=27)
         size = self.call(6, 11, ws)[1]
@@ -1482,6 +1554,36 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 {"updates": 2})
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, node_default, range(1, 10), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, node_split, range(1, 10), **scan)) as b:
+            self.assertEqual(list(a), list(b))
+        physical_target, physical_directory = self.buffer(size), self.buffer()
+        self.assertEqual(self.call(6, 15, direct, 0, physical_target, 0, size), (0, 0))
+        self.assertEqual(self.call(18, 4, direct, 1, physical_directory), (0, 1))
+        descriptor, verify, root, leaf, left, right, bitmap, target, work = (
+            self.buffer(length) for length in (32, *([4096] * 8)))
+        indexes, images, planned = self.buffer(16), self.buffer(8192), self.buffer(8)
+        node_record = encode_catalog_row("raw_nodes", {
+            "id": 7, "kind": int(NodeKind.INTEGER_CONSTANT), "intention": "nine", "activated": 0},
+            table_count=9)[2]
+        frame = (2).to_bytes(8, "little") + (7).to_bytes(8, "little") + len(node_record).to_bytes(8, "little")
+        source = self.buffer(len(frame) + len(node_record))
+        self.write(source, frame + node_record)
+        physical_args = [physical_target, physical_directory, 9, source, sequence, descriptor, ids, verify,
+                         root, leaf, left, right, bitmap, target, indexes, images, planned, pages - 2, work,
+                         1, len(node_record), 0]
+        invalid_node = encode_catalog_row("raw_nodes", {
+            "id": 7, "kind": int(NodeKind.BYTES_CONSTANT), "intention": "nine", "activated": 0},
+            table_count=10)[2]
+        invalid_source = self.buffer(len(frame) + len(invalid_node))
+        self.write(invalid_source, frame + invalid_node)
+        invalid = physical_args.copy()
+        invalid[3] = invalid_source
+        self.assertNotEqual(self.call(79, 15, *invalid)[0], 0)
+        self.assertEqual(self.contents(physical_target, size), self.contents(direct, size))
+        self.assertEqual(self.call(79, 15, *physical_args), (0, 1))
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, physical_target, range(1, 10), **scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, node_split, range(1, 10), **scan)) as b:
             self.assertEqual(list(a), list(b))
@@ -1626,7 +1728,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
+                         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -14645,6 +14747,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "extern int64_t gubid_lib_79_fn_12(" + ", ".join(["int64_t"] * 16 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_13(" + ", ".join(["int64_t"] * 18 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_14(" + ", ".join(["int64_t"] * 22 + ["int64_t *"]) + ");\n"
+            "extern int64_t gubid_lib_79_fn_15(" + ", ".join(["int64_t"] * 22 + ["int64_t *"]) + ");\n"
             "int main(void) { int64_t result = -1; "
             "return gubid_lib_68_fn_1(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "
             "&result) == 0 || gubid_lib_79_fn_1(" + ", ".join(["0"] * 30 + ["&result"]) + ") == 0 || "
@@ -14660,7 +14763,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "gubid_lib_79_fn_11(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0 || "
             "gubid_lib_79_fn_12(" + ", ".join(["0"] * 16 + ["&result"]) + ") == 0 || "
             "gubid_lib_79_fn_13(" + ", ".join(["0"] * 18 + ["&result"]) + ") == 0 || "
-            "gubid_lib_79_fn_14(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0; }\n")
+            "gubid_lib_79_fn_14(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0 || "
+            "gubid_lib_79_fn_15(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0; }\n")
         subprocess.run([base.CC, str(source), "-Wl,--start-group", *archives,
                         "-Wl,--end-group", "-o", str(executable)], check=True)
         subprocess.run([str(executable)], check=True)
