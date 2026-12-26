@@ -4288,7 +4288,9 @@ reclaims old overflow-backed node records; new node records must remain inline.
 Both require caller-validated ownership, a stable exclusive view and disposal
 of failed private drafts. They do not publish or maintain indexes, and the
 standalone node-update draft uses operation 28 when both splitting and old
-overflow reclamation are enabled. New overflow allocation with splitting and
+overflow reclamation are enabled. Operations 29 and 30 combine it with
+reclamation-only or allocation-plus-reclamation constant updates in the
+unindexed graph-update draft. New node overflow allocation with splitting and
 integration into multi-phase graph drafts remain unsupported.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and

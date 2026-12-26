@@ -958,13 +958,13 @@ def build():
                       "source": 0, "bundle_version": None})
     split_imports[68, 80] = function, arguments
 
-    def split_node_graph_updates(block, args, *, constant_overflow=0):
+    def split_node_graph_updates(block, args, *, constant_overflow=0, reclaim_node=False):
         s = Steps(block)
         state = s.declare(c(0), "Check limits and distinct graph-update buffers.")
         s.require(eq(g.binary("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
         for index in (5, 6, 7, 8, 9, 10, 12, 13, 15):
             s.require(le(c(0), a(args, index)), state)
-        if constant_overflow:
+        if constant_overflow or reclaim_node:
             s.require(le(c(0), a(args, 16)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 3, 4, 11, 14)))
@@ -1004,10 +1004,13 @@ def build():
         def allocate(steps, index, scratch):
             if index == len(sizes):
                 descriptor, verify, root, leaf, left, right, bitmap, target, indexes, images, planned, work = scratch
-                steps.edge(g.assign(nodes, g.call(node_updates_function, node_updates_arguments,
-                    (a(args, 0), v(root_id), a(args, 3), a(args, 14), descriptor, v(vector), verify,
-                     root, leaf, left, right, bitmap, target, indexes, images, planned, a(args, 7), work,
-                     a(args, 6), g.binary("subtract", a(args, 5), v(other_count)), a(args, 12), a(args, 15)))))
+                node_function, node_arguments = ((reclaim_node_function, reclaim_node_arguments)
+                                                 if reclaim_node else (node_updates_function, node_updates_arguments))
+                node_args = (a(args, 0), v(root_id), a(args, 3), a(args, 14), descriptor, v(vector), verify,
+                             root, leaf, left, right, bitmap, target, indexes, images, planned, a(args, 7), work,
+                             a(args, 6), g.binary("subtract", a(args, 5), v(other_count)), a(args, 12), a(args, 15))
+                steps.edge(g.assign(nodes, g.call(node_function, node_arguments,
+                                                  node_args + ((a(args, 16),) if reclaim_node else ()))))
                 other_args = (a(args, 0), a(args, 1), a(args, 2), a(args, 4),
                               g.binary("subtract", a(args, 5), v(nodes)), a(args, 6), a(args, 7), a(args, 8),
                               a(args, 9), a(args, 10), a(args, 11), c(0), a(args, 13))
@@ -1918,7 +1921,7 @@ def build():
         result_intention=("Number of retired pages. Caller proves ownership, removes the old reference "
                           "and discards the private set on failure; no publication."),
         return_argument_intention="Number of retired overflow pages.")
-    g.function(
+    reclaim_node_function, reclaim_node_arguments = g.function(
         28, ("int64",) * 23, "int64", "Stage split inline node replacements and reclaim old overflow.",
         lambda block, args: update_inline_nodes(block, args, reclaim_old=True),
         parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -1933,6 +1936,33 @@ def build():
                           "inline. Caller proves ownership, mapping and reservations, validates the graph and "
                           "discards the private set and scratch on failure. No indexes or publication."),
         return_argument_intention="The number of completed node updates.")
+    for external, constant_operation, description in (
+            (29, 121, "retire old constant overflow; new overflow records are rejected"),
+            (30, 169, "allocate and retire constant overflow")):
+        g.function(
+            external, ("int64",) * 17, "int64",
+            f"Stage split node updates with old overflow reclamation and {description}.",
+            lambda block, args, constant_operation=constant_operation: split_node_graph_updates(
+                block, args, constant_overflow=constant_operation, reclaim_node=True),
+            parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                  "Distinct caller-validated catalog directory page.",
+                                  "Catalog table count, nine or ten.",
+                                  "Distinct stable logical node-update stream accepted by operation 28.",
+                                  "Distinct graph-update stream as in 68:80, excluding node family zero.",
+                                  "Nonnegative shared operation limit.", "Nonnegative maximum record bytes.",
+                                  "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                                  "Nonnegative maximum catalog bytes.", "Nonnegative per-tree footprint limit.",
+                                  "Distinct 16-byte output receiving final record bytes and count.",
+                                  "Nonnegative maximum cumulative node intention bytes.",
+                                  "Nonnegative maximum cumulative encoded constant bytes.",
+                                  "Distinct caller-validated bitmap descriptor sequence.",
+                                  "Nonnegative maximum node leaf splits.",
+                                  "Nonnegative maximum allocated or retired overflow pages per record."),
+            result_intention=(f"Total node and other graph updates. New node records must be inline; old "
+                              f"node overflow is retired. Constant updates {description} and cannot split. "
+                              "Caller validates ownership and mapping and discards private set and output "
+                              "on failure. No indexed updates or publication."),
+            return_argument_intention="The number of completed graph updates.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

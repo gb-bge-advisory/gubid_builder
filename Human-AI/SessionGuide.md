@@ -63,7 +63,9 @@ Low-level 79:27 scopes overflow-chain retirement workspaces, and 79:28
 combines inline node replacement splits with reclamation of old overflow-backed
 nodes. Callers remain responsible for ownership, failed-draft disposal and
 publication. The standalone node-update draft uses 79:28 for splitting with
-old overflow reclamation; multi-phase graph drafts do not yet use it.
+old overflow reclamation. The unindexed graph-update draft uses 79:29 or 79:30
+to combine this with constant reclamation or allocation and reclamation;
+multi-phase graph drafts do not yet use these operations.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain

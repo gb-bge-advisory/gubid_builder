@@ -5404,7 +5404,8 @@ def stage_rooted_bitmap_graph_updates_gubid_draft(
     Optional automatic target compaction does not guarantee that updates fit.
     Overflow allocation and reclamation are independent and opt-in; compacted
     replacement may change map slots. Opt-in node splitting supports inline
-    old and new nodes. Constant splitting is a separate opt-in when node
+    new nodes and, with reclamation enabled, overflow-backed old nodes.
+    Constant splitting is a separate opt-in when node
     splitting is enabled; other families cannot split. With node splitting,
     constant overflow allocation and reclamation may be enabled independently when
     constant splitting is disabled. It does not publish.
@@ -5432,8 +5433,8 @@ def stage_rooted_bitmap_graph_updates_gubid_draft(
     packed = _pack_property_updates(operations, max_operations, max_intention_bytes, max_constant_bytes,
                                     allow_edges=True)
     if auto_split_node_updates:
-        constant_overflow = (22 if allocate_overflow and reclaim_overflow else
-                             23 if allocate_overflow else 24 if reclaim_overflow else 0)
+        constant_overflow = (30 if allocate_overflow and reclaim_overflow else
+                             23 if allocate_overflow else 29 if reclaim_overflow else 0)
         if (auto_compact_updates or reclaim_replaced_inline or
                 (constant_overflow and (auto_split_constant_updates or max_constant_splits))):
             raise ValueError("Incompatible split node update and overflow modes")

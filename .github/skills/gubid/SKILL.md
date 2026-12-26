@@ -1155,8 +1155,11 @@ Operation 28 combines split-capable inline node replacements with reclamation
 of old overflow-backed node records. These low-level operations require
 caller-validated ownership, a stable exclusive view and failed-draft disposal;
 the standalone node-update draft uses operation 28 when splitting and old
-overflow reclamation are enabled. New overflow allocation with splitting and
-integration into multi-phase graph drafts remain unsupported. Neither publishes.
+overflow reclamation are enabled. Operations 29 and 30 combine this with
+reclamation-only and allocation-plus-reclamation constant updates,
+respectively, in the unindexed graph-update draft. New node overflow allocation
+with splitting and integration into multi-phase graph drafts remain unsupported.
+None publishes.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for
