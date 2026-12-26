@@ -65,7 +65,7 @@ from gubid.native_bitmap_directory import (BitmapDirectoryCommitError, RootedCat
                                            validate_rooted_bitmap_adjacency_indexes, validate_rooted_bitmap_catalog_adjacency,
                                            validate_rooted_bitmap_catalog,
                                            validate_rooted_bitmap_directory)
-from gubid.migration import BITMAP_CAPACITY, CatalogSnapshot, encode_catalog_row
+from gubid.migration import BITMAP_CAPACITY, LEAF_HEADER, ROUTING_CAPACITY, CatalogSnapshot, encode_catalog_row
 from gubid.spec import NodeKind
 from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
 from gubid.stdlib import import_source
@@ -801,6 +801,49 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             update_wrapper(runtime, overflow_node, [{"op": "activation", "node": 40, "value": 0}],
                            **(update_options | {"max_value_bytes": 4061}), auto_split_updates=True, max_splits=1)
         self.assertEqual(self.contents(overflow_node, size), overflow_saved)
+        other_updates = [{"op": "library_id", "value": 55}]
+        other_data = bitmap_directory._pack_property_updates(other_updates, 1, 0, 0, allow_edges=True)
+        other_source, graph_directory, graph_totals = self.buffer(len(other_data)), self.buffer(), self.buffer(16)
+        self.write(other_source, other_data)
+        self.assertEqual(self.call(18, 4, ws, 1, graph_directory), (0, 1))
+        graph_private, graph_reference = self.buffer(size), self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, graph_private, 0, size), (0, 0))
+        self.assertEqual(self.call(6, 15, update_private, 0, graph_reference, 0, size), (0, 0))
+        graph_args = [graph_private, graph_directory, table_count, update_source, other_source, 3, 2032,
+                      pages - 2, 10, 10000, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
+                      graph_totals, 2000, 0, sequence, 1]
+        for index, value in ((1, other_source), (2, 8), (3, graph_totals), (5, -1), (15, -1)):
+            invalid = graph_args.copy()
+            invalid[index] = value
+            self.assertNotEqual(self.call(79, 12, *invalid)[0], 0)
+            self.assertEqual(self.contents(graph_private, size), update_saved)
+        bad_updates = ([{"op": "activation", "node": 10, "value": 0}],
+                       [{"op": "entry", "node": 999}])
+        for invalid_updates in bad_updates:
+            data = bitmap_directory._pack_property_updates(invalid_updates, 1, 0, 0, allow_edges=True)
+            failed, source = self.buffer(size), self.buffer(len(data))
+            self.write(source, data)
+            self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
+            invalid = graph_args.copy()
+            invalid[0], invalid[4] = failed, source
+            self.assertNotEqual(self.call(79, 12, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), update_saved)
+        failed = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
+        limited = graph_args.copy()
+        limited[0], limited[5] = failed, 2
+        self.assertNotEqual(self.call(79, 12, *limited)[0], 0)
+        self.assertEqual(self.contents(ws, size), update_saved)
+        self.assertEqual(self.call(79, 12, *graph_args), (0, 3))
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+            runtime, graph_reference, other_updates, **(options | {"max_value_bytes": 2032}),
+            max_operations=1, max_intention_bytes=0, max_constant_bytes=0), {"updates": 1})
+        self.assertEqual(self.contents(graph_private, size), self.contents(graph_reference, size))
+        empty = graph_args.copy()
+        empty[0], empty[3], empty[4], empty[5], empty[12], empty[15] = (
+            ws, self.buffer(0), self.buffer(0), 0, 0, 0)
+        self.assertEqual(self.call(79, 12, *empty), (0, 0))
+        self.assertEqual(self.contents(ws, size), update_saved)
         records = [
             encode_catalog_row("raw_nodes", {"id": 25, "kind": int(NodeKind.TEXT_CONSTANT),
                                              "intention": "b" * 1000, "activated": 1}, table_count=table_count),
@@ -1334,7 +1377,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+                         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -14328,6 +14371,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "extern int64_t gubid_lib_79_fn_9(" + ", ".join(["int64_t"] * 21 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_10(" + ", ".join(["int64_t"] * 22 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_11(" + ", ".join(["int64_t"] * 22 + ["int64_t *"]) + ");\n"
+            "extern int64_t gubid_lib_79_fn_12(" + ", ".join(["int64_t"] * 16 + ["int64_t *"]) + ");\n"
             "int main(void) { int64_t result = -1; "
             "return gubid_lib_68_fn_1(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "
             "&result) == 0 || gubid_lib_79_fn_1(" + ", ".join(["0"] * 30 + ["&result"]) + ") == 0 || "
@@ -14340,7 +14384,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "gubid_lib_79_fn_8(" + ", ".join(["0"] * 26 + ["&result"]) + ") == 0 || "
             "gubid_lib_79_fn_9(" + ", ".join(["0"] * 21 + ["&result"]) + ") == 0 || "
             "gubid_lib_79_fn_10(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0 || "
-            "gubid_lib_79_fn_11(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0; }\n")
+            "gubid_lib_79_fn_11(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0 || "
+            "gubid_lib_79_fn_12(" + ", ".join(["0"] * 16 + ["&result"]) + ") == 0; }\n")
         subprocess.run([base.CC, str(source), "-Wl,--start-group", *archives,
                         "-Wl,--end-group", "-o", str(executable)], check=True)
         subprocess.run([str(executable)], check=True)

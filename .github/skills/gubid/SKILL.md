@@ -982,6 +982,10 @@ private draft; it does not maintain indexes or publish.
 `stage_rooted_bitmap_node_updates_gubid_draft` can opt in with
 `auto_split_updates` and `max_splits`; the wrapper checks graph semantics and
 ownership before and after. This mode cannot allocate or reclaim overflow.
+Operation 12 combines split-capable node updates with other graph-update
+families on a private draft, using a shared operation budget and validating
+graph semantics. Its other-update stream must exclude node-family entries;
+ownership, indexes and publication remain separate.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

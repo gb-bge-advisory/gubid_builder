@@ -912,7 +912,7 @@ def build():
         updates.edge(g.assign(count, g.binary("add", v(count), c(1))))
         return v(count), s.position
 
-    g.function(
+    node_updates_function, node_updates_arguments = g.function(
         11, ("int64",) * 22, "int64", "Stage bounded inline node updates with split retries.",
         update_inline_nodes,
         parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -927,6 +927,103 @@ def build():
                           "validates the initial and final graph and discards private set and scratch on "
                           "failure. No indexes or publication."),
         return_argument_intention="The number of completed node updates.")
+
+    function = g.node(K.EXTERNAL_FUNCTION, "Call graph library 68:80.")
+    prototype, arguments = g.prototype(("int64",) * 13, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 68, "external_id": 80,
+                      "source": 0, "bundle_version": None})
+    split_imports[68, 80] = function, arguments
+
+    def split_node_graph_updates(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct graph-update buffers.")
+        s.require(eq(g.binary("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
+        for index in (5, 6, 7, 8, 9, 10, 12, 13, 15):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 3, 4, 11, 14)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 1)), c(4096)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 11)), c(16)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 7)), state)
+        descriptors = s.declare(g.native_call(6, 11, a(args, 14)), "Measure bitmap descriptors.")
+        s.require(eq(g.binary("remainder", v(descriptors), c(32)), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 4)), "Measure non-node updates.")
+        offset = s.declare(c(0), "Track the next update frame.")
+        other_count = s.declare(c(0), "Count the non-node updates.")
+        entries = s.loop(g.binary("less", v(offset), v(length)))
+        entries.require(g.binary("less", v(other_count), a(args, 5)), state)
+        entries.require(le(c(16), g.binary("subtract", v(length), v(offset))), state)
+        family = entries.declare(call(9, 14, a(args, 4), v(offset)), "Read the update family.")
+        size = entries.declare(call(9, 14, a(args, 4), g.binary("add", v(offset), c(8))),
+                               "Read the update payload size.")
+        entries.require(g.binary("less", c(0), v(family)), state)
+        entries.require(le(v(family), c(3)), state)
+        entries.edge(g.assign(offset, g.binary("add", v(offset), c(16))))
+        entries.require(le(v(size), g.binary("subtract", v(length), v(offset))), state)
+        entries.edge(g.assign(offset, g.binary("add", v(offset), v(size))))
+        entries.edge(g.assign(other_count, g.binary("add", v(other_count), c(1))))
+        s.edge(call(68, 56, a(args, 0), a(args, 1), a(args, 2), a(args, 8), a(args, 6),
+                    a(args, 9), a(args, 10), a(args, 11)))
+        root_id = s.declare(call(70, 4, a(args, 1), c(2)), "Locate the caller-validated node tree.")
+        vector = s.declare(call(7, 1, g.binary("divide", v(descriptors), c(32))),
+                           "Allocate the bitmap-owner vector.")
+        nodes = s.declare(c(0), "Count staged node updates.")
+        other = s.declare(c(0), "Count other staged updates.")
+        body, release_vector = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        sizes = (32, 4096, 4096, 4096, 4096, 4096, 4096, 4096, 16, 8192, 8, 4096)
+
+        def allocate(steps, index, scratch):
+            if index == len(sizes):
+                descriptor, verify, root, leaf, left, right, bitmap, target, indexes, images, planned, work = scratch
+                steps.edge(g.assign(nodes, g.call(node_updates_function, node_updates_arguments,
+                    (a(args, 0), v(root_id), a(args, 3), a(args, 14), descriptor, v(vector), verify,
+                     root, leaf, left, right, bitmap, target, indexes, images, planned, a(args, 7), work,
+                     a(args, 6), g.binary("subtract", a(args, 5), v(other_count)), a(args, 12), a(args, 15)))))
+                steps.edge(g.assign(other, call(68, 80, a(args, 0), a(args, 1), a(args, 2), a(args, 4),
+                           g.binary("subtract", a(args, 5), v(nodes)), a(args, 6), a(args, 7), a(args, 8),
+                           a(args, 9), a(args, 10), a(args, 11), c(0), a(args, 13))))
+                steps.require(eq(v(other), v(other_count)), state)
+                return
+            handle = steps.declare(g.native_call(6, 10, c(sizes[index])),
+                                   f"Allocate graph-update workspace {index + 1}.")
+            inner, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            allocate(inner, index + 1, (*scratch, v(handle)))
+            cleanup.edge(g.native_call(6, 17, v(handle)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (inner.block, cleanup.block)))
+
+        allocate(body, 0, ())
+        release_vector.edge(call(7, 10, v(vector)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, release_vector.block)))
+        return g.binary("add", v(nodes), v(other)), s.position
+
+    g.function(
+        12, ("int64",) * 16, "int64", "Stage split node and other graph updates on a private draft.",
+        split_node_graph_updates,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated catalog directory page.", "Catalog table count, nine or ten.",
+                              "Distinct stable logical node-update stream accepted by operation 11.",
+                              "Distinct stable graph-update stream as in 68:80, excluding node family zero.",
+                              "Nonnegative shared operation limit.", "Nonnegative maximum record bytes.",
+                              "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                              "Nonnegative maximum catalog bytes.", "Nonnegative per-tree footprint limit.",
+                              "Distinct 16-byte output receiving final record bytes and count.",
+                              "Nonnegative maximum cumulative node intention bytes.",
+                              "Nonnegative maximum cumulative encoded constant bytes.",
+                              "Distinct caller-validated bitmap descriptor sequence.",
+                              "Nonnegative maximum node leaf splits."),
+        result_intention=("Total node and other graph updates. Node updates are staged first, then other "
+                          "independent families; graph drafts validate before and after. Caller proves "
+                          "ownership and mapping and discards private set and output on failure. "
+                          "No overflow allocation or reclamation, indexed updates or publication."),
+        return_argument_intention="The number of completed graph updates.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document
