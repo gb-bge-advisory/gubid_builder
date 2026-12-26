@@ -6283,7 +6283,7 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
                           max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
     validator = (validate_rooted_bitmap_catalog_adjacency_gubid_draft if gubid_draft
                  else validate_rooted_bitmap_catalog_adjacency)
-    validator(
+    initial = validator(
         runtime, write_set, outgoing_root_page, incoming_root_page, **limits, **catalog_limits)
 
     def keys(view, owner):
@@ -6340,7 +6340,17 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
             return (outputs if batch_existing_index_leaves else results), counts
 
     with ExitStack() as resources:
-        before = keys(write_set, resources)
+        if gubid_draft:
+            count = initial["edges"]
+            directory = _invoke(runtime, 6, 10, 4096)
+            resources.callback(_invoke, runtime, 6, 17, directory)
+            before = _invoke(runtime, 6, 10, count * 56)
+            resources.callback(_invoke, runtime, 6, 17, before)
+            _invoke(runtime, 18, 4, write_set, 1, directory)
+            if _invoke(runtime, 80, 3, write_set, directory, max_scanned_edges, before) != count:
+                raise ValueError("Rooted edge view changed during scan")
+        else:
+            before = keys(write_set, resources)
         private = _invoke(runtime, 6, 10, size)
         resources.callback(_invoke, runtime, 6, 17, private)
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)

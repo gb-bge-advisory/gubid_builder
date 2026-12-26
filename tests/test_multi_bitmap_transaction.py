@@ -2326,7 +2326,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         indexed_coordinator = generate_indexed_graph_coordinator()
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
-        self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]], [1, 2])
+        self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]], [1, 2, 3])
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -6004,6 +6004,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(empty_indexes, {"outgoing_root": 22, "incoming_root": 23, "edges": 0})
         self.assertEqual(validate_rooted_bitmap_catalog_adjacency(
             runtime, empty_clone, 22, 23, **validation, max_children=0, max_scanned_edges=0)["edges"], 0)
+        empty_pair_directory, no_pairs = self.buffer(), self.buffer(0)
+        self.assertEqual(self.call(18, 4, empty_clone, 1, empty_pair_directory)[0], 0)
+        self.assertEqual(self.call(80, 3, empty_clone, empty_pair_directory, 0, no_pairs), (0, 0))
         indexed_before = self.contents(empty_clone, size)
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             with self.assertRaises(ValueError):
@@ -6582,6 +6585,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         pair_args[5:10] = [1, self.buffer(72), self.buffer(40), self.buffer(40), self.buffer(56)]
         self.assertEqual(self.call(77, 19, *pair_args), (0, 1))
         self.assertEqual(self.contents(pair_args[9], 56), out_key + in_key)
+        native_pairs = self.buffer(56)
+        self.assertEqual(self.call(80, 3, ws, directory, 1, native_pairs), (0, 1))
+        self.assertEqual(self.contents(native_pairs, 56), out_key + in_key)
+        for max_scan, output in ((0, self.buffer(56)), (1, self.buffer(55)), (1, self.buffer(0)),
+                                 (2, self.buffer(112)), (1, directory)):
+            self.assertNotEqual(self.call(80, 3, ws, directory, max_scan, output)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
         for index, replacement in ((4, 0), (5, 2), (8, pair_args[7]), (9, self.buffer(55)),
                                    (16, pair_args[17])):
             invalid = pair_args.copy()
@@ -6737,6 +6747,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         index_calls = [call for call in native.call_args_list if call.args[1:3] == (80, 2)]
         self.assertEqual(len(index_calls), 1)
         self.assertEqual(index_calls[0].args[7], pair_output)
+        initial_calls = [call for call in native.call_args_list if call.args[1:3] == (80, 3)]
+        self.assertEqual(len(initial_calls), 1)
+        self.assertEqual(initial_calls[0].args[-1], index_calls[0].args[6])
         self.assertFalse(any(call.args[1:3] in ((77, 23), (77, 33)) for call in native.call_args_list))
         equivalent = {"format": "gubid-graph-batch", "version": 1, "operations": [
             {"op": "edge", "source": 0, "target": edge["target_id"], "kind": 1, "position": 9},
@@ -6754,7 +6767,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, ws, 22, 23, creations, updates, removals, **(phased_limits | overrides))
             self.assertEqual(self.contents(ws, size), saved)
         invoke = bitmap_directory._invoke
-        for library_operation in ((80, 1), (80, 2)):
+        for library_operation in ((80, 3), (80, 1), (80, 2)):
             failed = self.buffer(size)
             self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
 
@@ -14177,7 +14190,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(compare(runtime, snapshot, phased, **snapshot_limits)["edges"], 0)
         original = self.contents(ws, size)
         invoke = bitmap_directory._invoke
-        for library_operation in ((80, 1), (80, 2)):
+        for library_operation in ((80, 3), (80, 1), (80, 2)):
             failed = self.buffer(size)
             self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
 

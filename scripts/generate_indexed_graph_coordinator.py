@@ -203,6 +203,45 @@ def build():
                           "graph semantics and initial/final index parity and discards the private set and "
                           "outputs on failure; no publication or resize."),
         return_argument_intention="Number of successfully staged adjacency key edits.")
+
+    def collect_initial_pairs(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and exact output size.")
+        s.require(op("equal", op("less", a(args, 2), c(0)), c(0)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), a(args, 3))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the pair output.")
+        s.require(op("equal", op("remainder", v(length), c(56)), c(0)), state)
+        count = s.declare(op("divide", v(length), c(56)), "Count the exact output capacity.")
+        s.require(op("equal", op("less", a(args, 2), v(count)), c(0)), state)
+        s.require(op("equal", op("less", c((2**63 - 1) // 72), v(count)), c(0)), state)
+        roots = [s.declare(call(70, 4, a(args, 1), c(table)), "Locate a validated edge tree.")
+                 for table in (3, 8, 9)]
+
+        def collect(steps, work):
+            actual = steps.declare(call(77, 19, a(args, 0), *(v(root) for root in roots),
+                                        a(args, 2), c(1), *work[:3], a(args, 3), *work[3:]),
+                                   "Collect the ordered adjacency key pairs.")
+            steps.require(op("equal", v(actual), v(count)), state)
+
+        scoped_buffers(s, (op("multiply", v(count), c(72)), op("multiply", v(count), c(40)),
+                           op("multiply", v(count), c(40)),
+                           *(c(size) for size in (4096, 4096, 4096, 32, 88, 56, 24, 32))), collect)
+        return v(count), s.position
+
+    g.function(
+        3, ("int64",) * 4, "int64", "Collect bounded primary-edge adjacency key pairs.",
+        collect_initial_pairs,
+        parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated catalog directory page.",
+                              "Nonnegative maximum number of scanned edges.",
+                              "Distinct exact 56-byte-per-edge ordered pair output."),
+        result_intention=("Number of scanned edges. Caller validates ownership, complete reservations and "
+                          "graph/index parity and discards outputs on failure; no mutations or publication."),
+        return_argument_intention="Number of collected primary-edge pairs.")
     document = g.document()
     document["metadata"][0]["library_id"] = 80
     return document
