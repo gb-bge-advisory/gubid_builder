@@ -30,8 +30,9 @@ sorts directory roots for ownership checks. Python still coordinates ownership, 
 graph edits.
 The experimental unindexed three-phase draft wrapper now uses GUBID library
 79:8 for split-capable inline/overflow creations followed by validated
-updates and removals, or 79:14 when inline node-update splitting is also
-enabled. Python still packs inputs and validates ownership
+updates and removals, 79:14 when inline node-update splitting is also
+enabled, or 79:19 when constant-update splitting is additionally enabled.
+Python still packs inputs and validates ownership
 around a private copy; this does not maintain indexes or publish.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
 Free-page planning, directory-page batch claims and directory/tree retirement
@@ -44,8 +45,8 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The newest pinned Windows launcher
-`Windows-Validation/20261226-gubid-split-node-constant-removals/validate.ps1` includes
-split-capable node/constant updates and removals and earlier work; it validates the commit that
+`Windows-Validation/20261226-gubid-split-create-node-constant-removals/validate.ps1` includes
+split-capable creation, node/constant updates and removals and earlier work; it validates the commit that
 introduces the launcher.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced

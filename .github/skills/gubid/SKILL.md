@@ -1044,6 +1044,9 @@ and constant updates, and validated removals, with three independent split
 budgets and one shared logical operation budget. Callers validate ownership
 and discard failed private drafts and outputs; update overflow modes, indexes
 and publication remain unsupported.
+The three-phase wrapper invokes operation 19 when creation, node update and
+constant update splitting are enabled, validating ownership around a private
+copy.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

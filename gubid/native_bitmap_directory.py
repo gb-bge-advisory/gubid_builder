@@ -5559,7 +5559,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         reclaim_replaced_inline=False, reclaim_overflow=False, allocate_overflow=False,
         reclaim_removed_overflow=False, allocate_creation_overflow=False,
         auto_split_creations=False, max_creation_splits=0,
-        auto_split_node_updates=False, max_node_splits=0):
+        auto_split_node_updates=False, max_node_splits=0,
+        auto_split_constant_updates=False, max_constant_splits=0):
     """Stage explicit creations, updates and removals in three valid draft phases.
 
     Creation stages nodes before edges, followed by updates and then removals.
@@ -5574,7 +5575,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     all three phases. Opt-in creation splitting uses a separate GUBID
     coordinator for the three phases on a private copy.
     Splitting inline node updates is independently opt-in when creation
-    splitting is enabled. Other update and removal phases cannot split;
+    splitting is enabled; splitting inline constant updates additionally
+    requires node splitting. Other update and removal phases cannot split;
     none of these paths publish.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number
@@ -5593,6 +5595,12 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         raise ValueError("Invalid automatic node update split flag")
     if type(max_node_splits) is not int or not 0 <= max_node_splits < 2**63:
         raise ValueError("Invalid node update split limit")
+    if type(auto_split_constant_updates) is not bool:
+        raise ValueError("Invalid automatic constant update split flag")
+    if type(max_constant_splits) is not int or not 0 <= max_constant_splits < 2**63:
+        raise ValueError("Invalid constant update split limit")
+    if auto_split_constant_updates and not auto_split_node_updates:
+        raise ValueError("Split constant updates require split node update mode")
     if type(auto_compact_updates) is not bool:
         raise ValueError("Invalid automatic graph update compaction flag")
     if type(reclaim_replaced_inline) is not bool:
@@ -5656,10 +5664,14 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         raise ValueError("Graph operation limit exceeded")
     if auto_split_node_updates:
         node_operations = [item for item in updates if item["op"] in ("intention", "activation")]
-        other_operations = [item for item in updates if item["op"] not in ("intention", "activation")]
+        other_operations = [item for item in updates if item["op"] not in (
+            ("intention", "activation", "constant") if auto_split_constant_updates else ("intention", "activation"))]
         packed_node_updates = _pack_node_updates(node_operations, max_operations, max_intention_bytes)
         packed_updates = _pack_property_updates(other_operations, max_operations, 0, max_constant_bytes,
                                                 allow_edges=True)
+        if auto_split_constant_updates:
+            packed_constants = _pack_constant_updates([item for item in updates if item["op"] == "constant"],
+                                                       max_operations, max_constant_bytes)
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
     size = _invoke(runtime, 6, 11, write_set)
@@ -5694,11 +5706,21 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
             if auto_split_node_updates:
                 node_source = buffer(len(packed_node_updates))
                 runtime.write_buffer(node_source, bytes(packed_node_updates))
-                count = _invoke(runtime, 79, 14, private, directory, table_count, source, node_source,
-                                update_source, removal_source, max_operations, max_value_bytes, max_staged_pages,
-                                max_records, max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
-                                totals, summary, max_intention_bytes, max_constant_bytes, sequence, max_owned_pages,
-                                max_creation_splits, max_node_splits, created)
+                if auto_split_constant_updates:
+                    constant_source = buffer(len(packed_constants))
+                    runtime.write_buffer(constant_source, bytes(packed_constants))
+                    count = _invoke(runtime, 79, 19, private, directory, table_count, source, node_source,
+                                    constant_source, update_source, removal_source, max_operations, max_value_bytes,
+                                    max_staged_pages, max_records, max_total_bytes,
+                                    ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
+                                    max_intention_bytes, max_constant_bytes, sequence, max_owned_pages,
+                                    max_creation_splits, max_node_splits, max_constant_splits, created)
+                else:
+                    count = _invoke(runtime, 79, 14, private, directory, table_count, source, node_source,
+                                    update_source, removal_source, max_operations, max_value_bytes, max_staged_pages,
+                                    max_records, max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
+                                    totals, summary, max_intention_bytes, max_constant_bytes, sequence,
+                                    max_owned_pages, max_creation_splits, max_node_splits, created)
             else:
                 count = _invoke(runtime, 79, 8, private, directory, table_count, source, update_source,
                                 removal_source, max_operations, max_value_bytes, max_staged_pages, max_records,

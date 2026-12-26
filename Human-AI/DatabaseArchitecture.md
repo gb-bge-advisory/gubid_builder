@@ -4140,6 +4140,9 @@ split node and constant updates and validated removals with independent split
 budgets and one shared logical operation budget. Callers validate ownership
 and discard failed private drafts and outputs. Update overflow modes, indexes
 and publication remain unsupported.
+The three-phase wrapper invokes operation 19 when creation, node update and
+constant update splitting are enabled, validating ownership around a private
+copy.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
