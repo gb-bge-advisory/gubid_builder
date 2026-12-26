@@ -584,7 +584,7 @@ def build():
         s.edge(call(72, 5, a(args, 1), a(args, 2)))
         return c(1), s.position
 
-    g.function(
+    remove_last_function, remove_last_args = g.function(
         8, ("int64",) * 5, "int64",
         "Remove the sole key and its routing entry from private adjacency pages.", remove_last_key,
         parameter_intentions=("Distinct 4096-byte routing page buffer to update.",
@@ -1546,6 +1546,58 @@ def build():
                           "are supported; no splitting, page allocation or last-key removal. Caller validates "
                           "ownership and graph/index parity and discards private set on failure; no publication."),
         return_argument_intention="Number of successfully staged key edits.")
+
+    for library, operation, count in ((18, 6, 2), (64, 3, 10)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call storage library {library}:{operation}.")
+        prototype, definitions = g.prototype(("int64",) * count, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": library, "external_id": operation,
+                          "source": 0, "bundle_version": None})
+        imports[library, operation] = function, definitions
+
+    def stage_last_key_removal(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct byte buffers.")
+        for index in (3, 4):
+            s.require(op("equal", op("less", a(args, index), c(0)), c(0)), state, "bounds_exception")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (2, 5, 6, *range(8, 19))))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("less", a(args, 4), call(18, 3, a(args, 0))), c(0)),
+                  state, "bounds_exception")
+        s.edge(g.call(tree_function, tree_args, tuple(a(args, index) for index in (0, 1, 9, 10, 11, 12, 13, 3))))
+        child = s.declare(call(73, 3, a(args, 9), a(args, 2)), "Route the requested key to its owned leaf.")
+        s.require(op("less", c(1), v(child)), state)
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 10)))
+        s.require(op("equal", g.call(remove_last_function, remove_last_args,
+                                    (a(args, 9), a(args, 10), a(args, 2), a(args, 14), v(child))),
+                             c(1)), state)
+        s.edge(call(18, 5, a(args, 0), a(args, 1), a(args, 9)))
+        s.edge(call(18, 6, a(args, 0), v(child)))
+        s.edge(call(64, 3, a(args, 0), a(args, 5), a(args, 6), a(args, 7), a(args, 8), v(child),
+                    a(args, 15), a(args, 16), a(args, 17), a(args, 18)))
+        s.require(op("equal", op("less", a(args, 4), call(18, 3, a(args, 0))), c(0)),
+                  state, "bounds_exception")
+        return v(child), s.position
+
+    g.function(
+        25, ("int64",) * 19, "int64", "Stage last-key adjacency leaf removal and release.",
+        stage_last_key_removal,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Already-owned adjacency root page ID.", "Distinct canonical key to remove.",
+                              "Nonnegative maximum index children.", "Nonnegative maximum staged pages.",
+                              "Distinct validated bitmap descriptor sequence.", "Distinct 32-byte descriptor scratch.",
+                              "Distinct descriptor-ID numeric vector.", "Distinct 4096-byte verification scratch.",
+                              "Distinct 4096-byte root scratch.", "Distinct 4096-byte leaf scratch.",
+                              "Distinct key-sized separator scratch.", "Distinct key-sized minimum scratch.",
+                              "Distinct key-sized maximum scratch.", "Distinct key-sized removal scratch.",
+                              "Distinct 4096-byte bitmap scratch.", "Distinct 4096-byte target scratch.",
+                              "Distinct 8-byte release index scratch.", "Distinct 4096-byte release image scratch."),
+        result_intention=("Released leaf page ID. Caller validates ownership, complete reservations and graph/index "
+                          "parity, and discards the private write set on failure. No publication."),
+        return_argument_intention="Released adjacency leaf page ID.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document
