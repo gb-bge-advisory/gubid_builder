@@ -6601,6 +6601,58 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, retirement_reference, 22, 23, first_edge, **indexed_limits))
         self.assertEqual(self.contents(retired, size), self.contents(retirement_reference, size))
         self.assertEqual(self.contents(ws, size), saved)
+        phased, phased_reference = self.buffer(size), self.buffer(size)
+        for draft in (phased, phased_reference):
+            self.assertEqual(self.call(6, 15, ws, 0, draft, 0, size), (0, 0))
+        creations = [{"op": "edge", "id": edge["id"] + 1, "source": 0,
+                      "target": edge["target_id"], "kind": 1, "position": 9}]
+        updates = [{"op": "update_edge", "id": edge["id"], "position": 5}]
+        removals = [{"op": "remove_edge", "id": edge["id"]}]
+        phased_limits = {name: value for name, value in indexed_limits.items()
+                         if name not in ("max_touched_rows", "max_edits", "max_edit_bytes")}
+        phased_limits |= {"max_operations": 3, "max_intention_bytes": 0, "max_constant_bytes": 0,
+                          "max_creation_splits": 1, "max_node_splits": 1, "max_constant_splits": 1}
+        with patch.object(bitmap_directory, "stage_rooted_bitmap_graph_batch",
+                          side_effect=AssertionError("SQLite-backed staging must not run")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            phased_result = bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
+                runtime, phased, 22, 23, creations, updates, removals, **phased_limits)
+        self.assertEqual(phased_result, {"graph": {"created_nodes": 0, "created_edges": 1, "updates": 1,
+                                                    "removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0},
+                                         "outgoing_changes": 2, "incoming_changes": 2})
+        self.assertEqual(sum(call.args[1:3] == (79, 19) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (77, 33) for call in native.call_args_list), 1)
+        equivalent = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "edge", "source": 0, "target": edge["target_id"], "kind": 1, "position": 9},
+            {"op": "update_edge", "id": edge["id"], "position": 5},
+            {"op": "remove_edge", "id": edge["id"]}]}
+        stage_rooted_bitmap_indexed_graph_batch(
+            runtime, phased_reference, 22, 23, equivalent, **(indexed_limits | {"max_operations": 3}))
+        scan = dict(max_value_bytes=256, max_records=50, max_total_bytes=5000)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(runtime, phased, range(1, 10), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(runtime, phased_reference, range(1, 10), **scan)) as b:
+            self.assertEqual(list(a), list(b))
+        for overrides in ({"max_operations": 2}, {"other_pages": (22,)}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
+                    runtime, ws, 22, 23, creations, updates, removals, **(phased_limits | overrides))
+            self.assertEqual(self.contents(ws, size), saved)
+        invoke = bitmap_directory._invoke
+        for library_operation in ((79, 19), (77, 33)):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
+
+            def fail_after_phase(call, library, operation, *values):
+                result = invoke(call, library, operation, *values)
+                if (library, operation) == library_operation:
+                    raise RuntimeError("injected native phase failure")
+                return result
+
+            with patch.object(bitmap_directory, "_invoke", side_effect=fail_after_phase):
+                with self.assertRaisesRegex(RuntimeError, "injected native phase"):
+                    bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
+                        runtime, failed, 22, 23, creations, updates, removals, **phased_limits)
+            self.assertEqual(self.contents(failed, size), saved)
         invoke = bitmap_directory._invoke
         scans = []
 
@@ -13813,6 +13865,25 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(result, stage_rooted_bitmap_indexed_graph_batch(
             runtime, reference, outgoing, incoming, document, **graph_limits))
         self.assertEqual(self.contents(batched, size), self.contents(reference, size))
+        with closing(sqlite3.connect(sqlite)) as connection:
+            edge_id, = connection.execute("SELECT id FROM edges WHERE position = 200").fetchone()
+        phased = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, phased, 0, size), (0, 0))
+        phase_options = {name: value for name, value in graph_limits.items()
+                         if name not in ("max_touched_rows", "max_edits", "max_edit_bytes")}
+        phase_options |= {"max_intention_bytes": 0, "max_constant_bytes": 0, "max_creation_splits": 2,
+                          "max_node_splits": 0, "max_constant_splits": 0}
+        creation = [{"op": "edge", "id": edge_id, "source": 0, "target": target, "kind": 1, "position": 200}]
+        with patch.object(bitmap_directory, "stage_rooted_bitmap_graph_batch",
+                          side_effect=AssertionError("SQLite-backed staging must not run")):
+            phase_result = bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
+                runtime, phased, outgoing, incoming, creation, [], [], **phase_options)
+        self.assertEqual(phase_result["graph"]["created_edges"], 1)
+        self.assertEqual((phase_result["outgoing_changes"], phase_result["incoming_changes"]), (1, 1))
+        scan = dict(max_value_bytes=256, max_records=300, max_total_bytes=30000)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(runtime, phased, range(1, 10), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(runtime, reference, range(1, 10), **scan)) as b:
+            self.assertEqual(list(a), list(b))
         _, incoming_leaves = bitmap_directory._read_rooted_bitmap_adjacency_tree_pages(
             runtime, batched, incoming, max_children=3, max_file_pages=160)
         root, leaves, _ = read_rooted_bitmap_adjacency_tree(

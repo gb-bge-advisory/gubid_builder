@@ -5602,7 +5602,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         reclaim_removed_overflow=False, allocate_creation_overflow=False,
         auto_split_creations=False, max_creation_splits=0,
         auto_split_node_updates=False, max_node_splits=0,
-        auto_split_constant_updates=False, max_constant_splits=0):
+        auto_split_constant_updates=False, max_constant_splits=0, _reserved_pages=()):
     """Stage explicit creations, updates and removals in three valid draft phases.
 
     Creation stages nodes before edges, followed by updates and then removals.
@@ -5619,7 +5619,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     Splitting inline node updates is independently opt-in when creation
     splitting is enabled; splitting inline constant updates additionally
     requires node splitting. Other update and removal phases cannot split;
-    none of these paths publish.
+    none of these paths publish. The private reservation argument is for
+    internal coordinators that validate and maintain external indexes.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number
 
@@ -5719,7 +5720,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     size = _invoke(runtime, 6, 11, write_set)
     if size > max_write_set_bytes:
         raise ValueError("Bitmap directory write-set byte limit exceeded")
-    validation = dict(table_count=table_count, other_pages=(), max_directory_pages=max_directory_pages,
+    validation = dict(table_count=table_count, other_pages=_reserved_pages, max_directory_pages=max_directory_pages,
                       max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
                       max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
     if auto_split_creations:
@@ -6195,6 +6196,30 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
     original write set. The optional GUBID batch mode supports first-leaf
     allocation, full-leaf splits and last-leaf retirement.
     """
+    def stage_primary(private, reservations):
+        return stage_rooted_bitmap_graph_batch(
+            runtime, private, document, table_count=table_count, other_pages=reservations,
+            max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+            max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+            max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+            max_total_bytes=max_total_bytes, max_operations=max_operations, max_touched_rows=max_touched_rows,
+            max_edits=max_edits, max_edit_bytes=max_edit_bytes)
+
+    return _stage_rooted_bitmap_indexed_graph_batch(
+        runtime, write_set, outgoing_root_page, incoming_root_page, stage_primary,
+        lambda: document.get("profile", "draft") if document.get("semantic", False) else "draft",
+        table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
+        other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+        max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes, batch_existing_index_leaves=batch_existing_index_leaves)
+
+
+def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_page, incoming_root_page,
+                                             stage_primary, final_profile, *, table_count, max_children, max_scanned_edges,
+                                             other_pages, max_directory_pages, max_ranges, max_file_pages,
+                                             max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
+                                             max_records, max_total_bytes, batch_existing_index_leaves):
     if type(batch_existing_index_leaves) is not bool:
         raise ValueError("Invalid existing-leaf index batch flag")
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
@@ -6272,12 +6297,7 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
         _, in_leaves = _read_rooted_bitmap_adjacency_tree_pages(
             runtime, private, incoming_root_page, max_children=max_children, max_file_pages=max_file_pages)
         reservations = (*other_pages, outgoing_root_page, *out_leaves, incoming_root_page, *in_leaves)
-        graph = stage_rooted_bitmap_graph_batch(
-            runtime, private, document, table_count=table_count, **(limits | {"other_pages": reservations}),
-            max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages,
-            max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
-            max_operations=max_operations, max_touched_rows=max_touched_rows,
-            max_edits=max_edits, max_edit_bytes=max_edit_bytes)
+        graph = stage_primary(private, reservations)
         streams, counts = changes(before, keys(private, resources), resources)
         if batch_existing_index_leaves:
             count = sum(counts)
@@ -6326,12 +6346,46 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
                         max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
                     if not inserted:
                         raise ValueError("Adjacency index already contains a new key")
-        profile = document.get("profile", "draft") if document.get("semantic", False) else "draft"
         validate_rooted_bitmap_catalog_adjacency(
-            runtime, private, outgoing_root_page, incoming_root_page, profile=profile, **limits, **catalog_limits)
+            runtime, private, outgoing_root_page, incoming_root_page, profile=final_profile(), **limits, **catalog_limits)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
     return {**graph, "outgoing_changes": counts[0] + counts[1],
             "incoming_changes": counts[2] + counts[3]}
+
+
+def stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
+        runtime, write_set, outgoing_root_page, incoming_root_page, creations, updates, removals, *,
+        table_count, max_children, max_scanned_edges, other_pages=(), max_directory_pages, max_ranges,
+        max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records,
+        max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes, max_creation_splits,
+        max_node_splits, max_constant_splits, allocate_creation_overflow=False):
+    """Stage explicit GUBID graph phases and both indexes on one private draft.
+
+    Every graph phase must leave a valid draft. Index parity is checked before
+    and after all phases; indexes are transiently stale only on private copies.
+    Caller keeps the exclusive view and complete external reservations stable.
+    This does not publish; discard the original after a final-copy failure.
+    """
+    def stage_primary(private, reservations):
+        outcome = stage_rooted_bitmap_create_edit_remove_gubid_draft(
+            runtime, private, creations, updates, removals, table_count=table_count,
+            max_directory_pages=max_directory_pages, max_ranges=max_ranges, max_file_pages=max_file_pages,
+            max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+            max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+            max_total_bytes=max_total_bytes, max_operations=max_operations, max_intention_bytes=max_intention_bytes,
+            max_constant_bytes=max_constant_bytes, auto_split_creations=True, max_creation_splits=max_creation_splits,
+            auto_split_node_updates=True, max_node_splits=max_node_splits,
+            auto_split_constant_updates=True, max_constant_splits=max_constant_splits,
+            allocate_creation_overflow=allocate_creation_overflow, _reserved_pages=reservations)
+        return {"graph": outcome}
+
+    return _stage_rooted_bitmap_indexed_graph_batch(
+        runtime, write_set, outgoing_root_page, incoming_root_page, stage_primary, lambda: "draft",
+        table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
+        other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+        max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
+        max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
+        max_total_bytes=max_total_bytes, batch_existing_index_leaves=True)
 
 
 def stage_discoverable_rooted_bitmap_graph_batch(runtime, write_set, document, *, table_count, max_children,

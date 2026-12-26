@@ -1108,6 +1108,11 @@ and publication remain unsupported.
 The three-phase wrapper invokes operation 19 when creation, node update and
 constant update splitting are enabled, validating ownership around a private
 copy.
+`stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` combines these
+explicit three phases with 77:33 index maintenance on private copies. Python
+packs inputs, validates ownership and reserves both indexes; initial and final
+catalog validation still uses SQLite. Every graph phase must be valid; update
+overflow modes and publication remain unsupported.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.
