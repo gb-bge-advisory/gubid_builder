@@ -180,7 +180,7 @@ autopilot inbox and question/answer file protocol.
   outgoing/incoming key pairs in signed edge-ID order without index parity
   validation. The caller validates ownership and graph semantics and discards
   outputs on failure. Indexed graph staging uses it before and after the
-  graph phase.
+  graph phase and keeps the resulting native buffers alive for comparison.
   Operation 20 compares two strictly edge-ID-ordered pair streams and counts
   or collects outgoing/incoming deletions and insertions. It checks matching
   pair fields and ordering; callers establish key validity and discard

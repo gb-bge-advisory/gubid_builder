@@ -6164,7 +6164,7 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
     validate_rooted_bitmap_catalog_adjacency(
         runtime, write_set, outgoing_root_page, incoming_root_page, **limits, **catalog_limits)
 
-    def keys(view):
+    def keys(view, owner):
         with ExitStack() as resources:
             def buffer(length):
                 handle = _invoke(runtime, 6, 10, length)
@@ -6179,12 +6179,14 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
             count = _invoke(runtime, 77, 19, view, *roots, max_scanned_edges, 0, *empty, *scratch)
             if count > (2**63 - 1) // 72:
                 raise ValueError("Rooted edge scan output exceeds limit")
-            physical, rows, sort, pairs = (buffer(count * length) for length in (72, 40, 40, 56))
+            physical, rows, sort = (buffer(count * length) for length in (72, 40, 40))
+            pairs = _invoke(runtime, 6, 10, count * 56)
+            owner.callback(_invoke, runtime, 6, 17, pairs)
             actual = _invoke(runtime, 77, 19, view, *roots, max_scanned_edges, 1,
                              physical, rows, sort, pairs, *scratch)
             if actual != count:
                 raise ValueError("Rooted edge view changed during scan")
-            return runtime.read_buffer(pairs, count * 56)
+            return pairs
 
     def changes(before, after):
         with ExitStack() as resources:
@@ -6193,16 +6195,14 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
                 resources.callback(_invoke, runtime, 6, 17, handle)
                 return handle
 
-            old, new, summary = buffer(len(before)), buffer(len(after)), buffer(32)
-            runtime.write_buffer(old, before)
-            runtime.write_buffer(new, after)
+            summary = buffer(32)
             empty = [buffer(0) for _ in range(4)]
-            _invoke(runtime, 77, 20, old, new, max_scanned_edges, 0, summary, *empty)
+            _invoke(runtime, 77, 20, before, after, max_scanned_edges, 0, summary, *empty)
             raw_counts = runtime.read_buffer(summary, 32)
             counts = [int.from_bytes(raw_counts[offset:offset + 8], "little") for offset in range(0, 32, 8)]
             lengths = (24, 24, 32, 32)
             outputs = [buffer(count * length) for count, length in zip(counts, lengths)]
-            _invoke(runtime, 77, 20, old, new, max_scanned_edges, 1, summary, *outputs)
+            _invoke(runtime, 77, 20, before, after, max_scanned_edges, 1, summary, *outputs)
             if runtime.read_buffer(summary, 32) != raw_counts:
                 raise ValueError("Rooted edge changes changed during collection")
             results = []
@@ -6214,8 +6214,8 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
                 results.append([data[offset:offset + length] for offset in range(0, len(data), length)])
             return results
 
-    before = keys(write_set)
     with ExitStack() as resources:
+        before = keys(write_set, resources)
         private = _invoke(runtime, 6, 10, size)
         resources.callback(_invoke, runtime, 6, 17, private)
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
@@ -6230,7 +6230,8 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
             max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
             max_operations=max_operations, max_touched_rows=max_touched_rows,
             max_edits=max_edits, max_edit_bytes=max_edit_bytes)
-        outgoing_deletes, outgoing_inserts, incoming_deletes, incoming_inserts = changes(before, keys(private))
+        outgoing_deletes, outgoing_inserts, incoming_deletes, incoming_inserts = changes(
+            before, keys(private, resources))
         for root_page, other_root, deleted_keys, inserted_keys in (
                 (outgoing_root_page, incoming_root_page, outgoing_deletes, outgoing_inserts),
                 (incoming_root_page, outgoing_root_page, incoming_deletes, incoming_inserts)):

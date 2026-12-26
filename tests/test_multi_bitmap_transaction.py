@@ -5969,6 +5969,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(sum(call.args[1:3] == (77, 19) for call in native.call_args_list), 4)
         self.assertEqual(sum(call.args[1:3] == (77, 20) for call in native.call_args_list), 2)
         self.assertEqual(sum(call.args[1:3] == (77, 21) for call in native.call_args_list), 4)
+        collected = [call.args[12] for call in native.call_args_list
+                     if call.args[1:3] == (77, 19) and call.args[8] == 1]
+        differences = [call.args[3:5] for call in native.call_args_list if call.args[1:3] == (77, 20)]
+        self.assertEqual(differences, [tuple(collected), tuple(collected)])
         self.assertEqual((updated["outgoing_changes"], updated["incoming_changes"]), (2, 2))
         self.assertEqual(validate_rooted_bitmap_catalog_adjacency(
             runtime, ws, 22, 23, **validation, max_children=1, max_scanned_edges=1)["edges"], 1)
