@@ -15496,6 +15496,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                  "bitmap-root-directory")),
                 ("graph-phase-inputs", ("page",)),
                 ("graph-phase-coordinator", ("transaction", "graph-phase-inputs", "page", "write-set", "multi")),
+                ("bitmap-directory-page", ("vector", "bitmap", "descriptor", "sequence", "page")),
+                ("adjacency-keys", ()), ("adjacency-leaf", ()), ("adjacency-root", ()),
+                ("adjacency-manifest", ("page",)),
+                ("indexed-root-directory", ("page", "bitmap-root-directory")),
+                ("discovered-index-metadata", ("write-set", "sequence", "page", "transaction",
+                                               "bitmap-directory-page", "bitmap-root-directory",
+                                               "adjacency-keys", "adjacency-leaf", "adjacency-root",
+                                               "adjacency-manifest", "indexed-root-directory")),
             ):
                 _, _, artifact, manifests[name] = build_library(
                     self.root / f"{name}.sqlite", f"transaction-{name}-windows-{linkage}",
