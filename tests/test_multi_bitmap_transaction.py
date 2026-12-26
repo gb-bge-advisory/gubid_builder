@@ -6633,8 +6633,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                          if name not in ("max_touched_rows", "max_edits", "max_edit_bytes")}
         phased_limits |= {"max_operations": 3, "max_intention_bytes": 0, "max_constant_bytes": 0,
                           "max_creation_splits": 1, "max_node_splits": 1, "max_constant_splits": 1}
-        with patch.object(bitmap_directory, "stage_rooted_bitmap_graph_batch",
-                          side_effect=AssertionError("SQLite-backed staging must not run")), \
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
              patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             phased_result = bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
                 runtime, phased, 22, 23, creations, updates, removals, **phased_limits)
@@ -13895,8 +13894,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         phase_options |= {"max_intention_bytes": 0, "max_constant_bytes": 0, "max_creation_splits": 2,
                           "max_node_splits": 0, "max_constant_splits": 0}
         creation = [{"op": "edge", "id": edge_id, "source": 0, "target": target, "kind": 1, "position": 200}]
-        with patch.object(bitmap_directory, "stage_rooted_bitmap_graph_batch",
-                          side_effect=AssertionError("SQLite-backed staging must not run")):
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             phase_result = bitmap_directory.stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
                 runtime, phased, outgoing, incoming, creation, [], [], **phase_options)
         self.assertEqual(phase_result["graph"]["created_edges"], 1)
@@ -13943,6 +13941,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         compare = bitmap_directory.verify_discovered_rooted_bitmap_catalog_snapshot
         with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, ws, **snapshot_limits)["metadata"]["version"], 2)
+        validate_versioned = bitmap_directory.validate_discovered_rooted_bitmap_catalog
+        validate_native = bitmap_directory.validate_discovered_rooted_bitmap_catalog_gubid_draft
+        expected_validation = validate_versioned(runtime, ws, table_count=9, **snapshot_limits)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(validate_native(runtime, ws, table_count=9, **snapshot_limits), expected_validation)
         legacy_export = self.root / "discovered-legacy-export.sqlite"
         exporter = bitmap_directory.export_discovered_rooted_bitmap_catalog_sqlite
         self.assertEqual(exporter(runtime, ws, legacy_export, table_count=9,
@@ -13952,6 +13955,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         bitmap_directory.stage_discoverable_rooted_bitmap_indexes(runtime, ws, **limits, **validation)
         with CatalogSnapshot(sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, ws, **snapshot_limits)["edges"], 0)
+        expected_validation = validate_versioned(runtime, ws, table_count=9, **snapshot_limits)
+        native_before = self.contents(ws, size)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
+            self.assertEqual(validate_native(runtime, ws, table_count=9, **snapshot_limits), expected_validation)
+        self.assertEqual(self.contents(ws, size), native_before)
+        with self.assertRaises(ValueError):
+            validate_versioned(runtime, ws, table_count=9, profile="library", _gubid_draft=True, **snapshot_limits)
         different = self.root / "discovered-index-different.sqlite"
         initialize(different)
         rng = random.Random(217)
@@ -14000,8 +14010,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                         if name not in ("max_touched_rows", "max_edits", "max_edit_bytes")}
         phase_limits |= {"max_intention_bytes": 0, "max_constant_bytes": 0, "max_creation_splits": 1,
                          "max_node_splits": 1, "max_constant_splits": 1}
-        with patch.object(bitmap_directory, "stage_rooted_bitmap_graph_batch",
-                          side_effect=AssertionError("SQLite-backed staging must not run")), \
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
              patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             result = bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
                 runtime, phased, creations, [], [], **phase_limits)
@@ -14015,10 +14024,27 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         apply_batch(phase_sqlite, phase_document)
         with CatalogSnapshot(phase_sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, phased, **snapshot_limits)["edges"], 1)
+        metadata = validate_native(runtime, phased, table_count=9, **snapshot_limits)["metadata"]
+        _, leaves = bitmap_directory._read_rooted_bitmap_adjacency_tree_pages(
+            runtime, phased, metadata["outgoing_root"], max_children=1, max_file_pages=80)
+        child, = leaves
+        wrong_key = outgoing_key(0, 9, edge_id + 1)
+        wrong_leaf, _ = insert_leaf(empty_leaf(OUTGOING), wrong_key)
+        invalid_index = self.buffer(size)
+        self.assertEqual(self.call(6, 15, phased, 0, invalid_index, 0, size), (0, 0))
+        page = self.buffer()
+        for page_id, content in ((metadata["outgoing_root"], insert_root(empty_root(OUTGOING), wrong_key, child)),
+                                 (child, wrong_leaf)):
+            self.write(page, content)
+            self.assertEqual(self.call(18, 5, invalid_index, page_id, page)[0], 0)
+        invalid_before = self.contents(invalid_index, size)
+        for validator in (validate_versioned, validate_native):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                validator(runtime, invalid_index, table_count=9, **snapshot_limits)
+            self.assertEqual(self.contents(invalid_index, size), invalid_before)
         phase_updates = [{"op": "update_edge", "id": edge_id, "position": -2}]
         phase_removals = [{"op": "remove_edge", "id": edge_id}]
-        with patch.object(bitmap_directory, "stage_rooted_bitmap_graph_batch",
-                          side_effect=AssertionError("SQLite-backed staging must not run")):
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
             result = bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
                 runtime, phased, [], phase_updates, phase_removals, **phase_limits)
         self.assertEqual((result["graph"]["updates"], result["graph"]["removed_edges"]), (1, 1))

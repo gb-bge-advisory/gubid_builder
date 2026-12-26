@@ -861,7 +861,8 @@ def _stage_legacy_root_projection(runtime, private):
 def validate_discovered_rooted_bitmap_catalog(runtime, write_set, *, table_count, max_children,
                                               max_scanned_edges, max_write_set_bytes, profile="draft",
                                               other_pages=(), max_directory_pages, max_ranges, max_file_pages,
-                                              max_owned_pages, max_value_bytes, max_records, max_total_bytes):
+                                              max_owned_pages, max_value_bytes, max_records, max_total_bytes,
+                                              _gubid_draft=False):
     """Validate discovered metadata, catalog and, when present, index parity.
 
     The exclusive cache/write-set view and complete external reservations must
@@ -872,6 +873,8 @@ def validate_discovered_rooted_bitmap_catalog(runtime, write_set, *, table_count
         raise ValueError("Invalid bitmap directory write-set byte limit")
     if type(max_scanned_edges) is not int or not 0 <= max_scanned_edges < 2**63:
         raise ValueError("Invalid rooted graph edge scan limit")
+    if type(_gubid_draft) is not bool or (_gubid_draft and profile != "draft"):
+        raise ValueError("Native catalog validation only supports the draft profile")
     size = _invoke(runtime, 6, 11, write_set)
     if size > max_write_set_bytes:
         raise ValueError("Bitmap directory write-set byte limit exceeded")
@@ -890,16 +893,36 @@ def validate_discovered_rooted_bitmap_catalog(runtime, write_set, *, table_count
             projected = private
         manifest = metadata["manifest_page"]
         if manifest is None:
-            catalog = validate_rooted_bitmap_catalog(runtime, projected, **validation)
+            if _gubid_draft:
+                catalog = validate_rooted_bitmap_catalog_gubid_draft(
+                    runtime, projected, **{key: value for key, value in validation.items() if key != "profile"})
+            else:
+                catalog = validate_rooted_bitmap_catalog(runtime, projected, **validation)
             edges = None
         else:
             validation["other_pages"] = (*other_pages, manifest)
             result = validate_rooted_bitmap_catalog_adjacency(
                 runtime, projected, metadata["outgoing_root"], metadata["incoming_root"],
                 max_children=max_children, max_scanned_edges=max_scanned_edges,
-                _discovered_write_set=write_set, **validation)
+                _discovered_write_set=write_set, _gubid_draft=_gubid_draft, **validation)
             catalog, edges = result["catalog"], result["edges"]
         return {"metadata": metadata, "catalog": catalog, "edges": edges}
+
+
+def validate_discovered_rooted_bitmap_catalog_gubid_draft(
+        runtime, write_set, *, table_count, max_children, max_scanned_edges, max_write_set_bytes,
+        other_pages=(), max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+        max_value_bytes, max_records, max_total_bytes):
+    """Validate a versioned draft catalog and any discovered indexes without SQLite.
+
+    Requires a stable exclusive view and complete external reservations.
+    This does not validate executable/library semantics or authorize publication.
+    """
+    return validate_discovered_rooted_bitmap_catalog(
+        runtime, write_set, table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
+        max_write_set_bytes=max_write_set_bytes, other_pages=other_pages, max_directory_pages=max_directory_pages,
+        max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes, _gubid_draft=True)
 
 
 def build_rooted_bitmap_adjacency_indexes(runtime, write_set, *, table_count, max_children, max_scanned_edges,
@@ -6238,7 +6261,8 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
                                              stage_primary, final_profile, *, table_count, max_children, max_scanned_edges,
                                              other_pages, max_directory_pages, max_ranges, max_file_pages,
                                              max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
-                                             max_records, max_total_bytes, batch_existing_index_leaves):
+                                             max_records, max_total_bytes, batch_existing_index_leaves,
+                                             gubid_draft=False):
     if type(batch_existing_index_leaves) is not bool:
         raise ValueError("Invalid existing-leaf index batch flag")
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
@@ -6250,7 +6274,9 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
                   max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
     catalog_limits = dict(table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
                           max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
-    validate_rooted_bitmap_catalog_adjacency(
+    validator = (validate_rooted_bitmap_catalog_adjacency_gubid_draft if gubid_draft
+                 else validate_rooted_bitmap_catalog_adjacency)
+    validator(
         runtime, write_set, outgoing_root_page, incoming_root_page, **limits, **catalog_limits)
 
     def keys(view, owner):
@@ -6365,8 +6391,11 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
                         max_write_set_bytes=max_write_set_bytes, max_staged_pages=max_staged_pages)
                     if not inserted:
                         raise ValueError("Adjacency index already contains a new key")
-        validate_rooted_bitmap_catalog_adjacency(
-            runtime, private, outgoing_root_page, incoming_root_page, profile=final_profile(), **limits, **catalog_limits)
+        profile = final_profile()
+        if gubid_draft and profile != "draft":
+            raise ValueError("Native catalog validation only supports the draft profile")
+        validator(runtime, private, outgoing_root_page, incoming_root_page,
+                  **({} if gubid_draft else {"profile": profile}), **limits, **catalog_limits)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
     return {**graph, "outgoing_changes": counts[0] + counts[1],
             "incoming_changes": counts[2] + counts[3]}
@@ -6404,7 +6433,7 @@ def stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft(
         other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
         max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
         max_staged_pages=max_staged_pages, max_value_bytes=max_value_bytes, max_records=max_records,
-        max_total_bytes=max_total_bytes, batch_existing_index_leaves=True)
+        max_total_bytes=max_total_bytes, batch_existing_index_leaves=True, gubid_draft=True)
 
 
 def stage_discoverable_rooted_bitmap_graph_batch(runtime, write_set, document, *, table_count, max_children,
@@ -6443,13 +6472,15 @@ def stage_discoverable_rooted_bitmap_graph_batch(runtime, write_set, document, *
 def _stage_discoverable_rooted_bitmap_graph_batch(
         runtime, write_set, stage_projected, final_profile, *, table_count, max_children, max_scanned_edges,
         other_pages, max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
-        max_write_set_bytes, max_value_bytes, max_records, max_total_bytes):
+        max_write_set_bytes, max_value_bytes, max_records, max_total_bytes, gubid_draft=False):
     limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
                   max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
     validation = dict(table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
                       max_write_set_bytes=max_write_set_bytes, max_value_bytes=max_value_bytes,
                       max_records=max_records, max_total_bytes=max_total_bytes)
-    metadata = validate_discovered_rooted_bitmap_catalog(runtime, write_set, **limits, **validation)["metadata"]
+    validator = (validate_discovered_rooted_bitmap_catalog_gubid_draft if gubid_draft
+                 else validate_discovered_rooted_bitmap_catalog)
+    metadata = validator(runtime, write_set, **limits, **validation)["metadata"]
     if metadata["version"] != 3 or metadata["manifest_page"] is None:
         raise ValueError("A version 3 indexed catalog is required")
     size = _invoke(runtime, 6, 11, write_set)
@@ -6467,7 +6498,10 @@ def _stage_discoverable_rooted_bitmap_graph_batch(
         _invoke(runtime, 76, 12, source, directory)
         _invoke(runtime, 76, 11, directory, metadata["manifest_page"])
         _invoke(runtime, 18, 5, private, 1, directory)
-        validate_discovered_rooted_bitmap_catalog(runtime, private, profile=final_profile(), **limits, **validation)
+        profile = final_profile()
+        if gubid_draft and profile != "draft":
+            raise ValueError("Native catalog validation only supports the draft profile")
+        validator(runtime, private, **({} if gubid_draft else {"profile": profile}), **limits, **validation)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
         return graph
 
@@ -6501,7 +6535,7 @@ def stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
         table_count=table_count, max_children=max_children, max_scanned_edges=max_scanned_edges,
         other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
         max_file_pages=max_file_pages, max_owned_pages=max_owned_pages, max_write_set_bytes=max_write_set_bytes,
-        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+        max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes, gubid_draft=True)
 
 
 def apply_discoverable_rooted_bitmap_graph_batch(runtime, write_set, document, journal, transaction, *,

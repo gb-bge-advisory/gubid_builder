@@ -1115,13 +1115,16 @@ constant update splitting are enabled, validating ownership around a private
 copy.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` combines these
 explicit three phases with 77:33 index maintenance on private copies. Python
-packs inputs, validates ownership and reserves both indexes; initial and final
-catalog validation still uses SQLite. Every graph phase must be valid; update
-overflow modes and publication remain unsupported.
+packs inputs, validates ownership and reserves both indexes; experimental
+GUBID draft validation and index parity checks run without SQLite. Every graph
+phase must be valid; update overflow modes and publication remain unsupported.
 `stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft` applies the
 same approach to version 3 discovered indexes through a private version 2
 projection, reserving the manifest and restoring the version 3 directory
 before final validation.
+`validate_discovered_rooted_bitmap_catalog_gubid_draft` validates version 2
+or version 3 drafts and any discovered indexes without SQLite; it does not
+validate executable/library semantics or authorize publication.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

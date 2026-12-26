@@ -2506,13 +2506,16 @@ It is experimental, does not validate executable/library semantics, and
 does not authorize publication or a database switch.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` combines the
 explicit split-capable 79:19 graph phases and 77:33 index maintenance. Python
-packs operations, validates ownership and reserves index pages; initial and
-final catalog validation remains SQLite-backed. Each graph phase must be valid;
-update overflow modes and publication remain unsupported.
+packs operations, validates ownership and reserves index pages; experimental
+GUBID draft validation and index parity checks run without SQLite. Each graph
+phase must be valid; update overflow modes and publication remain unsupported.
 `stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft` extends this
 to version 3 discovered indexes through a private version 2 projection,
 reserving the manifest and restoring the version 3 directory before final
 validation. It does not publish.
+`validate_discovered_rooted_bitmap_catalog_gubid_draft` validates version 2
+and version 3 drafts and any discovered indexes without SQLite. It is not
+executable/library validation and does not authorize publication.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit
