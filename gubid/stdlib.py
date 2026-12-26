@@ -38,7 +38,8 @@ SOURCE_LIBRARIES = {7: "int64-vector.json", 9: "page-io.json", 10: "journal.json
                     68: "multi-bitmap-transaction.json", 69: "bitmap-directory-page.json",
                     70: "bitmap-root-directory.json", 71: "adjacency-keys.json", 72: "adjacency-leaf.json",
                     73: "adjacency-root.json", 74: "adjacency-tree.json", 75: "adjacency-manifest.json",
-                    76: "indexed-root-directory.json", 77: "discovered-index-metadata.json"}
+                    76: "indexed-root-directory.json", 77: "discovered-index-metadata.json",
+                    78: "graph-phase-inputs.json"}
 
 
 def import_source(library_id, path):

@@ -128,6 +128,9 @@ mutations or index updates.
 The standalone creation wrapper can opt in to direct GUBID overflow creation
 with optional target compaction. The three-phase wrapper can independently
 opt in to overflow creation and creation-target compaction through operation 253.
+Separate library 78 currently checks ordered-versus-grouped creation stream
+consistency under explicit work limits; this check is not yet integrated into
+the three-phase coordinator.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are

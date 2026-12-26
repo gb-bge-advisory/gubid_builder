@@ -3997,6 +3997,9 @@ outputs on failure.
 Operation 253 validates the initial draft before compaction and requires its
 caller to keep automatic-compaction targets consistent with the creation
 streams; the Python wrapper constructs them from the same operations.
+Separate library 78 operation 1 checks ordered entry framing and exact grouped
+node/edge stream equality with explicit entry and compared-byte limits. It
+does not validate graph semantics and is not yet called by operation 253.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
