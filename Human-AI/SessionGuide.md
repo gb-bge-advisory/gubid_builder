@@ -56,7 +56,9 @@ reclamation for constant updates; 79:23 and 79:24 provide allocation-only
 and reclamation-only variants. The update-only graph draft supports these
 combinations when constant splitting is disabled. Library 79:25 adds an
 independently overflow-aware removal phase, used by the unindexed
-update/removal draft when constant splitting is disabled.
+update/removal draft when constant splitting is disabled. Library 79:26
+adds split-capable creations before those phases and is used by the unindexed
+three-phase draft under the same restriction.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain
@@ -114,6 +116,8 @@ The older overflow-creation launcher snapshot `19527c0` also passed 1,006
 tests with 131 skips. The split-index-batches snapshot `1d158a6` passed 1,029
 tests with 132 skips and no failures or errors. Indexed overflow snapshot
 `b069898` also passed 1,029 tests with 132 skips and no failures or errors.
+Combined directory/ownership snapshot `e168148` passed 1,029 tests with 132
+skips and no failures or errors.
 These results do not qualify later commits. Native validation of newer snapshots remains pending. POSIX-only
 publication and recovery remain skipped or unsupported on Windows.
 Native Windows snapshot `0176b5c` passed 943 tests with 130 skipped, including

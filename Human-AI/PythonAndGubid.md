@@ -142,7 +142,8 @@ Its update-only draft combines inline node splitting with independently
 selected constant overflow allocation and reclamation; constant splitting
 and node overflow are not supported in that combination.
 The unindexed update/removal draft also supports these modes and independently
-selected removal-chain reclamation.
+selected removal-chain reclamation, as does the unindexed three-phase draft
+with split-capable creations.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are

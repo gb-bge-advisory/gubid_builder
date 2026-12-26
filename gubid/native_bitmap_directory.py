@@ -5703,8 +5703,10 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     coordinator for the three phases on a private copy.
     Splitting inline node updates is independently opt-in when creation
     splitting is enabled; splitting inline constant updates additionally
-    requires node splitting. Other update and removal phases cannot split;
-    none of these paths publish. The private reservation argument is for
+    requires node splitting. With constant splitting disabled, constant update
+    overflow and removal reclamation can be selected independently. Other
+    update and removal phases cannot split; none of these paths publish.
+    The private reservation argument is for
     internal coordinators that validate and maintain external indexes.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number
@@ -5755,11 +5757,10 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     if auto_split_node_updates:
         if not auto_split_creations:
             raise ValueError("Split node updates require split creation mode")
-        if (auto_compact_updates or reclaim_replaced_inline or reclaim_overflow or
-                allocate_overflow):
-            raise ValueError("Split node updates cannot combine with graph compaction or overflow modes")
-        if reclaim_removed_overflow and not auto_split_constant_updates:
-            raise ValueError("Split node updates with removal reclamation require split constant update mode")
+        if (auto_compact_updates or reclaim_replaced_inline or
+                ((allocate_overflow or reclaim_overflow) and
+                 (auto_split_constant_updates or max_constant_splits))):
+            raise ValueError("Incompatible split node update and overflow modes")
     if len(compactions) > (2**63 - 1) // 16:
         raise ValueError("Graph compaction stream exceeds limit")
     packed_compactions = bytearray()
@@ -5858,11 +5859,16 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                                         *((max_owned_pages,) if reclaim_removed_overflow else ()),
                                         pair_limit, before_pairs, after_pairs)
                 else:
-                    count = _invoke(runtime, 79, 14, private, directory, table_count, source, node_source,
+                    overflow_mode = int(allocate_overflow) + 2 * int(reclaim_overflow)
+                    coordinated = overflow_mode or reclaim_removed_overflow
+                    count = _invoke(runtime, 79, 26 if coordinated else 14,
+                                    private, directory, table_count, source, node_source,
                                     update_source, removal_source, max_operations, max_value_bytes, max_staged_pages,
                                     max_records, max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
                                     totals, summary, max_intention_bytes, max_constant_bytes, sequence,
-                                    max_owned_pages, max_creation_splits, max_node_splits, created)
+                                    max_owned_pages, max_creation_splits, max_node_splits, created,
+                                    *((max_owned_pages, overflow_mode, int(reclaim_removed_overflow))
+                                      if coordinated else ()))
             else:
                 arguments = (private, directory, table_count, source, update_source, removal_source,
                              max_operations, max_value_bytes, max_staged_pages, max_records, max_total_bytes,

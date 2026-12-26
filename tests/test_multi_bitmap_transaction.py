@@ -1030,8 +1030,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         triple_options = graph_options | {"max_operations": 5, "auto_split_creations": True,
                                          "auto_split_node_updates": True, "max_node_splits": 1}
         for overrides in ({"auto_split_creations": False}, {"auto_split_node_updates": 1},
-                          {"max_node_splits": -1}, {"allocate_overflow": True},
-                          {"reclaim_removed_overflow": True}, {"auto_compact_updates": True},
+                          {"max_node_splits": -1}, {"auto_compact_updates": True},
                           {"max_node_splits": 0}):
             with self.assertRaises((ValueError, NativeCatalogError)):
                 triple_wrapper(runtime, triple_wrapped, edge_creation, combined, removals,
@@ -2048,6 +2047,80 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             max_total_bytes=16000, max_operations=1, allocate_overflow=False)
         triple_source, triple_created, triple_reclaim = self.buffer(len(triple_data)), self.buffer(16), self.buffer(size)
         self.write(triple_source, bytes(triple_data))
+        combined_triple, combined_reference = self.buffer(size), self.buffer(size)
+        for target_set in (combined_triple, combined_reference):
+            self.assertEqual(self.call(6, 15, split_base, 0, target_set, 0, size), (0, 0))
+        combined_triple_args = [
+            combined_triple, directory, table_count, triple_source, split_nodes_source, constant_stream,
+            split_removal_source, 5, 4061, pages - 2, 10, 16000,
+            ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), self.buffer(16), self.buffer(16),
+            3000, 4061, sequence, 2, 2, 2, self.buffer(16), 2, 3, 1]
+        for index, value in ((7, 4), (19, -1), (20, 0), (22, -1), (23, 4), (24, 2)):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, split_base, 0, failed, 0, size), (0, 0))
+            invalid = combined_triple_args.copy()
+            invalid[0], invalid[index] = failed, value
+            self.assertNotEqual(self.call(79, 26, *invalid)[0], 0)
+            self.assertEqual(self.contents(split_base, size), base_before)
+        bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+            runtime, combined_reference, triple_creations, **overflow_options, max_operations=1,
+            auto_split_creations=True, max_splits=2)
+        bitmap_directory.stage_rooted_bitmap_node_updates_gubid_draft(
+            runtime, combined_reference, split_updates, **overflow_options, max_operations=1,
+            max_update_bytes=3000, auto_split_updates=True, max_splits=2)
+        bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+            runtime, combined_reference, constant_updates, **overflow_options, max_operations=1,
+            max_update_bytes=4061, allocate_overflow=True, reclaim_overflow=True)
+        bitmap_directory.stage_rooted_bitmap_remove_batch_gubid_draft(
+            runtime, combined_reference, split_removals, **overflow_options, max_operations=2, reclaim_overflow=True)
+        self.assertEqual(self.call(79, 26, *combined_triple_args), (0, 5))
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, combined_triple, range(1, 11), **overflow_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, combined_reference, range(1, 11), **overflow_scan)) as b:
+            self.assertEqual(list(a), list(b))
+        validate_rooted_bitmap_directory(runtime, combined_triple, **limits)
+        triple_wrapped_overflow = self.buffer(size)
+        self.assertEqual(self.call(6, 15, split_base, 0, triple_wrapped_overflow, 0, size), (0, 0))
+        combined_triple_options = overflow_options | {
+            "max_operations": 5, "max_intention_bytes": 3000, "max_constant_bytes": 4061,
+            "auto_split_creations": True, "max_creation_splits": 2,
+            "auto_split_node_updates": True, "max_node_splits": 2, "allocate_overflow": True,
+            "reclaim_overflow": True, "reclaim_removed_overflow": True}
+        for overrides in ({"max_operations": 4}, {"max_node_splits": 0},
+                          {"auto_split_constant_updates": True}, {"allocate_overflow": False},
+                          {"reclaim_overflow": False}, {"reclaim_removed_overflow": False}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                    runtime, triple_wrapped_overflow, triple_creations, split_updates + constant_updates,
+                    split_removals, **(combined_triple_options | overrides))
+            self.assertEqual(self.contents(triple_wrapped_overflow, size), base_before)
+
+        def fail_triple_overflow(call, library, operation, *values):
+            result = underlying(call, library, operation, *values)
+            if (library, operation) == (79, 26):
+                raise RuntimeError("injected three-phase overflow failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_triple_overflow):
+            with self.assertRaisesRegex(RuntimeError, "injected three-phase overflow"):
+                bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                    runtime, triple_wrapped_overflow, triple_creations, split_updates + constant_updates,
+                    split_removals, **combined_triple_options)
+        self.assertEqual(self.contents(triple_wrapped_overflow, size), base_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, triple_wrapped_overflow, triple_creations, split_updates + constant_updates,
+                split_removals, **combined_triple_options),
+                {"created_nodes": 1, "created_edges": 0, "updates": 2,
+                 "removed_nodes": 1, "removed_edges": 1, "removed_bindings": 0})
+        self.assertEqual(sum(call.args[1:3] == (79, 26) for call in native.call_args_list), 1)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, triple_wrapped_overflow, range(1, 11), **overflow_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, combined_reference, range(1, 11), **overflow_scan)) as b:
+            self.assertEqual(list(a), list(b))
         self.assertEqual(self.call(6, 15, split_base, 0, triple_reclaim, 0, size), (0, 0))
         triple_args = [triple_reclaim, directory, table_count, triple_source, split_nodes_source,
                        split_empty_constants, split_empty_other, split_removal_source, 4, 4061, pages - 2,

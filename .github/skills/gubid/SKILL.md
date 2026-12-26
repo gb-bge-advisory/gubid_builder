@@ -1148,6 +1148,8 @@ Constant splitting, indexed changes and publication remain unsupported.
 Operation 25 adds a validated removal phase and independent removal-chain
 reclamation; the unindexed update/removal draft supports these combinations
 when constant splitting is disabled.
+Operation 26 adds split-capable creations before those phases; the unindexed
+three-phase draft supports this combination when constant splitting is disabled.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

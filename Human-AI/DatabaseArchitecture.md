@@ -4280,6 +4280,8 @@ update-only graph draft supports these modes with node splitting.
 Library 79 operation 25 adds a removal phase with independently selected
 removal-chain reclamation. The unindexed update/removal draft uses it for
 these modes when constant splitting is disabled; each phase must be valid.
+Library 79 operation 26 adds split-capable creation before those phases; the
+unindexed three-phase draft uses it with the same constant-splitting restriction.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.
