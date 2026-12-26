@@ -4132,6 +4132,9 @@ Library 79 operation 18 composes these split updates with a separately
 validated removal phase under one operation budget. Callers validate
 ownership and discard failed private drafts and outputs; overflow modes,
 indexes and publication remain unsupported.
+The update/removal wrapper offers operation 18 when both node and constant
+splitting are enabled, with independent split budgets and private-copy
+ownership checks.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

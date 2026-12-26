@@ -1233,6 +1233,34 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         empty_phase[15], empty_phase[16], empty_phase[18], empty_phase[19] = 0, 0, 0, 0
         self.assertEqual(self.call(79, 18, *empty_phase), (0, 0))
         self.assertEqual(self.contents(mixed_phase_base, size), phase_saved)
+        phase_wrapped = self.buffer(size)
+        self.assertEqual(self.call(6, 15, mixed_phase_base, 0, phase_wrapped, 0, size), (0, 0))
+        phase_updates = [node_updates[0], {"op": "constant", "node": 41, "value": "t" * 2000},
+                         other_updates[0], node_updates[1]]
+        mixed_phase_options = double_options | {
+            "max_operations": 5, "max_intention_bytes": 2000, "max_constant_bytes": 2016,
+            "auto_split_node_updates": True, "max_node_splits": 1,
+            "auto_split_constant_updates": True, "max_constant_splits": 1}
+        phase_wrapper = bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft
+        for overrides in ({"auto_split_node_updates": False}, {"auto_split_constant_updates": 1},
+                          {"max_constant_splits": -1}, {"max_node_splits": 0}, {"max_constant_splits": 0},
+                          {"allocate_overflow": True}, {"reclaim_removed_overflow": True},
+                          {"auto_compact_updates": True}, {"max_operations": 4}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                phase_wrapper(runtime, phase_wrapped, phase_updates, mixed_removals,
+                              **(mixed_phase_options | overrides))
+            self.assertEqual(self.contents(phase_wrapped, size), phase_saved)
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            phase_wrapper(runtime, phase_wrapped, phase_updates, [{"op": "remove_edge", "id": 999}],
+                          **mixed_phase_options)
+        self.assertEqual(self.contents(phase_wrapped, size), phase_saved)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(phase_wrapper(runtime, phase_wrapped, phase_updates, mixed_removals,
+                                           **mixed_phase_options),
+                             {"updates": 4, "nodes": 0, "edges": 1, "bindings": 0})
+            self.assertEqual(sum(call.args[1:3] == (79, 18) for call in native.call_args_list), 1)
+        self.assertEqual(self.contents(phase_wrapped, size), self.contents(mixed_phase, size))
         mixed_wrapped = self.buffer(size)
         self.assertEqual(self.call(6, 15, double_base, 0, mixed_wrapped, 0, size), (0, 0))
         mixed_updates = [node_updates[0], {"op": "constant", "node": 41, "value": "t" * 2000},
@@ -1966,6 +1994,20 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             {"nodes": 0, "edges": 1, "bindings": 0})
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, mixed_phase, range(1, 10), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, mixed_phase_reference, range(1, 10), **scan)) as b:
+            self.assertEqual(list(a), list(b))
+        phase_wrapped = self.buffer(size)
+        self.assertEqual(self.call(6, 15, direct, 0, phase_wrapped, 0, size), (0, 0))
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_updates_and_removals_gubid_draft(
+                runtime, phase_wrapped, node_updates + const_updates + [{"op": "library_id", "value": 55}],
+                [{"op": "remove_edge", "id": -1}], **options, max_operations=6, max_intention_bytes=4,
+                max_constant_bytes=43, auto_split_node_updates=True, auto_split_constant_updates=True),
+                {"updates": 5, "nodes": 0, "edges": 1, "bindings": 0})
+            self.assertEqual(sum(call.args[1:3] == (79, 18) for call in native.call_args_list), 1)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, phase_wrapped, range(1, 10), **scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, mixed_phase_reference, range(1, 10), **scan)) as b:
             self.assertEqual(list(a), list(b))

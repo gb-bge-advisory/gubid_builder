@@ -1036,6 +1036,9 @@ Operation 18 follows these updates with validated removals under a shared
 logical operation budget. Callers validate ownership and discard failed
 private drafts and outputs; overflow modes, indexes and publication remain
 unsupported.
+The update/removal wrapper invokes operation 18 when both node and constant
+splitting are enabled, with independent split limits and private-copy
+ownership checks.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.
