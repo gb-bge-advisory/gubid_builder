@@ -28,8 +28,9 @@ update/removal and three-phase GUBID draft staging and indexed descriptor
 preparation also use the GUBID-backed reader. The standard validation path
 retains the Python directory reader, and Python still coordinates ownership
 and projections.
-Library 77:35 provides a scoped tree/bitmap ownership check for caller-supplied
-roots, descriptor sequences and packed reservations; it is not yet integrated.
+Library 77:35 provides the scoped tree/bitmap ownership check used by
+experimental GUBID draft validation and graph drafts. Python still gathers
+and packs complete reservations and coordinates discovered projections.
 Eligible inserts and deletes in existing nonempty index leaves now use GUBID
 batch staging. Full-leaf split and insertion also use GUBID on private pages;
 first-leaf creation and last-key removal now do as well. GUBID also validates
@@ -92,8 +93,8 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The newest pinned Windows launcher
-`Windows-Validation/20261226-gubid-native-directory-ownership/validate.ps1`
-includes native directory ownership preparation and earlier work; it validates
+`Windows-Validation/20261226-gubid-native-ownership-validation/validate.ps1`
+includes scoped native ownership validation and earlier work; it validates
 the commit that introduces the launcher.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced

@@ -2376,8 +2376,9 @@ handles ownership orchestration and discovered-format projections.
 Library 77 operation 35 validates tree and bitmap ownership using scoped native
 buffers and vectors. It accepts a complete descriptor sequence and packed
 reservations; the caller must establish their completeness, keep the view
-stable and validate graph semantics. It is not yet used by Python ownership
-orchestration.
+stable and validate graph semantics. Experimental GUBID draft validation and
+graph drafts use it; Python still collects directory outputs and packs
+reservations.
 
 Library 77 operation 18 validates packed ordinary page IDs against the file
 page count and transfers them to an exactly sized numeric vector. The

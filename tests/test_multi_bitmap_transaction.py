@@ -3701,6 +3701,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             invalid[index] = replacement
             self.assertNotEqual(self.call(77, 35, *invalid)[0], 0)
             self.assertEqual(self.contents(ws, size), saved)
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(bitmap_directory._validate_bitmap_directory_gubid(
+                runtime, ws, roots, 6, other_pages=(), **limits), expected)
+        self.assertEqual(sum(call.args[1:3] == (77, 35) for call in native.call_args_list), 1)
+        for overrides in ({"max_file_pages": 12}, {"max_owned_pages": 7}, {"other_pages": (6,)}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                bitmap_directory._validate_bitmap_directory_gubid(
+                    runtime, ws, roots, 6, **({"other_pages": ()} | limits | overrides))
+            self.assertEqual(self.contents(ws, size), saved)
         inline_limits = limits | {"max_write_set_bytes": self.call(6, 11, ws)[1],
                                   "max_staged_pages": 11, "max_value_bytes": 10}
         saved = self.contents(ws, inline_limits["max_write_set_bytes"])
@@ -7470,7 +7479,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(runtime, ws, **validation),
                              {"table_count": 9, "record_count": 1, "record_bytes": 40, "profile": "draft"})
         self.assertEqual(sum(call.args[1:3] == (77, 34) for call in draft_native.call_args_list), 2)
-        self.assertEqual(sum(call.args[1:3] == (77, 18) for call in draft_native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (77, 35) for call in draft_native.call_args_list), 1)
         self.assertEqual(validate.call_count, 1)
         self.assertEqual(sum(call.args[1:3] == (68, 56) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (68, 57) for call in native.call_args_list), 1)
