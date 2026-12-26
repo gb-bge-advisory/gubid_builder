@@ -4760,6 +4760,66 @@ def _pack_rooted_bitmap_binding_inserts(bindings, *, max_value_bytes, max_edits,
     return packed
 
 
+def _prepare_rooted_bitmap_binding_inserts(bindings, *, max_value_bytes, max_edits, max_edit_bytes):
+    from .migration import MAX_INLINE, _number
+    from .spec import RESERVED_NODE_ID_MAX
+
+    if not isinstance(bindings, (list, tuple)) or len(bindings) > max_edits:
+        raise ValueError("Bitmap directory binding count exceeds limit")
+    if not bindings or not all(type(binding) is dict for binding in bindings):
+        packed = _pack_rooted_bitmap_binding_inserts(
+            bindings, max_value_bytes=max_value_bytes, max_edits=max_edits, max_edit_bytes=max_edit_bytes)
+        return packed, len(packed), False
+    fields, total, frame_bytes, standard_catalog = bytearray(), 0, 0, None
+    for binding in bindings:
+        if binding.get("op") == "export" and set(binding) == {"op", "node", "external_id"}:
+            table, library, source, version, record_size = 6, 0, 0, 0, 24
+        elif (binding.get("op") == "import" and
+              set(binding) in ({"op", "node", "library_id", "external_id"},
+                               {"op", "node", "library_id", "external_id", "standard"})):
+            standard = binding.get("standard", False)
+            if type(standard) is not bool:
+                raise ValueError("Invalid standard binding flag")
+            if type(binding["node"]) is not int or binding["node"] <= RESERVED_NODE_ID_MAX:
+                raise ValueError("Local binding node ID is in the reserved range")
+            table, library, source, version, record_size = 7, binding["library_id"], int(standard), 0, 40
+            _number(library, positive=True)
+            if standard:
+                from .stdlib import catalog
+
+                if standard_catalog is None:
+                    standard_catalog = catalog()
+                if not any(function["external_id"] == binding["external_id"]
+                           for item in standard_catalog["libraries"] if item["library_id"] == library
+                           for function in item["functions"]):
+                    raise ValueError("Unknown standard library function")
+                version = standard_catalog["bundle_version"]
+        else:
+            raise ValueError("Invalid logical binding insertion")
+        encoded = (_number(table), _number(binding["node"], positive=True),
+                   _number(binding["external_id"], positive=True), _number(library), _number(source), _number(version))
+        total += record_size
+        frame_bytes += 24 + record_size
+        if (record_size > min(MAX_INLINE, max_value_bytes) or total > max_edit_bytes or
+                frame_bytes >= 2**63 or len(fields) > (2**63 - 1) - 48):
+            raise ValueError("Bitmap directory binding bytes exceed limit")
+        fields.extend(b"".join(encoded))
+    return fields, frame_bytes, True
+
+
+def _binding_insert_buffer(runtime, buffer, prepared, *, max_edits, max_edit_bytes):
+    packed, frame_bytes, logical = prepared
+    source = buffer(frame_bytes)
+    if logical:
+        fields = buffer(len(packed))
+        runtime.write_buffer(fields, bytes(packed))
+        if _invoke(runtime, 79, 49, fields, source, max_edits, max_edit_bytes) != frame_bytes:
+            raise ValueError("Bitmap directory binding encoding length changed")
+    else:
+        runtime.write_buffer(source, bytes(packed))
+    return source
+
+
 def stage_rooted_bitmap_binding_inserts_gubid_draft(
         runtime, write_set, bindings, *, table_count, max_directory_pages, max_ranges, max_file_pages,
         max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records, max_total_bytes,
@@ -4783,8 +4843,8 @@ def stage_rooted_bitmap_binding_inserts_gubid_draft(
             raise ValueError(f"Invalid bitmap directory {name}")
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
-    packed = _pack_rooted_bitmap_binding_inserts(bindings, max_value_bytes=max_value_bytes,
-                                                  max_edits=max_edits, max_edit_bytes=max_edit_bytes)
+    prepared = _prepare_rooted_bitmap_binding_inserts(bindings, max_value_bytes=max_value_bytes,
+                                                       max_edits=max_edits, max_edit_bytes=max_edit_bytes)
     size = _invoke(runtime, 6, 11, write_set)
     if size > max_write_set_bytes:
         raise ValueError("Bitmap directory write-set byte limit exceeded")
@@ -4797,7 +4857,9 @@ def stage_rooted_bitmap_binding_inserts_gubid_draft(
             resources.callback(_invoke, runtime, 6, 17, handle)
             return handle
 
-        private, directory, source = buffer(size), buffer(PAGE_SIZE), buffer(len(packed))
+        private, directory = buffer(size), buffer(PAGE_SIZE)
+        source = _binding_insert_buffer(runtime, buffer, prepared, max_edits=max_edits,
+                                        max_edit_bytes=max_edit_bytes)
         _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
         validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **validation)
         _invoke(runtime, 18, 4, private, 1, directory)
@@ -4810,7 +4872,6 @@ def stage_rooted_bitmap_binding_inserts_gubid_draft(
         ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
         resources.callback(_invoke, runtime, 7, 10, ids)
         runtime.write_buffer(sequence, descriptors)
-        runtime.write_buffer(source, bytes(packed))
         count = _invoke(runtime, 79, 47, private, directory, table_count, source, sequence, descriptor, ids, verify,
                         root, leaf, left, right, bitmap, target, indexes, images, planned, max_staged_pages, work,
                         max_edits, max_edit_bytes, max_splits)
@@ -5929,7 +5990,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     packed_updates = _pack_property_updates(updates, max_operations, max_intention_bytes, max_constant_bytes,
                                             allow_edges=True)
     packed_removals = _pack_graph_removals(removals, max_operations)
-    packed_bindings = (_pack_rooted_bitmap_binding_inserts(
+    prepared_bindings = (_prepare_rooted_bitmap_binding_inserts(
         binding_inserts, max_value_bytes=max_value_bytes, max_edits=max_operations, max_edit_bytes=max_total_bytes)
         if binding_inserts is not None else None)
     binding_count = len(binding_inserts) if binding_inserts is not None else 0
@@ -5992,9 +6053,10 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                     coordinated = bool(overflow_mode)
                     extra = ((max_owned_pages, overflow_mode, int(reclaim_removed_overflow)) if coordinated else
                              (max_owned_pages,) if reclaim_removed_overflow else ())
-                    if packed_bindings is not None:
-                        binding_source = buffer(len(packed_bindings))
-                        runtime.write_buffer(binding_source, bytes(packed_bindings))
+                    if prepared_bindings is not None:
+                        binding_source = _binding_insert_buffer(runtime, buffer, prepared_bindings,
+                                                               max_edits=max_operations,
+                                                               max_edit_bytes=max_total_bytes)
                         binding_arguments = (*arguments, max_owned_pages, overflow_mode,
                                              int(reclaim_removed_overflow), binding_source, max_binding_splits)
                         if _pair_output is None:
@@ -6059,7 +6121,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                                                 for item in removals)}
             if count != len(creations) + len(updates) + len(removals) + binding_count or outcome != expected:
                 raise ValueError("Graph phase counts changed during staging")
-            if packed_bindings is not None:
+            if prepared_bindings is not None:
                 outcome["created_bindings"] = binding_count
             _rooted_catalog_tables(runtime, private, **validation)
             _invoke(runtime, 6, 15, private, 0, write_set, 0, size)

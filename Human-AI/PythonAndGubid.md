@@ -169,10 +169,11 @@ operation limit; the unindexed three-phase draft wrapper supports it with all
 three split modes enabled. Publication remains separate.
 Low-level 80:11 collects edge pairs around 79:48 but does not itself maintain
 indexes or publish; indexed draft wrappers use it alongside 80:2.
-Python also packs logical export/import dictionaries with explicit node IDs
-and checks standard imports against the bundled catalog.
-Low-level library 79:49 can instead encode fixed-width logical fields into
-physical binding frames in GUBID; wrapper integration remains separate.
+Python checks logical export/import dictionaries with explicit node IDs,
+including standard imports against the bundled catalog.
+For nonempty all-logical inputs the draft wrappers use library 79:49 to encode
+physical binding frames in GUBID. Mixed and physical inputs retain Python
+physical-frame packing; Python still validates the logical inputs.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are

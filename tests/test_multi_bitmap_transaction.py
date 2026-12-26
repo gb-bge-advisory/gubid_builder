@@ -96,6 +96,16 @@ class BindingPackingTests(unittest.TestCase):
         expected = b"".join(table.to_bytes(8, "little") + key.to_bytes(8, "little") +
                             len(record).to_bytes(8, "little") + record for table, key, record in records)
         self.assertEqual(bytes(pack(operations, **limits)), expected)
+        prepare = bitmap_directory._prepare_rooted_bitmap_binding_inserts
+        fields, length, logical = prepare(operations, **limits)
+        rows = [(6, 1000001, 42, 0, 0, 0), (7, 1000002, 9, 123, 0, 0),
+                (7, 1000003, 10, 6, 1, 7)]
+        self.assertEqual(fields, b"".join(value.to_bytes(8, "little") for row in rows for value in row))
+        self.assertEqual((length, logical), (len(expected), True))
+        mixed = [operations[0], records[1]]
+        mixed_fields, mixed_length, mixed_logical = prepare(mixed, **limits)
+        self.assertEqual(bytes(mixed_fields), bytes(pack(mixed, **limits)))
+        self.assertEqual((mixed_length, mixed_logical), (len(mixed_fields), False))
         for operation in ({"op": "export", "node": 1, "external_id": None},
                           {"op": "export", "node": 1, "external_id": 1, "extra": 1},
                           {"op": "import", "node": 999999, "library_id": 6, "external_id": 10},
@@ -106,6 +116,11 @@ class BindingPackingTests(unittest.TestCase):
                           {"op": "remove_export", "node": 1000001}):
             with self.subTest(operation=operation), self.assertRaises(ValueError):
                 pack([operation], **limits)
+            with self.subTest(operation=operation), self.assertRaises(ValueError):
+                prepare([operation], **limits)
+        for overrides in ({"max_edits": 2}, {"max_edit_bytes": 103}, {"max_value_bytes": 39}):
+            with self.subTest(overrides=overrides), self.assertRaises(ValueError):
+                prepare(operations, **(limits | overrides))
 
 
 @unittest.skipUnless(base.CC and base.AR, "C compiler and archiver required")
@@ -1715,6 +1730,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         binding_wrapper = bitmap_directory.stage_rooted_bitmap_binding_inserts_gubid_draft
         binding_limits = binding_options | {"max_edits": len(bindings), "max_edit_bytes": binding_args[20],
                                             "max_splits": 2}
+        logical_draft = self.buffer(size)
+        self.assertEqual(self.call(6, 15, binding_seed, 0, logical_draft, 0, size), (0, 0))
+        logical_export = [{"op": "export", "node": 100, "external_id": 100}]
+        invoke_logical_binding = bitmap_directory._invoke
+
+        def fail_logical_binding(call, library, selected, *values):
+            result = invoke_logical_binding(call, library, selected, *values)
+            if (library, selected) == (79, 49):
+                raise RuntimeError("injected logical binding encoding failure")
+            return result
+
+        with patch.object(bitmap_directory, "_invoke", side_effect=fail_logical_binding):
+            with self.assertRaisesRegex(RuntimeError, "injected logical binding encoding"):
+                binding_wrapper(runtime, logical_draft, logical_export, **binding_limits)
+        self.assertEqual(self.contents(logical_draft, size), binding_saved)
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(binding_wrapper(runtime, logical_draft, logical_export, **binding_limits), 1)
+        self.assertEqual(sum(call.args[1:3] == (79, 49) for call in native.call_args_list), 1)
+        self.assertEqual(get_rooted_bitmap_value(runtime, logical_draft, 6, 100, **limits,
+                                                 max_value_bytes=100), bindings[0][2])
         for invalid_bindings, overrides in (
                 (bindings, {"max_splits": 0}), (bindings, {"max_edits": len(bindings) - 1}),
                 (bindings, {"max_edit_bytes": binding_args[20] - 1}), (bindings, {"max_splits": True}),
@@ -15891,7 +15926,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                               **(binding_phase_limits | overrides))
             self.assertEqual(self.contents(indexed_binding, size), binding_before)
         invoke_binding_phase = bitmap_directory._invoke
-        for failure in ((80, 11), (80, 2)):
+        for failure in ((79, 49), (80, 11), (80, 2)):
             def fail_binding_phase(call, library, selected, *values):
                 result = invoke_binding_phase(call, library, selected, *values)
                 if (library, selected) == failure:
@@ -15912,6 +15947,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                           indexed_binding_result["incoming_changes"]), (1, 1))
         self.assertEqual(sum(call.args[1:3] == (80, 11) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (80, 2) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (79, 49) for call in native.call_args_list), 1)
         with CatalogSnapshot(binding_sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, indexed_binding, **snapshot_limits)["edges"], 2)
         discovered_combined = self.buffer(size)
