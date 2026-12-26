@@ -1174,6 +1174,65 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         empty_mixed[13], empty_mixed[14], empty_mixed[16], empty_mixed[17] = 0, 0, 0, 0
         self.assertEqual(self.call(79, 17, *empty_mixed), (0, 0))
         self.assertEqual(self.contents(double_base, size), double_saved)
+        mixed_removals = [{"op": "remove_edge", "id": 1}]
+        removal_bytes = bitmap_directory._pack_graph_removals(mixed_removals, 1)
+        removal_source, removal_summary = self.buffer(len(removal_bytes)), self.buffer(16)
+        self.write(removal_source, bytes(removal_bytes))
+        mixed_phase_base, mixed_phase, mixed_phase_reference = self.buffer(size), self.buffer(size), self.buffer(size)
+        self.assertEqual(self.call(6, 15, double_base, 0, mixed_phase_base, 0, size), (0, 0))
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+            runtime, mixed_phase_base, [{"op": "edge", "id": 1, "source": 0, "target": 20,
+                                         "kind": 1, "position": 0}], **double_options, max_operations=1),
+            {"nodes": 0, "edges": 1})
+        phase_saved = self.contents(mixed_phase_base, size)
+        for target in (mixed_phase, mixed_phase_reference):
+            self.assertEqual(self.call(6, 15, mixed_phase_base, 0, target, 0, size), (0, 0))
+        mixed_phase_args = [mixed_phase, *mixed_args[1:6], removal_source, 5, *mixed_args[7:13],
+                            removal_summary, *mixed_args[13:18]]
+        for index, value in ((1, removal_source), (7, -1), (14, graph_totals), (18, -1), (19, -1)):
+            invalid = mixed_phase_args.copy()
+            invalid[index] = value
+            self.assertNotEqual(self.call(79, 18, *invalid)[0], 0)
+            self.assertEqual(self.contents(mixed_phase, size), phase_saved)
+        short_removal = self.buffer(len(removal_bytes) - 1)
+        self.write(short_removal, bytes(removal_bytes[:-1]))
+        invalid = mixed_phase_args.copy()
+        invalid[6] = short_removal
+        self.assertNotEqual(self.call(79, 18, *invalid)[0], 0)
+        self.assertEqual(self.contents(mixed_phase, size), phase_saved)
+        for index, value in ((7, 4), (18, 0), (19, 0)):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, mixed_phase_base, 0, failed, 0, size), (0, 0))
+            limited = mixed_phase_args.copy()
+            limited[0], limited[index] = failed, value
+            self.assertNotEqual(self.call(79, 18, *limited)[0], 0)
+            self.assertEqual(self.contents(mixed_phase_base, size), phase_saved)
+        missing_removal = bitmap_directory._pack_graph_removals([{"op": "remove_edge", "id": 999}], 1)
+        missing_source, failed = self.buffer(len(missing_removal)), self.buffer(size)
+        self.write(missing_source, bytes(missing_removal))
+        self.assertEqual(self.call(6, 15, mixed_phase_base, 0, failed, 0, size), (0, 0))
+        invalid = mixed_phase_args.copy()
+        invalid[0], invalid[6] = failed, missing_source
+        self.assertNotEqual(self.call(79, 18, *invalid)[0], 0)
+        self.assertEqual(self.contents(mixed_phase_base, size), phase_saved)
+        self.assertEqual(self.call(79, 18, *mixed_phase_args), (0, 5))
+        self.assertEqual(self.contents(removal_summary, 16), bytes(8) + (1).to_bytes(8, "little"))
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+            runtime, mixed_phase_reference,
+            node_updates + [{"op": "constant", "node": 41, "value": "t" * 2000}] + other_updates,
+            **double_options, max_operations=4, max_intention_bytes=2000, max_constant_bytes=2016,
+            auto_split_node_updates=True, max_node_splits=1,
+            auto_split_constant_updates=True, max_constant_splits=1), {"updates": 4})
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_remove_batch_gubid_draft(
+            runtime, mixed_phase_reference, mixed_removals, **double_options, max_operations=1),
+            {"nodes": 0, "edges": 1, "bindings": 0})
+        self.assertEqual(self.contents(mixed_phase, size), self.contents(mixed_phase_reference, size))
+        empty_phase = mixed_phase_args.copy()
+        empty_phase[0], empty_phase[3], empty_phase[4], empty_phase[5], empty_phase[6], empty_phase[7] = (
+            mixed_phase_base, self.buffer(0), self.buffer(0), self.buffer(0), self.buffer(0), 0)
+        empty_phase[15], empty_phase[16], empty_phase[18], empty_phase[19] = 0, 0, 0, 0
+        self.assertEqual(self.call(79, 18, *empty_phase), (0, 0))
+        self.assertEqual(self.contents(mixed_phase_base, size), phase_saved)
         mixed_wrapped = self.buffer(size)
         self.assertEqual(self.call(6, 15, double_base, 0, mixed_wrapped, 0, size), (0, 0))
         mixed_updates = [node_updates[0], {"op": "constant", "node": 41, "value": "t" * 2000},
@@ -1893,6 +1952,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, mixed_reference, range(1, 10), **scan)) as b:
             self.assertEqual(list(a), list(b))
+        removal = bitmap_directory._pack_graph_removals([{"op": "remove_edge", "id": -1}], 1)
+        removal_source, removal_summary = self.buffer(len(removal)), self.buffer(16)
+        self.write(removal_source, bytes(removal))
+        mixed_phase, mixed_phase_reference = self.buffer(size), self.buffer(size)
+        self.assertEqual(self.call(6, 15, direct, 0, mixed_phase, 0, size), (0, 0))
+        self.assertEqual(self.call(6, 15, mixed_reference, 0, mixed_phase_reference, 0, size), (0, 0))
+        mixed_phase_args = [mixed_phase, *mixed_args[1:6], removal_source, 6, *mixed_args[7:13],
+                            removal_summary, *mixed_args[13:18]]
+        self.assertEqual(self.call(79, 18, *mixed_phase_args), (0, 6))
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_remove_batch_gubid_draft(
+            runtime, mixed_phase_reference, [{"op": "remove_edge", "id": -1}], **options, max_operations=1),
+            {"nodes": 0, "edges": 1, "bindings": 0})
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, mixed_phase, range(1, 10), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, mixed_phase_reference, range(1, 10), **scan)) as b:
+            self.assertEqual(list(a), list(b))
         graph_default, graph_split = self.buffer(size), self.buffer(size)
         for target in (graph_default, graph_split):
             self.assertEqual(self.call(6, 15, direct, 0, target, 0, size), (0, 0))
@@ -2034,7 +2110,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17])
+                         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18])
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -15056,6 +15132,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "extern int64_t gubid_lib_79_fn_15(" + ", ".join(["int64_t"] * 22 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_16(" + ", ".join(["int64_t"] * 23 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_17(" + ", ".join(["int64_t"] * 18 + ["int64_t *"]) + ");\n"
+            "extern int64_t gubid_lib_79_fn_18(" + ", ".join(["int64_t"] * 20 + ["int64_t *"]) + ");\n"
             "int main(void) { int64_t result = -1; "
             "return gubid_lib_68_fn_1(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "
             "&result) == 0 || gubid_lib_79_fn_1(" + ", ".join(["0"] * 30 + ["&result"]) + ") == 0 || "
@@ -15074,7 +15151,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "gubid_lib_79_fn_14(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0 || "
             "gubid_lib_79_fn_15(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0 || "
             "gubid_lib_79_fn_16(" + ", ".join(["0"] * 23 + ["&result"]) + ") == 0 || "
-            "gubid_lib_79_fn_17(" + ", ".join(["0"] * 18 + ["&result"]) + ") == 0; }\n")
+            "gubid_lib_79_fn_17(" + ", ".join(["0"] * 18 + ["&result"]) + ") == 0 || "
+            "gubid_lib_79_fn_18(" + ", ".join(["0"] * 20 + ["&result"]) + ") == 0; }\n")
         subprocess.run([base.CC, str(source), "-Wl,--start-group", *archives,
                         "-Wl,--end-group", "-o", str(executable)], check=True)
         subprocess.run([str(executable)], check=True)

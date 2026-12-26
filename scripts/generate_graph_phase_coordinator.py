@@ -1457,7 +1457,7 @@ def build():
                       (body.block, release_empty.block)))
         return v(result), s.position
 
-    g.function(
+    split_node_constant_graph_function, split_node_constant_graph_arguments = g.function(
         17, ("int64",) * 18, "int64", "Stage split node and constant graph updates.",
         split_node_constant_graph_updates,
         parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -1478,6 +1478,53 @@ def build():
                           "ownership and mapping and discards private set and output on failure. No overflow "
                           "allocation or reclamation, indexed updates or publication."),
         return_argument_intention="The number of completed logical graph updates.")
+
+    def split_node_constant_updates_and_removals(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct phase buffers.")
+        s.require(le(c(0), a(args, 7)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 3, 4, 5, 6, 13, 14, 17)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 14)), c(16)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 6)), "Measure logical removals.")
+        s.require(eq(g.binary("remainder", v(length), c(24)), c(0)), state)
+        removal_count = s.declare(g.binary("divide", v(length), c(24)), "Count logical removals.")
+        s.require(le(v(removal_count), a(args, 7)), state)
+        updated = s.declare(g.call(split_node_constant_graph_function, split_node_constant_graph_arguments,
+            (*(a(args, index) for index in range(6)), g.binary("subtract", a(args, 7), v(removal_count)),
+             *(a(args, index) for index in range(8, 14)), *(a(args, index) for index in range(15, 20)))),
+            "Stage and validate graph updates with the remaining shared budget.")
+        removed = s.declare(call(68, 67, a(args, 0), a(args, 1), a(args, 2), a(args, 6), v(removal_count),
+                                 *(a(args, index) for index in range(8, 15))),
+                            "Stage and validate graph removals.")
+        s.require(eq(v(removed), v(removal_count)), state)
+        return g.binary("add", v(updated), v(removed)), s.position
+
+    g.function(
+        18, ("int64",) * 20, "int64", "Stage split node and constant updates and removals.",
+        split_node_constant_updates_and_removals,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated catalog directory page.", "Catalog table count, nine or ten.",
+                              "Distinct logical node updates as in operation 11.",
+                              "Distinct logical constant updates as in operation 16.",
+                              "Distinct graph-update stream as in operation 17.",
+                              "Distinct logical removal stream as in 68:67.",
+                              "Nonnegative shared operation limit.", "Nonnegative maximum record bytes.",
+                              "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                              "Nonnegative maximum catalog bytes.", "Nonnegative per-tree footprint limit.",
+                              "Distinct 16-byte output receiving final record bytes and count.",
+                              "Distinct 16-byte output receiving removed node and edge counts.",
+                              "Nonnegative maximum cumulative node intention bytes.",
+                              "Nonnegative maximum cumulative encoded constant bytes.",
+                              "Distinct caller-validated bitmap descriptor sequence.",
+                              "Nonnegative maximum node leaf splits.", "Nonnegative maximum constant leaf splits."),
+        result_intention=("Total graph updates and removals. Each phase validates the graph; caller proves "
+                          "ownership and mapping and discards private set and outputs on failure. "
+                          "No overflow allocation or reclamation, indexed updates or publication."),
+        return_argument_intention="The number of completed graph updates and removals.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

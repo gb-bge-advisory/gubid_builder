@@ -4128,6 +4128,10 @@ remain unsupported.
 The graph-update wrapper uses operation 17 when both node and constant
 splitting are opted in, with independent split limits and private-copy
 ownership checks.
+Library 79 operation 18 composes these split updates with a separately
+validated removal phase under one operation budget. Callers validate
+ownership and discard failed private drafts and outputs; overflow modes,
+indexes and publication remain unsupported.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

@@ -1032,6 +1032,10 @@ indexes and publication are unsupported.
 The graph-update wrapper invokes operation 17 when both
 `auto_split_node_updates` and `auto_split_constant_updates` are enabled;
 `max_node_splits` and `max_constant_splits` are independent.
+Operation 18 follows these updates with validated removals under a shared
+logical operation budget. Callers validate ownership and discard failed
+private drafts and outputs; overflow modes, indexes and publication remain
+unsupported.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.
