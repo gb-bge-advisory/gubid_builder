@@ -542,6 +542,34 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 self.assertEqual(list(a), list(b))
             self.assertEqual(validate_rooted_bitmap_directory(runtime, phase_reference, **limits),
                              validate_rooted_bitmap_directory(runtime, target, **limits))
+        edge_updates = [{"op": "update_edge", "id": 1, "position": 3}]
+        edge_removals = [{"op": "remove_edge", "id": 1}]
+        edge_reference = self.buffer(size)
+        self.assertEqual(self.call(6, 15, reference, 0, edge_reference, 0, size), (0, 0))
+        for batch in (edge_updates, edge_removals):
+            stage_rooted_bitmap_graph_batch(
+                runtime, edge_reference, {"format": "gubid-graph-batch", "version": 1, "operations": batch},
+                **{key: value for key, value in options.items() if key != "max_operations"},
+                max_operations=1, max_touched_rows=6, max_edits=6, max_edit_bytes=options["max_value_bytes"])
+        edge_modes = ({}, {"allocate_overflow": True}, {"reclaim_overflow": True},
+                      {"reclaim_replaced_inline": True},
+                      {"auto_compact_updates": True, "max_update_compactions": 1,
+                       "reclaim_removed_overflow": True})
+        for mode in edge_modes:
+            target = self.buffer(size)
+            self.assertEqual(self.call(6, 15, seed, 0, target, 0, size), (0, 0))
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, target, operations, edge_updates, edge_removals, **phase_options,
+                allocate_creation_overflow=True, **mode),
+                {"created_nodes": 1, "created_edges": 1, "updates": 1,
+                 "removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0})
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, edge_reference, range(1, table_count + 1), **scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, target, range(1, table_count + 1), **scan)) as b:
+                self.assertEqual(list(a), list(b))
+            self.assertEqual(validate_rooted_bitmap_directory(runtime, edge_reference, **limits),
+                             validate_rooted_bitmap_directory(runtime, target, **limits))
         for operation, record_kind in (
                 ({"op": "node", "id": node_id, "kind": int(NodeKind.BLOCK), "intention": intention},
                  NodeKind.BLOCK),

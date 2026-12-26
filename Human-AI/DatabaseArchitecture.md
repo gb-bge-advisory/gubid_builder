@@ -3990,7 +3990,7 @@ limits still apply; the caller checks ownership, complete mapping and indexes.
 Operation 251 inspects bounded ordered creation entries and compacts their
 target leaves without staging records or validating graph semantics.
 Operation 252 counts bounded logical creations, validates their physical
-record count and invokes existing update/removal variants after creation.
+record count and invokes existing update and removal operations after creation.
 Its caller validates ownership and mapping and discards the private set and
 outputs on failure.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated

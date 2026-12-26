@@ -7509,41 +7509,52 @@ def build():
             "Stage creations and validate the intermediate draft.")
         s.require(eq(v(created), v(physical)), state)
         creations = s.declare(op("add", v(nodes), v(edges)), "Count logical creations.")
-        result = s.declare(c(0), "Return the update and removal count.")
+        removal_bytes = s.declare(g.native_call(6, 11, a(args, 6)), "Measure graph removals.")
+        removals = s.declare(op("divide", v(removal_bytes), c(24)), "Count complete graph removals.")
+        s.require(eq(op("multiply", v(removals), c(24)), v(removal_bytes)), state)
+        remaining = s.declare(op("subtract", a(args, 7), v(creations)), "Count remaining operations.")
+        s.require(le(v(removals), v(remaining)), state)
+        updated = s.declare(c(0), "Return the update count.")
 
         def choose(branch, depth, selected):
-            if depth < 5:
+            if depth < 4:
                 yes, no = branch.branch(eq(a(args, 19 + depth), c(1)))
                 choose(yes, depth + 1, (*selected, True))
                 choose(no, depth + 1, (*selected, False))
                 return
-            auto, allocate, retire, compact, remove = selected
-            if remove:
-                function, arguments = removed_update_phases[auto, allocate, retire, compact]
-            elif allocate:
-                variants = allocated_update_removal_compactions if auto else allocated_update_removal_phases
+            auto, allocate, retire, compact = selected
+            if allocate:
+                variants = allocated_graph_compactions if auto else allocated_graph_batches
                 function, arguments = variants[compact, retire]
             elif retire:
                 function, arguments = (
-                    (compact_targets_retire_removals_replace_fn, compact_targets_retire_removals_replace_args)
-                    if auto and compact else
-                    (compact_targets_retire_removals_fn, compact_targets_retire_removals_args)
-                    if auto else (compact_retire_updates_removals_fn, compact_retire_updates_removals_args)
-                    if compact else (retire_updates_removals_fn, retire_updates_removals_args))
+                    (compact_targets_retire_replace_fn, compact_targets_retire_replace_args)
+                    if auto and compact else (compact_targets_retire_fn, compact_targets_retire_args)
+                    if auto else (compact_retire_graph_batch_fn, compact_retire_graph_batch_args)
+                    if compact else (retire_graph_batch_fn, retire_graph_batch_args))
             else:
                 function, arguments = (
-                    (replace_compact_updates_remove_fn, replace_compact_updates_remove_args)
-                    if auto and compact else (compact_updates_remove_fn, compact_updates_remove_args)
-                    if auto else (replace_updates_removals_fn, replace_updates_removals_args)
-                    if compact else (updates_removals_fn, updates_removals_args))
-            call_args = (a(args, 0), a(args, 1), a(args, 2), a(args, 5), a(args, 6),
-                         op("subtract", a(args, 7), v(creations)), *(a(args, i) for i in range(8, 17)),
+                    (compact_targets_replace_fn, compact_targets_replace_args)
+                    if auto and compact else (compact_update_fn, compact_update_args)
+                    if auto else (compact_graph_updates_fn, compact_graph_updates_args)
+                    if compact else (graph_update_batch_fn, graph_update_batch_args))
+            call_args = (a(args, 0), a(args, 1), a(args, 2), a(args, 5),
+                         op("subtract", v(remaining), v(removals)), *(a(args, i) for i in range(8, 14)),
+                         a(args, 15), a(args, 16),
                          *((a(args, 24),) if auto else ()),
-                         *((a(args, 17), a(args, 18)) if allocate or retire or remove else ()))
-            branch.edge(g.assign(result, g.call(function, arguments, call_args)))
+                         *((a(args, 17), a(args, 18)) if allocate or retire else ()))
+            branch.edge(g.assign(updated, g.call(function, arguments, call_args)))
 
         choose(s, 0, ())
-        return op("add", v(creations), v(result)), s.position
+        removed = s.declare(c(0), "Return the removal count.")
+        remove_args = (a(args, 0), a(args, 1), a(args, 2), a(args, 6), v(removals),
+                       *(a(args, i) for i in range(8, 15)))
+        reclaim, keep = s.branch(eq(a(args, 23), c(1)))
+        reclaim.edge(g.assign(removed, g.call(retire_deleted_graph_fn, retire_deleted_graph_args,
+                                              (*remove_args, a(args, 17), a(args, 18)))))
+        keep.edge(g.assign(removed, g.call(remove_graph_fn, remove_graph_args, remove_args)))
+        s.require(eq(v(removed), v(removals)), state)
+        return op("add", v(creations), op("add", v(updated), v(removed))), s.position
 
     g.function(
         252, ("int64",) * 25, "int64", "Stage overflow-aware graph creation, updates and removals.",
