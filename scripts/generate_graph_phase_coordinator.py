@@ -1302,12 +1302,14 @@ def build():
                           "source": 0, "bundle_version": None})
         split_imports[library, operation] = function, arguments
 
-    def update_inline_constants(block, args):
+    def update_inline_constants(block, args, *, reclaim_old=False, allocate_new=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the catalog and bounded logical update stream.")
         s.require(eq(g.binary("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
         for index in (17, 19, 20, 21, 22):
             s.require(le(c(0), a(args, index)), state)
+        if reclaim_old or allocate_new:
+            s.require(le(c(0), a(args, 23)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), *(a(args, index) for index in
                    (1, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18)))
@@ -1351,11 +1353,15 @@ def build():
         binary, _ = string.branch(eq(v(table), c(10)))
         binary.require(eq(g.binary("remainder", v(payload), c(2)), c(0)), state)
         binary.edge(g.assign(encoded, g.binary("divide", v(payload), c(2))))
-        updates.require(le(v(encoded), c(3992)), state)
+        if allocate_new:
+            updates.require(le(v(encoded), c(2**63 - 17)), state)
+        else:
+            updates.require(le(v(encoded), c(3992)), state)
         size = updates.declare(g.binary("add", c(16), v(encoded)), "Measure the encoded record.")
         fixed, _ = updates.branch(eq(v(table), c(4)))
         fixed.edge(g.assign(size, c(24)))
-        updates.require(le(v(size), c(4008)), state)
+        if not allocate_new:
+            updates.require(le(v(size), c(4008)), state)
         updates.require(le(v(size), a(args, 22)), state)
         updates.require(le(v(size), g.binary("subtract", a(args, 20), v(total))), state)
         root = updates.declare(call(70, 4, a(args, 1), v(table)), "Locate the constant tree.")
@@ -1365,9 +1371,15 @@ def build():
         updates.require(le(c(0), call(13, 2, a(args, 9), v(node))), state)
         old_size = updates.declare(call(13, 3, a(args, 9), v(node)), "Measure the old envelope.")
         old = updates.declare(g.native_call(6, 10, v(old_size)), "Allocate the old envelope.")
+        if reclaim_old:
+            first_page = updates.declare(c(0), "Track the replaced overflow chain, if any.")
         check, release_old = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
         check.edge(call(13, 4, a(args, 9), v(node), v(old), c(0)))
-        check.require(eq(call(23, 3, v(old)), c(0)), state)
+        if reclaim_old:
+            external, _ = check.branch(eq(call(23, 3, v(old)), c(1)))
+            external.edge(g.assign(first_page, call(23, 5, v(old))))
+        else:
+            check.require(eq(call(23, 3, v(old)), c(0)), state)
         release_old.edge(g.native_call(6, 17, v(old)))
         updates.edge(g.call(BUILTINS["scoped_cleanup"],
                             (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
@@ -1396,19 +1408,40 @@ def build():
         bytes_record.edge(g.call(BUILTINS["scoped_cleanup"],
                                  (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
                                  (copy.block, release_hex.block)))
-        envelope = encode.declare(g.native_call(6, 10, g.binary("add", v(size), c(32))),
-                                  "Allocate the replacement envelope.")
-        stage, release_envelope = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
-        page = stage.declare(g.call(replace_function, replace_arguments,
-                             (a(args, 0), v(root), v(node), v(record), *(a(args, i) for i in range(4, 19)),
-                              v(envelope), v(table))), "Stage the constant update.")
-        split, _ = stage.branch(g.binary("less", c(0), v(page)))
-        split.require(g.binary("less", v(splits), a(args, 21)), state)
-        split.edge(g.assign(splits, g.binary("add", v(splits), c(1))))
-        release_envelope.edge(g.native_call(6, 17, v(envelope)))
-        encode.edge(g.call(BUILTINS["scoped_cleanup"],
-                           (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
-                           (stage.block, release_envelope.block)))
+        def retire_old(steps):
+            if reclaim_old:
+                retire, _ = steps.branch(g.binary("less", c(0), v(first_page)))
+                retire.edge(g.call(scoped_retire_function, scoped_retire_arguments,
+                                   (a(args, 0), a(args, 4), v(first_page), a(args, 23))))
+                steps.require(le(call(18, 3, a(args, 0)), a(args, 17)), state)
+
+        def stage_inline(steps):
+            envelope = steps.declare(g.native_call(6, 10, g.binary("add", v(size), c(32))),
+                                     "Allocate the replacement envelope.")
+            stage, release_envelope = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            page = stage.declare(g.call(replace_function, replace_arguments,
+                                 (a(args, 0), v(root), v(node), v(record), *(a(args, i) for i in range(4, 19)),
+                                  v(envelope), v(table))), "Stage the constant update.")
+            split, _ = stage.branch(g.binary("less", c(0), v(page)))
+            split.require(g.binary("less", v(splits), a(args, 21)), state)
+            split.edge(g.assign(splits, g.binary("add", v(splits), c(1))))
+            retire_old(stage)
+            release_envelope.edge(g.native_call(6, 17, v(envelope)))
+            steps.edge(g.call(BUILTINS["scoped_cleanup"],
+                              (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                              (stage.block, release_envelope.block)))
+
+        if allocate_new:
+            inline, external = encode.branch(le(v(size), c(4008)))
+            stage_inline(inline)
+            external.require(eq(call(68, 4, a(args, 0), v(root), v(node), a(args, 8), a(args, 9)), c(1)), state)
+            external.edge(call(13, 8, a(args, 9), a(args, 18)))
+            external.edge(call(18, 5, a(args, 0), v(child), a(args, 9)))
+            external.require(eq(call(68, 146, a(args, 0), a(args, 4), v(root), v(node), v(table), v(record),
+                                     c(16), v(encoded), a(args, 2), a(args, 17), a(args, 23)), c(1)), state)
+            retire_old(external)
+        else:
+            stage_inline(encode)
         release_record.edge(g.native_call(6, 17, v(record)))
         updates.edge(g.call(BUILTINS["scoped_cleanup"],
                             (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
@@ -2167,6 +2200,25 @@ def build():
                           "and reclamation. Each phase validates the graph; caller proves ownership and mapping "
                           "and discards private set and outputs on failure. No indexed updates or publication."),
         return_argument_intention="The number of completed graph operations.")
+    for external, reclaim, allocate, description in (
+            (39, True, False, "reclaims old overflow and rejects new overflow"),
+            (40, False, True, "allocates new overflow and rejects old overflow"),
+            (41, True, True, "allocates new and reclaims old overflow")):
+        g.function(
+            external, ("int64",) * 24, "int64",
+            f"Stage split constant updates that {description}.",
+            lambda block, args, reclaim=reclaim, allocate=allocate: update_inline_constants(
+                block, args, reclaim_old=reclaim, allocate_new=allocate),
+            parameter_intentions=creation_intentions[:3] +
+                                 ("Distinct logical constant update stream accepted by library 68:76.",) +
+                                 creation_intentions[4:19] +
+                                 ("Nonnegative maximum updates.", "Nonnegative maximum encoded constant bytes.",
+                                  "Nonnegative maximum constant leaf splits.", "Nonnegative maximum record bytes.",
+                                  "Nonnegative maximum allocated or retired overflow pages per replacement."),
+            result_intention=(f"Number of ordered updates; {description}. Caller proves ownership, mapping and "
+                              "reservations, validates the graph and discards the private set and scratch on "
+                              "failure. No indexes or publication."),
+            return_argument_intention="The number of completed constant updates.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

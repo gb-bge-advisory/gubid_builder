@@ -1169,6 +1169,9 @@ the unindexed graph-update draft uses them. Multi-phase graph drafts do not yet
 use these operations directly: 79:37 and 79:38 add removals and creations,
 respectively, for the unindexed multi-phase drafts. Indexed integration remains
 in 80:9, which collects edge-pair snapshots around 79:38. None publishes.
+Low-level operations 79:39–41 combine split-capable constant replacements
+with old-chain reclamation, new overflow allocation, or both. Callers validate
+ownership and discard failed private drafts; draft wrappers do not yet use them.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

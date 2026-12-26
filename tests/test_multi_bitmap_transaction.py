@@ -1870,6 +1870,58 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, reclaimed_reference, range(1, 11), **overflow_scan)) as b:
             self.assertEqual(list(a), list(b))
+        constant_overflow_options = double_options | {"max_value_bytes": 6000, "max_total_bytes": 24000}
+        constant_overflow_scan = scan | {"max_value_bytes": 6000, "max_records": 20, "max_total_bytes": 24000}
+        constant_overflow_base, constant_inline_base = self.buffer(size), self.buffer(size)
+        self.assertEqual(self.call(6, 15, double_base, 0, constant_overflow_base, 0, size), (0, 0))
+        bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+            runtime, constant_overflow_base,
+            [{"op": "constant", "id": 1000000, "value": b"\x00\xff" * 2022 + b"x", "intention": ""}],
+            **constant_overflow_options, max_operations=1, auto_split_creations=True,
+            allocate_overflow=True, max_splits=2)
+        self.assertEqual(self.call(6, 15, constant_overflow_base, 0, constant_inline_base, 0, size), (0, 0))
+        bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+            runtime, constant_inline_base, [{"op": "constant", "node": 1000000, "value": "ab"}],
+            **constant_overflow_options, max_operations=1, max_update_bytes=17, reclaim_overflow=True)
+        for base, allocate, reclaim, operation in ((constant_overflow_base, False, True, 39),
+                                                    (constant_inline_base, True, False, 40),
+                                                    (constant_overflow_base, True, True, 41)):
+            actual, reference = self.buffer(size), self.buffer(size)
+            for target_set in (actual, reference):
+                self.assertEqual(self.call(6, 15, base, 0, target_set, 0, size), (0, 0))
+            original = self.contents(base, size)
+            bytes_value = "ab" * 5000 if allocate else "ab"
+            replacements = [{"op": "constant", "node": 41, "value": "t" * 2000},
+                            {"op": "constant", "node": 1000000, "value": bytes_value}]
+            encoded_limit = 2016 + (5016 if allocate else 17)
+            data = bitmap_directory._pack_constant_updates(replacements, 2, encoded_limit)
+            source = self.buffer(len(data))
+            self.write(source, data)
+            args = const_args.copy() + [2]
+            args[0], args[3], args[19], args[20], args[21], args[22] = (
+                actual, source, 2, encoded_limit, 2, 6000)
+            for index, value in ((19, 1), (20, encoded_limit - 1), (21, 0),
+                                 (23, 1 if allocate else 0), (23, -1)):
+                failed = self.buffer(size)
+                self.assertEqual(self.call(6, 15, base, 0, failed, 0, size), (0, 0))
+                invalid = args.copy()
+                invalid[0], invalid[index] = failed, value
+                self.assertNotEqual(self.call(79, operation, *invalid)[0], 0)
+                self.assertEqual(self.contents(base, size), original)
+            bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+                runtime, reference, replacements[:1], **constant_overflow_options, max_operations=1,
+                max_update_bytes=2016, auto_split_updates=True, max_splits=2)
+            bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+                runtime, reference, replacements[1:], **constant_overflow_options, max_operations=1,
+                max_update_bytes=encoded_limit - 2016, reclaim_replaced_inline=True,
+                allocate_overflow=allocate, reclaim_overflow=reclaim)
+            self.assertEqual(self.call(79, operation, *args), (0, 2))
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, actual, range(1, 11), **constant_overflow_scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, reference, range(1, 11), **constant_overflow_scan)) as b:
+                self.assertEqual(list(a), list(b))
+            validate_rooted_bitmap_directory(runtime, actual, **limits)
         large_options = overflow_options | {"max_value_bytes": 6000, "max_total_bytes": 24000}
         large_scan = overflow_scan | {"max_value_bytes": 6000, "max_total_bytes": 24000}
         for node, reclaim, operation in ((20, False, 33), (1000000, True, 34)):
@@ -3241,7 +3293,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 39)))
+                         list(range(1, 42)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

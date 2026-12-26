@@ -73,6 +73,8 @@ old chains. The standalone node-update draft uses these operations. The
 unindexed graph-update draft uses 79:35 or 79:36 for combined node and constant
 overflow allocation with splits; 79:37 and 79:38 add removals and creations
 for unindexed multi-phase drafts. Indexed drafts use 80:9 around 79:38.
+Low-level 79:39–41 combine constant splits with old overflow reclamation,
+new overflow allocation, or both; draft wrappers do not yet use them.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain
