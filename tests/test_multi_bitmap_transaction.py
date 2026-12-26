@@ -4747,6 +4747,47 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     max_write_set_bytes=size, max_staged_pages=20), (True, 8))
             self.assertEqual(sum(call.args[1:3] == (77, 28) for call in native.call_args_list), 1)
             self.assertEqual(self.contents(wrapped, size), self.contents(reference, size))
+            second = outgoing_key(2, 0, 3) if kind == OUTGOING else incoming_key(2, 0, 0, 3)
+            batched, expected_batch = self.buffer(size), self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, batched, 0, size), (0, 0))
+            self.assertEqual(self.call(6, 15, reference, 0, expected_batch, 0, size), (0, 0))
+            inserts, empty = self.buffer(2 * len(key)), self.buffer(0)
+            self.write(inserts, key + second)
+            batch_scratch = [self.buffer(), self.buffer(), *[self.buffer(len(key)) for _ in range(4)],
+                             self.buffer(16), self.buffer(8192), self.buffer(8), self.buffer(),
+                             sequence, descriptor, ids, self.buffer(), self.buffer(len(key)),
+                             self.buffer(), self.buffer(), self.buffer(8), self.buffer(), self.buffer(0)]
+            batch_args = [batched, 4, empty, inserts, 2, 1, 20, len(key), *batch_scratch]
+            self.assertEqual(self.call(77, 29, *batch_args), (0, 2))
+            self.assertEqual(insert_rooted_bitmap_adjacency_key(
+                runtime, expected_batch, 4, second, max_children=1, **limits,
+                max_write_set_bytes=size, max_staged_pages=20), (True, None))
+            self.assertEqual(self.contents(batched, size), self.contents(expected_batch, size))
+            invalid = batch_args.copy()
+            invalid[0], invalid[4] = self.buffer(size), 1
+            self.assertEqual(self.call(6, 15, ws, 0, invalid[0], 0, size), (0, 0))
+            self.assertNotEqual(self.call(77, 29, *invalid)[0], 0)
+            self.assertEqual(self.contents(invalid[0], size), saved)
+            duplicate = self.buffer(2 * len(key))
+            self.write(duplicate, key + key)
+            invalid[3], invalid[4] = duplicate, 2
+            self.assertNotEqual(self.call(77, 29, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+            replaced, expected_replace = self.buffer(size), self.buffer(size)
+            for draft in (replaced, expected_replace):
+                self.assertEqual(self.call(6, 15, reference, 0, draft, 0, size), (0, 0))
+            one_insert = self.buffer(len(key))
+            self.write(one_insert, second)
+            replacement_args = batch_args.copy()
+            replacement_args[0], replacement_args[2], replacement_args[3] = replaced, query, one_insert
+            self.assertEqual(self.call(77, 29, *replacement_args), (0, 2))
+            self.assertEqual(delete_rooted_bitmap_adjacency_key(
+                runtime, expected_replace, 4, key, max_children=1, **limits,
+                max_write_set_bytes=size, max_staged_pages=20), (True, 8))
+            self.assertEqual(insert_rooted_bitmap_adjacency_key(
+                runtime, expected_replace, 4, second, max_children=1, **limits,
+                max_write_set_bytes=size, max_staged_pages=20), (True, 8))
+            self.assertEqual(self.contents(replaced, size), self.contents(expected_replace, size))
             self.assertEqual(self.contents(ws, size), saved)
             self.assertEqual(self.read_locked(file_id), before)
             self.assertEqual(self.call(18, 6, ws, 4), (0, 1))

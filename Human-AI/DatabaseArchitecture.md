@@ -2483,6 +2483,10 @@ leaf and stages the first key in an empty adjacency tree. Callers validate
 ownership, complete reservations and graph/index parity, maintain the stable
 exclusive view and discard failed private drafts. The rooted adjacency
 insertion wrapper invokes it on a validated private copy; it does not publish.
+Library 77 operation 29 batches one index with last-leaf retirement and
+first-leaf allocation, but cannot split full leaves. Callers validate
+ownership, reservations and graph/index parity and discard failed private
+drafts; wrapper integration and publication are not provided.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit

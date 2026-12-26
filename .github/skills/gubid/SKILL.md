@@ -220,6 +220,10 @@ autopilot inbox and question/answer file protocol.
   reservations, a stable exclusive view, and disposal of the private write set
   on failure. The rooted adjacency insertion wrapper invokes it on a validated
   private copy; it does not publish.
+  Operation 29 batches one index with last-leaf retirement and first-leaf
+  allocation. It cannot split full leaves; callers validate ownership,
+  reservations and graph/index parity and discard failures. Wrapper
+  integration and publication are not provided.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,
