@@ -4080,6 +4080,10 @@ The experimental graph-update wrapper exposes operation 12 behind
 `auto_split_node_updates`, with private-copy ownership checks. Update
 precompaction, compacted replacement of other families and overflow modes
 cannot be combined with this option; the default path is unchanged.
+Library 79 operation 13 composes split-node graph updates and removals,
+validating both phases under one logical operation budget. Callers must still
+prove ownership and discard failed private drafts and outputs; indexed
+mutations, overflow reclamation and publication remain unsupported.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

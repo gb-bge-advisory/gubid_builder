@@ -989,6 +989,9 @@ ownership, indexes and publication remain separate.
 `stage_rooted_bitmap_graph_updates_gubid_draft` offers this through
 `auto_split_node_updates` and `max_node_splits`. This mode excludes update
 precompaction, compacted replacement of other families, and overflow modes.
+Operation 13 follows split-node graph updates with a separately validated
+removal phase under one operation budget. Failed private drafts and outputs
+must be discarded; overflow reclamation and publication remain unsupported.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.
