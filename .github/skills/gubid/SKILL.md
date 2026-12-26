@@ -931,6 +931,8 @@ phases to library 68 operation 253.
 Library 79 operation 2 plans a free leaf, chooses a fitting pivot and stages a
 bounded private split; it does not insert the pending record. Callers validate
 ownership and reservations and discard the private set and scratch on failure.
+`split_rooted_bitmap_leaf_gubid_auto` adds the ownership checks and private-copy
+boundary around this primitive; it still does not insert, update indexes or publish.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

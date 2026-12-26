@@ -3403,6 +3403,56 @@ def split_rooted_bitmap_leaf(runtime, write_set, table, pivot, new_leaf, *, othe
         return new_leaf
 
 
+def split_rooted_bitmap_leaf_gubid_auto(runtime, write_set, table, key, new_envelope_bytes, *, other_pages=(),
+                                        max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
+                                        max_write_set_bytes, max_staged_pages):
+    """Plan and stage a rooted leaf split without inserting the pending value.
+
+    The caller holds the exclusive stable view and validates graph semantics.
+    Ownership and reservations are checked before and after the private draft.
+    The split does not maintain indexes or publish.
+    """
+    for number, name in ((table, "table"), (key, "key"), (max_write_set_bytes, "write-set byte limit")):
+        if type(number) is not int or not 1 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    if (type(new_envelope_bytes) is not int or not 0 <= new_envelope_bytes <= 4064 or
+            type(max_staged_pages) is not int or not 0 <= max_staged_pages < 2**63):
+        raise ValueError("Invalid bitmap directory split limits")
+    _invoke(runtime, 18, 3, write_set)
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    limits = dict(other_pages=other_pages, max_directory_pages=max_directory_pages, max_ranges=max_ranges,
+                  max_file_pages=max_file_pages, max_owned_pages=max_owned_pages)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory, root_page, leaf, left, right = (
+            buffer(length) for length in (size, 4096, 4096, 4096, 4096, 4096))
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        validate_rooted_bitmap_directory(runtime, private, **limits)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        root = _invoke(runtime, 70, 4, directory, table)
+        if not root:
+            raise ValueError("Bitmap directory table does not exist")
+        descriptors, _ = read_bitmap_directory(
+            runtime, private, _invoke(runtime, 70, 8, directory),
+            max_pages=max_directory_pages, max_ranges=max_ranges)
+        sequence, descriptor, verify = buffer(len(descriptors)), buffer(32), buffer(4096)
+        bitmap, target, indexes, images, planned = buffer(4096), buffer(4096), buffer(16), buffer(8192), buffer(8)
+        ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
+        resources.callback(_invoke, runtime, 7, 10, ids)
+        runtime.write_buffer(sequence, descriptors)
+        page = _invoke(runtime, 79, 2, private, root, key, new_envelope_bytes, sequence, descriptor, ids, verify,
+                       root_page, leaf, left, right, bitmap, target, indexes, images, planned, max_staged_pages)
+        validate_rooted_bitmap_directory(runtime, private, **limits)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return page
+
+
 def merge_rooted_bitmap_leaves(runtime, write_set, table, left_key, *, other_pages=(),
                                max_directory_pages, max_ranges, max_file_pages, max_owned_pages,
                                max_write_set_bytes, max_staged_pages):

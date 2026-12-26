@@ -12138,6 +12138,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.call(79, 2, *args), (0, 4))
         self.assertEqual(validate_rooted_bitmap_directory(runtime, private, **limits),
                          expected | {"ordinary_pages": 6})
+        split_options = {key: value for key, value in edit_limits.items() if key != "max_value_bytes"}
+        wrapped, reference = self.buffer(size), self.buffer(size)
+        for target in (wrapped, reference):
+            self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
+        for table, key, envelope, options in ((0, 25, 1032, split_options), (1, 0, 1032, split_options),
+                                              (1, 25, -1, split_options), (1, 25, 4065, split_options),
+                                              (2, 25, 1032, split_options),
+                                              (1, 25, 1032, split_options | {"max_owned_pages": 5}),
+                                              (1, 25, 1032, split_options | {"max_staged_pages": 0}),
+                                              (1, 25, 1032, split_options | {"other_pages": (4,)})):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                bitmap_directory.split_rooted_bitmap_leaf_gubid_auto(
+                    runtime, wrapped, table, key, envelope, **options)
+            self.assertEqual(self.contents(wrapped, size), saved)
+        pivot = bitmap_directory._choose_rooted_bitmap_pivot(runtime, reference, 1, 25, 1032)
+        planned_page, = plan_rooted_bitmap_pages(runtime, reference, 1, **split_options)
+        self.assertEqual(split_rooted_bitmap_leaf(runtime, reference, 1, pivot, planned_page, **split_options), 4)
+        self.assertEqual(bitmap_directory.split_rooted_bitmap_leaf_gubid_auto(
+            runtime, wrapped, 1, 25, 1032, **split_options), 4)
+        self.assertEqual(self.contents(wrapped, size), self.contents(reference, size))
         self.assertEqual(stage_rooted_bitmap_inline_auto(runtime, private, 1, 25, b"b" * 1000, **edit_limits),
                          (1, 0))
         self.assertEqual(self.call(18, 4, private, 2, page), (0, 1))
