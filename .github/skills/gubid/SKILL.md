@@ -956,6 +956,9 @@ existing keys and does not establish ownership or allocate overflow pages.
 Operation 6 uses that probe to compact or split before allocating and linking
 one oversized node, text constant or byte constant on a disposable draft.
 It is a physical-record primitive, not complete graph-batch coordination.
+Operation 7 stages a bounded physical creation stream containing both inline
+and oversized node or constant records, with per-record overflow-page and
+overall split budgets. The caller validates and owns the complete draft.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

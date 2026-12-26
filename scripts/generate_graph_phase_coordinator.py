@@ -231,12 +231,14 @@ def build():
                           "discards the private set and scratch on any failure. No indexes or publication."),
         return_argument_intention="New leaf page ID, or zero when no split was needed.")
 
-    def insert_creation_records(block, args):
+    def insert_creation_records(block, args, *, allow_overflow=False):
         s = Steps(block)
         state = s.declare(c(0), "Check the catalog and bounded creation stream.")
         s.require(eq(g.binary("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
         for index in (17, 19, 20, 21):
             s.require(le(c(0), a(args, index)), state)
+        if allow_overflow:
+            s.require(le(c(0), a(args, 22)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), *(a(args, index) for index in
                    (1, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18)))
@@ -252,7 +254,7 @@ def build():
         length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the physical creation stream.")
         offset = s.declare(c(0), "Track the next framed record.")
         count = s.declare(c(0), "Count physical records.")
-        total = s.declare(c(0), "Count inline record bytes.")
+        total = s.declare(c(0), "Count record bytes.")
         splits = s.declare(c(0), "Count newly split leaves.")
         entries = s.loop(g.binary("less", v(offset), v(length)))
         entries.require(g.binary("less", v(count), a(args, 19)), state)
@@ -267,7 +269,16 @@ def build():
         entries.require(eq(allowed, c(1)), state)
         entries.require(le(v(table), a(args, 2)), state)
         entries.require(g.binary("less", c(0), v(key)), state)
-        entries.require(le(v(size), c(4008)), state)
+        if allow_overflow:
+            oversized, _ = entries.branch(g.binary("less", c(4008), v(size)))
+            valid_table = g.binary("add", eq(v(table), c(2)),
+                                   g.binary("add", eq(v(table), c(5)), eq(v(table), c(10))))
+            oversized.require(eq(valid_table, c(1)), state)
+            pages = g.binary("add", g.binary("divide", v(size), c(4060)),
+                             g.binary("less", c(0), g.binary("remainder", v(size), c(4060))))
+            oversized.require(le(pages, a(args, 22)), state)
+        else:
+            entries.require(le(v(size), c(4008)), state)
         entries.require(le(v(size), g.binary("subtract", v(length), v(offset))), state)
         entries.require(le(v(size), g.binary("subtract", a(args, 20), v(total))), state)
         root = entries.declare(call(70, 4, a(args, 1), v(table)), "Locate the caller-validated tree root.")
@@ -275,12 +286,26 @@ def build():
         record = entries.declare(g.native_call(6, 10, v(size)), "Allocate the exact record buffer.")
         body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
         body.edge(g.native_call(6, 15, a(args, 3), v(offset), v(record), c(0), v(size)))
-        envelope = body.declare(g.native_call(6, 10, g.binary("add", v(size), c(32))),
-                                "Allocate its exact envelope buffer.")
+        if allow_overflow:
+            envelope_size = body.declare(c(32), "Use a fixed overflow-reference envelope.")
+            inline, _ = body.branch(le(v(size), c(4008)))
+            inline.edge(g.assign(envelope_size, g.binary("add", v(size), c(32))))
+            envelope_length = v(envelope_size)
+        else:
+            envelope_length = g.binary("add", v(size), c(32))
+        envelope = body.declare(g.native_call(6, 10, envelope_length), "Allocate its exact envelope buffer.")
         stage, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
-        page = stage.declare(g.call(insert_function, insert_arguments,
-                             (a(args, 0), v(root), v(key), v(record), *(a(args, i) for i in range(4, 19)),
-                              v(envelope), v(table))), "Stage one new physical record.")
+        inline_arguments = (a(args, 0), v(root), v(key), v(record), *(a(args, i) for i in range(4, 19)),
+                            v(envelope), v(table))
+        if allow_overflow:
+            page = stage.declare(c(0), "Track the new leaf, if any.")
+            overflow, inline = stage.branch(g.binary("less", c(4008), v(size)))
+            overflow.edge(g.assign(page, g.call(overflow_function, overflow_arguments,
+                                                inline_arguments + (a(args, 2), a(args, 22)))))
+            inline.edge(g.assign(page, g.call(insert_function, insert_arguments, inline_arguments)))
+        else:
+            page = stage.declare(g.call(insert_function, insert_arguments, inline_arguments),
+                                 "Stage one new physical record.")
         split, _ = stage.branch(g.binary("less", c(0), v(page)))
         split.require(g.binary("less", v(splits), a(args, 21)), state)
         split.edge(g.assign(splits, g.binary("add", v(splits), c(1))))
@@ -297,10 +322,7 @@ def build():
         entries.edge(g.assign(count, g.binary("add", v(count), c(1))))
         return v(count), s.position
 
-    g.function(
-        4, ("int64",) * 22, "int64", "Stage bounded physical graph creations with inline splits.",
-        insert_creation_records,
-        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+    creation_intentions = ("Disposable private active write set bound to a stable exclusively locked cache.",
                               "Distinct caller-validated 4096-byte catalog directory.",
                               "Catalog table count, nine or ten.",
                               "Distinct stable stream of u63 table, key and length followed by record bytes.",
@@ -313,7 +335,10 @@ def build():
                               "Distinct 8192-byte image batch scratch.", "Distinct 8-byte planned-page scratch.",
                               "Nonnegative maximum staged pages.", "Distinct 4096-byte leaf workspace.",
                               "Nonnegative maximum physical records.", "Nonnegative maximum record bytes total.",
-                              "Nonnegative maximum leaf splits."),
+                              "Nonnegative maximum leaf splits.")
+    g.function(
+        4, ("int64",) * 22, "int64", "Stage bounded physical graph creations with inline splits.",
+        insert_creation_records, parameter_intentions=creation_intentions,
         result_intention=("Number of newly staged physical records. Only node, constant and signed-edge tables "
                           "and inline values are supported. Caller proves ownership, mapping and reservations, "
                           "validates the complete graph and discards private set and scratch on failure. "
@@ -433,7 +458,7 @@ def build():
         s.require(eq(v(result), c(1)), state)
         return v(page), s.position
 
-    g.function(
+    overflow_function, overflow_arguments = g.function(
         6, ("int64",) * 23, "int64", "Insert an overflow record with bounded automatic splitting.", insert_overflow,
         parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
                               "Caller-validated tree root page ID.", "Positive insertion key.",
@@ -452,6 +477,15 @@ def build():
                           "Caller proves ownership, mapping and reservations, validates graph semantics and "
                           "discards the private set and scratch on any failure. No indexes or publication."),
         return_argument_intention="New leaf page ID, or zero when no split was needed.")
+    g.function(
+        7, ("int64",) * 23, "int64", "Stage bounded graph creations with inline and overflow splits.",
+        lambda block, args: insert_creation_records(block, args, allow_overflow=True),
+        parameter_intentions=creation_intentions + ("Nonnegative maximum overflow pages per record.",),
+        result_intention=("Number of newly staged physical records. Only node, constant and signed-edge tables "
+                          "are supported; oversized records must be nodes or text/byte constants. Caller proves "
+                          "ownership, mapping and reservations, validates the complete graph and discards private "
+                          "set and scratch on failure. No indexes or publication."),
+        return_argument_intention="The number of newly staged physical records.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

@@ -889,6 +889,54 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                         runtime, phased_reference, range(1, table_count + 1), **scan)) as b:
                     self.assertEqual(list(a), list(b))
                 self.assertEqual(self.call(6, 15, ws, 0, phase_target, 0, size), (0, 0))
+        dense = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, dense, 0, size), (0, 0))
+        bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+            runtime, dense, [{"op": "node", "id": 31, "kind": int(NodeKind.BLOCK), "intention": "d" * 670}],
+            **options, max_operations=1)
+        dense_before = self.contents(dense, size)
+        overflow_records = [
+            encode_catalog_row("raw_nodes", {"id": 25, "kind": int(NodeKind.BYTES_CONSTANT),
+                                             "intention": "n" * 3977, "activated": 1}, table_count=10),
+            encode_catalog_row("bytes_constants", {"node_id": 25, "value": b"\x00\xff" * 2022 + b"x"},
+                               table_count=10),
+            encode_catalog_row("edges", {"id": -1, "source_id": 0, "target_id": 25, "kind": 1, "position": 0},
+                               table_count=10),
+        ]
+        overflow_packed = b"".join(table.to_bytes(8, "little") + key.to_bytes(8, "little") +
+                                   len(record).to_bytes(8, "little") + record
+                                   for table, key, record in overflow_records)
+        overflow_source = self.buffer(len(overflow_packed))
+        self.write(overflow_source, overflow_packed)
+        overflow_private, overflow_reference = self.buffer(size), self.buffer(size)
+        for target_set in (overflow_private, overflow_reference):
+            self.assertEqual(self.call(6, 15, dense, 0, target_set, 0, size), (0, 0))
+        overflow_bytes = sum(len(record) for _, _, record in overflow_records)
+        overflow_args = [overflow_private, directory, table_count, overflow_source, sequence, descriptor, ids,
+                         verify, root, leaf, left, right, bitmap, target, indexes, images, planned, pages - 2,
+                         work, 3, overflow_bytes, 1, 2]
+        for index, replacement in ((21, -1), (22, -1), (21, 0), (22, 1), (20, overflow_bytes - 1)):
+            disposable = self.buffer(size)
+            self.assertEqual(self.call(6, 15, dense, 0, disposable, 0, size), (0, 0))
+            invalid = overflow_args.copy()
+            invalid[0], invalid[index] = disposable, replacement
+            self.assertNotEqual(self.call(79, 7, *invalid)[0], 0)
+            self.assertEqual(self.contents(dense, size), dense_before)
+        self.assertEqual(self.call(79, 7, *overflow_args), (0, 3))
+        overflow_options = options | {"max_value_bytes": 4061, "max_total_bytes": 16000}
+        self.assertEqual(stage_rooted_bitmap_catalog_edits(
+            runtime, overflow_reference, [("put", *record) for record in overflow_records], **overflow_options,
+            max_edits=3, max_edit_bytes=overflow_bytes), [1, 1, 1])
+        overflow_scan = scan | {"max_value_bytes": 4061, "max_total_bytes": 16000}
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, overflow_private, range(1, 11), **overflow_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, overflow_reference, range(1, 11), **overflow_scan)) as b:
+            self.assertEqual(list(a), list(b))
+        bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
+            runtime, overflow_private, **{key: value for key, value in overflow_options.items()
+                                          if key not in ("max_write_set_bytes", "max_staged_pages")})
+        self.assertEqual(self.contents(dense, size), dense_before)
         self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
 
@@ -1010,7 +1058,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         [1, 2, 3, 4, 5, 6])
+                         [1, 2, 3, 4, 5, 6, 7])
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -13838,6 +13886,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "extern int64_t gubid_lib_79_fn_4(" + ", ".join(["int64_t"] * 22 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_5(" + ", ".join(["int64_t"] * 8 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_6(" + ", ".join(["int64_t"] * 23 + ["int64_t *"]) + ");\n"
+            "extern int64_t gubid_lib_79_fn_7(" + ", ".join(["int64_t"] * 23 + ["int64_t *"]) + ");\n"
             "int main(void) { int64_t result = -1; "
             "return gubid_lib_68_fn_1(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "
             "&result) == 0 || gubid_lib_79_fn_1(" + ", ".join(["0"] * 30 + ["&result"]) + ") == 0 || "
@@ -13845,7 +13894,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "gubid_lib_79_fn_3(" + ", ".join(["0"] * 21 + ["&result"]) + ") == 0 || "
             "gubid_lib_79_fn_4(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0 || "
             "gubid_lib_79_fn_5(" + ", ".join(["0"] * 8 + ["&result"]) + ") == 0 || "
-            "gubid_lib_79_fn_6(" + ", ".join(["0"] * 23 + ["&result"]) + ") == 0; }\n")
+            "gubid_lib_79_fn_6(" + ", ".join(["0"] * 23 + ["&result"]) + ") == 0 || "
+            "gubid_lib_79_fn_7(" + ", ".join(["0"] * 23 + ["&result"]) + ") == 0; }\n")
         subprocess.run([base.CC, str(source), "-Wl,--start-group", *archives,
                         "-Wl,--end-group", "-o", str(executable)], check=True)
         subprocess.run([str(executable)], check=True)

@@ -4041,6 +4041,9 @@ Library 79 operation 6 uses that probe to compact or split first, then allocates
 and links one oversized node, text constant or byte constant on a disposable
 private draft. It enforces staged-page and per-record overflow-page limits;
 complete graph semantics, ownership and failure disposal remain caller duties.
+Library 79 operation 7 combines inline and overflow insertion for bounded
+physical creation streams with per-record overflow and total split budgets.
+The caller still validates the complete graph and owns the private draft.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
