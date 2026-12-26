@@ -66,6 +66,95 @@ def build():
                           "entries to match grouped creation streams. Caller validates ownership and mapping "
                           "and discards private set and outputs on failure. No splitting, indexes or publication."),
         return_argument_intention="Number of staged graph operations.")
+
+    split_imports = {}
+    for library, operation, count in ((9, 14, 2), (18, 3, 1), (18, 9, 1), (64, 9, 4), (68, 38, 6), (68, 41, 16)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call storage library {library}:{operation}.")
+        prototype, arguments = g.prototype(("int64",) * count, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": library, "external_id": operation,
+                          "source": 0, "bundle_version": None})
+        split_imports[library, operation] = function, arguments
+
+    def call(library, operation, *values):
+        function, arguments = split_imports[library, operation]
+        return g.call(function, arguments, values)
+
+    class Steps:
+        def __init__(self, block):
+            self.block, self.position = block, 0
+
+        def edge(self, expression):
+            g.edge(self.block, expression, 1, self.position)
+            self.position += 1
+
+        def declare(self, expression, intention):
+            result = g.declare(self.block, self.position, expression, intention)
+            self.position += 1
+            return result
+
+        def require(self, condition, state):
+            yes, no = g.node(K.BLOCK), g.node(K.BLOCK)
+            g.edge(no, g.assign(state, g.fail("binary_format_exception")), 1, 0)
+            self.edge(g.branch(condition, yes, no))
+
+    def v(variable):
+        return g.local_value(variable)
+
+    def eq(left, right):
+        return g.binary("equal", left, right)
+
+    def le(left, right):
+        return eq(g.binary("less", right, left), c(0))
+
+    def split(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct live byte handles.")
+        s.require(g.binary("less", c(0), a(args, 1)), state)
+        s.require(g.binary("less", c(0), a(args, 2)), state)
+        s.require(le(c(0), a(args, 3)), state)
+        s.require(le(a(args, 3), c(4064)), state)
+        s.require(le(c(0), a(args, 17)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        for index in (4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16):
+            s.edge(g.native_call(6, 11, a(args, index)))
+        s.require(eq(g.native_call(6, 11, a(args, 16)), c(8)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 17)), state)
+        pivot = s.declare(call(68, 38, a(args, 0), a(args, 1), a(args, 2), a(args, 3),
+                               a(args, 8), a(args, 9)), "Choose a fitting split pivot.")
+        s.require(g.binary("less", c(0), v(pivot)), state)
+        found = s.declare(call(64, 9, a(args, 0), a(args, 4), a(args, 16), a(args, 17)),
+                          "Plan one currently free leaf page.")
+        s.require(eq(v(found), c(1)), state)
+        page = s.declare(call(9, 14, a(args, 16), c(0)), "Read the planned leaf page.")
+        result = s.declare(call(68, 41, a(args, 0), a(args, 1), v(pivot), v(page),
+                                *(a(args, index) for index in range(4, 16))),
+                           "Stage the split and allocate the new leaf.")
+        s.require(eq(v(result), v(page)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 17)), state)
+        return v(page), s.position
+
+    g.function(
+        2, ("int64",) * 18, "int64", "Plan and stage a bounded rooted leaf split.", split,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Caller-validated tree root page ID.", "Positive insertion or replacement key.",
+                              "Nonnegative new envelope bytes, at most 4064.",
+                              "Distinct complete caller-validated bitmap descriptor sequence.",
+                              "Distinct 32-byte descriptor scratch.", "Numeric vector for bitmap IDs.",
+                              "Distinct 4096-byte verification scratch.", "Distinct 4096-byte root scratch.",
+                              "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte left leaf scratch.",
+                              "Distinct 4096-byte right leaf scratch.", "Distinct 4096-byte bitmap scratch.",
+                              "Distinct 4096-byte target scratch.", "Distinct 16-byte index batch scratch.",
+                              "Distinct 8192-byte image batch scratch.", "Distinct 8-byte planned-page scratch.",
+                              "Nonnegative maximum staged pages."),
+        result_intention=("New leaf page ID. The split pivot accounts for the proposed envelope but does not "
+                          "insert it. Caller proves ownership, mapping and reservations, validates the final view "
+                          "and discards private set and scratch on failure. No indexes or publication."),
+        return_argument_intention="The newly staged leaf page ID.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

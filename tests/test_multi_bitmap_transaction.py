@@ -151,7 +151,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             _, _, coordinator_artifact, coordinator_manifest = build_library(
                 cls.root / "graph-phase-coordinator.sqlite", f"transaction-phase-coordinator-{linkage}",
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
-                libraries=[manifest, input_manifest])
+                libraries=[manifest, input_manifest, cls.all_manifests[linkage]["page"],
+                           directory / f"verifier-write-set-{linkage}.library.json",
+                           directory / f"inventory-multi-{linkage}.library.json"])
             cls.coordinator_manifests[linkage] = coordinator_manifest
             if linkage == "shared":
                 cls.loaded[68] = ctypes.CDLL(str(artifact))
@@ -717,11 +719,12 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         coordinator = generate_graph_phase_coordinator()
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
-        self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]], [1])
-        signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
-                                     coordinator["public_functions"][0]["node_id"])["functions"][0]["signature"]
-        self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
-        self.assertTrue(signature["returns"][0]["intention"])
+        self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]], [1, 2])
+        for exported in coordinator["public_functions"]:
+            signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
+                                         exported["node_id"])["functions"][0]["signature"]
+            self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
+            self.assertTrue(signature["returns"][0]["intention"])
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -12105,6 +12108,46 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(11, 2, cache), (0, 0))
             self.assertEqual(self.call(6, 2, reopened.value)[0], 0)
 
+    def test_gubid_plans_and_stages_rooted_leaf_split(self):
+        _, before, file_id, _, ws, runtime, page, leaf, limits, expected = self.rooted_overflow_fixture()
+        limits["max_owned_pages"] = 6
+        size = self.call(6, 11, ws)[1]
+        edit_limits = limits | {"max_write_set_bytes": size, "max_staged_pages": 10, "max_value_bytes": 1100}
+        for key in (10, 20, 30):
+            self.assertEqual(stage_rooted_bitmap_inline_auto(runtime, ws, 1, key, b"a" * 1000, **edit_limits),
+                             (1, 0))
+        saved = self.contents(ws, size)
+        sequence, descriptor, ids = self.work([(2, 5, 7), (7, 6, 3)])
+        verify, root, leaf_scratch, left, right, bitmap, target = (self.buffer() for _ in range(7))
+        indexes, images, planned, private = self.buffer(16), self.buffer(8192), self.buffer(8), self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+        args = [private, 2, 25, 1032, sequence, descriptor, ids, verify, root, leaf_scratch,
+                left, right, bitmap, target, indexes, images, planned, 10]
+        for index, replacement in ((1, 0), (2, 0), (3, -1), (3, 4064), (3, 4065), (8, leaf_scratch),
+                                   (16, sequence), (16, self.buffer(7)), (17, -1), (17, 0)):
+            invalid = args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(79, 2, *invalid)[0], 0)
+            self.assertEqual(self.contents(private, size), saved)
+        limited = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, limited, 0, size), (0, 0))
+        invalid = args.copy()
+        invalid[0], invalid[17] = limited, self.call(18, 3, limited)[1]
+        self.assertNotEqual(self.call(79, 2, *invalid)[0], 0)
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.call(79, 2, *args), (0, 4))
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, private, **limits),
+                         expected | {"ordinary_pages": 6})
+        self.assertEqual(stage_rooted_bitmap_inline_auto(runtime, private, 1, 25, b"b" * 1000, **edit_limits),
+                         (1, 0))
+        self.assertEqual(self.call(18, 4, private, 2, page), (0, 1))
+        for key in (10, 20, 25, 30, 42):
+            child = self.call(14, 3, page, key)[1]
+            self.assertEqual(self.call(18, 4, private, child, leaf)[0], 0)
+            self.assertNotEqual(self.call(13, 2, leaf, key), (0, -1))
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.read_locked(file_id), before)
+
     def test_gubid_stages_rooted_leaf_split(self):
         _, before, file_id, _, ws, runtime, page, leaf, limits, _ = self.rooted_overflow_fixture()
         limits["max_owned_pages"] = 6
@@ -13255,9 +13298,11 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, "
             "int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t *);\n"
             "extern int64_t gubid_lib_79_fn_1(" + ", ".join(["int64_t"] * 30 + ["int64_t *"]) + ");\n"
+            "extern int64_t gubid_lib_79_fn_2(" + ", ".join(["int64_t"] * 18 + ["int64_t *"]) + ");\n"
             "int main(void) { int64_t result = -1; "
             "return gubid_lib_68_fn_1(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "
-            "&result) == 0 || gubid_lib_79_fn_1(" + ", ".join(["0"] * 30 + ["&result"]) + ") == 0; }\n")
+            "&result) == 0 || gubid_lib_79_fn_1(" + ", ".join(["0"] * 30 + ["&result"]) + ") == 0 || "
+            "gubid_lib_79_fn_2(" + ", ".join(["0"] * 18 + ["&result"]) + ") == 0; }\n")
         subprocess.run([base.CC, str(source), "-Wl,--start-group", *archives,
                         "-Wl,--end-group", "-o", str(executable)], check=True)
         subprocess.run([str(executable)], check=True)
@@ -13286,7 +13331,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                  "graph-records", "constant-records", "metadata-records", "binding-records",
                                  "bitmap-root-directory")),
                 ("graph-phase-inputs", ("page",)),
-                ("graph-phase-coordinator", ("transaction", "graph-phase-inputs")),
+                ("graph-phase-coordinator", ("transaction", "graph-phase-inputs", "page", "write-set", "multi")),
             ):
                 _, _, artifact, manifests[name] = build_library(
                     self.root / f"{name}.sqlite", f"transaction-{name}-windows-{linkage}",

@@ -928,6 +928,9 @@ Separate library 78 operation 1 checks that ordered creation entries exactly
 match grouped node and edge streams under explicit entry and byte-work limits.
 Library 79 applies that check before delegating automatic compaction and graph
 phases to library 68 operation 253.
+Library 79 operation 2 plans a free leaf, chooses a fitting pivot and stages a
+bounded private split; it does not insert the pending record. Callers validate
+ownership and reservations and discard the private set and scratch on failure.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

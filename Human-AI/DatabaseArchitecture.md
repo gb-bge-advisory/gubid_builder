@@ -4003,6 +4003,11 @@ does not validate graph semantics. Library 79 operation 1 applies this check
 before calling operation 253 for automatic compaction; the Python wrapper
 uses library 79 and supplies a byte-work limit. Both libraries are included
 in rooted native builds.
+Library 79 operation 2 chooses a pivot for a proposed envelope, plans one free
+page and stages a rooted leaf split within a staged-page budget. Its caller
+establishes complete ownership, mapping and reservations and discards the
+private write set and scratch on failure. It does not insert the pending record;
+automatic graph-creation splitting remains future work.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
