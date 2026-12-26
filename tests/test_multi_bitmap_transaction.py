@@ -1372,9 +1372,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         for overrides in ({"auto_split_creations": False}, {"auto_split_node_updates": False},
                           {"auto_split_constant_updates": 1}, {"max_constant_splits": -1},
                           {"max_creation_splits": 0}, {"max_node_splits": 0}, {"max_constant_splits": 0},
-                          {"allocate_overflow": True}, {"reclaim_removed_overflow": True},
+                          {"allocate_overflow": True},
+                          {"reclaim_removed_overflow": True, "auto_split_constant_updates": False},
                           {"auto_compact_updates": True}, {"max_operations": 5}):
-            with self.assertRaises((ValueError, NativeCatalogError)):
+            with self.assertRaises((ValueError, NativeCatalogError), msg=f"accepted overrides: {overrides}"):
                 triple_wrapper(runtime, triple_wrapped, triple_creation, phase_updates, mixed_removals,
                                **(triple_wrapper_options | overrides))
             self.assertEqual(self.contents(triple_wrapped, size), triple_saved)
@@ -1871,6 +1872,23 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             auto_split_creations=True, max_splits=2)
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, triple_reclaim, range(1, 11), **overflow_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, split_reference, range(1, 11), **overflow_scan)) as b:
+            self.assertEqual(list(a), list(b))
+        wrapped_split_reclaim = self.buffer(size)
+        self.assertEqual(self.call(6, 15, split_base, 0, wrapped_split_reclaim, 0, size), (0, 0))
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            result = bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, wrapped_split_reclaim, triple_creations, split_updates, split_removals,
+                **overflow_options, max_operations=4, max_intention_bytes=3000, max_constant_bytes=0,
+                auto_split_creations=True, auto_split_node_updates=True, auto_split_constant_updates=True,
+                max_creation_splits=2, max_node_splits=2, max_constant_splits=0, reclaim_removed_overflow=True)
+        self.assertEqual((result["created_nodes"], result["updates"], result["removed_nodes"],
+                          result["removed_edges"]), (1, 1, 1, 1))
+        self.assertEqual(sum(call.args[1:3] == (79, 21) for call in native.call_args_list), 1)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, wrapped_split_reclaim, range(1, 11), **overflow_scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, split_reference, range(1, 11), **overflow_scan)) as b:
             self.assertEqual(list(a), list(b))
@@ -14368,6 +14386,34 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         with CatalogSnapshot(removal_sqlite, multi_bitmap=True) as snapshot:
             self.assertEqual(compare(runtime, snapshot, removed_overflow, **overflow_snapshot_limits)["edges"], 0)
         self.assertLess(validate_native(runtime, removed_overflow, table_count=9,
+                                        **overflow_snapshot_limits)["metadata"]["ownership"]["ordinary_pages"],
+                        before_reclaim)
+        split_removed = self.buffer(size)
+        self.assertEqual(self.call(6, 15, overflow_draft, 0, split_removed, 0, size), (0, 0))
+        split_removal_limits = removal_limits | {"max_node_splits": 1, "max_constant_splits": 1}
+        for failing_operation in ((80, 6), (80, 2)):
+            def fail_after_split(call, library, operation, *values):
+                result = invoke(call, library, operation, *values)
+                if (library, operation) == failing_operation:
+                    raise RuntimeError("injected split reclamation failure")
+                return result
+
+            with patch.object(bitmap_directory, "_invoke", side_effect=fail_after_split):
+                with self.assertRaisesRegex(RuntimeError, "injected split reclamation"):
+                    overflow_stage(runtime, split_removed, [], [], remove_operations, **split_removal_limits,
+                                   reclaim_removed_overflow=True)
+            self.assertEqual(self.contents(split_removed, size), removed_before)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            split_result = overflow_stage(runtime, split_removed, [], [], remove_operations, **split_removal_limits,
+                                          reclaim_removed_overflow=True)
+        self.assertEqual((split_result["graph"]["removed_nodes"], split_result["graph"]["removed_edges"]),
+                         (1, 1))
+        self.assertEqual((split_result["outgoing_changes"], split_result["incoming_changes"]), (1, 1))
+        self.assertEqual(sum(call.args[1:3] == (80, 6) for call in native.call_args_list), 1)
+        with CatalogSnapshot(removal_sqlite, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, split_removed, **overflow_snapshot_limits)["edges"], 0)
+        self.assertLess(validate_native(runtime, split_removed, table_count=9,
                                         **overflow_snapshot_limits)["metadata"]["ownership"]["ordinary_pages"],
                         before_reclaim)
         shrink = [{"op": "intention", "node": node_id, "value": "small"}]

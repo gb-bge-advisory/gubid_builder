@@ -36,13 +36,15 @@ Python still packs inputs and validates ownership
 around a private copy; this does not maintain indexes or publish.
 Low-level library 79:20 combines inline node/constant update splitting with
 removed-overflow reclamation; 79:21 adds split-capable creations before those
-phases, and 80:6 adds edge-pair snapshots. None is yet integrated into these
-wrappers.
+phases, and 80:6 adds edge-pair snapshots. The unindexed and indexed
+three-phase wrappers use 79:21 and 80:6 respectively for split updates with
+removal reclamation.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
-initial and final parity. Opt-in update/removal overflow modes use 80:5 and
-79:8 instead of update splitting; node and constant update split limits must
-be zero in these modes.
+initial and final parity. Update overflow allocation and replacement-chain
+reclamation use 80:5 and 79:8 instead of update splitting; node and constant
+update split limits must be zero in those modes. Removal-chain reclamation
+also supports split-capable inline updates through 80:6.
 Python still packs operations and validates ownership; experimental draft
 catalog and index validation runs without SQLite. Publication is separate.
 Explicit-root and discovered draft validators do not authorize a switch.
@@ -80,8 +82,8 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The newest pinned Windows launcher
-`Windows-Validation/20261226-gubid-indexed-overflow-phases/validate.ps1`
-includes indexed overflow phases and earlier work; it validates
+`Windows-Validation/20261226-gubid-split-reclaim-phases/validate.ps1`
+includes split-and-reclaim phases and earlier work; it validates
 the commit that introduces the launcher.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced

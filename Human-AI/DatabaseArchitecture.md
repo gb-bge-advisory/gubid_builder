@@ -2509,9 +2509,10 @@ coordinate 80:3 pre-phase edge pairs and the split-capable 79:19 graph phases
 and post-phase edge pairs, passing both outputs to 80:2 index maintenance.
 Python packs operations, sizes the output, validates ownership and reserves index pages; experimental
 GUBID draft validation and index parity checks run without SQLite. Each graph
-phase must be valid. Optional update overflow allocation, replacement-chain
-reclamation and removal-chain reclamation use 80:5 and 79:8, requiring zero
-node and constant update split limits. Publication remains separate.
+phase must be valid. Optional update overflow allocation and replacement-chain
+reclamation use 80:5 and 79:8, requiring zero node and constant update split
+limits. Removal-chain reclamation can instead use 80:6 with split-capable
+inline updates. Publication remains separate.
 Library 80:2 combines 77:23 key differences and 77:33 dual-index staging with
 scoped native workspaces. It is a low-level private-draft operation;
 the caller supplies both ordered pair streams and validates ownership and parity.
@@ -4239,11 +4240,12 @@ ownership and discard failed private drafts and outputs. Update overflow,
 indexes and publication remain unsupported; no wrapper currently invokes it.
 Library 79 operation 21 adds split-capable inline/overflow creations before
 operation 20, under a shared operation budget and independent split and
-overflow limits. It is also a low-level private-draft operation, not yet
-integrated into wrappers or indexes.
+overflow limits. The unindexed three-phase wrapper uses it for split updates
+with removal-chain reclamation.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
-discards failed drafts; this operation does not maintain indexes or publish.
+discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.
+Neither operation publishes.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

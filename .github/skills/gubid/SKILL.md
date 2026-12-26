@@ -1119,18 +1119,21 @@ low-level private-draft operation: callers validate ownership and discard
 failed drafts and outputs. Update overflow, indexes and publication remain
 unsupported; no wrapper currently invokes it.
 Operation 21 adds split-capable inline/overflow creations before operation 20,
-with independent split and overflow limits. It likewise requires caller
-ownership validation and disposal after failure; no wrapper invokes it yet.
+with independent split and overflow limits. The unindexed three-phase
+wrapper invokes it when split node and constant updates and removal
+reclamation are enabled; callers still require ownership validation.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
-it does not maintain indexes or publish and is not yet invoked by wrappers.
+it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for
 pre-phase key pairs, graph phases and post-phase key pairs, passing both
 buffers to 80:2 for index maintenance on private copies. Python packs inputs,
 sizes the output, validates ownership and reserves both indexes; experimental
 GUBID draft validation and index parity checks run without SQLite. Every graph
 phase must be valid. Opt-in update overflow allocation and reclamation use
-80:5 and 79:8 instead; `allocate_update_overflow`, `reclaim_update_overflow`
-and `reclaim_removed_overflow` require zero node/constant update split limits.
+80:5 and 79:8 instead; `allocate_update_overflow` and
+`reclaim_update_overflow` require zero node/constant update split limits.
+Removal reclamation can be combined with split-capable inline updates using
+80:6, or uses 80:5 when both update split limits are zero.
 Publication is separate.
 Library 80:2 combines sorted edge-pair differences and split-capable dual-index
 staging on a private write set using scoped native workspaces. It does not
