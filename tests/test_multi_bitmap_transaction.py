@@ -4794,6 +4794,70 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.call(64, 3, ws, sequence, descriptor, ids, verify, 4, bitmap, target,
                                        self.buffer(8), self.buffer())[0], 0)
 
+    def test_gubid_stages_adjacency_leaf_split(self):
+        _, before, file_id, _, ws, runtime, _, _, limits, _ = self.rooted_overflow_fixture(20)
+        limits["max_owned_pages"] = 12
+        size = self.call(6, 11, ws)[1]
+        descriptors, _ = read_bitmap_directory(runtime, ws, 12, max_pages=1, max_ranges=2)
+        sequence, descriptor = self.buffer(len(descriptors)), self.buffer(32)
+        self.write(sequence, descriptors)
+        ids = self.vector([0, 0])
+        verify, image, bitmap, target = (self.buffer() for _ in range(4))
+        indexes, images = self.buffer(16), self.buffer(8192)
+        for kind in (OUTGOING, INCOMING):
+            def key(position):
+                return (outgoing_key(0, position, position) if kind == OUTGOING else
+                        incoming_key(1, 0, position, position))
+
+            capacity = (PAGE_SIZE - 16) // (24 if kind == OUTGOING else 32)
+            leaf = empty_leaf(kind)
+            for position in range(0, 2 * capacity, 2):
+                leaf, _ = insert_leaf(leaf, key(position))
+            root = insert_root(empty_root(kind), key(0), 8)
+            for page_id, content in ((4, root), (8, leaf)):
+                self.write(image, content)
+                self.assertEqual(self.call(64, 1, ws, sequence, descriptor, ids, verify, page_id,
+                                           image, bitmap, target, indexes, images), (0, page_id))
+            saved = self.contents(ws, size)
+            for position in (-1, capacity | 1, 2 * capacity + 1):
+                query = self.buffer(24 if kind == OUTGOING else 32)
+                self.write(query, key(position))
+                private, reference = self.buffer(size), self.buffer(size)
+                for draft in (private, reference):
+                    self.assertEqual(self.call(6, 15, ws, 0, draft, 0, size), (0, 0))
+                scratch = [self.buffer(), self.buffer(), self.buffer(),
+                           *[self.buffer(self.call(6, 11, query)[1]) for _ in range(3)],
+                           self.buffer(8), self.buffer(), self.buffer(), self.buffer(16), self.buffer(8192)]
+                args = [private, 4, query, 2, 20, sequence, descriptor, ids, verify, *scratch]
+                for index, replacement in ((3, 1), (4, -1), (11, query), (15, self.buffer(7))):
+                    invalid = args.copy()
+                    invalid[index] = replacement
+                    self.assertNotEqual(self.call(77, 31, *invalid)[0], 0)
+                    self.assertEqual(self.contents(private, size), saved)
+                duplicate = self.buffer(self.call(6, 11, query)[1])
+                self.write(duplicate, key(0))
+                invalid = args.copy()
+                invalid[2] = duplicate
+                self.assertNotEqual(self.call(77, 31, *invalid)[0], 0)
+                self.assertEqual(self.contents(private, size), saved)
+                failed = self.buffer(size)
+                self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
+                invalid = args.copy()
+                invalid[0], invalid[7] = failed, self.vector([])
+                self.assertNotEqual(self.call(77, 31, *invalid)[0], 0)
+                self.assertEqual(self.contents(ws, size), saved)
+                self.assertEqual(self.call(77, 31, *args), (0, 10))
+                self.assertEqual(insert_rooted_bitmap_adjacency_key(
+                    runtime, reference, 4, key(position), max_children=2, **limits,
+                    max_write_set_bytes=size, max_staged_pages=20), (True, 10))
+                self.assertEqual(self.contents(private, size), self.contents(reference, size))
+                self.assertEqual(self.contents(ws, size), saved)
+            for page_id in (8, 4):
+                self.assertEqual(self.call(18, 6, ws, page_id), (0, 1))
+                self.assertEqual(self.call(64, 3, ws, sequence, descriptor, ids, verify, page_id, bitmap, target,
+                                           self.buffer(8), self.buffer())[0], 0)
+        self.assertEqual(self.read_locked(file_id), before)
+
     def test_gubid_releases_last_adjacency_leaf(self):
         _, before, file_id, _, ws, runtime, _, _, limits, expected = self.rooted_overflow_fixture(20)
         limits["max_owned_pages"] = 12

@@ -505,7 +505,7 @@ def build():
         s.edge(call(73, 4, a(args, 0), a(args, 6), a(args, 8)))
         return c(1), s.position
 
-    g.function(
+    split_insert_function, split_insert_args = g.function(
         6, ("int64",) * 10, "int64",
         "Split a private adjacency leaf and insert a missing key into the resulting pages.", split_insert,
         parameter_intentions=("Distinct 4096-byte routing page buffer to update.",
@@ -1913,6 +1913,64 @@ def build():
                           "Full leaves cannot split. Caller validates ownership, reservations and graph/index parity "
                           "and discards the private write set on failure; no publication."),
         return_argument_intention="Number of successfully staged key edits.")
+
+    def stage_split_key(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct byte buffers.")
+        s.require(op("less", c(0), a(args, 3)), state, "bounds_exception")
+        s.require(op("equal", op("less", a(args, 4), c(0)), c(0)), state, "bounds_exception")
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (2, 5, 6, *range(8, 20))))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state, "bounds_exception")
+        s.require(op("equal", g.native_call(6, 11, a(args, 15)), c(8)), state, "bounds_exception")
+        s.require(op("equal", op("less", a(args, 4), call(18, 3, a(args, 0))), c(0)),
+                  state, "bounds_exception")
+        s.edge(g.call(tree_function, tree_args,
+                      tuple(a(args, index) for index in (0, 1, 9, 10, 12, 13, 14, 3))))
+        s.require(op("less", call(73, 2, a(args, 9)), a(args, 3)), state, "bounds_exception")
+        child = s.declare(call(73, 3, a(args, 9), a(args, 2)), "Route to the full owned leaf.")
+        s.require(op("less", c(1), v(child)), state)
+        s.edge(call(18, 4, a(args, 0), v(child), a(args, 10)))
+        count = s.declare(call(72, 2, a(args, 10)), "Validate and count the selected leaf.")
+        width = s.declare(c(24), "Select the fixed key width for this direction.")
+        incoming, _ = s.branch(op("equal", g.native_call(6, 12, a(args, 9), c(8)), c(2)))
+        incoming.edge(g.assign(width, c(32)))
+        s.require(op("equal", v(count), op("divide", c(4080), v(width))), state)
+        s.require(op("equal", call(64, 9, a(args, 0), a(args, 5), a(args, 15), a(args, 4)), c(1)), state)
+        new_child = s.declare(call(9, 14, a(args, 15), c(0)), "Read the lowest free page.")
+        s.require(op("less", c(1), v(new_child)), state)
+        s.edge(call(72, 1, a(args, 11), g.native_call(6, 12, a(args, 9), c(8))))
+        s.require(op("equal", g.call(split_insert_function, split_insert_args,
+                    (a(args, 9), a(args, 10), a(args, 11), a(args, 2), a(args, 12), a(args, 13),
+                     a(args, 14), v(child), v(new_child), op("divide", v(count), c(2)))), c(1)), state)
+        s.edge(call(18, 5, a(args, 0), a(args, 1), a(args, 9)))
+        s.edge(call(18, 5, a(args, 0), v(child), a(args, 10)))
+        s.require(op("equal", call(64, 1, a(args, 0), a(args, 5), a(args, 6), a(args, 7), a(args, 8),
+                                  v(new_child), a(args, 11), a(args, 16), a(args, 17), a(args, 18), a(args, 19)),
+                             v(new_child)), state)
+        s.require(op("equal", op("less", a(args, 4), call(18, 3, a(args, 0))), c(0)),
+                  state, "bounds_exception")
+        return v(new_child), s.position
+
+    g.function(
+        31, ("int64",) * 20, "int64", "Stage a full adjacency leaf split and claim its new leaf.",
+        stage_split_key,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Already-owned adjacency root page ID.", "Distinct missing canonical key to insert.",
+                              "Positive maximum index children.", "Nonnegative maximum staged pages.",
+                              "Distinct validated bitmap descriptor sequence.", "Distinct 32-byte descriptor scratch.",
+                              "Distinct descriptor-ID numeric vector.", "Distinct 4096-byte verification scratch.",
+                              "Distinct 4096-byte root scratch.", "Distinct 4096-byte selected leaf scratch.",
+                              "Distinct 4096-byte new leaf scratch.", "Distinct key-sized old minimum scratch.",
+                              "Distinct key-sized new minimum scratch.", "Distinct key-sized right minimum scratch.",
+                              "Distinct 8-byte planned-page scratch.", "Distinct 4096-byte bitmap scratch.",
+                              "Distinct 4096-byte target scratch.", "Distinct 16-byte claim index scratch.",
+                              "Distinct 8192-byte claim image scratch."),
+        result_intention=("Claimed leaf page ID. Caller validates ownership, complete reservations and graph/index "
+                          "parity and discards the private set after failure; no publication or resize."),
+        return_argument_intention="Claimed adjacency leaf page ID.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

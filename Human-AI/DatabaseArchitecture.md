@@ -2490,6 +2490,11 @@ Library 77 operation 30 coordinates these batches across both indexes under
 one operation budget, with the same full-leaf split, caller validation and
 failure-disposal restrictions. The opt-in indexed wrappers invoke it on a
 validated private draft.
+Library 77 operation 31 stages a full adjacency leaf split and missing-key
+insertion, including planning and claiming the lowest free page. Callers
+validate ownership, reservations and graph/index parity and discard failed
+private drafts. Wrapper integration remains pending; it does not publish or
+resize the file.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit
