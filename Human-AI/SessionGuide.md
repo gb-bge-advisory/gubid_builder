@@ -65,7 +65,8 @@ nodes. Callers remain responsible for ownership, failed-draft disposal and
 publication. The standalone node-update draft uses 79:28 for splitting with
 old overflow reclamation. The unindexed graph-update draft uses 79:29 or 79:30
 to combine this with constant reclamation or allocation and reclamation;
-multi-phase graph drafts do not yet use these operations.
+79:31 and 79:32 add removals and creations for unindexed multi-phase drafts.
+Indexed drafts do not yet support this node overflow combination.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain

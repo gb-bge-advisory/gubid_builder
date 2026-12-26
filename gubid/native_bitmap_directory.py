@@ -5542,10 +5542,10 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
     Overflow allocation and replacement-chain reclamation are independent and
     opt-in; removal-chain reclamation has a separate default-off flag.
     Compacted replacement may change map slots. Opt-in splitting supports
-    inline node updates and optionally constants. Removal reclamation can be
-    combined with splitting. With constant splitting disabled, constant update
-    overflow and removal reclamation can be selected independently. This path
-    does not publish.
+    inline node replacements and optionally constants. Removal reclamation can
+    be combined with splitting. With constant splitting disabled, old node and
+    constant overflow reclamation and constant overflow allocation can be
+    selected independently of removal reclamation. This path does not publish.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
 
@@ -5635,7 +5635,8 @@ def stage_rooted_bitmap_updates_and_removals_gubid_draft(
             else:
                 overflow_mode = int(allocate_overflow) + 2 * int(reclaim_overflow)
                 coordinated = overflow_mode or reclaim_removed_overflow
-                count = _invoke(runtime, 79, 25 if coordinated else 13,
+                operation = 31 if reclaim_overflow else 25 if coordinated else 13
+                count = _invoke(runtime, 79, operation,
                                 private, directory, table_count, node_source, source, removal_source,
                                 max_operations, max_value_bytes, max_staged_pages, max_records, max_total_bytes,
                                 ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
@@ -5873,7 +5874,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                                  max_owned_pages, max_creation_splits, max_node_splits, created)
                     extra = ((max_owned_pages, overflow_mode, int(reclaim_removed_overflow)) if coordinated else ())
                     if _pair_output is None:
-                        count = _invoke(runtime, 79, 26 if coordinated else 14, *arguments, *extra)
+                        operation = 32 if reclaim_overflow else 26 if coordinated else 14
+                        count = _invoke(runtime, 79, operation, *arguments, *extra)
                     else:
                         pair_limit, before_pairs, after_pairs = _pair_output(
                             edge_count, sum(item["op"] == "remove_edge" for item in removals))

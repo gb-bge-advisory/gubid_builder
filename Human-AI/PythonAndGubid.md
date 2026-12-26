@@ -148,8 +148,9 @@ collect edge pairs around the latter operation before maintaining both indexes.
 Low-level library 79:28 additionally handles split-capable inline node
 replacements that reclaim old overflow records. The standalone node-update
 draft uses it, while the unindexed graph-update draft uses 79:29 or 79:30 to
-combine it with constant reclamation or allocation and reclamation. Multi-phase
-graph drafts do not yet use these operations.
+combine it with constant reclamation or allocation and reclamation. Unindexed
+multi-phase drafts use 79:31 or 79:32 to add removals and creations. Indexed
+drafts do not yet support this node overflow combination.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are
