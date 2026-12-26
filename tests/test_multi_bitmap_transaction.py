@@ -4863,6 +4863,27 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             for handle, item in zip(outputs, streams):
                 self.assertEqual(self.contents(handle, len(item)), item)
 
+    def test_gubid_sorts_packed_adjacency_keys(self):
+        rng = random.Random(7721)
+        for width in (24, 32):
+            keys = [bytes(rng.randrange(256) for _ in range(width)) for _ in range(37)]
+            keys.extend((bytes(width), bytes([255]) * width, keys[0], keys[0]))
+            rng.shuffle(keys)
+            for count in (0, 1, 2, 3, 5, len(keys)):
+                data = b"".join(keys[:count])
+                source, scratch = self.buffer(len(data)), self.buffer(len(data))
+                self.write(source, data)
+                self.assertEqual(self.call(77, 21, source, scratch, width, count), (0, count))
+                self.assertEqual(self.contents(source, len(data)), b"".join(sorted(keys[:count])))
+        data = bytes(range(24))
+        source, scratch = self.buffer(24), self.buffer(24)
+        self.write(source, data)
+        for args in ((source, source, 24, 1), (source, scratch, 31, 1),
+                     (source, scratch, 24, 0), (source, self.buffer(23), 24, 1),
+                     (self.buffer(25), self.buffer(25), 24, 2)):
+            self.assertNotEqual(self.call(77, 21, *args)[0], 0)
+        self.assertEqual(self.contents(source, 24), data)
+
     def test_validate_owned_adjacency_indexes_against_edges(self):
         _, before, file_id, cache, ws, runtime, _, _, limits, expected = self.rooted_overflow_fixture(20)
         limits["max_owned_pages"] = 12

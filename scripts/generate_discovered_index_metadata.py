@@ -1327,6 +1327,79 @@ def build():
         result_intention=("Zero after counting or collecting changes in edge-ID order. Caller ensures key validity "
                           "and discards all output on failure; no index edits or publication are performed."),
         return_argument_intention="Zero after successful comparison.")
+
+    def sort_adjacency_keys(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the bounded fixed-width keys and separate workspace.")
+        s.require(op("equal", op("equal", a(args, 0), a(args, 1)), c(0)), state, "bounds_exception")
+        s.require(op("equal", op("add", op("equal", a(args, 2), c(24)),
+                                op("equal", a(args, 2), c(32))), c(1)), state, "bounds_exception")
+        s.require(op("equal", op("less", a(args, 3), c(0)), c(0)), state, "bounds_exception")
+        length = s.declare(g.native_call(6, 11, a(args, 0)), "Measure the packed keys.")
+        s.require(op("equal", g.native_call(6, 11, a(args, 1)), v(length)), state, "bounds_exception")
+        s.require(op("equal", op("remainder", v(length), a(args, 2)), c(0)), state, "bounds_exception")
+        count = s.declare(op("divide", v(length), a(args, 2)), "Count the packed keys.")
+        s.require(op("equal", op("less", a(args, 3), v(count)), c(0)), state, "bounds_exception")
+        width = s.declare(c(1), "Double sorted run width after each merge pass.")
+        passes = s.loop(op("less", v(width), v(count)))
+        start = passes.declare(c(0), "Locate the next adjacent sorted runs.")
+        runs = passes.loop(op("less", v(start), v(count)))
+        middle = runs.declare(v(count), "Bound the end of the left run.")
+        has_middle, _ = runs.branch(op("less", v(width), op("subtract", v(count), v(start))))
+        has_middle.edge(g.assign(middle, op("add", v(start), v(width))))
+        end = runs.declare(v(count), "Bound the end of the right run.")
+        has_end, _ = runs.branch(op("less", v(width), op("subtract", v(count), v(middle))))
+        has_end.edge(g.assign(end, op("add", v(middle), v(width))))
+        left = runs.declare(v(start), "Track the next left key.")
+        right = runs.declare(v(middle), "Track the next right key.")
+        destination = runs.declare(v(start), "Track the next output key.")
+        merge = runs.loop(op("less", v(destination), v(end)))
+        selected = merge.declare(v(right), "Prefer the right key unless the left sorts first.")
+        use_left = merge.declare(c(0), "Track the selected run.")
+        left_available, _ = merge.branch(op("less", v(left), v(middle)))
+        left_available.edge(g.assign(selected, v(left)))
+        left_available.edge(g.assign(use_left, c(1)))
+        right_available, _ = left_available.branch(op("less", v(right), v(end)))
+        cursor = right_available.declare(c(0), "Compare key bytes in unsigned order.")
+        order = right_available.declare(c(0), "Track the first differing byte.")
+        condition = op("multiply", op("less", v(cursor), a(args, 2)), op("equal", v(order), c(0)))
+        compare = right_available.loop(condition)
+        lbyte = compare.declare(g.native_call(6, 12, a(args, 0),
+                                op("add", op("multiply", v(left), a(args, 2)), v(cursor))),
+                                "Read a left key byte.")
+        rbyte = compare.declare(g.native_call(6, 12, a(args, 0),
+                                op("add", op("multiply", v(right), a(args, 2)), v(cursor))),
+                                "Read a right key byte.")
+        less, other = compare.branch(op("less", v(lbyte), v(rbyte)))
+        less.edge(g.assign(order, c(-1)))
+        greater, _ = other.branch(op("less", v(rbyte), v(lbyte)))
+        greater.edge(g.assign(order, c(1)))
+        compare.edge(g.assign(cursor, op("add", v(cursor), c(1))))
+        right_first, _ = right_available.branch(op("equal", v(order), c(1)))
+        right_first.edge(g.assign(selected, v(right)))
+        right_first.edge(g.assign(use_left, c(0)))
+        merge.edge(g.native_call(6, 15, a(args, 0), op("multiply", v(selected), a(args, 2)),
+                                 a(args, 1), op("multiply", v(destination), a(args, 2)), a(args, 2)))
+        selected_left, selected_right = merge.branch(op("equal", v(use_left), c(1)))
+        selected_left.edge(g.assign(left, op("add", v(left), c(1))))
+        selected_right.edge(g.assign(right, op("add", v(right), c(1))))
+        merge.edge(g.assign(destination, op("add", v(destination), c(1))))
+        runs.edge(g.assign(start, v(end)))
+        passes.edge(g.native_call(6, 15, a(args, 1), c(0), a(args, 0), c(0), v(length)))
+        final_width, double_width = passes.branch(op("less", op("subtract", v(count), v(width)), v(width)))
+        final_width.edge(g.assign(width, v(count)))
+        double_width.edge(g.assign(width, op("add", v(width), v(width))))
+        return v(count), s.position
+
+    g.function(
+        21, ("int64",) * 4, "int64", "Sort fixed-width adjacency keys in unsigned lexicographic order.",
+        sort_adjacency_keys,
+        parameter_intentions=("Mutable packed 24-byte or 32-byte keys.",
+                              "Distinct workspace of exactly the input buffer size.",
+                              "Key width, exactly 24 or 32 bytes.", "Nonnegative maximum key count."),
+        result_intention=("Number of keys sorted; caller validates key semantics and discards both buffers on "
+                          "failure. Duplicate keys remain in stable order."),
+        return_argument_intention="Number of sorted keys.")
     document = g.document()
     document["metadata"][0]["library_id"] = 77
     return document

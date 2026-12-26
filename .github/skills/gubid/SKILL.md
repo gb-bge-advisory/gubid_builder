@@ -186,6 +186,9 @@ autopilot inbox and question/answer file protocol.
   pair fields and ordering; callers establish key validity and discard
   outputs on failure. Indexed graph staging uses it for key differences;
   Python still sorts and stages index mutations. Publication is separate.
+  Operation 21 sorts packed 24- or 32-byte keys in unsigned lexicographic
+  order using a distinct equally sized workspace. Callers establish key
+  validity and discard both buffers on failure.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,
