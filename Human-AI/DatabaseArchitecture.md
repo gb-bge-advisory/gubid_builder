@@ -4324,6 +4324,9 @@ Low-level 80:11 collects exact pre/post edge-pair snapshots around 79:48;
 callers validate parity and discard failed drafts and outputs. It does not
 itself maintain indexes or publish. Explicit-root and discovered indexed
 draft wrappers use 80:11 and 80:2 for index staging.
+Binding inserts also accept logical export/import dictionaries with explicit
+node IDs. Python encodes them and checks standard imports against the bundled
+catalog; draft validation does not establish executable/library semantics.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.

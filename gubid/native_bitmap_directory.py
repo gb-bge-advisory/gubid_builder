@@ -4706,15 +4706,48 @@ def stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
 
 
 def _pack_rooted_bitmap_binding_inserts(bindings, *, max_value_bytes, max_edits, max_edit_bytes):
-    from .migration import MAX_INLINE, _number
+    from .migration import MAX_INLINE, _number, encode_catalog_row
+    from .spec import RESERVED_NODE_ID_MAX
 
     if not isinstance(bindings, (list, tuple)) or len(bindings) > max_edits:
         raise ValueError("Bitmap directory binding count exceeds limit")
-    packed, total = bytearray(), 0
+    packed, total, standard_catalog = bytearray(), 0, None
     for binding in bindings:
-        if not isinstance(binding, (tuple, list)) or len(binding) != 3:
-            raise ValueError("Invalid bitmap directory binding")
-        table, key, value = binding
+        if type(binding) is dict:
+            if binding.get("op") == "export" and set(binding) == {"op", "node", "external_id"}:
+                table, key, value = encode_catalog_row(
+                    "public_functions", {"node_id": binding["node"], "external_id": binding["external_id"]})
+                _number(binding["external_id"], positive=True)
+            elif (binding.get("op") == "import" and
+                  set(binding) in ({"op", "node", "library_id", "external_id"},
+                                   {"op", "node", "library_id", "external_id", "standard"})):
+                standard = binding.get("standard", False)
+                if type(standard) is not bool:
+                    raise ValueError("Invalid standard binding flag")
+                if type(binding["node"]) is not int or binding["node"] <= RESERVED_NODE_ID_MAX:
+                    raise ValueError("Local binding node ID is in the reserved range")
+                version = None
+                if standard:
+                    from .stdlib import catalog
+
+                    if standard_catalog is None:
+                        standard_catalog = catalog()
+                    if not any(function["external_id"] == binding["external_id"]
+                               for library in standard_catalog["libraries"]
+                               if library["library_id"] == binding["library_id"]
+                               for function in library["functions"]):
+                        raise ValueError("Unknown standard library function")
+                    version = standard_catalog["bundle_version"]
+                table, key, value = encode_catalog_row(
+                    "library_imports", {"local_node_id": binding["node"], "library_id": binding["library_id"],
+                                        "external_id": binding["external_id"], "source": int(standard),
+                                        "bundle_version": version})
+            else:
+                raise ValueError("Invalid logical binding insertion")
+        else:
+            if not isinstance(binding, (tuple, list)) or len(binding) != 3:
+                raise ValueError("Invalid bitmap directory binding")
+            table, key, value = binding
         if type(table) is not int or table not in (6, 7):
             raise ValueError("Invalid bitmap directory binding table")
         encoded_key = _number(key, positive=True)
@@ -4733,7 +4766,8 @@ def stage_rooted_bitmap_binding_inserts_gubid_draft(
         max_edits, max_edit_bytes, max_splits):
     """Insert physical export and import records on an unindexed private draft.
 
-    Bindings are (table, key, encoded record) tuples. All keys must be absent.
+    Bindings are (table, key, encoded record) tuples or logical export/import
+    dictionaries with explicit node IDs. All keys must be absent.
     Draft validation does not establish executable/library semantics or authorize
     publication. The caller keeps the exclusive view stable and discards the
     original after an unexpected final-copy failure.
@@ -5800,7 +5834,7 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     requires node splitting. With constant splitting disabled, constant update
     overflow and removal reclamation can be selected independently. Other
     update and removal phases cannot split; none of these paths publish.
-    Optional physical binding inserts run after the graph phases with their
+    Optional physical or logical binding inserts run after the graph phases with their
     own split limit. This requires all three split modes.
     The private reservation argument is for
     internal coordinators that validate and maintain external indexes.

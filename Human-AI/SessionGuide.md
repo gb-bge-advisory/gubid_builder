@@ -86,6 +86,8 @@ unindexed three-phase draft wrapper supports it with all split modes enabled.
 Low-level 80:11 collects pre/post edge pairs around 79:48 without index edits
 or publication. Explicit-root and discovered indexed draft wrappers use it
 with 80:2 for index staging.
+Binding-insert inputs may be logical export/import dictionaries with explicit
+node IDs; Python packs them and checks standard imports against the bundle.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain

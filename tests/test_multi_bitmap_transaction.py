@@ -80,6 +80,34 @@ import tests.test_tree_inventory as tree
 import tests.test_two_level as base
 
 
+class BindingPackingTests(unittest.TestCase):
+    def test_logical_bindings_and_invalid_inputs(self):
+        pack = bitmap_directory._pack_rooted_bitmap_binding_inserts
+        limits = {"max_value_bytes": 100, "max_edits": 3, "max_edit_bytes": 120}
+        operations = [{"op": "export", "node": 1000001, "external_id": 42},
+                      {"op": "import", "node": 1000002, "library_id": 123, "external_id": 9},
+                      {"op": "import", "node": 1000003, "library_id": 6, "external_id": 10, "standard": True}]
+        records = [
+            encode_catalog_row("public_functions", {"node_id": 1000001, "external_id": 42}),
+            encode_catalog_row("library_imports", {"local_node_id": 1000002, "library_id": 123,
+                                                   "external_id": 9, "source": 0, "bundle_version": None}),
+            encode_catalog_row("library_imports", {"local_node_id": 1000003, "library_id": 6,
+                                                   "external_id": 10, "source": 1, "bundle_version": 7})]
+        expected = b"".join(table.to_bytes(8, "little") + key.to_bytes(8, "little") +
+                            len(record).to_bytes(8, "little") + record for table, key, record in records)
+        self.assertEqual(bytes(pack(operations, **limits)), expected)
+        for operation in ({"op": "export", "node": 1, "external_id": None},
+                          {"op": "export", "node": 1, "external_id": 1, "extra": 1},
+                          {"op": "import", "node": 999999, "library_id": 6, "external_id": 10},
+                          {"op": "import", "node": 1000001, "library_id": 6, "external_id": 10, "standard": 1},
+                          {"op": "import", "node": 1000001, "library_id": 6, "external_id": 99999,
+                           "standard": True},
+                          {"op": "import", "node": 1000001, "library_id": 0, "external_id": 1},
+                          {"op": "remove_export", "node": 1000001}):
+            with self.subTest(operation=operation), self.assertRaises(ValueError):
+                pack([operation], **limits)
+
+
 @unittest.skipUnless(base.CC and base.AR, "C compiler and archiver required")
 class MultiBitmapTransactionTests(unittest.TestCase):
     buffer = tree.TreeInventoryTests.buffer
@@ -15808,8 +15836,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             {"op": "node", "id": function_id, "kind": int(NodeKind.FUNCTION_DEFINITION), "intention": "binding"},
             {"op": "edge", "id": binding_edge, "source": 0, "target": function_id, "kind": 1, "position": 10}]
         binding_updates = [{"op": "library_id", "value": 123}]
-        binding_record = encode_catalog_row(
-            "public_functions", {"node_id": function_id, "external_id": 42}, table_count=9)
+        binding_record = {"op": "export", "node": function_id, "external_id": 42}
         indexed_binding, binding_before = self.buffer(size), self.contents(phased, size)
         self.assertEqual(self.call(6, 15, phased, 0, indexed_binding, 0, size), (0, 0))
         binding_stage = bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft

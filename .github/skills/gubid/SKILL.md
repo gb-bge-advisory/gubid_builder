@@ -1189,6 +1189,9 @@ discard failed private drafts; publication remains separate.
 Low-level 80:11 captures pre/post edge-pair snapshots around 79:48; it does
 not maintain indexes or publish. Explicit-root and discovered indexed draft
 wrappers use it with 80:2 for index staging.
+Binding-insert inputs may be physical tuples or logical `export`/`import`
+dictionaries with explicit node IDs. Standard imports are checked against the
+bundled catalog; draft validation is not executable/library validation.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for
