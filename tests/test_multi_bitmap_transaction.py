@@ -672,6 +672,107 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, ws, 1, 1, metadata, **edit_limits, max_value_bytes=100), 1)
                 self.check_overflow_creation(runtime, ws, size, table_count, limits)
 
+    def test_gubid_stages_inline_creation_records_with_splits(self):
+        runtime = NativeCatalogRuntime({**self.loaded, **self.runtimes})
+        pages, table_count = 40, 10
+        ranges = [(2, pages - 2, 2)]
+        _, _, file_id, cache = self.database(pages, ranges, releases={2: tuple(range(3, pages))})
+        blank = self.buffer()
+        self.assertEqual(self.call(6, 14, blank, 0, PAGE_SIZE, 0), (0, 0))
+        self.assertEqual(self.call(9, 6, file_id, 1, blank), (0, 0))
+        self.assertEqual(self.call(11, 4, cache, blank), (0, 0))
+        before = self.read_locked(file_id)
+        _, ws = self.call(18, 1, cache, pages - 2)
+        sequence, descriptor, ids = self.work(ranges)
+        tables = tuple((index, index * 2 + 2, index * 2 + 3) for index in range(1, table_count + 1))
+        limits = dict(max_directory_pages=1, max_ranges=1, max_file_pages=pages, max_owned_pages=38)
+        size = self.call(6, 11, ws)[1]
+        edit_limits = limits | {"max_write_set_bytes": size, "max_staged_pages": pages - 2}
+        self.assertEqual(bootstrap_rooted_bitmap_directory(
+            runtime, ws, self.contents(sequence, 32), tables, (3,), **edit_limits), table_count)
+        metadata = encode_catalog_row(
+            "metadata", {"singleton": 1, "entry_function_id": None, "language_version": 22, "library_id": None},
+            table_count=table_count)[2]
+        self.assertEqual(stage_rooted_bitmap_inline(
+            runtime, ws, 1, 1, metadata, **edit_limits, max_value_bytes=1100), 1)
+        options = edit_limits | {"table_count": table_count, "max_value_bytes": 1100, "max_records": 10,
+                                 "max_total_bytes": 10000}
+        seed_nodes = [{"op": "node", "id": key, "kind": int(NodeKind.BLOCK), "intention": "a" * 1000}
+                      for key in (10, 20, 30)]
+        bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+            runtime, ws, seed_nodes, **options, max_operations=3)
+        records = [
+            encode_catalog_row("raw_nodes", {"id": 25, "kind": int(NodeKind.TEXT_CONSTANT),
+                                             "intention": "b" * 1000, "activated": 1}, table_count=table_count),
+            encode_catalog_row("text_constants", {"node_id": 25, "value": "hello"}, table_count=table_count),
+            encode_catalog_row("edges", {"id": 1, "source_id": 0, "target_id": 25, "kind": 1, "position": 0},
+                               table_count=table_count),
+        ]
+        packed = b"".join(table.to_bytes(8, "little") + key.to_bytes(8, "little") +
+                          len(record).to_bytes(8, "little") + record for table, key, record in records)
+        record_bytes = sum(len(record) for _, _, record in records)
+        stream, directory = self.buffer(len(packed)), self.buffer()
+        self.write(stream, packed)
+        self.assertEqual(self.call(18, 4, ws, 1, directory), (0, 1))
+        verify, root, leaf, left, right, bitmap, target, work = (self.buffer() for _ in range(8))
+        indexes, images, planned = self.buffer(16), self.buffer(8192), self.buffer(8)
+        private, reference = self.buffer(size), self.buffer(size)
+        for target_set in (private, reference):
+            self.assertEqual(self.call(6, 15, ws, 0, target_set, 0, size), (0, 0))
+        saved = self.contents(ws, size)
+        args = [private, directory, table_count, stream, sequence, descriptor, ids, verify, root, leaf, left, right,
+                bitmap, target, indexes, images, planned, pages - 2, work, 3, record_bytes, 1]
+        for index, replacement in ((1, stream), (2, 8), (3, directory), (19, -1), (20, -1), (21, -1)):
+            invalid = args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(79, 4, *invalid)[0], 0)
+            self.assertEqual(self.contents(private, size), saved)
+        for index, replacement in ((19, 2), (20, 100), (21, 0)):
+            disposable = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, disposable, 0, size), (0, 0))
+            invalid = args.copy()
+            invalid[0], invalid[index] = disposable, replacement
+            self.assertNotEqual(self.call(79, 4, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+        first = packed[:24 + len(records[0][2])]
+        for data in (b"\x00" * 23, b"\x01" + packed[1:], packed[:-1], first + first):
+            disposable, source = self.buffer(size), self.buffer(len(data))
+            self.write(source, data)
+            self.assertEqual(self.call(6, 15, ws, 0, disposable, 0, size), (0, 0))
+            invalid = args.copy()
+            invalid[0], invalid[3] = disposable, source
+            invalid[20] = 2 * len(records[0][2])
+            self.assertNotEqual(self.call(79, 4, *invalid)[0], 0)
+            self.assertEqual(self.contents(source, len(data)), data)
+            self.assertEqual(self.contents(ws, size), saved)
+        empty = self.buffer(0)
+        empty_args = args.copy()
+        empty_args[3], empty_args[19], empty_args[20], empty_args[21] = empty, 0, 0, 0
+        self.assertEqual(self.call(79, 4, *empty_args), (0, 0))
+        self.assertEqual(self.contents(private, size), saved)
+        for index, replacement in ((16, self.buffer(7)), (17, 0)):
+            invalid = empty_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(79, 4, *invalid)[0], 0)
+            self.assertEqual(self.contents(private, size), saved)
+        self.assertEqual(self.call(79, 4, *args), (0, 3))
+        self.assertEqual(stage_rooted_bitmap_catalog_edits(
+            runtime, reference, [("put", *record) for record in records], **options,
+            max_edits=3, max_edit_bytes=record_bytes), [1, 1, 1])
+        scan = dict(max_value_bytes=1100, max_records=10, max_total_bytes=10000)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, private, range(1, table_count + 1), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, reference, range(1, table_count + 1), **scan)) as b:
+            self.assertEqual(list(a), list(b))
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, private, **limits),
+                         validate_rooted_bitmap_directory(runtime, reference, **limits))
+        bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
+            runtime, private, **{key: value for key, value in options.items()
+                                 if key not in ("max_write_set_bytes", "max_staged_pages")})
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.read_locked(file_id), before)
+
     def test_inventory_and_rejections_preserve_inputs(self):
         records, before, file_id, _, trees = self.fixture()
         args = self.arguments(records, trees)
@@ -719,7 +820,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         coordinator = generate_graph_phase_coordinator()
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
-        self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]], [1, 2, 3])
+        self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]], [1, 2, 3, 4])
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -13440,11 +13541,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "extern int64_t gubid_lib_79_fn_1(" + ", ".join(["int64_t"] * 30 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_2(" + ", ".join(["int64_t"] * 18 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_3(" + ", ".join(["int64_t"] * 21 + ["int64_t *"]) + ");\n"
+            "extern int64_t gubid_lib_79_fn_4(" + ", ".join(["int64_t"] * 22 + ["int64_t *"]) + ");\n"
             "int main(void) { int64_t result = -1; "
             "return gubid_lib_68_fn_1(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "
             "&result) == 0 || gubid_lib_79_fn_1(" + ", ".join(["0"] * 30 + ["&result"]) + ") == 0 || "
             "gubid_lib_79_fn_2(" + ", ".join(["0"] * 18 + ["&result"]) + ") == 0 || "
-            "gubid_lib_79_fn_3(" + ", ".join(["0"] * 21 + ["&result"]) + ") == 0; }\n")
+            "gubid_lib_79_fn_3(" + ", ".join(["0"] * 21 + ["&result"]) + ") == 0 || "
+            "gubid_lib_79_fn_4(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0; }\n")
         subprocess.run([base.CC, str(source), "-Wl,--start-group", *archives,
                         "-Wl,--end-group", "-o", str(executable)], check=True)
         subprocess.run([str(executable)], check=True)

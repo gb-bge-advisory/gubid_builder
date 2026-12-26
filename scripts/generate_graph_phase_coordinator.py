@@ -1,11 +1,21 @@
 """Generate graph-phase coordination with checked creation targets."""
 
-from gubid.spec import NodeKind as K
+from gubid.spec import BUILTINS, NodeKind as K
 from scripts.generate_page_io import Graph, print_document
 
 
 def build():
     g = Graph()
+    g.node(K.BUILTIN_FUNCTION, node_id=BUILTINS["scoped_cleanup"])
+    for name in ("scoped_body_argument", "scoped_finally_argument"):
+        g.node(K.ARGUMENT_DEFINITION, node_id=BUILTINS[name])
+    for operation, count in ((10, 1), (15, 5), (17, 1)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call positioned-buffer operation {operation}.")
+        prototype, definitions = g.prototype(("int64",) * count, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 6, "external_id": operation,
+                          "source": 1, "bundle_version": 7})
+        g.native[6, operation] = function, definitions
     imports = {}
     for library, operation, count in ((68, 253, 29), (78, 1, 5)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call graph library {library}:{operation}.")
@@ -69,6 +79,7 @@ def build():
 
     split_imports = {}
     for library, operation, count in ((9, 14, 2), (18, 3, 1), (18, 9, 1), (64, 9, 4), (68, 38, 6),
+                                      (70, 4, 2),
                                       (68, 41, 16), (68, 86, 10)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call storage library {library}:{operation}.")
         prototype, arguments = g.prototype(("int64",) * count, "int64")
@@ -103,6 +114,11 @@ def build():
             yes, no = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
             self.edge(g.branch(condition, yes.block, no.block))
             return yes, no
+
+        def loop(self, condition):
+            body = Steps(g.node(K.BLOCK))
+            self.edge(g.loop(condition, body.block))
+            return body
 
     def v(variable):
         return g.local_value(variable)
@@ -193,7 +209,7 @@ def build():
         s.require(eq(v(result), c(1)), state)
         return v(page), s.position
 
-    g.function(
+    insert_function, insert_arguments = g.function(
         3, ("int64",) * 21, "int64", "Insert an inline record with bounded automatic splitting.", insert_inline,
         parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
                               "Caller-validated tree root page ID.", "Positive insertion key.",
@@ -212,6 +228,95 @@ def build():
                           "Caller proves ownership, mapping and reservations, validates graph semantics and "
                           "discards the private set and scratch on any failure. No indexes or publication."),
         return_argument_intention="New leaf page ID, or zero when no split was needed.")
+
+    def insert_creation_records(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the catalog and bounded creation stream.")
+        s.require(eq(g.binary("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
+        for index in (17, 19, 20, 21):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (1, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 1)), c(4096)), state)
+        s.edge(g.native_call(6, 11, a(args, 4)))
+        for index, size in ((5, 32), (7, 4096), (8, 4096), (9, 4096), (10, 4096), (11, 4096),
+                            (12, 4096), (13, 4096), (14, 16), (15, 8192), (16, 8), (18, 4096)):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 17)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the physical creation stream.")
+        offset = s.declare(c(0), "Track the next framed record.")
+        count = s.declare(c(0), "Count physical records.")
+        total = s.declare(c(0), "Count inline record bytes.")
+        splits = s.declare(c(0), "Count newly split leaves.")
+        entries = s.loop(g.binary("less", v(offset), v(length)))
+        entries.require(g.binary("less", v(count), a(args, 19)), state)
+        entries.require(le(c(24), g.binary("subtract", v(length), v(offset))), state)
+        table = entries.declare(call(9, 14, a(args, 3), v(offset)), "Read the physical catalog table.")
+        key = entries.declare(call(9, 14, a(args, 3), g.binary("add", v(offset), c(8))), "Read the record key.")
+        size = entries.declare(call(9, 14, a(args, 3), g.binary("add", v(offset), c(16))), "Read the record size.")
+        entries.edge(g.assign(offset, g.binary("add", v(offset), c(24))))
+        allowed = c(0)
+        for table_id in (2, 3, 4, 5, 8, 9, 10):
+            allowed = g.binary("add", allowed, eq(v(table), c(table_id)))
+        entries.require(eq(allowed, c(1)), state)
+        entries.require(le(v(table), a(args, 2)), state)
+        entries.require(g.binary("less", c(0), v(key)), state)
+        entries.require(le(v(size), c(4008)), state)
+        entries.require(le(v(size), g.binary("subtract", v(length), v(offset))), state)
+        entries.require(le(v(size), g.binary("subtract", a(args, 20), v(total))), state)
+        root = entries.declare(call(70, 4, a(args, 1), v(table)), "Locate the caller-validated tree root.")
+        entries.require(g.binary("less", c(1), v(root)), state)
+        record = entries.declare(g.native_call(6, 10, v(size)), "Allocate the exact record buffer.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 3), v(offset), v(record), c(0), v(size)))
+        envelope = body.declare(g.native_call(6, 10, g.binary("add", v(size), c(32))),
+                                "Allocate its exact envelope buffer.")
+        stage, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        page = stage.declare(g.call(insert_function, insert_arguments,
+                             (a(args, 0), v(root), v(key), v(record), *(a(args, i) for i in range(4, 19)),
+                              v(envelope), v(table))), "Stage one new physical record.")
+        split, _ = stage.branch(g.binary("less", c(0), v(page)))
+        split.require(g.binary("less", v(splits), a(args, 21)), state)
+        split.edge(g.assign(splits, g.binary("add", v(splits), c(1))))
+        release.edge(g.native_call(6, 17, v(envelope)))
+        body.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (stage.block, release.block)))
+        cleanup.edge(g.native_call(6, 17, v(record)))
+        entries.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (body.block, cleanup.block)))
+        entries.edge(g.assign(offset, g.binary("add", v(offset), v(size))))
+        entries.edge(g.assign(total, g.binary("add", v(total), v(size))))
+        entries.edge(g.assign(count, g.binary("add", v(count), c(1))))
+        return v(count), s.position
+
+    g.function(
+        4, ("int64",) * 22, "int64", "Stage bounded physical graph creations with inline splits.",
+        insert_creation_records,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated 4096-byte catalog directory.",
+                              "Catalog table count, nine or ten.",
+                              "Distinct stable stream of u63 table, key and length followed by record bytes.",
+                              "Distinct complete caller-validated bitmap descriptor sequence.",
+                              "Distinct 32-byte descriptor scratch.", "Numeric vector for bitmap IDs.",
+                              "Distinct 4096-byte verification scratch.", "Distinct 4096-byte root scratch.",
+                              "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte left leaf scratch.",
+                              "Distinct 4096-byte right leaf scratch.", "Distinct 4096-byte bitmap scratch.",
+                              "Distinct 4096-byte target scratch.", "Distinct 16-byte index batch scratch.",
+                              "Distinct 8192-byte image batch scratch.", "Distinct 8-byte planned-page scratch.",
+                              "Nonnegative maximum staged pages.", "Distinct 4096-byte leaf workspace.",
+                              "Nonnegative maximum physical records.", "Nonnegative maximum record bytes total.",
+                              "Nonnegative maximum leaf splits."),
+        result_intention=("Number of newly staged physical records. Only node, constant and signed-edge tables "
+                          "and inline values are supported. Caller proves ownership, mapping and reservations, "
+                          "validates the complete graph and discards private set and scratch on failure. "
+                          "No overflow allocation, indexes or publication."),
+        return_argument_intention="The number of newly staged physical records.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

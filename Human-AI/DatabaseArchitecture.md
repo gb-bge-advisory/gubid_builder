@@ -4018,6 +4018,11 @@ Library 79 operation 3 composes inline insertion, compaction, split planning
 and retry in GUBID for one new physical record. Callers establish ownership
 and discard the private set on failure; this does not stage overflow values or
 validate a complete graph batch.
+Library 79 operation 4 applies a bounded stream of new physical node,
+constant and signed-edge inline records using operation 3. Record count,
+aggregate bytes, staged pages and leaf splits are bounded; the caller owns
+and validates the complete private graph draft. Overflow allocation, graph
+phase coordination, persistent indexes and publication remain outside it.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

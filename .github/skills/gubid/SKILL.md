@@ -938,6 +938,10 @@ through `gubid_split_planning`; their default remains the existing planner.
 Library 79 operation 3 inserts one inline record with compact-and-split retry
 on a disposable private set. It rejects replacements and does not validate
 whole-graph semantics, stage overflow values, update indexes or publish.
+Operation 4 applies a bounded stream of new physical node, constant and
+signed-edge inline records using that primitive. It enforces record, byte,
+split and staged-page limits; the caller owns the private draft and validates
+the complete graph, ownership and reservations.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.
