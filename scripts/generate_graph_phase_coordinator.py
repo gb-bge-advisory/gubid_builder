@@ -644,6 +644,12 @@ def build():
     g.imports.append({"local_node_id": function, "library_id": 68, "external_id": 92,
                       "source": 0, "bundle_version": None})
     split_imports[68, 92] = function, arguments
+    function = g.node(K.EXTERNAL_FUNCTION, "Call storage library 68:4.")
+    prototype, arguments = g.prototype(("int64",) * 5, "int64")
+    g.edge(function, prototype, 1, 0)
+    g.imports.append({"local_node_id": function, "library_id": 68, "external_id": 4,
+                      "source": 0, "bundle_version": None})
+    split_imports[68, 4] = function, arguments
 
     def replace_inline(block, args):
         s = Steps(block)
@@ -672,10 +678,21 @@ def build():
         result = s.declare(call(68, 92, *replacement_args), "Try replacement with leaf compaction.")
         page = s.declare(c(0), "Return zero when no split is needed.")
         retry, _ = s.branch(eq(v(result), c(-1)))
-        retry.edge(g.assign(page, g.call(split_function, split_arguments,
+        pivot = retry.declare(call(68, 38, a(args, 0), a(args, 1), a(args, 2),
+                                   g.binary("add", v(length), c(32)), a(args, 8), a(args, 9)),
+                              "Probe a split while retaining the old record.")
+        conservative, regular = retry.branch(eq(v(pivot), c(0)))
+        conservative.require(eq(call(68, 4, a(args, 0), a(args, 1), a(args, 2), a(args, 8), a(args, 9)),
+                                c(1)), state)
+        conservative.edge(g.assign(page, g.call(split_function, split_arguments,
                    (a(args, 0), a(args, 1), a(args, 2), g.binary("add", v(length), c(32)),
                     *(a(args, index) for index in range(4, 18))))))
-        retry.edge(g.assign(result, call(68, 92, *replacement_args)))
+        conservative.require(eq(call(68, 86, *replacement_args), c(1)), state)
+        conservative.edge(g.assign(result, c(0)))
+        regular.edge(g.assign(page, g.call(split_function, split_arguments,
+                   (a(args, 0), a(args, 1), a(args, 2), g.binary("add", v(length), c(32)),
+                    *(a(args, index) for index in range(4, 18))))))
+        regular.edge(g.assign(result, call(68, 92, *replacement_args)))
         s.require(eq(v(result), c(0)), state)
         return v(page), s.position
 
@@ -695,8 +712,8 @@ def build():
                               "Nonnegative maximum staged pages.", "Distinct 4096-byte leaf workspace.",
                               "Distinct envelope buffer exactly 32 bytes longer than the record.",
                               "Catalog table ID for record checks, or zero for an untyped value."),
-        result_intention=("Zero if no split was needed, otherwise the new leaf page ID. The split planner may "
-                          "conservatively reject a possible fit. Caller proves ownership, mapping and "
+        result_intention=("Zero if no split was needed, otherwise the new leaf page ID. A split retry may "
+                          "temporarily remove the old record from the disposable set. Caller proves ownership, mapping and "
                           "reservations, coordinates old overflow reclamation, validates graph semantics and "
                           "discards the private set and scratch on failure. No indexes or publication."),
         return_argument_intention="New leaf page ID, or zero when no split was needed.")

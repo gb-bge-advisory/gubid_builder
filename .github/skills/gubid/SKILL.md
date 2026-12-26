@@ -965,9 +965,10 @@ Its physical stream requires each constant-kind node to be immediately
 followed by its matching constant. The split-phase wrapper invokes operation
 8 directly, retaining Python encoding and pre/post ownership checks.
 Operation 9 replaces one existing inline record with compact-and-split retry.
-Its conservative pivot planner can reject feasible replacements; callers
-coordinate old overflow reclamation, ownership and graph validation, and
-discard the private draft on failure. It does not update indexes or publish.
+When needed, it temporarily removes the old record from the disposable draft
+before replanning the split. Callers coordinate old overflow reclamation,
+ownership and graph validation, and discard the private draft on failure.
+It does not update indexes or publish.
 `replace_rooted_bitmap_inline_gubid_auto` exposes this primitive with a
 private-copy boundary and pre/post ownership checks; it rejects missing keys
 and overflow-backed old values. Graph and index validation remain separate.

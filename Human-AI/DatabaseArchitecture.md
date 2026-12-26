@@ -4049,9 +4049,10 @@ one GUBID call. It counts logical creations from physical node and signed-edge
 records and requires each constant-kind node to be followed by its matching
 constant; callers still prove ownership and discard failed private drafts.
 Library 79 operation 9 stages one existing inline replacement, compacting and
-retrying after a bounded split when needed. Its pivot planner is conservative
-and may reject feasible replacements. Ownership, old overflow reclamation,
-graph validation and disposal of a failed draft remain caller duties; this
+retrying after a bounded split when needed. It can temporarily remove the old
+record in the private draft before replanning; a replacement requiring multiple
+splits still fails. Ownership, old overflow reclamation, graph validation and
+disposal of a failed draft remain caller duties; this
 primitive does not update indexes, coordinate graph updates or publish.
 The experimental `replace_rooted_bitmap_inline_gubid_auto` wrapper adds
 private-copy isolation and pre/post ownership validation; it rejects missing

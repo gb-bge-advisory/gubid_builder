@@ -12746,10 +12746,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             invalid[index] = replacement
             self.assertNotEqual(self.call(79, 9, *invalid)[0], 0)
             self.assertEqual(self.contents(private, size), saved)
-        conservative = args.copy()
-        conservative[2] = 20
-        self.assertNotEqual(self.call(79, 9, *conservative)[0], 0)
-        self.assertEqual(self.contents(private, size), saved)
+        middle = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, middle, 0, size), (0, 0))
+        retry = args.copy()
+        retry[0], retry[2] = middle, 20
+        self.assertEqual(self.call(79, 9, *retry), (0, 4))
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, middle, **limits),
+                         expected | {"ordinary_pages": 6})
+        self.assertEqual(self.call(18, 4, middle, 2, root)[0], 0)
+        child = self.call(14, 3, root, 20)[1]
+        self.assertEqual(self.call(18, 4, middle, child, leaf)[0], 0)
+        stored = self.buffer(self.call(13, 3, leaf, 20)[1])
+        self.assertEqual(self.call(13, 4, leaf, 20, stored, 0), (0, 2032))
+        self.assertEqual(self.contents(stored, 2032)[32:], b"b" * 2000)
         self.assertEqual(self.call(79, 9, *args), (0, 4))
         self.assertEqual(stage_rooted_bitmap_inline_auto(
             runtime, reference, 1, 10, b"b" * 2000, **edit_limits,
@@ -12790,7 +12799,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         saved = self.contents(ws, size)
         replace = bitmap_directory.replace_rooted_bitmap_inline_gubid_auto
         for key, value, overrides in (
-                (42, b"old overflow", {}), (25, b"missing", {}), (20, b"x" * 2000, {}),
+                (42, b"old overflow", {}), (25, b"missing", {}),
+                (20, b"x" * 4008, {"max_value_bytes": 4008}),
+                (20, b"x" * 2000, {"max_owned_pages": 5}),
                 (10, b"x" * 2001, {}), (10, b"ok", {"max_owned_pages": 4}),
                 (10, b"ok", {"max_staged_pages": 0}), (10, b"ok", {"other_pages": (5,)})):
             with self.subTest(key=key, overrides=overrides):
@@ -12806,6 +12817,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             runtime, reference, 1, 10, b"ok", **options, reclaim_replaced_inline=True), (0, 0))
         self.assertEqual(self.contents(direct, size), self.contents(reference, size))
         self.assertEqual(self.call(6, 15, ws, 0, reference, 0, size), (0, 0))
+        middle = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, middle, 0, size), (0, 0))
+        self.assertEqual(replace(runtime, middle, 1, 20, b"m" * 2000, **options), (0, 4))
         with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
             self.assertEqual(replace(runtime, ws, 1, 10, b"b" * 2000, **options), (0, 4))
             self.assertEqual(sum(call.args[1:3] == (79, 9) for call in native.call_args_list), 1)
