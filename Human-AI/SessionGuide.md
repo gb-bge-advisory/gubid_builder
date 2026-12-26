@@ -39,8 +39,8 @@ combine 79:19 with 77:33 on private copies, checking initial and final parity.
 Python still packs operations and validates ownership; experimental draft
 catalog and index validation runs without SQLite. Publication is separate.
 Explicit-root and discovered draft validators do not authorize a switch.
-Experimental library 80:3 collects pre-phase adjacency key pairs; 80:1 stages
-the graph phases and collects post-phase pairs on a private write set. Both use
+Experimental library 80:4 combines pre-phase adjacency key collection with
+graph phases and post-phase key collection on a private write set. It uses
 scoped native workspaces and exactly sized caller-provided pair buffers. The
 explicit-root and discovered indexed draft wrappers pass those buffers to 80:2,
 which combines sorted pair differences and split-capable dual-index staging

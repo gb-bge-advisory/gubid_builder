@@ -5804,9 +5804,9 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                     if _pair_output is None:
                         count = _invoke(runtime, 79, 19, *arguments)
                     else:
-                        pair_limit, pairs = _pair_output(
+                        pair_limit, before_pairs, after_pairs = _pair_output(
                             edge_count, sum(item["op"] == "remove_edge" for item in removals))
-                        count = _invoke(runtime, 80, 1, *arguments, pair_limit, pairs)
+                        count = _invoke(runtime, 80, 4, *arguments, pair_limit, before_pairs, after_pairs)
                 else:
                     count = _invoke(runtime, 79, 14, private, directory, table_count, source, node_source,
                                     update_source, removal_source, max_operations, max_value_bytes, max_staged_pages,
@@ -6342,13 +6342,8 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
     with ExitStack() as resources:
         if gubid_draft:
             count = initial["edges"]
-            directory = _invoke(runtime, 6, 10, 4096)
-            resources.callback(_invoke, runtime, 6, 17, directory)
             before = _invoke(runtime, 6, 10, count * 56)
             resources.callback(_invoke, runtime, 6, 17, before)
-            _invoke(runtime, 18, 4, write_set, 1, directory)
-            if _invoke(runtime, 80, 3, write_set, directory, max_scanned_edges, before) != count:
-                raise ValueError("Rooted edge view changed during scan")
         else:
             before = keys(write_set, resources)
         private = _invoke(runtime, 6, 10, size)
@@ -6371,7 +6366,7 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
             pairs = _invoke(runtime, 6, 10, count * 56)
             resources.callback(_invoke, runtime, 6, 17, pairs)
             collected.append(pairs)
-            return max_scanned_edges, pairs
+            return max_scanned_edges, before, pairs
 
         graph = stage_primary(private, reservations, pair_output if gubid_draft else None)
         after = collected[0] if gubid_draft else keys(private, resources)

@@ -1323,6 +1323,22 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertNotEqual(self.call(80, 1, *limited)[0], 0)
             self.assertEqual(self.contents(triple_base, size), triple_saved)
         self.assertEqual(self.call(80, 1, *coordinated_args), (0, 6))
+        coordinated_both, before_pairs, after_pairs = self.buffer(size), self.buffer(56), self.buffer(0)
+        self.assertEqual(self.call(6, 15, triple_base, 0, coordinated_both, 0, size), (0, 0))
+        combined_args = [coordinated_both, *split_triple_args[1:], 1, before_pairs, after_pairs]
+        combined_args[14], combined_args[15], combined_args[23] = (self.buffer(16) for _ in range(3))
+        for index, replacement in ((24, 0), (25, triple_source), (26, before_pairs), (25, self.buffer(0)),
+                                   (26, self.buffer(56))):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, triple_base, 0, failed, 0, size), (0, 0))
+            invalid = combined_args.copy()
+            invalid[0], invalid[index] = failed, replacement
+            self.assertNotEqual(self.call(80, 4, *invalid)[0], 0)
+            self.assertEqual(self.contents(triple_base, size), triple_saved)
+        self.assertEqual(self.call(80, 4, *combined_args), (0, 6))
+        self.assertEqual(self.contents(before_pairs, 56),
+                         outgoing_key(0, 0, 1) + incoming_key(20, 0, 0, 1))
+        self.assertEqual(self.contents(coordinated_both, size), self.contents(coordinated, size))
         self.assertEqual(self.call(79, 19, *split_triple_args), (0, 6))
         self.assertEqual(self.contents(coordinated, size), self.contents(triple_private, size))
         unchanged = self.buffer(size)
@@ -2326,7 +2342,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         indexed_coordinator = generate_indexed_graph_coordinator()
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
-        self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]], [1, 2, 3])
+        self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
+                         [1, 2, 3, 4])
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -6741,15 +6758,13 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(phased_result, {"graph": {"created_nodes": 0, "created_edges": 1, "updates": 1,
                                                     "removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0},
                                          "outgoing_changes": 2, "incoming_changes": 2})
-        coordinator_calls = [call for call in native.call_args_list if call.args[1:3] == (80, 1)]
+        coordinator_calls = [call for call in native.call_args_list if call.args[1:3] == (80, 4)]
         self.assertEqual(len(coordinator_calls), 1)
         pair_output = coordinator_calls[0].args[-1]
         index_calls = [call for call in native.call_args_list if call.args[1:3] == (80, 2)]
         self.assertEqual(len(index_calls), 1)
         self.assertEqual(index_calls[0].args[7], pair_output)
-        initial_calls = [call for call in native.call_args_list if call.args[1:3] == (80, 3)]
-        self.assertEqual(len(initial_calls), 1)
-        self.assertEqual(initial_calls[0].args[-1], index_calls[0].args[6])
+        self.assertEqual(coordinator_calls[0].args[-2], index_calls[0].args[6])
         self.assertFalse(any(call.args[1:3] in ((77, 23), (77, 33)) for call in native.call_args_list))
         equivalent = {"format": "gubid-graph-batch", "version": 1, "operations": [
             {"op": "edge", "source": 0, "target": edge["target_id"], "kind": 1, "position": 9},
@@ -6767,7 +6782,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, ws, 22, 23, creations, updates, removals, **(phased_limits | overrides))
             self.assertEqual(self.contents(ws, size), saved)
         invoke = bitmap_directory._invoke
-        for library_operation in ((80, 3), (80, 1), (80, 2)):
+        for library_operation in ((80, 4), (80, 2)):
             failed = self.buffer(size)
             self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
 
@@ -14153,7 +14168,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(result["graph"]["created_nodes"], 1)
         self.assertEqual(result["graph"]["created_edges"], 1)
         self.assertEqual((result["outgoing_changes"], result["incoming_changes"]), (1, 1))
-        self.assertEqual(sum(call.args[1:3] == (80, 1) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (80, 4) for call in native.call_args_list), 1)
         self.assertEqual(sum(call.args[1:3] == (80, 2) for call in native.call_args_list), 1)
         phase_sqlite = self.root / "discovered-index-phase-reference.sqlite"
         initialize(phase_sqlite)
@@ -14190,7 +14205,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(compare(runtime, snapshot, phased, **snapshot_limits)["edges"], 0)
         original = self.contents(ws, size)
         invoke = bitmap_directory._invoke
-        for library_operation in ((80, 3), (80, 1), (80, 2)):
+        for library_operation in ((80, 4), (80, 2)):
             failed = self.buffer(size)
             self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
 

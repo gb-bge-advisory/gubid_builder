@@ -108,7 +108,7 @@ def build():
         scoped_buffers(s, tuple(c(size) for size in (4096, 4096, 4096, 32, 88, 56, 24, 32, 0, 0, 0, 0)), scan)
         return v(staged), s.position
 
-    g.function(
+    phase_function, phase_arguments = g.function(
         1, ("int64",) * 26, "int64", "Stage graph phases and collect resulting edge key pairs.",
         stage_and_collect,
         parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -232,7 +232,7 @@ def build():
                            *(c(size) for size in (4096, 4096, 4096, 32, 88, 56, 24, 32))), collect)
         return v(count), s.position
 
-    g.function(
+    pair_function, pair_arguments = g.function(
         3, ("int64",) * 4, "int64", "Collect bounded primary-edge adjacency key pairs.",
         collect_initial_pairs,
         parameter_intentions=("Active write set bound to a stable exclusively locked cache.",
@@ -242,6 +242,43 @@ def build():
         result_intention=("Number of scanned edges. Caller validates ownership, complete reservations and "
                           "graph/index parity and discards outputs on failure; no mutations or publication."),
         return_argument_intention="Number of collected primary-edge pairs.")
+
+    def stage_with_pair_snapshots(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view and distinct caller buffers.")
+        s.require(op("equal", op("less", a(args, 24), c(0)), c(0)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (1, 3, 4, 5, 6, 7, 14, 15, 18, 23, 25, 26)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state)
+        s.edge(g.call(pair_function, pair_arguments, (a(args, 0), a(args, 1), a(args, 24), a(args, 25))))
+        return g.call(phase_function, phase_arguments,
+                      (*(a(args, index) for index in range(25)), a(args, 26))), s.position
+
+    g.function(
+        4, ("int64",) * 27, "int64", "Collect edge pairs before and after the graph phases.",
+        stage_with_pair_snapshots,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated catalog directory page.", "Catalog table count, nine or ten.",
+                              "Distinct stable physical creation stream.", "Distinct logical node update stream.",
+                              "Distinct logical constant update stream.", "Distinct graph-update stream.",
+                              "Distinct graph-removal stream.", "Nonnegative shared operation limit.",
+                              "Nonnegative maximum record bytes.", "Nonnegative maximum staged pages.",
+                              "Nonnegative maximum catalog records.", "Nonnegative maximum catalog bytes.",
+                              "Nonnegative per-tree footprint limit.", "Distinct 16-byte record totals output.",
+                              "Distinct 16-byte removal counts output.", "Nonnegative node intention byte limit.",
+                              "Nonnegative constant update byte limit.", "Distinct validated bitmap sequence.",
+                              "Nonnegative creation overflow-page limit.", "Nonnegative creation split limit.",
+                              "Nonnegative node update split limit.", "Nonnegative constant update split limit.",
+                              "Distinct 16-byte creation counts output.", "Nonnegative edge scan limit.",
+                              "Distinct exact 56-byte-per-edge pre-phase pair output.",
+                              "Distinct exact 56-byte-per-edge post-phase pair output."),
+        result_intention=("Number of graph operations. The caller validates ownership, complete reservations "
+                          "and graph/index parity and discards the private set and outputs after failure; "
+                          "no index edits or publication."),
+        return_argument_intention="Number of successfully staged graph operations.")
     document = g.document()
     document["metadata"][0]["library_id"] = 80
     return document
