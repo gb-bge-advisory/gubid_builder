@@ -2475,6 +2475,9 @@ Library 77 operation 26 extends bounded one-index batches with last-key leaf
 retirement. Insertions still require existing nonempty leaves and cannot
 split; callers validate ownership and graph/index parity and discard failed
 private drafts.
+Library 77 operation 27 coordinates retirement-aware batches for both indexes
+under one operation limit, with the same insertion restrictions and caller
+validation and failure-disposal duties.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit

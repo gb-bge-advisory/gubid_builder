@@ -213,6 +213,8 @@ autopilot inbox and question/answer file protocol.
   retirement. Insertions still require existing nonempty leaves and cannot
   split; callers validate ownership and graph/index parity and discard failed
   private drafts.
+  Operation 27 coordinates retirement-aware batches for both indexes under
+  one operation limit, with the same insertion restrictions and caller duties.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,
