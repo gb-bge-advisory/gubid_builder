@@ -14,7 +14,8 @@ record approved directions and supersede conflicting earlier proposals.
 Requirements remain unfinished; unanswered questions and new proposals are
 not approved decisions.
 Follow `Human-AI/AutopilotRoadmap.md` and update `Human-AI/Progress.md`
-before every project commit. Follow `Human-AI/SessionGuide.md` for the
+before every project commit; append new progress table entries at the bottom.
+Follow `Human-AI/SessionGuide.md` for the
 autopilot inbox and question/answer file protocol.
 
 ## Language requirements currently stated
@@ -1113,6 +1114,10 @@ explicit three phases with 77:33 index maintenance on private copies. Python
 packs inputs, validates ownership and reserves both indexes; initial and final
 catalog validation still uses SQLite. Every graph phase must be valid; update
 overflow modes and publication remain unsupported.
+`stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft` applies the
+same approach to version 3 discovered indexes through a private version 2
+projection, reserving the manifest and restoring the version 3 directory
+before final validation.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

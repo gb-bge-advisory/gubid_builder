@@ -13963,6 +13963,82 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             self.assertEqual(self.contents(ws, size), saved)
             return rows
 
+        phase_document = {"format": "gubid-graph-batch", "version": 1, "operations": [
+            {"op": "node", "as": "n", "kind": int(NodeKind.INTEGER_CONSTANT), "value": 7, "intention": "native"},
+            {"op": "edge", "source": 0, "target": "n", "kind": 1, "position": 9}]}
+        phased, reference = self.buffer(size), self.buffer(size)
+        for draft in (phased, reference):
+            self.assertEqual(self.call(6, 15, ws, 0, draft, 0, size), (0, 0))
+        reference_result = bitmap_directory.stage_discoverable_rooted_bitmap_graph_batch(
+            runtime, reference, phase_document, **graph_limits)
+        node_id = reference_result["graph"]["aliases"]["n"]
+        edge_id, = reference_result["graph"]["edges"]
+        creations = [{"op": "integer", "id": node_id, "value": 7, "intention": "native"},
+                     {"op": "edge", "id": edge_id, "source": 0, "target": node_id, "kind": 1, "position": 9}]
+        phase_limits = {name: value for name, value in graph_limits.items()
+                        if name not in ("max_touched_rows", "max_edits", "max_edit_bytes")}
+        phase_limits |= {"max_intention_bytes": 0, "max_constant_bytes": 0, "max_creation_splits": 1,
+                         "max_node_splits": 1, "max_constant_splits": 1}
+        with patch.object(bitmap_directory, "stage_rooted_bitmap_graph_batch",
+                          side_effect=AssertionError("SQLite-backed staging must not run")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            result = bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, phased, creations, [], [], **phase_limits)
+        self.assertEqual(result["graph"]["created_nodes"], 1)
+        self.assertEqual(result["graph"]["created_edges"], 1)
+        self.assertEqual((result["outgoing_changes"], result["incoming_changes"]), (1, 1))
+        self.assertEqual(sum(call.args[1:3] == (79, 19) for call in native.call_args_list), 1)
+        self.assertEqual(sum(call.args[1:3] == (77, 33) for call in native.call_args_list), 1)
+        phase_sqlite = self.root / "discovered-index-phase-reference.sqlite"
+        initialize(phase_sqlite)
+        apply_batch(phase_sqlite, phase_document)
+        with CatalogSnapshot(phase_sqlite, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, phased, **snapshot_limits)["edges"], 1)
+        phase_updates = [{"op": "update_edge", "id": edge_id, "position": -2}]
+        phase_removals = [{"op": "remove_edge", "id": edge_id}]
+        with patch.object(bitmap_directory, "stage_rooted_bitmap_graph_batch",
+                          side_effect=AssertionError("SQLite-backed staging must not run")):
+            result = bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
+                runtime, phased, [], phase_updates, phase_removals, **phase_limits)
+        self.assertEqual((result["graph"]["updates"], result["graph"]["removed_edges"]), (1, 1))
+        apply_batch(phase_sqlite, {"format": "gubid-graph-batch", "version": 1,
+                                   "operations": phase_updates + phase_removals})
+        with CatalogSnapshot(phase_sqlite, multi_bitmap=True) as snapshot:
+            self.assertEqual(compare(runtime, snapshot, phased, **snapshot_limits)["edges"], 0)
+        original = self.contents(ws, size)
+        invoke = bitmap_directory._invoke
+        for library_operation in ((79, 19), (77, 33)):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
+
+            def fail_after_phase(call, library, operation, *values):
+                result = invoke(call, library, operation, *values)
+                if (library, operation) == library_operation:
+                    raise RuntimeError("injected discovered phase failure")
+                return result
+
+            with patch.object(bitmap_directory, "_invoke", side_effect=fail_after_phase):
+                with self.assertRaisesRegex(RuntimeError, "injected discovered phase"):
+                    bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
+                        runtime, failed, creations, [], [], **phase_limits)
+            self.assertEqual(self.contents(failed, size), original)
+        validate_discovered = bitmap_directory.validate_discovered_rooted_bitmap_catalog
+        checks = []
+
+        def fail_final_validation(*args, **kwargs):
+            checks.append(1)
+            if len(checks) == 2:
+                raise RuntimeError("injected final discovered validation failure")
+            return validate_discovered(*args, **kwargs)
+
+        with patch.object(bitmap_directory, "validate_discovered_rooted_bitmap_catalog",
+                          side_effect=fail_final_validation):
+            with self.assertRaisesRegex(RuntimeError, "injected final discovered validation"):
+                bitmap_directory.stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft(
+                    runtime, ws, creations, [], [], **phase_limits)
+        self.assertEqual(len(checks), 2)
+        self.assertEqual(self.contents(ws, size), original)
+
         for position in positions:
             document = {"format": "gubid-graph-batch", "version": 1, "operations": [
                 {"op": "node", "as": "n", "kind": int(NodeKind.INTEGER_CONSTANT),

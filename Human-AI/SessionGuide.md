@@ -34,10 +34,10 @@ updates and removals, 79:14 when inline node-update splitting is also
 enabled, or 79:19 when constant-update splitting is additionally enabled.
 Python still packs inputs and validates ownership
 around a private copy; this does not maintain indexes or publish.
-The experimental explicit-root indexed three-phase wrapper combines 79:19
-with 77:33 on private copies, checking initial and final parity. Python
-still packs operations and validates ownership; catalog validation remains
-SQLite-backed and publication is separate.
+The experimental explicit-root and discovered indexed three-phase wrappers
+combine 79:19 with 77:33 on private copies, checking initial and final parity.
+Python still packs operations and validates ownership; catalog validation
+remains SQLite-backed and publication is separate.
 Indexed graph staging uses GUBID 77:19 to collect primary edge key pairs
 before and after mutation and 77:23 to find and sort key changes; Python
 still stages index edits by default.
