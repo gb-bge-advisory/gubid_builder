@@ -6152,8 +6152,6 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
     An unexpected failure during the final copy requires discarding the
     original write set.
     """
-    from .adjacency_key import incoming_key, outgoing_key
-
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
     size = _invoke(runtime, 6, 11, write_set)
@@ -6167,14 +6165,28 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
         runtime, write_set, outgoing_root_page, incoming_root_page, **limits, **catalog_limits)
 
     def keys(view):
-        outgoing, incoming = set(), set()
-        with closing(_iter_validated_rooted_graph_edges(
-                runtime, view, table_count=table_count, max_value_bytes=max_value_bytes, max_records=max_records,
-                max_total_bytes=max_total_bytes, max_scanned_edges=max_scanned_edges)) as edges:
-            for edge in edges:
-                outgoing.add(outgoing_key(edge["source_id"], edge["position"], edge["id"]))
-                incoming.add(incoming_key(edge["target_id"], edge["source_id"], edge["position"], edge["id"]))
-        return outgoing, incoming
+        with ExitStack() as resources:
+            def buffer(length):
+                handle = _invoke(runtime, 6, 10, length)
+                resources.callback(_invoke, runtime, 6, 17, handle)
+                return handle
+
+            directory = buffer(4096)
+            _invoke(runtime, 18, 4, view, 1, directory)
+            roots = [_invoke(runtime, 70, 4, directory, table) for table in (3, 8, 9)]
+            scratch = [buffer(length) for length in (4096, 4096, 4096, 32, 88, 56, 24, 32)]
+            empty = [buffer(0) for _ in range(4)]
+            count = _invoke(runtime, 77, 19, view, *roots, max_scanned_edges, 0, *empty, *scratch)
+            if count > (2**63 - 1) // 72:
+                raise ValueError("Rooted edge scan output exceeds limit")
+            physical, rows, sort, pairs = (buffer(count * length) for length in (72, 40, 40, 56))
+            actual = _invoke(runtime, 77, 19, view, *roots, max_scanned_edges, 1,
+                             physical, rows, sort, pairs, *scratch)
+            if actual != count:
+                raise ValueError("Rooted edge view changed during scan")
+            data = runtime.read_buffer(pairs, count * 56)
+            return ({data[offset:offset + 24] for offset in range(0, len(data), 56)},
+                    {data[offset + 24:offset + 56] for offset in range(0, len(data), 56)})
 
     before_out, before_in = keys(write_set)
     with ExitStack() as resources:
