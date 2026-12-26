@@ -52,8 +52,9 @@ phases, and 80:6 adds edge-pair snapshots. The unindexed update/removal wrapper
 uses 79:20, and the unindexed and indexed three-phase wrappers use 79:21 and
 80:6 respectively for split updates with removal reclamation.
 Library 79:22 combines inline node splitting with overflow allocation and
-reclamation for constant updates; the update-only graph draft supports this
-combination when constant splitting is disabled.
+reclamation for constant updates; 79:23 and 79:24 provide allocation-only
+and reclamation-only variants. The update-only graph draft supports these
+combinations when constant splitting is disabled.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain

@@ -5403,7 +5403,7 @@ def stage_rooted_bitmap_graph_updates_gubid_draft(
     replacement may change map slots. Opt-in node splitting supports inline
     old and new nodes. Constant splitting is a separate opt-in when node
     splitting is enabled; other families cannot split. With node splitting,
-    constant overflow allocation and reclamation may be enabled together when
+    constant overflow allocation and reclamation may be enabled independently when
     constant splitting is disabled. It does not publish.
     """
     if type(auto_compact_updates) is not bool:
@@ -5429,8 +5429,9 @@ def stage_rooted_bitmap_graph_updates_gubid_draft(
     packed = _pack_property_updates(operations, max_operations, max_intention_bytes, max_constant_bytes,
                                     allow_edges=True)
     if auto_split_node_updates:
-        constant_overflow = allocate_overflow and reclaim_overflow
-        if (auto_compact_updates or reclaim_replaced_inline or allocate_overflow != reclaim_overflow or
+        constant_overflow = (22 if allocate_overflow and reclaim_overflow else
+                             23 if allocate_overflow else 24 if reclaim_overflow else 0)
+        if (auto_compact_updates or reclaim_replaced_inline or
                 (constant_overflow and (auto_split_constant_updates or max_constant_splits))):
             raise ValueError("Incompatible split node update and overflow modes")
         node_operations = [item for item in operations if item["op"] in ("intention", "activation")]
@@ -5471,7 +5472,7 @@ def _stage_rooted_bitmap_split_node_graph_updates_gubid_draft(
         runtime, write_set, nodes, others, expected_count, *, constants, table_count, max_directory_pages,
         max_ranges, max_file_pages, max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
         max_records, max_total_bytes, max_operations, max_intention_bytes, max_constant_bytes, max_node_splits,
-        max_constant_splits, constant_overflow=False):
+        max_constant_splits, constant_overflow=0):
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY
 
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
@@ -5503,7 +5504,7 @@ def _stage_rooted_bitmap_split_node_graph_updates_gubid_draft(
         sequence = buffer(len(descriptors))
         runtime.write_buffer(sequence, descriptors)
         if constants is None:
-            count = _invoke(runtime, 79, 22 if constant_overflow else 12, private, directory, table_count,
+            count = _invoke(runtime, 79, constant_overflow or 12, private, directory, table_count,
                             node_source, other_source,
                             max_operations, max_value_bytes, max_staged_pages, max_records, max_total_bytes,
                             ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, max_intention_bytes,

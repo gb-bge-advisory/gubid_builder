@@ -138,6 +138,9 @@ It invokes library 78's bounded ordered-versus-grouped creation stream check
 before delegating automatic compaction and the phases to library 68.
 Library 79 also provides bounded GUBID planning and staging of rooted leaf
 splits, used by experimental split-capable graph creation and update drafts.
+Its update-only draft combines inline node splitting with independently
+selected constant overflow allocation and reclamation; constant splitting
+and node overflow are not supported in that combination.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are

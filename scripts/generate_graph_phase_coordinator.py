@@ -935,7 +935,7 @@ def build():
                       "source": 0, "bundle_version": None})
     split_imports[68, 80] = function, arguments
 
-    def split_node_graph_updates(block, args, *, constant_overflow=False):
+    def split_node_graph_updates(block, args, *, constant_overflow=0):
         s = Steps(block)
         state = s.declare(c(0), "Check limits and distinct graph-update buffers.")
         s.require(eq(g.binary("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
@@ -989,7 +989,7 @@ def build():
                               g.binary("subtract", a(args, 5), v(nodes)), a(args, 6), a(args, 7), a(args, 8),
                               a(args, 9), a(args, 10), a(args, 11), c(0), a(args, 13))
                 if constant_overflow:
-                    steps.edge(g.assign(other, call(68, 169, *other_args, a(args, 14), a(args, 16))))
+                    steps.edge(g.assign(other, call(68, constant_overflow, *other_args, a(args, 14), a(args, 16))))
                 else:
                     steps.edge(g.assign(other, call(68, 80, *other_args)))
                 steps.require(eq(v(other), v(other_count)), state)
@@ -1681,7 +1681,7 @@ def build():
     g.function(
         22, ("int64",) * 17, "int64",
         "Stage split inline node updates and overflow-capable constant updates.",
-        lambda block, args: split_node_graph_updates(block, args, constant_overflow=True),
+        lambda block, args: split_node_graph_updates(block, args, constant_overflow=169),
         parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
                               "Distinct caller-validated catalog directory page.", "Catalog table count, nine or ten.",
                               "Distinct stable logical node-update stream accepted by operation 11.",
@@ -1700,6 +1700,40 @@ def build():
                           "but cannot split. Caller validates ownership and mapping and discards private "
                           "set and output on failure. No indexed updates or publication."),
         return_argument_intention="The number of completed graph updates.")
+    for operation in (167, 121):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call graph library 68:{operation}.")
+        prototype, arguments = g.prototype(("int64",) * 15, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 68, "external_id": operation,
+                          "source": 0, "bundle_version": None})
+        split_imports[68, operation] = function, arguments
+    for external, operation, description in (
+            (23, 167, "allocate constant overflow; old overflow records are rejected"),
+            (24, 121, "retire old constant overflow; new overflow records are rejected")):
+        g.function(
+            external, ("int64",) * 17, "int64",
+            f"Stage split inline node updates and {description}.",
+            lambda block, args, operation=operation: split_node_graph_updates(
+                block, args, constant_overflow=operation),
+            parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                                  "Distinct caller-validated catalog directory page.",
+                                  "Catalog table count, nine or ten.",
+                                  "Distinct stable logical node-update stream accepted by operation 11.",
+                                  "Distinct graph-update stream as in 68:80, excluding node family zero.",
+                                  "Nonnegative shared operation limit.", "Nonnegative maximum record bytes.",
+                                  "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                                  "Nonnegative maximum catalog bytes.", "Nonnegative per-tree footprint limit.",
+                                  "Distinct 16-byte output receiving final record bytes and count.",
+                                  "Nonnegative maximum cumulative node intention bytes.",
+                                  "Nonnegative maximum cumulative encoded constant bytes.",
+                                  "Distinct caller-validated bitmap descriptor sequence.",
+                                  "Nonnegative maximum node leaf splits.",
+                                  "Nonnegative maximum allocated or retired overflow pages per constant."),
+            result_intention=(f"Total node and other graph updates. Node records must be inline and can split; "
+                              f"constant updates {description} and cannot split. Caller validates ownership "
+                              "and mapping and discards private set and output on failure. "
+                              "No indexed updates or publication."),
+            return_argument_intention="The number of completed graph updates.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

@@ -902,8 +902,6 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         graph_options = options | {"max_value_bytes": 2032, "max_operations": 3,
                                    "max_intention_bytes": 2000, "max_constant_bytes": 0}
         for overrides in ({"auto_split_node_updates": 1}, {"auto_split_node_updates": True, "max_node_splits": -1},
-                          {"auto_split_node_updates": True, "allocate_overflow": True},
-                          {"auto_split_node_updates": True, "reclaim_overflow": True},
                           {"auto_split_node_updates": True, "reclaim_replaced_inline": True},
                           {"auto_split_node_updates": True, "auto_compact_updates": True},
                           {"auto_split_node_updates": True, "max_node_splits": 0},
@@ -1878,6 +1876,36 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, split_overflow_reference, range(1, 11), **overflow_scan)) as b:
             self.assertEqual(list(a), list(b))
+        short_constant = [{"op": "constant", "node": 1000000, "value": "ab"}]
+        inline_base = self.buffer(size)
+        self.assertEqual(self.call(6, 15, split_base, 0, inline_base, 0, size), (0, 0))
+        bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+            runtime, inline_base, short_constant, **overflow_options, max_operations=1,
+            max_update_bytes=4061, reclaim_overflow=True)
+        for base, updates, allocate, reclaim, operation in (
+                (inline_base, constant_updates, True, False, 23),
+                (split_base, short_constant, False, True, 24)):
+            actual, reference = self.buffer(size), self.buffer(size)
+            for target_set in (actual, reference):
+                self.assertEqual(self.call(6, 15, base, 0, target_set, 0, size), (0, 0))
+            bitmap_directory.stage_rooted_bitmap_node_updates_gubid_draft(
+                runtime, reference, split_updates, **overflow_options, max_operations=1,
+                max_update_bytes=3000, auto_split_updates=True, max_splits=2)
+            bitmap_directory.stage_rooted_bitmap_constant_updates_gubid_draft(
+                runtime, reference, updates, **overflow_options, max_operations=1,
+                max_update_bytes=4061, allocate_overflow=allocate, reclaim_overflow=reclaim)
+            with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                self.assertEqual(bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+                    runtime, actual, split_updates + updates,
+                    **(combined_options | {"allocate_overflow": allocate, "reclaim_overflow": reclaim})),
+                    {"updates": 2})
+            self.assertEqual(sum(call.args[1:3] == (79, operation) for call in native.call_args_list), 1)
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, actual, range(1, 11), **overflow_scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, reference, range(1, 11), **overflow_scan)) as b:
+                self.assertEqual(list(a), list(b))
+            validate_rooted_bitmap_directory(runtime, actual, **limits)
         split_reclaim, split_reference = self.buffer(size), self.buffer(size)
         for target_set in (split_reclaim, split_reference):
             self.assertEqual(self.call(6, 15, split_base, 0, target_set, 0, size), (0, 0))

@@ -4273,6 +4273,10 @@ The caller validates ownership and mapping and discards the private draft and
 outputs on failure. The update-only graph draft supports this combination
 when constant splitting is disabled. Indexed updates and publication remain
 separate.
+Library 79 operations 23 and 24 provide allocation-only and reclamation-only
+variants, respectively. They reject old or new constant overflow records
+when the corresponding reclamation or allocation mode is disabled; the
+update-only graph draft supports these modes with node splitting.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.
