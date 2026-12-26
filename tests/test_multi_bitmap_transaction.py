@@ -246,6 +246,35 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, graph_draft, range(1, table_count + 1), **scan)) as b:
             self.assertEqual(list(a), list(b))
+        phased_draft = self.buffer(size)
+        self.assertEqual(self.call(6, 15, seed, 0, phased_draft, 0, size), (0, 0))
+        phased_args = [phased_draft, directory, table_count, graph_nodes, graph_edges, self.buffer(0),
+                       self.buffer(0), 2, options["max_value_bytes"], options["max_staged_pages"],
+                       options["max_records"], options["max_total_bytes"], 4096 * 507, self.buffer(16),
+                       self.buffer(16), 0, 0, sequence, limits["max_owned_pages"], 0, 0, 0, 0, 0, 0]
+        for index, replacement in ((3, phased_args[5]), (13, directory), (17, graph_nodes),
+                                   (7, 1), (9, 0), (19, 2), (20, 2), (21, 2), (22, 2), (23, 2), (24, -1)):
+            invalid = phased_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(68, 252, *invalid)[0], 0)
+            self.assertEqual(self.contents(phased_draft, size), before)
+        self.assertEqual(self.call(68, 252, *phased_args), (0, 2))
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, reference, range(1, table_count + 1), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, phased_draft, range(1, table_count + 1), **scan)) as b:
+            self.assertEqual(list(a), list(b))
+        if table_count == 9:
+            for flags in product((0, 1), repeat=5):
+                if not any(flags):
+                    continue
+                mode_draft = self.buffer(size)
+                self.assertEqual(self.call(6, 15, seed, 0, mode_draft, 0, size), (0, 0))
+                mode_args = phased_args.copy()
+                mode_args[0], mode_args[19:24], mode_args[24] = mode_draft, flags, 2
+                self.assertEqual(self.call(68, 252, *mode_args), (0, 2), flags)
+                self.assertEqual(validate_rooted_bitmap_directory(runtime, mode_draft, **limits),
+                                 validate_rooted_bitmap_directory(runtime, reference, **limits))
         ordered, _, _ = bitmap_directory._pack_ordered_graph_creations(
             operations, 2, options["max_value_bytes"], table_count, allocate_overflow=True)
         ordered_source, compact_draft = self.buffer(len(ordered)), self.buffer(size)
@@ -599,9 +628,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             signature = next(function["signature"] for function in functions if function["node_id"] == item["node_id"])
             self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
             self.assertTrue(signature["returns"][0]["intention"])
-        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], list(range(1, 252)))
+        expected_exports = list(range(1, 253))
+        self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], expected_exports)
         intentions = read_library(self.loaded[68]._name)
-        self.assertEqual([item["external_id"] for item in intentions["exports"]], list(range(1, 252)))
+        self.assertEqual([item["external_id"] for item in intentions["exports"]], expected_exports)
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()

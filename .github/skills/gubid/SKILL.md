@@ -921,8 +921,9 @@ it. It does not authorize publication or replace the SQLite-backed path.
 Its default-off `allocate_overflow` uses operation 250 for direct GUBID graph
 creation and draft validation; operation 251 optionally compacts creation
 targets first on the same private copy. The three-phase wrapper's independent
-default-off `allocate_creation_overflow` composes GUBID phases from Python on
-an outer private copy; it does not yet execute them in one GUBID operation.
+default-off `allocate_creation_overflow` uses operation 252 to compose all
+three validated GUBID phases on one private copy, with runtime-selected update
+and removal overflow modes. Creation-target compaction remains a separate step.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

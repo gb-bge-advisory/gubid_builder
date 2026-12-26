@@ -240,6 +240,9 @@
 210-225: update/removal phases with optional retirement of removed overflow chains.
 226-241: creation, update and overflow-aware removal phases.
 242-245: target compactions with runtime-selected overflow-aware three-phase updates.
+246-250: direct overflow-backed node and graph creation with draft validation.
+251: compact bounded creation targets.
+252: overflow-backed creation, updates and removals with runtime-selected modes.
 
 Tree_ids has exactly the count from library 67:1; other_ids is the caller's
 complete list of other reserved ordinary pages. Inventory has tree_ids plus
@@ -7427,7 +7430,7 @@ def build():
                           "mapping and graph semantics and discards the private set on failure. No split, indexed "
                           "changes or publication."),
         return_argument_intention="Number of newly staged physical records.")
-    g.function(
+    allocated_create_draft_fn, allocated_create_draft_args = g.function(
         250, ("int64",) * 15, "int64", "Validate logical graph creation with overflow allocation.",
         lambda block, args: create_validated_draft(block, args, allocate_new_overflow=True),
         parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -7462,6 +7465,98 @@ def build():
                           "guarantee fit. Caller validates ownership, complete mapping and graph semantics and "
                           "discards the private set on failure. No split, indexed changes or publication."),
         return_argument_intention="Number of inspected logical creations.")
+
+    def allocated_create_update_remove(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct buffers before staging.")
+        for index in (7, 8, 9, 10, 11, 12, 15, 16, 18, 24):
+            s.require(le(c(0), a(args, index)), state)
+        for index in range(19, 24):
+            s.require(eq(op("add", eq(a(args, index), c(0)), eq(a(args, index), c(1))), c(1)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), a(args, 1), *(a(args, i) for i in (3, 4, 5, 6, 13, 14, 17)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 9)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure logical node creations.")
+        edge_length = s.declare(g.native_call(6, 11, a(args, 4)), "Measure logical edge creations.")
+        edges = s.declare(op("divide", v(edge_length), c(56)), "Count complete edge creations.")
+        s.require(eq(op("multiply", v(edges), c(56)), v(edge_length)), state)
+        s.require(le(v(edges), a(args, 7)), state)
+        nodes = s.declare(c(0), "Count logical node creations.")
+        physical = s.declare(v(edges), "Count physical creation records.")
+        position = s.declare(c(0), "Track the next node creation.")
+        scan = s.loop(op("less", v(position), v(length)))
+        scan.require(op("less", v(nodes), op("subtract", a(args, 7), v(edges))), state)
+        scan.require(le(c(16), op("subtract", v(length), v(position))), state)
+        category = scan.declare(call(9, 14, a(args, 3), v(position)), "Read the node creation category.")
+        entry_length = scan.declare(call(9, 14, a(args, 3), op("add", v(position), c(8))),
+                                    "Read the node creation payload length.")
+        scan.edge(g.assign(position, op("add", v(position), c(16))))
+        scan.require(le(v(category), c(2)), state)
+        scan.require(le(v(entry_length), op("subtract", v(length), v(position))), state)
+        records = scan.declare(c(1), "Count the node and optional constant.")
+        constant, _ = scan.branch(op("less", c(0), v(category)))
+        constant.edge(g.assign(records, c(2)))
+        scan.require(le(v(physical), op("subtract", c(2**63 - 1), v(records))), state)
+        scan.edge(g.assign(physical, op("add", v(physical), v(records))))
+        scan.edge(g.assign(position, op("add", v(position), v(entry_length))))
+        scan.edge(g.assign(nodes, op("add", v(nodes), c(1))))
+        created = s.declare(g.call(allocated_create_draft_fn, allocated_create_draft_args,
+            (a(args, 0), a(args, 1), a(args, 2), a(args, 3), a(args, 4), v(nodes), v(edges),
+             *(a(args, i) for i in range(8, 14)), a(args, 17), a(args, 18))),
+            "Stage creations and validate the intermediate draft.")
+        s.require(eq(v(created), v(physical)), state)
+        creations = s.declare(op("add", v(nodes), v(edges)), "Count logical creations.")
+        result = s.declare(c(0), "Return the update and removal count.")
+
+        def choose(branch, depth, selected):
+            if depth < 5:
+                yes, no = branch.branch(eq(a(args, 19 + depth), c(1)))
+                choose(yes, depth + 1, (*selected, True))
+                choose(no, depth + 1, (*selected, False))
+                return
+            auto, allocate, retire, compact, remove = selected
+            if remove:
+                function, arguments = removed_update_phases[auto, allocate, retire, compact]
+            elif allocate:
+                variants = allocated_update_removal_compactions if auto else allocated_update_removal_phases
+                function, arguments = variants[compact, retire]
+            elif retire:
+                function, arguments = (
+                    (compact_targets_retire_removals_replace_fn, compact_targets_retire_removals_replace_args)
+                    if auto and compact else
+                    (compact_targets_retire_removals_fn, compact_targets_retire_removals_args)
+                    if auto else (compact_retire_updates_removals_fn, compact_retire_updates_removals_args)
+                    if compact else (retire_updates_removals_fn, retire_updates_removals_args))
+            else:
+                function, arguments = (
+                    (replace_compact_updates_remove_fn, replace_compact_updates_remove_args)
+                    if auto and compact else (compact_updates_remove_fn, compact_updates_remove_args)
+                    if auto else (replace_updates_removals_fn, replace_updates_removals_args)
+                    if compact else (updates_removals_fn, updates_removals_args))
+            call_args = (a(args, 0), a(args, 1), a(args, 2), a(args, 5), a(args, 6),
+                         op("subtract", a(args, 7), v(creations)), *(a(args, i) for i in range(8, 17)),
+                         *((a(args, 24),) if auto else ()),
+                         *((a(args, 17), a(args, 18)) if allocate or retire or remove else ()))
+            branch.edge(g.assign(result, g.call(function, arguments, call_args)))
+
+        choose(s, 0, ())
+        return op("add", v(creations), v(result)), s.position
+
+    g.function(
+        252, ("int64",) * 25, "int64", "Stage overflow-aware graph creation, updates and removals.",
+        allocated_create_update_remove,
+        parameter_intentions=creation_group_intentions + allocated_descriptor_intentions + (
+            "Zero or one to compact update targets.", "Zero or one to allocate overflow during updates.",
+            "Zero or one to retire replaced overflow chains.", "Zero or one to compact replacements.",
+            "Zero or one to retire removed overflow chains.",
+            "Nonnegative update-target compaction limit, including duplicates."),
+        result_intention=("Total logical operations. Creations may allocate overflow; each graph phase validates "
+                          "independently. Caller proves ownership and descriptor mapping and discards the private "
+                          "set and outputs on failure. No splitting, indexes or publication."),
+        return_argument_intention="Number of staged graph operations.")
 
     document = g.document()
     document["metadata"][0]["library_id"] = 68

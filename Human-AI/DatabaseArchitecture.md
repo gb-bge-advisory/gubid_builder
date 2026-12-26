@@ -3974,11 +3974,11 @@ initial/final draft validation directly in GUBID; Python checks ownership
 before and after the private draft. After validating the initial draft,
 optional operation 251 compacts bounded creation-target leaves before
 operation 250 on that same private copy. Optional `allocate_creation_overflow`
-on the three-phase wrapper independently enables oversized creations: Python
-composes the GUBID creation and update/removal phases on an outer private copy,
-with separately checked phase and compaction limits. The extra private copies
-cost memory; neither path guarantees fit, splits leaves, maintains indexes or
-publishes.
+on the three-phase wrapper independently enables oversized creations. Operation
+252 composes creation, updates and removals in GUBID with runtime-selected
+update and removal flags; each phase validates separately. Selected or
+automatic creation-target compaction remains a separate bounded step.
+Neither path guarantees fit, splits leaves, maintains indexes or publishes.
 Operations 246–248 separately stage packed non-constant, integer, text or byte
 logical nodes directly in GUBID, allocating overflow pages for oversized
 intentions and text/byte values. The caller must validate ownership and graph
@@ -3989,6 +3989,10 @@ with separately scoped initial and final draft validation. Record and input
 limits still apply; the caller checks ownership, complete mapping and indexes.
 Operation 251 inspects bounded ordered creation entries and compacts their
 target leaves without staging records or validating graph semantics.
+Operation 252 counts bounded logical creations, validates their physical
+record count and invokes existing update/removal variants after creation.
+Its caller validates ownership and mapping and discards the private set and
+outputs on failure.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
