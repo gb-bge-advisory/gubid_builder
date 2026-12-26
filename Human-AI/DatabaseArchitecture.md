@@ -2478,6 +2478,11 @@ Library 77 operation 27 coordinates retirement-aware batches for both indexes
 under one operation limit, with the same insertion restrictions and caller
 validation and failure-disposal duties. The opt-in indexed graph wrappers
 invoke it on a validated private draft.
+Library 77 operation 28 plans and claims the lowest free page, creates its
+leaf and stages the first key in an empty adjacency tree. Callers validate
+ownership, complete reservations and graph/index parity, maintain the stable
+exclusive view and discard failed private drafts. It does not publish and
+has not yet been integrated into the wrappers.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit

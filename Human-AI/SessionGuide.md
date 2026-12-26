@@ -43,6 +43,8 @@ insertions requiring splitting or allocation remain unsupported in this mode.
 It keeps the existing private-copy and parity checks.
 Rooted adjacency deletion uses 77:25 to remove and release a last-key leaf
 on a validated private copy.
+Library 77:28 can plan and claim the first leaf of an empty adjacency tree on
+a private write set; wrapper integration remains pending.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
 Free-page planning, directory-page batch claims and directory/tree retirement
 use GUBID library 64 on a private write set; Python still validates ownership

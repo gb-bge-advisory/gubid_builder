@@ -215,6 +215,10 @@ autopilot inbox and question/answer file protocol.
   one operation limit, with the same insertion restrictions and caller duties.
   The opt-in indexed graph wrappers pass sorted native key buffers directly
   to this coordinator.
+  Operation 28 plans and claims the lowest free page and stages the first key
+  in an empty adjacency tree. It requires validated ownership and complete
+  reservations, a stable exclusive view, and disposal of the private write set
+  on failure. It does not publish and is not yet used by the wrappers.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,
