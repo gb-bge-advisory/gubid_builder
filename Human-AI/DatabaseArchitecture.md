@@ -4299,8 +4299,9 @@ splitting is available at low level in 79:33 (reject old overflow) and 79:34
 failed private drafts. The standalone node-update draft uses them when
 allocation and splitting are enabled. Operations 35 and 36 combine node and
 constant overflow allocation with splits, without or with old-chain
-reclamation respectively, in the unindexed graph-update draft. Multi-phase
-graph drafts do not yet use these operations.
+reclamation respectively, in the unindexed graph-update draft. Operations 37
+and 38 add removals and creations respectively for unindexed multi-phase
+drafts; indexed integration remains separate.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.

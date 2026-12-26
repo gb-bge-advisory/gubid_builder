@@ -69,9 +69,10 @@ to combine this with constant reclamation or allocation and reclamation;
 Indexed three-phase drafts use 80:8 to collect edge pairs around 79:32.
 Low-level 79:33 and 79:34 additionally allocate overflow for oversized node
 replacements while allowing other node updates to split; only 79:34 reclaims
-old chains. The standalone node-update draft uses these operations; multi-phase
-graph drafts do not yet use them. The unindexed graph-update draft uses 79:35
-or 79:36 for combined node and constant overflow allocation with splits.
+old chains. The standalone node-update draft uses these operations. The
+unindexed graph-update draft uses 79:35 or 79:36 for combined node and constant
+overflow allocation with splits; 79:37 and 79:38 add removals and creations
+for unindexed multi-phase drafts. Indexed integration remains separate.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain

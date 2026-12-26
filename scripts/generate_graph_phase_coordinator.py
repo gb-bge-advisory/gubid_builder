@@ -1136,7 +1136,8 @@ def build():
                           "No overflow allocation or reclamation, indexed updates or publication."),
         return_argument_intention="The number of completed graph updates and removals.")
 
-    def split_creation_and_node_phases(block, args, *, constant_overflow=False, reclaim_nodes=False):
+    def split_creation_and_node_phases(block, args, *, constant_overflow=False, reclaim_nodes=False,
+                                       allocate_nodes=False):
         s = Steps(block)
         state = s.declare(c(0), "Check limits and distinct phase buffers.")
         s.require(eq(g.binary("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
@@ -1166,7 +1167,9 @@ def build():
              *(a(args, index) for index in range(7, 18)), a(args, 18),
              c(0), c(0), c(0), c(0), c(0), c(0), a(args, 19), a(args, 21)))))
         phases.require(le(v(created), a(args, 7)), state)
-        function, arguments = ((node_reclaim_removals_function, node_reclaim_removals_arguments)
+        function, arguments = ((node_allocation_removals_function, node_allocation_removals_arguments)
+                               if allocate_nodes else
+                               (node_reclaim_removals_function, node_reclaim_removals_arguments)
                                if reclaim_nodes else
                                (split_overflow_removals_function, split_overflow_removals_arguments)
                                if constant_overflow else
@@ -1795,7 +1798,7 @@ def build():
                               "No indexed updates or publication."),
             return_argument_intention="The number of completed graph updates.")
 
-    def split_overflow_updates_and_removals(block, args, *, reclaim_nodes=False):
+    def split_overflow_updates_and_removals(block, args, *, reclaim_nodes=False, allocate_nodes=False):
         s = Steps(block)
         state = s.declare(c(0), "Check limits and distinct phase buffers.")
         for index in (6, 18, 19, 20):
@@ -1815,7 +1818,8 @@ def build():
         updated = s.declare(c(0), "Count staged graph updates.")
         for mode in range(4):
             selected, _ = s.branch(eq(a(args, 19), c(mode)))
-            function, arguments = ((node_reclaim_graph_functions[mode] if reclaim_nodes and mode >= 2 else
+            function, arguments = ((node_allocation_graph_functions[mode] if allocate_nodes and mode in (1, 3) else
+                                    node_reclaim_graph_functions[mode] if reclaim_nodes and mode >= 2 else
                                     (split_graph_updates_function, split_graph_updates_arguments) if mode == 0 else
                                     split_overflow_functions[mode]))
             update_args = (*(a(args, index) for index in range(5)),
@@ -2078,10 +2082,11 @@ def build():
                               "validates the graph and discards the private set and scratch on failure. "
                               "No indexes or publication."),
             return_argument_intention="The number of completed node updates.")
+    node_allocation_graph_functions = {}
     for external, reclaim, constant_operation, description in (
             (35, False, 167, "allocate new node and constant overflow; reject old overflow"),
             (36, True, 169, "allocate new and reclaim old node and constant overflow")):
-        g.function(
+        node_allocation_graph_functions[3 if reclaim else 1] = g.function(
             external, ("int64",) * 17, "int64",
             f"Stage split graph updates and {description}.",
             lambda block, args, reclaim=reclaim, constant_operation=constant_operation: split_node_graph_updates(
@@ -2104,6 +2109,64 @@ def build():
                               "constant updates cannot split. Caller validates ownership and mapping and "
                               "discards private set and output on failure. No indexed updates or publication."),
             return_argument_intention="The number of completed graph updates.")
+    node_allocation_removals_function, node_allocation_removals_arguments = g.function(
+        37, ("int64",) * 21, "int64",
+        "Stage split-node graph updates and removals with update overflow allocation.",
+        lambda block, args: split_overflow_updates_and_removals(
+            block, args, reclaim_nodes=True, allocate_nodes=True),
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated catalog directory page.", "Catalog table count, nine or ten.",
+                              "Distinct stable logical node-update stream accepted by operation 33 or 34.",
+                              "Distinct stable graph-update stream as in 68:80, excluding node family zero.",
+                              "Distinct stable logical removal stream as in 68:67.",
+                              "Nonnegative shared operation limit.", "Nonnegative maximum record bytes.",
+                              "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                              "Nonnegative maximum catalog bytes.", "Nonnegative per-tree footprint limit.",
+                              "Distinct 16-byte output receiving final record bytes and count.",
+                              "Distinct 16-byte output receiving removed node and edge counts.",
+                              "Nonnegative maximum cumulative node intention bytes.",
+                              "Nonnegative maximum cumulative encoded constant bytes.",
+                              "Distinct caller-validated bitmap descriptor sequence.",
+                              "Nonnegative maximum node leaf splits.",
+                              "Nonnegative maximum allocated or retired overflow pages per record.",
+                              "Update overflow mode: zero neither, one allocate, two reclaim, three both.",
+                              "Zero or one to reclaim removed overflow chains."),
+        result_intention=("Total graph updates and removals. Node updates may split; constant updates cannot "
+                          "split. The update mode controls node and constant overflow allocation and reclamation. "
+                          "Each phase validates the graph; caller proves ownership and mapping and discards "
+                          "private set and outputs on failure. No indexed updates or publication."),
+        return_argument_intention="The number of completed graph updates and removals.")
+    g.function(
+        38, ("int64",) * 25, "int64",
+        "Stage split creations and node updates with update overflow allocation.",
+        lambda block, args: split_creation_and_node_phases(
+            block, args, constant_overflow=True, reclaim_nodes=True, allocate_nodes=True),
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated catalog directory page.", "Catalog table count, nine or ten.",
+                              "Distinct stable physical creation stream as in operation 8.",
+                              "Distinct stable logical node-update stream accepted by operation 33 or 34.",
+                              "Distinct stable graph-update stream as in 68:80, excluding node family zero.",
+                              "Distinct stable logical removal stream as in 68:67.",
+                              "Nonnegative shared operation limit.", "Nonnegative maximum record bytes.",
+                              "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                              "Nonnegative maximum catalog bytes.", "Nonnegative per-tree footprint limit.",
+                              "Distinct 16-byte output receiving final record bytes and count.",
+                              "Distinct 16-byte output receiving removed node and edge counts.",
+                              "Nonnegative maximum cumulative node intention bytes.",
+                              "Nonnegative maximum cumulative encoded constant bytes.",
+                              "Distinct caller-validated bitmap descriptor sequence.",
+                              "Nonnegative maximum creation overflow pages per record.",
+                              "Nonnegative maximum creation leaf splits.",
+                              "Nonnegative maximum node update leaf splits.",
+                              "Distinct 16-byte output receiving created node and edge counts.",
+                              "Nonnegative maximum allocated or retired overflow pages per update or removal.",
+                              "Update overflow mode: zero neither, one allocate, two reclaim, three both.",
+                              "Zero or one to reclaim removed overflow chains."),
+        result_intention=("Total logical creations, updates and removals. Node updates may split; constant "
+                          "updates cannot split. The update mode controls node and constant overflow allocation "
+                          "and reclamation. Each phase validates the graph; caller proves ownership and mapping "
+                          "and discards private set and outputs on failure. No indexed updates or publication."),
+        return_argument_intention="The number of completed graph operations.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

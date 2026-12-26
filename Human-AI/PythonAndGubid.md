@@ -154,7 +154,8 @@ three-phase drafts use 80:8 for their edge-pair snapshots around 79:32.
 Low-level 79:33 and 79:34 add new node overflow allocation alongside splits;
 the standalone node-update draft uses them. The unindexed graph-update draft
 uses 79:35 or 79:36 for node and constant overflow allocation with splits;
-multi-phase drafts do not yet use them.
+79:37 and 79:38 add removals and creations for unindexed multi-phase drafts.
+Indexed integration remains separate.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are
