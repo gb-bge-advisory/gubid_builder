@@ -193,7 +193,9 @@ autopilot inbox and question/answer file protocol.
   Operation 22 stages ordered deletions then insertions into existing
   nonempty adjacency leaves on a disposable private write set. It cannot
   split, allocate or remove a leaf's last key; callers validate ownership
-  and graph/index parity and discard the private set on failure.
+  and graph/index parity and discard the private set on failure. The
+  explicit-root indexed graph wrapper offers this as an opt-in restricted
+  mode; its default continues to support allocation, splits and retirement.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,

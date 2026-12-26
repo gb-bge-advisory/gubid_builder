@@ -2453,6 +2453,9 @@ existing nonempty leaves, bounded by key and staged-page limits. It cannot
 split, allocate or remove a leaf's last key. The caller validates ownership
 and graph/index parity and discards the private write set on failure; this
 primitive does not publish.
+The explicit-root indexed graph wrapper offers it as an opt-in restricted
+mode. Default staging remains unchanged and supports allocation, splits and
+leaf retirement.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit

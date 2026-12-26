@@ -6144,14 +6144,17 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
                                             other_pages=(), max_directory_pages, max_ranges, max_file_pages,
                                             max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes,
                                             max_records, max_total_bytes, max_operations, max_touched_rows,
-                                            max_edits, max_edit_bytes):
+                                            max_edits, max_edit_bytes, batch_existing_index_leaves=False):
     """Stage graph edits and both caller-located indexes on one private write set.
 
     Validate initial and final graph/index parity. The exclusive view and all
     reservations must stay stable; publication and recovery remain separate.
     An unexpected failure during the final copy requires discarding the
-    original write set.
+    original write set. The optional GUBID batch mode rejects edits requiring
+    a leaf split, allocation or last-key removal.
     """
+    if type(batch_existing_index_leaves) is not bool:
+        raise ValueError("Invalid existing-leaf index batch flag")
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
     size = _invoke(runtime, 6, 11, write_set)
@@ -6235,6 +6238,27 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
         for root_page, other_root, deleted_keys, inserted_keys in (
                 (outgoing_root_page, incoming_root_page, outgoing_deletes, outgoing_inserts),
                 (incoming_root_page, outgoing_root_page, incoming_deletes, incoming_inserts)):
+            if batch_existing_index_leaves:
+                if not deleted_keys and not inserted_keys:
+                    continue
+                width = 24 if root_page == outgoing_root_page else 32
+                deleted_data, inserted_data = b"".join(deleted_keys), b"".join(inserted_keys)
+                with ExitStack() as batch:
+                    def buffer(length):
+                        handle = _invoke(runtime, 6, 10, length)
+                        batch.callback(_invoke, runtime, 6, 17, handle)
+                        return handle
+
+                    deleted_source, inserted_source = buffer(len(deleted_data)), buffer(len(inserted_data))
+                    runtime.write_buffer(deleted_source, deleted_data)
+                    runtime.write_buffer(inserted_source, inserted_data)
+                    scratch = [buffer(length) for length in
+                               (4096, 4096, width, width, width, width, 16, 8192, 8, 4096)]
+                    count = len(deleted_keys) + len(inserted_keys)
+                    if _invoke(runtime, 77, 22, private, root_page, deleted_source, inserted_source,
+                               count, max_children, max_staged_pages, width, *scratch) != count:
+                        raise ValueError("Adjacency batch edit count changed during staging")
+                continue
             _, other_leaves = _read_rooted_bitmap_adjacency_tree_pages(
                 runtime, private, other_root, max_children=max_children, max_file_pages=max_file_pages)
             index_limits = limits | {"other_pages": (*other_pages, other_root, *other_leaves)}
