@@ -2448,6 +2448,11 @@ Library 77 operation 21 sorts bounded packed 24- or 32-byte keys in unsigned
 lexicographic order using a distinct equally sized workspace. Callers validate
 key semantics and discard both buffers on failure.
 Indexed graph staging uses it to order changes before applying index edits.
+Library 77 operation 22 stages ordered deletions followed by insertions into
+existing nonempty leaves, bounded by key and staged-page limits. It cannot
+split, allocate or remove a leaf's last key. The caller validates ownership
+and graph/index parity and discards the private write set on failure; this
+primitive does not publish.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit

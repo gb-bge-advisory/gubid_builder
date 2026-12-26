@@ -190,6 +190,10 @@ autopilot inbox and question/answer file protocol.
   order using a distinct equally sized workspace. Callers establish key
   validity and discard both buffers on failure. Indexed graph staging uses
   it to order changes before applying index edits.
+  Operation 22 stages ordered deletions then insertions into existing
+  nonempty adjacency leaves on a disposable private write set. It cannot
+  split, allocate or remove a leaf's last key; callers validate ownership
+  and graph/index parity and discard the private set on failure.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,

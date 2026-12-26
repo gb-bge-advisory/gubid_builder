@@ -3996,6 +3996,69 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 self.assertEqual(self.contents(ws, size), saved)
         self.assertEqual(self.read_locked(file_id), before)
 
+    def test_gubid_batches_existing_adjacency_leaf_edits(self):
+        _, before, file_id, _, ws, _, _, _, _, _ = self.rooted_overflow_fixture(20)
+        size = self.call(6, 11, ws)[1]
+        image = self.buffer()
+        for kind in (OUTGOING, INCOMING):
+            key = (lambda n: outgoing_key(n, -n, n)) if kind == OUTGOING else \
+                  (lambda n: incoming_key(n, 1, -n, n))
+            leaf = empty_leaf(kind)
+            for number in (2, 3, 4, 5):
+                leaf, _ = insert_leaf(leaf, key(number))
+            root = insert_root(empty_root(kind), key(2), 8)
+            for page_id, content in ((10, root), (8, leaf)):
+                self.write(image, content)
+                self.assertEqual(self.call(18, 5, ws, page_id, image)[0], 0)
+            saved = self.contents(ws, size)
+            delete_data, insert_data = key(2) + key(4), key(1) + key(6)
+            deleted, inserted = self.buffer(len(delete_data)), self.buffer(len(insert_data))
+            self.write(deleted, delete_data)
+            self.write(inserted, insert_data)
+            private = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, private, 0, size), (0, 0))
+            width = len(key(1))
+            scratch = [self.buffer(), self.buffer(), *[self.buffer(width) for _ in range(4)],
+                       self.buffer(16), self.buffer(8192), self.buffer(8), self.buffer()]
+            args = [private, 10, deleted, inserted, 4, 1, 20, width, *scratch]
+            for index, replacement in ((4, 3), (5, -1), (6, -1), (7, 25), (3, deleted), (13, private)):
+                invalid = args.copy()
+                invalid[index] = replacement
+                self.assertNotEqual(self.call(77, 22, *invalid)[0], 0)
+                self.assertEqual(self.contents(private, size), saved)
+            self.assertEqual(self.call(77, 22, *args), (0, 4))
+            leaves = {8: leaf}
+            for number in (2, 4):
+                root, leaves, changed, _ = delete_tree(root, leaves, key(number))
+                self.assertTrue(changed)
+            for number in (1, 6):
+                root, leaves, changed, _ = insert_tree(root, leaves, key(number))
+                self.assertTrue(changed)
+            for page_id, content in ((10, root), (8, leaves[8])):
+                self.assertEqual(self.call(18, 4, private, page_id, image)[0], 0)
+                self.assertEqual(self.contents(image), content)
+            self.assertEqual(self.contents(ws, size), saved)
+            late = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, late, 0, size), (0, 0))
+            bad = self.buffer(width * 2)
+            self.write(bad, key(2) + key(999))
+            failed = args.copy()
+            failed[0], failed[2], failed[3] = late, bad, self.buffer(0)
+            self.assertNotEqual(self.call(77, 22, *failed)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+            last_key = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, last_key, 0, size), (0, 0))
+            all_deletions = self.buffer(4 * width)
+            self.write(all_deletions, b"".join(key(number) for number in (2, 3, 4, 5)))
+            failed[0], failed[2] = last_key, all_deletions
+            self.assertNotEqual(self.call(77, 22, *failed)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+            empty = args.copy()
+            empty[0], empty[2], empty[3], empty[4] = ws, self.buffer(0), self.buffer(0), 0
+            self.assertEqual(self.call(77, 22, *empty), (0, 0))
+            self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.read_locked(file_id), before)
+
     def test_gubid_splits_and_inserts_private_adjacency_pages(self):
         for kind in (OUTGOING, INCOMING):
             key = (lambda n: outgoing_key(n, 0, n)) if kind == OUTGOING else \
