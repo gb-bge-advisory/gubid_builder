@@ -2456,7 +2456,8 @@ primitive does not publish.
 Explicit-root and discovered indexed graph wrappers and their apply variants
 offer it as an opt-in restricted mode. Default staging remains unchanged and
 supports allocation, splits and leaf retirement; platform publication rules
-are unchanged.
+are unchanged. Batch mode hands the sorted native key buffers directly to
+operation 22 without copying keys through Python.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit

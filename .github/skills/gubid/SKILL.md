@@ -196,7 +196,8 @@ autopilot inbox and question/answer file protocol.
   and graph/index parity and discard the private set on failure. The
   explicit-root and discovered indexed graph wrappers and their apply
   variants offer this as an opt-in restricted mode; defaults continue to
-  support allocation, splits and retirement.
+  support allocation, splits and retirement. In batch mode the sorted native
+  key buffers are passed directly to operation 22.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,

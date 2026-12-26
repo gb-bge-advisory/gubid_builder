@@ -6191,7 +6191,7 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
                 raise ValueError("Rooted edge view changed during scan")
             return pairs
 
-    def changes(before, after):
+    def changes(before, after, owner):
         with ExitStack() as resources:
             def buffer(length):
                 handle = _invoke(runtime, 6, 10, length)
@@ -6204,7 +6204,11 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
             raw_counts = runtime.read_buffer(summary, 32)
             counts = [int.from_bytes(raw_counts[offset:offset + 8], "little") for offset in range(0, 32, 8)]
             lengths = (24, 24, 32, 32)
-            outputs = [buffer(count * length) for count, length in zip(counts, lengths)]
+            outputs = []
+            for count, length in zip(counts, lengths):
+                output = _invoke(runtime, 6, 10, count * length)
+                (owner if batch_existing_index_leaves else resources).callback(_invoke, runtime, 6, 17, output)
+                outputs.append(output)
             _invoke(runtime, 77, 20, before, after, max_scanned_edges, 1, summary, *outputs)
             if runtime.read_buffer(summary, 32) != raw_counts:
                 raise ValueError("Rooted edge changes changed during collection")
@@ -6213,9 +6217,10 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
                 workspace = buffer(count * length)
                 if _invoke(runtime, 77, 21, output, workspace, length, max_scanned_edges) != count:
                     raise ValueError("Rooted edge changes changed during sorting")
-                data = runtime.read_buffer(output, count * length)
-                results.append([data[offset:offset + length] for offset in range(0, len(data), length)])
-            return results
+                if not batch_existing_index_leaves:
+                    data = runtime.read_buffer(output, count * length)
+                    results.append([data[offset:offset + length] for offset in range(0, len(data), length)])
+            return (outputs if batch_existing_index_leaves else results), counts
 
     with ExitStack() as resources:
         before = keys(write_set, resources)
@@ -6233,29 +6238,24 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
             max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes,
             max_operations=max_operations, max_touched_rows=max_touched_rows,
             max_edits=max_edits, max_edit_bytes=max_edit_bytes)
-        outgoing_deletes, outgoing_inserts, incoming_deletes, incoming_inserts = changes(
-            before, keys(private, resources))
-        for root_page, other_root, deleted_keys, inserted_keys in (
-                (outgoing_root_page, incoming_root_page, outgoing_deletes, outgoing_inserts),
-                (incoming_root_page, outgoing_root_page, incoming_deletes, incoming_inserts)):
+        streams, counts = changes(before, keys(private, resources), resources)
+        for root_page, other_root, deleted_keys, inserted_keys, delete_count, insert_count in (
+                (outgoing_root_page, incoming_root_page, streams[0], streams[1], counts[0], counts[1]),
+                (incoming_root_page, outgoing_root_page, streams[2], streams[3], counts[2], counts[3])):
             if batch_existing_index_leaves:
-                if not deleted_keys and not inserted_keys:
+                if not delete_count and not insert_count:
                     continue
                 width = 24 if root_page == outgoing_root_page else 32
-                deleted_data, inserted_data = b"".join(deleted_keys), b"".join(inserted_keys)
                 with ExitStack() as batch:
                     def buffer(length):
                         handle = _invoke(runtime, 6, 10, length)
                         batch.callback(_invoke, runtime, 6, 17, handle)
                         return handle
 
-                    deleted_source, inserted_source = buffer(len(deleted_data)), buffer(len(inserted_data))
-                    runtime.write_buffer(deleted_source, deleted_data)
-                    runtime.write_buffer(inserted_source, inserted_data)
                     scratch = [buffer(length) for length in
                                (4096, 4096, width, width, width, width, 16, 8192, 8, 4096)]
-                    count = len(deleted_keys) + len(inserted_keys)
-                    if _invoke(runtime, 77, 22, private, root_page, deleted_source, inserted_source,
+                    count = delete_count + insert_count
+                    if _invoke(runtime, 77, 22, private, root_page, deleted_keys, inserted_keys,
                                count, max_children, max_staged_pages, width, *scratch) != count:
                         raise ValueError("Adjacency batch edit count changed during staging")
                 continue
@@ -6278,8 +6278,8 @@ def stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_pa
         validate_rooted_bitmap_catalog_adjacency(
             runtime, private, outgoing_root_page, incoming_root_page, profile=profile, **limits, **catalog_limits)
         _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
-    return {**graph, "outgoing_changes": len(outgoing_deletes) + len(outgoing_inserts),
-            "incoming_changes": len(incoming_deletes) + len(incoming_inserts)}
+    return {**graph, "outgoing_changes": counts[0] + counts[1],
+            "incoming_changes": counts[2] + counts[3]}
 
 
 def stage_discoverable_rooted_bitmap_graph_batch(runtime, write_set, document, *, table_count, max_children,
