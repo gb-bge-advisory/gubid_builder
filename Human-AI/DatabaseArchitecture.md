@@ -4031,7 +4031,8 @@ separate creation-target precompaction cannot be combined with this mode.
 The three-phase draft wrapper can separately opt in to creation splits
 with `max_creation_splits`; the split-capable GUBID coordinator stages all
 three phases on a private copy. Python encodes records and checks ownership
-before and after; update/removal splitting and publication remain unsupported.
+before and after; node-update splitting is separately opt-in, while other
+updates, removal splitting and publication remain unsupported.
 Library 79 operation 5 probes whether a proposed new envelope fits directly,
 after compaction or not at all, using only scratch pages and leaving the write
 set unstaged. It rejects existing keys and is a building block for planning
@@ -4093,6 +4094,10 @@ split-capable inline node updates and validated removals on a disposable
 private draft. Creation and node-update splits have separate budgets; the
 logical operation budget is shared. Callers prove ownership and discard failed
 drafts; update overflow modes, indexes and publication remain unsupported.
+The three-phase draft wrapper invokes operation 14 when both creation and node
+update splitting are opted in, checking ownership on the private copy.
+Creation overflow can be enabled separately; update/removal overflow and
+update precompaction cannot be combined with this mode.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

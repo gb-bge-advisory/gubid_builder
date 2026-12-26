@@ -948,8 +948,8 @@ the physical records and validates the initial and final private graph; this
 mode can separately opt in to overflow allocation but not precompaction.
 The experimental three-phase wrapper also offers this creation mode through
 `auto_split_creations` and `max_creation_splits`; GUBID coordinates it with
-update/removal stages on a private copy. Those later phases cannot split, and
-failed drafts must be discarded.
+update/removal stages on a private copy. Node-update splitting is a separate
+opt-in; other updates and removals cannot split. Failed drafts must be discarded.
 Library 79 operation 5 probes whether a new leaf envelope fits directly,
 after compaction, or not at all without staging the write set. It rejects
 existing keys and does not establish ownership or allocate overflow pages.
@@ -962,8 +962,9 @@ overall split budgets. The caller validates and owns the complete draft.
 Operation 8 validates the initial graph, stages split-capable physical
 creations and invokes the validated update/removal phases in one GUBID call.
 Its physical stream requires each constant-kind node to be immediately
-followed by its matching constant. The split-phase wrapper invokes operation
-8 directly, retaining Python encoding and pre/post ownership checks.
+followed by its matching constant. The split-creation wrapper invokes operation
+8 unless node-update splitting is also enabled; Python encodes records and
+performs pre/post ownership checks.
 Operation 9 replaces one existing inline record with compact-and-split retry.
 When needed, it temporarily removes the old record from the disposable draft
 before replanning the split. Callers coordinate old overflow reclamation,
@@ -1000,6 +1001,10 @@ split-capable inline node updates and validated removals, using separate
 split budgets and a shared logical operation budget. Callers must validate
 ownership and discard failed private drafts; indexed mutation and publication
 remain unsupported.
+The three-phase draft wrapper exposes operation 14 when both
+`auto_split_creations` and `auto_split_node_updates` are enabled, using
+`max_creation_splits` and `max_node_splits`. Creation overflow is optional;
+update/removal overflow modes and update precompaction are incompatible.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

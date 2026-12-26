@@ -5315,7 +5315,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         auto_compact_creations=False, auto_compact_updates=False, max_update_compactions=0,
         reclaim_replaced_inline=False, reclaim_overflow=False, allocate_overflow=False,
         reclaim_removed_overflow=False, allocate_creation_overflow=False,
-        auto_split_creations=False, max_creation_splits=0):
+        auto_split_creations=False, max_creation_splits=0,
+        auto_split_node_updates=False, max_node_splits=0):
     """Stage explicit creations, updates and removals in three valid draft phases.
 
     Creation stages nodes before edges, followed by updates and then removals.
@@ -5329,7 +5330,9 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     mode one GUBID operation compacts selected targets and stages and validates
     all three phases. Opt-in creation splitting uses a separate GUBID
     coordinator for the three phases on a private copy.
-    Update and removal phases cannot split; none of these paths publish.
+    Splitting inline node updates is independently opt-in when creation
+    splitting is enabled. Other update and removal phases cannot split;
+    none of these paths publish.
     """
     from .migration import LEAF_HEADER, PAGE_SIZE, ROUTING_CAPACITY, _number
 
@@ -5343,6 +5346,10 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         raise ValueError("Invalid automatic graph splitting flag")
     if type(max_creation_splits) is not int or not 0 <= max_creation_splits < 2**63:
         raise ValueError("Invalid graph split limit")
+    if type(auto_split_node_updates) is not bool:
+        raise ValueError("Invalid automatic node update split flag")
+    if type(max_node_splits) is not int or not 0 <= max_node_splits < 2**63:
+        raise ValueError("Invalid node update split limit")
     if type(auto_compact_updates) is not bool:
         raise ValueError("Invalid automatic graph update compaction flag")
     if type(reclaim_replaced_inline) is not bool:
@@ -5363,6 +5370,12 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         raise ValueError("Choose explicit or automatic graph compactions")
     if auto_split_creations and (auto_compact_creations or compactions):
         raise ValueError("Split creation cannot be combined with creation precompaction")
+    if auto_split_node_updates:
+        if not auto_split_creations:
+            raise ValueError("Split node updates require split creation mode")
+        if (auto_compact_updates or reclaim_replaced_inline or reclaim_overflow or
+                allocate_overflow or reclaim_removed_overflow):
+            raise ValueError("Split node updates cannot combine with graph compaction or overflow modes")
     if len(compactions) > (2**63 - 1) // 16:
         raise ValueError("Graph compaction stream exceeds limit")
     packed_compactions = bytearray()
@@ -5398,6 +5411,12 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
     packed_removals = _pack_graph_removals(removals, max_operations)
     if len(creations) + len(updates) + len(removals) > max_operations:
         raise ValueError("Graph operation limit exceeded")
+    if auto_split_node_updates:
+        node_operations = [item for item in updates if item["op"] in ("intention", "activation")]
+        other_operations = [item for item in updates if item["op"] not in ("intention", "activation")]
+        packed_node_updates = _pack_node_updates(node_operations, max_operations, max_intention_bytes)
+        packed_updates = _pack_property_updates(other_operations, max_operations, 0, max_constant_bytes,
+                                                allow_edges=True)
     if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
         raise ValueError("Invalid bitmap directory write-set byte limit")
     size = _invoke(runtime, 6, 11, write_set)
@@ -5429,13 +5448,22 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                 max_pages=max_directory_pages, max_ranges=max_ranges)
             sequence = buffer(len(descriptors))
             runtime.write_buffer(sequence, descriptors)
-            count = _invoke(runtime, 79, 8, private, directory, table_count, source, update_source, removal_source,
-                            max_operations, max_value_bytes, max_staged_pages, max_records, max_total_bytes,
-                            ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
-                            max_intention_bytes, max_constant_bytes, sequence, max_owned_pages,
-                            int(auto_compact_updates), int(allocate_overflow), int(reclaim_overflow),
-                            int(reclaim_replaced_inline), int(reclaim_removed_overflow), max_update_compactions,
-                            max_creation_splits, created)
+            if auto_split_node_updates:
+                node_source = buffer(len(packed_node_updates))
+                runtime.write_buffer(node_source, bytes(packed_node_updates))
+                count = _invoke(runtime, 79, 14, private, directory, table_count, source, node_source,
+                                update_source, removal_source, max_operations, max_value_bytes, max_staged_pages,
+                                max_records, max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER),
+                                totals, summary, max_intention_bytes, max_constant_bytes, sequence, max_owned_pages,
+                                max_creation_splits, max_node_splits, created)
+            else:
+                count = _invoke(runtime, 79, 8, private, directory, table_count, source, update_source,
+                                removal_source, max_operations, max_value_bytes, max_staged_pages, max_records,
+                                max_total_bytes, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary,
+                                max_intention_bytes, max_constant_bytes, sequence, max_owned_pages,
+                                int(auto_compact_updates), int(allocate_overflow), int(reclaim_overflow),
+                                int(reclaim_replaced_inline), int(reclaim_removed_overflow), max_update_compactions,
+                                max_creation_splits, created)
             creation_data, removal_data = runtime.read_buffer(created, 16), runtime.read_buffer(summary, 16)
             created_nodes, created_edges = (int.from_bytes(creation_data[offset:offset + 8], "little")
                                             for offset in (0, 8))

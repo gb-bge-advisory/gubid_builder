@@ -976,6 +976,31 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         empty_triple[15], empty_triple[19], empty_triple[20] = 0, 0, 0
         self.assertEqual(self.call(79, 14, *empty_triple), (0, 0))
         self.assertEqual(self.contents(ws, size), update_saved)
+        triple_wrapped = self.buffer(size)
+        self.assertEqual(self.call(6, 15, ws, 0, triple_wrapped, 0, size), (0, 0))
+        triple_wrapper = bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft
+        edge_creation = [{"op": "edge", "id": 1, "source": 0, "target": 20, "kind": 1, "position": 0}]
+        triple_options = graph_options | {"max_operations": 5, "auto_split_creations": True,
+                                         "auto_split_node_updates": True, "max_node_splits": 1}
+        for overrides in ({"auto_split_creations": False}, {"auto_split_node_updates": 1},
+                          {"max_node_splits": -1}, {"allocate_overflow": True},
+                          {"reclaim_removed_overflow": True}, {"auto_compact_updates": True},
+                          {"max_node_splits": 0}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                triple_wrapper(runtime, triple_wrapped, edge_creation, combined, removals,
+                               **(triple_options | overrides))
+            self.assertEqual(self.contents(triple_wrapped, size), update_saved)
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            triple_wrapper(runtime, triple_wrapped, edge_creation, combined, [{"op": "remove_edge", "id": 999}],
+                           **triple_options)
+        self.assertEqual(self.contents(triple_wrapped, size), update_saved)
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(triple_wrapper(runtime, triple_wrapped, edge_creation, combined, removals,
+                                            **triple_options),
+                             {"created_nodes": 0, "created_edges": 1, "updates": 3,
+                              "removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0})
+            self.assertEqual(sum(call.args[1:3] == (79, 14) for call in native.call_args_list), 1)
+        self.assertEqual(self.contents(triple_wrapped, size), self.contents(triple, size))
         double_base, double_private = self.buffer(size), self.buffer(size)
         self.assertEqual(self.call(6, 15, ws, 0, double_base, 0, size), (0, 0))
         double_options = options | {"max_value_bytes": 2032, "max_records": 20, "max_total_bytes": 15000}
@@ -1003,6 +1028,15 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         bitmap_directory.validate_rooted_bitmap_catalog_gubid_draft(
             runtime, double_private, **(limits | {"table_count": table_count, "max_value_bytes": 2032,
                                                  "max_records": 20, "max_total_bytes": 15000}))
+        double_wrapped = self.buffer(size)
+        self.assertEqual(self.call(6, 15, double_base, 0, double_wrapped, 0, size), (0, 0))
+        self.assertEqual(triple_wrapper(
+            runtime, double_wrapped, new_constant, combined, [], **double_options, max_operations=4,
+            max_intention_bytes=2000, max_constant_bytes=0, auto_split_creations=True, max_creation_splits=1,
+            auto_split_node_updates=True, max_node_splits=1),
+            {"created_nodes": 1, "created_edges": 0, "updates": 3,
+             "removed_nodes": 0, "removed_edges": 0, "removed_bindings": 0})
+        self.assertEqual(self.contents(double_wrapped, size), self.contents(double_private, size))
         records = [
             encode_catalog_row("raw_nodes", {"id": 25, "kind": int(NodeKind.TEXT_CONSTANT),
                                              "intention": "b" * 1000, "activated": 1}, table_count=table_count),
@@ -1290,6 +1324,26 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, overflow_phase_reference, range(1, 11), **overflow_scan)) as b:
             self.assertEqual(list(a), list(b))
+        combined_overflow, combined_overflow_reference = self.buffer(size), self.buffer(size)
+        self.assertEqual(self.call(6, 15, dense, 0, combined_overflow, 0, size), (0, 0))
+        self.assertEqual(self.call(6, 15, overflow_reference, 0, combined_overflow_reference, 0, size), (0, 0))
+        inline_update = [{"op": "activation", "node": 10, "value": 0}]
+        for batch in (inline_update, overflow_removals):
+            stage_rooted_bitmap_graph_batch(
+                runtime, combined_overflow_reference, {"format": "gubid-graph-batch", "version": 1,
+                                                       "operations": batch},
+                **overflow_options, max_operations=4, max_touched_rows=4, max_edits=4, max_edit_bytes=16000)
+        self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
+            runtime, combined_overflow, overflow_logical, inline_update, overflow_removals, **overflow_options,
+            max_operations=4, max_intention_bytes=0, max_constant_bytes=0, auto_split_creations=True,
+            max_creation_splits=1, allocate_creation_overflow=True, auto_split_node_updates=True),
+            {"created_nodes": 1, "created_edges": 1, "updates": 1,
+             "removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0})
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, combined_overflow, range(1, 11), **overflow_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, combined_overflow_reference, range(1, 11), **overflow_scan)) as b:
+            self.assertEqual(list(a), list(b))
         update_data = bitmap_directory._pack_property_updates(overflow_updates, 4, 0, 0, allow_edges=True)
         removal_data = bitmap_directory._pack_graph_removals(overflow_removals, 4)
         update_source, removal_source = self.buffer(len(update_data)), self.buffer(len(removal_data))
@@ -1461,9 +1515,10 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, update_remove_split, range(1, 10), **scan)) as b:
             self.assertEqual(list(a), list(b))
-        phased_reference, phased_direct, phased_default = self.buffer(size), self.buffer(size), self.buffer(size)
+        phased_reference, phased_direct, phased_default, phased_both = (
+            self.buffer(size), self.buffer(size), self.buffer(size), self.buffer(size))
         self.assertEqual(self.call(6, 15, reference, 0, phased_reference, 0, size), (0, 0))
-        for target in (phased_direct, phased_default):
+        for target in (phased_direct, phased_default, phased_both):
             self.assertEqual(self.call(6, 15, ws, 0, target, 0, size), (0, 0))
         updates, removals = [{"op": "activation", "node": 7, "value": 0}], [{"op": "remove_edge", "id": -1}]
         for batch in (updates, removals):
@@ -1471,14 +1526,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, phased_reference, {"format": "gubid-graph-batch", "version": 1, "operations": batch},
                 **options, max_operations=5, max_touched_rows=5, max_edits=5, max_edit_bytes=1000)
         with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")):
-            for target, mode in ((phased_direct, {"auto_split_creations": True}), (phased_default, {})):
+            for target, mode in ((phased_direct, {"auto_split_creations": True}), (phased_default, {}),
+                                 (phased_both, {"auto_split_creations": True, "auto_split_node_updates": True})):
                 with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
                     self.assertEqual(bitmap_directory.stage_rooted_bitmap_create_edit_remove_gubid_draft(
                         runtime, target, operations, updates, removals, **options, max_operations=5,
                         max_intention_bytes=0, max_constant_bytes=0, **mode),
                         {"created_nodes": 2, "created_edges": 1, "updates": 1,
                          "removed_nodes": 0, "removed_edges": 1, "removed_bindings": 0})
-                    self.assertEqual(sum(call.args[1:3] == (79, 8) for call in native.call_args_list), int(bool(mode)))
+                    self.assertEqual(sum(call.args[1:3] == (79, 14) for call in native.call_args_list),
+                                     int(target == phased_both))
+                    if target != phased_both:
+                        self.assertEqual(sum(call.args[1:3] == (79, 8) for call in native.call_args_list),
+                                         int(bool(mode)))
                 with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                         runtime, phased_reference, range(1, 10), **scan)) as a, \
                      closing(bitmap_directory._iter_validated_rooted_catalog_records(
