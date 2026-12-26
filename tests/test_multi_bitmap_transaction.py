@@ -1492,7 +1492,6 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                                           "auto_split_updates": True, "max_splits": 1}
         const_owned = validate_rooted_bitmap_directory(runtime, const_base, **limits)["ordinary_pages"]
         for overrides in ({"auto_split_updates": 1}, {"max_splits": -1}, {"max_splits": 0},
-                          {"allocate_overflow": True}, {"reclaim_overflow": True},
                           {"max_owned_pages": const_owned}, {"max_update_bytes": 2078}):
             with self.assertRaises((ValueError, NativeCatalogError)):
                 const_wrapper(runtime, const_wrapped, constant_updates, **(const_options | overrides))
@@ -1922,6 +1921,42 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                     runtime, reference, range(1, 11), **constant_overflow_scan)) as b:
                 self.assertEqual(list(a), list(b))
             validate_rooted_bitmap_directory(runtime, actual, **limits)
+            wrapped = self.buffer(size)
+            self.assertEqual(self.call(6, 15, base, 0, wrapped, 0, size), (0, 0))
+            wrapped_options = constant_overflow_options | {
+                "max_operations": 2, "max_update_bytes": encoded_limit, "auto_split_updates": True,
+                "max_splits": 2, "allocate_overflow": allocate, "reclaim_overflow": reclaim}
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                const_wrapper(runtime, wrapped, replacements, **(wrapped_options | {"max_splits": 0}))
+            self.assertEqual(self.contents(wrapped, size), original)
+            if reclaim:
+                with self.assertRaises((ValueError, NativeCatalogError)):
+                    const_wrapper(runtime, wrapped, replacements, **(wrapped_options | {"reclaim_overflow": False}))
+                self.assertEqual(self.contents(wrapped, size), original)
+            if allocate:
+                with self.assertRaises((ValueError, NativeCatalogError)):
+                    const_wrapper(runtime, wrapped, replacements, **(wrapped_options | {"allocate_overflow": False}))
+                self.assertEqual(self.contents(wrapped, size), original)
+            invoke_constant = bitmap_directory._invoke
+
+            def fail_constant_overflow(call, library, selected, *values):
+                result = invoke_constant(call, library, selected, *values)
+                if (library, selected) == (79, operation):
+                    raise RuntimeError("injected constant overflow failure")
+                return result
+
+            with patch.object(bitmap_directory, "_invoke", side_effect=fail_constant_overflow):
+                with self.assertRaisesRegex(RuntimeError, "injected constant overflow"):
+                    const_wrapper(runtime, wrapped, replacements, **wrapped_options)
+            self.assertEqual(self.contents(wrapped, size), original)
+            with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                self.assertEqual(const_wrapper(runtime, wrapped, replacements, **wrapped_options), {"updates": 2})
+            self.assertEqual(sum(call.args[1:3] == (79, operation) for call in native.call_args_list), 1)
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, wrapped, range(1, 11), **constant_overflow_scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, reference, range(1, 11), **constant_overflow_scan)) as b:
+                self.assertEqual(list(a), list(b))
         large_options = overflow_options | {"max_value_bytes": 6000, "max_total_bytes": 24000}
         large_scan = overflow_scan | {"max_value_bytes": 6000, "max_total_bytes": 24000}
         for node, reclaim, operation in ((20, False, 33), (1000000, True, 34)):

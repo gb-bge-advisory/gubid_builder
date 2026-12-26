@@ -157,7 +157,8 @@ uses 79:35 or 79:36 for node and constant overflow allocation with splits;
 79:37 and 79:38 add removals and creations for unindexed multi-phase drafts.
 Indexed three-phase drafts use 80:9 around 79:38.
 Low-level 79:39–41 combine constant splits with overflow reclamation,
-allocation, or both; draft wrappers do not yet use them.
+allocation, or both. The standalone constant-update draft uses them;
+multi-phase graph drafts do not yet use them.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are
