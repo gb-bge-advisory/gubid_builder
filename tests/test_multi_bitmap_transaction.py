@@ -2153,6 +2153,40 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                  closing(bitmap_directory._iter_validated_rooted_catalog_records(
                     runtime, triple_reference, range(1, 11), **constant_overflow_scan)) as b:
                 self.assertEqual(list(a), list(b))
+            constant_only_reference, constant_only_indexed = self.buffer(size), self.buffer(size)
+            self.assertEqual(self.call(6, 15, base, 0, constant_only_reference, 0, size), (0, 0))
+            self.assertEqual(self.call(6, 15, indexed_base, 0, constant_only_indexed, 0, size), (0, 0))
+            const_wrapper(runtime, constant_only_reference, constant_replacements, **constant_overflow_options,
+                          max_operations=2, max_update_bytes=7032, auto_split_updates=True, max_splits=2,
+                          allocate_overflow=allocate, reclaim_overflow=reclaim)
+            bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+                runtime, constant_only_reference, other_updates, **constant_overflow_options,
+                max_operations=1, max_intention_bytes=0, max_constant_bytes=0)
+            bitmap_directory.stage_rooted_bitmap_remove_batch_gubid_draft(
+                runtime, constant_only_reference, removals, **constant_overflow_options,
+                max_operations=len(removals), reclaim_overflow=allocate and reclaim)
+            bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+                runtime, constant_only_reference, creations, **constant_overflow_options,
+                max_operations=1, auto_split_creations=True, max_splits=2)
+            constant_only_options = indexed_joint_options | {"max_operations": 4 + len(removals),
+                                                             "max_node_splits": 0}
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                indexed_joint(runtime, constant_only_indexed, roots["outgoing_root"], roots["incoming_root"],
+                              creations, constant_replacements + other_updates, removals,
+                              **(constant_only_options | {"max_constant_splits": 0}))
+            self.assertEqual(self.contents(constant_only_indexed, size), indexed_saved)
+            with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+                constant_only_result = indexed_joint(
+                    runtime, constant_only_indexed, roots["outgoing_root"], roots["incoming_root"],
+                    creations, constant_replacements + other_updates, removals, **constant_only_options)
+            self.assertEqual((constant_only_result["outgoing_changes"],
+                              constant_only_result["incoming_changes"]), (1, 1))
+            self.assertEqual(sum(call.args[1:3] == (80, 10) for call in native.call_args_list), 1)
+            with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, constant_only_indexed, range(1, 11), **constant_overflow_scan)) as a, \
+                 closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                    runtime, constant_only_reference, range(1, 11), **constant_overflow_scan)) as b:
+                self.assertEqual(list(a), list(b))
         large_options = overflow_options | {"max_value_bytes": 6000, "max_total_bytes": 24000}
         large_scan = overflow_scan | {"max_value_bytes": 6000, "max_total_bytes": 24000}
         for node, reclaim, operation in ((20, False, 33), (1000000, True, 34)):
