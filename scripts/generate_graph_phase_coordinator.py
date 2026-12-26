@@ -2506,6 +2506,79 @@ def build():
                           "reservations and executable/library semantics and discards failed private drafts "
                           "and outputs. No index edits or publication."),
         return_argument_intention="The number of completed graph operations and binding inserts.")
+
+    for operation, count in ((1, 3), (5, 5)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call binding codec 39:{operation}.")
+        prototype, arguments = g.prototype(("int64",) * count, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": 39, "external_id": operation,
+                          "source": 0, "bundle_version": None})
+        split_imports[39, operation] = function, arguments
+
+    def encode_bindings(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the logical binding stream and output limits.")
+        s.require(eq(eq(a(args, 0), a(args, 1)), c(0)), state)
+        s.require(le(c(0), a(args, 2)), state)
+        s.require(le(c(0), a(args, 3)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 0)), "Measure logical binding fields.")
+        capacity = s.declare(g.native_call(6, 11, a(args, 1)), "Measure physical output capacity.")
+        s.require(eq(g.binary("remainder", v(length), c(48)), c(0)), state)
+        s.require(le(g.binary("divide", v(length), c(48)), a(args, 2)), state)
+        offset = s.declare(c(0), "Track the next logical binding.")
+        output = s.declare(c(0), "Track the next physical frame.")
+        total = s.declare(c(0), "Count encoded record bytes.")
+        export_record = s.declare(g.native_call(6, 10, c(24)), "Allocate the export record.")
+        outer, release_export = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        import_record = outer.declare(g.native_call(6, 10, c(40)), "Allocate the import record.")
+        body, release_import = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        entries = body.loop(g.binary("less", v(offset), v(length)))
+        fields = [entries.declare(call(9, 14, a(args, 0), g.binary("add", v(offset), c(index * 8))),
+                                  "Read a logical binding field.") for index in range(6)]
+        table, node, external, library, source, version = (v(field) for field in fields)
+        entries.require(g.binary("less", c(0), node), state)
+        entries.require(g.binary("less", c(0), external), state)
+        is_export, is_import = entries.branch(eq(table, c(6)))
+        is_export.require(eq(library, c(0)), state)
+        is_export.require(eq(source, c(0)), state)
+        is_export.require(eq(version, c(0)), state)
+        is_export.require(le(c(24), g.binary("subtract", a(args, 3), v(total))), state)
+        is_export.require(le(c(48), g.binary("subtract", v(capacity), v(output))), state)
+        is_export.edge(call(39, 1, c(1), external, v(export_record)))
+        is_import.require(eq(table, c(7)), state)
+        is_import.require(le(c(40), g.binary("subtract", a(args, 3), v(total))), state)
+        is_import.require(le(c(64), g.binary("subtract", v(capacity), v(output))), state)
+        is_import.edge(call(39, 5, library, external, source, version, v(import_record)))
+        for branch, record, size in ((is_export, v(export_record), 24), (is_import, v(import_record), 40)):
+            branch.edge(call(9, 15, a(args, 1), v(output), table))
+            branch.edge(call(9, 15, a(args, 1), g.binary("add", v(output), c(8)), node))
+            branch.edge(call(9, 15, a(args, 1), g.binary("add", v(output), c(16)), c(size)))
+            branch.edge(g.native_call(6, 15, record, c(0), a(args, 1),
+                                      g.binary("add", v(output), c(24)), c(size)))
+            branch.edge(g.assign(output, g.binary("add", v(output), c(24 + size))))
+            branch.edge(g.assign(total, g.binary("add", v(total), c(size))))
+        entries.edge(g.assign(offset, g.binary("add", v(offset), c(48))))
+        release_import.edge(g.native_call(6, 17, v(import_record)))
+        outer.edge(g.call(BUILTINS["scoped_cleanup"],
+                          (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                          (body.block, release_import.block)))
+        release_export.edge(g.native_call(6, 17, v(export_record)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (outer.block, release_export.block)))
+        return v(output), s.position
+
+    g.function(
+        49, ("int64",) * 4, "int64", "Encode bounded logical binding fields as physical insertion frames.",
+        encode_bindings,
+        parameter_intentions=("Distinct input of 48-byte table, node, external, library, source and version fields.",
+                              "Distinct output buffer large enough for all physical frames.",
+                              "Nonnegative maximum binding count.",
+                              "Nonnegative maximum total encoded record bytes, excluding frame headers."),
+        result_intention=("Bytes written as 79:47-compatible frames. Inputs and outputs are caller-owned; "
+                          "discard output on failure. Caller checks standard-catalog membership, graph references, "
+                          "binding semantics and reserved node IDs. This does not stage or publish."),
+        return_argument_intention="Number of physical frame bytes written.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

@@ -1192,6 +1192,10 @@ wrappers use it with 80:2 for index staging.
 Binding-insert inputs may be physical tuples or logical `export`/`import`
 dictionaries with explicit node IDs. Standard imports are checked against the
 bundled catalog; draft validation is not executable/library validation.
+Library 79:49 encodes bounded fixed-width logical binding fields into 79:47
+physical frames using GUBID codecs. It does not stage records or validate
+catalog membership, reserved IDs, references or executable/library semantics;
+discard its output after failure.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

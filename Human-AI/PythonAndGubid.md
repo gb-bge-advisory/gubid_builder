@@ -171,6 +171,8 @@ Low-level 80:11 collects edge pairs around 79:48 but does not itself maintain
 indexes or publish; indexed draft wrappers use it alongside 80:2.
 Python also packs logical export/import dictionaries with explicit node IDs
 and checks standard imports against the bundled catalog.
+Low-level library 79:49 can instead encode fixed-width logical fields into
+physical binding frames in GUBID; wrapper integration remains separate.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are

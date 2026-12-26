@@ -88,6 +88,9 @@ or publication. Explicit-root and discovered indexed draft wrappers use it
 with 80:2 for index staging.
 Binding-insert inputs may be logical export/import dictionaries with explicit
 node IDs; Python packs them and checks standard imports against the bundle.
+Library 79:49 offers bounded GUBID encoding of logical fields to physical
+binding frames; wrappers do not yet use it and must validate catalog
+membership and semantics separately. Discard its output on failure.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain

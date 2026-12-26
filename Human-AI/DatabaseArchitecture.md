@@ -4327,6 +4327,15 @@ draft wrappers use 80:11 and 80:2 for index staging.
 Binding inserts also accept logical export/import dictionaries with explicit
 node IDs. Python encodes them and checks standard imports against the bundled
 catalog; draft validation does not establish executable/library semantics.
+Library 79:49 separately converts fixed-width logical binding fields into
+79:47 physical insertion frames using GUBID record codecs. It bounds binding
+count and record bytes, but does not insert, publish, check standard-catalog
+membership, reserved IDs, references or executable/library semantics.
+Each 48-byte input is six little-endian checked fields: table (6 export or
+7 import), node ID, external ID, library ID, source and bundle version.
+Exports require zero for the last three fields. Imports use source 0 with
+version 0 or source 1 with a positive version. The distinct output buffer
+must fit the resulting frames, and callers must discard it after failure.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.
