@@ -94,8 +94,9 @@ skipped; snapshot `be73809` passed 990 tests with 131 skipped.
 Native Windows snapshot `6ba6343` passed 1,006 tests with 131 skips.
 The older overflow-creation launcher snapshot `19527c0` also passed 1,006
 tests with 131 skips. The split-index-batches snapshot `1d158a6` passed 1,029
-tests with 132 skips and no failures or errors. These results do not qualify
-later commits. Native validation of newer snapshots remains pending. POSIX-only
+tests with 132 skips and no failures or errors. Indexed overflow snapshot
+`b069898` also passed 1,029 tests with 132 skips and no failures or errors.
+These results do not qualify later commits. Native validation of newer snapshots remains pending. POSIX-only
 publication and recovery remain skipped or unsupported on Windows.
 Native Windows snapshot `0176b5c` passed 943 tests with 130 skipped, including
 the fix for six earlier SQLite cleanup failures.
