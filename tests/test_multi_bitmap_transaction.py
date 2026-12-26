@@ -1174,6 +1174,33 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         empty_mixed[13], empty_mixed[14], empty_mixed[16], empty_mixed[17] = 0, 0, 0, 0
         self.assertEqual(self.call(79, 17, *empty_mixed), (0, 0))
         self.assertEqual(self.contents(double_base, size), double_saved)
+        mixed_wrapped = self.buffer(size)
+        self.assertEqual(self.call(6, 15, double_base, 0, mixed_wrapped, 0, size), (0, 0))
+        mixed_updates = [node_updates[0], {"op": "constant", "node": 41, "value": "t" * 2000},
+                         other_updates[0], node_updates[1]]
+        mixed_options = double_options | {"max_operations": 4, "max_intention_bytes": 2000,
+                                          "max_constant_bytes": 2016, "auto_split_node_updates": True,
+                                          "max_node_splits": 1, "auto_split_constant_updates": True,
+                                          "max_constant_splits": 1}
+        for overrides in ({"auto_split_node_updates": False}, {"auto_split_constant_updates": 1},
+                          {"max_constant_splits": -1}, {"max_node_splits": 0}, {"max_constant_splits": 0},
+                          {"allocate_overflow": True}, {"auto_compact_updates": True},
+                          {"max_owned_pages": owned_before}, {"max_operations": 3}):
+            with self.assertRaises((ValueError, NativeCatalogError)):
+                bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+                    runtime, mixed_wrapped, mixed_updates, **(mixed_options | overrides))
+            self.assertEqual(self.contents(mixed_wrapped, size), double_saved)
+        with self.assertRaises((ValueError, NativeCatalogError)):
+            bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+                runtime, mixed_wrapped, mixed_updates[:-1] + [{"op": "entry", "node": 999}],
+                **mixed_options)
+        self.assertEqual(self.contents(mixed_wrapped, size), double_saved)
+        with patch("sqlite3.connect", side_effect=AssertionError("SQLite must not be used")), \
+             patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+                runtime, mixed_wrapped, mixed_updates, **mixed_options), {"updates": 4})
+            self.assertEqual(sum(call.args[1:3] == (79, 17) for call in native.call_args_list), 1)
+        self.assertEqual(self.contents(mixed_wrapped, size), self.contents(mixed_private, size))
         const_base, const_private, const_reference = self.buffer(size), self.buffer(size), self.buffer(size)
         self.assertEqual(self.call(6, 15, double_base, 0, const_base, 0, size), (0, 0))
         bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
@@ -1850,6 +1877,19 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             **options, max_operations=5, max_intention_bytes=4, max_constant_bytes=43), {"updates": 5})
         with closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, mixed_target, range(1, 10), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, mixed_reference, range(1, 10), **scan)) as b:
+            self.assertEqual(list(a), list(b))
+        mixed_wrapped = self.buffer(size)
+        self.assertEqual(self.call(6, 15, direct, 0, mixed_wrapped, 0, size), (0, 0))
+        with patch.object(bitmap_directory, "_invoke", wraps=bitmap_directory._invoke) as native:
+            self.assertEqual(bitmap_directory.stage_rooted_bitmap_graph_updates_gubid_draft(
+                runtime, mixed_wrapped, node_updates + const_updates + [{"op": "library_id", "value": 55}],
+                **options, max_operations=5, max_intention_bytes=4, max_constant_bytes=43,
+                auto_split_node_updates=True, auto_split_constant_updates=True), {"updates": 5})
+            self.assertEqual(sum(call.args[1:3] == (79, 17) for call in native.call_args_list), 1)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, mixed_wrapped, range(1, 10), **scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, mixed_reference, range(1, 10), **scan)) as b:
             self.assertEqual(list(a), list(b))

@@ -1029,6 +1029,9 @@ metadata and edge updates, with separate split budgets and one shared
 operation limit. It groups updates by family, validates the graph, and
 requires caller-owned private drafts and ownership checks. Overflow updates,
 indexes and publication are unsupported.
+The graph-update wrapper invokes operation 17 when both
+`auto_split_node_updates` and `auto_split_constant_updates` are enabled;
+`max_node_splits` and `max_constant_splits` are independent.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

@@ -4125,6 +4125,9 @@ separate split budgets. Node updates precede constants and other families;
 graph validation occurs at phase boundaries. The caller validates ownership
 and discards failed private drafts. Overflow updates, indexes and publication
 remain unsupported.
+The graph-update wrapper uses operation 17 when both node and constant
+splitting are opted in, with independent split limits and private-copy
+ownership checks.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
