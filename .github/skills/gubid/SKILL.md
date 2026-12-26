@@ -921,12 +921,13 @@ it. It does not authorize publication or replace the SQLite-backed path.
 Its default-off `allocate_overflow` uses operation 250 for direct GUBID graph
 creation and draft validation; operation 251 optionally compacts creation
 targets first on the same private copy. The three-phase wrapper's independent
-default-off `allocate_creation_overflow` uses operation 253 to coordinate
+default-off `allocate_creation_overflow` uses library 79 operation 1 to coordinate
 optional creation-target compaction and all three validated GUBID phases on one
 private copy, with runtime-selected update and removal overflow modes.
 Separate library 78 operation 1 checks that ordered creation entries exactly
 match grouped node and edge streams under explicit entry and byte-work limits.
-It is not yet invoked by the three-phase wrapper.
+Library 79 applies that check before delegating automatic compaction and graph
+phases to library 68 operation 253.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

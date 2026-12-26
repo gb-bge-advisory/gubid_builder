@@ -70,6 +70,7 @@ from gubid.spec import NodeKind
 from gubid.native_catalog import NativeCatalogError, NativeCatalogRuntime
 from gubid.stdlib import import_source
 from scripts.generate_multi_bitmap_transaction import build as generate
+from scripts.generate_graph_phase_coordinator import build as generate_graph_phase_coordinator
 from scripts.generate_page_io import PAGE_SIZE
 from tests.test_page_io import Value, value
 from tests.test_journal import journal_image
@@ -110,7 +111,9 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         import_source(75, cls.root / "adjacency-manifest.sqlite")
         import_source(76, cls.root / "indexed-root-directory.sqlite")
         import_source(77, cls.root / "discovered-index-metadata.sqlite")
-        cls.transaction_manifests = {}
+        import_source(78, cls.root / "graph-phase-inputs.sqlite")
+        import_source(79, cls.root / "graph-phase-coordinator.sqlite")
+        cls.transaction_manifests, cls.coordinator_manifests = {}, {}
         for linkage in ("static", "shared"):
             directory = cls.root / "build" / "compiled-data"
             _, _, _, utf8 = build_library(
@@ -141,8 +144,18 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 cc=base.CC, ar=base.AR, output_root=cls.root / "build",
                 linkage=linkage, libraries=deps)
             cls.transaction_manifests[linkage] = manifest
+            _, _, _, input_manifest = build_library(
+                cls.root / "graph-phase-inputs.sqlite", f"transaction-phase-inputs-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[cls.all_manifests[linkage]["page"]])
+            _, _, coordinator_artifact, coordinator_manifest = build_library(
+                cls.root / "graph-phase-coordinator.sqlite", f"transaction-phase-coordinator-{linkage}",
+                cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage=linkage,
+                libraries=[manifest, input_manifest])
+            cls.coordinator_manifests[linkage] = coordinator_manifest
             if linkage == "shared":
                 cls.loaded[68] = ctypes.CDLL(str(artifact))
+                cls.loaded[79] = ctypes.CDLL(str(coordinator_artifact))
                 _, _, artifact, directory_manifest = build_library(
                     cls.root / "bitmap-directory-page.sqlite", "transaction-directory-shared",
                     cc=base.CC, ar=base.AR, output_root=cls.root / "build", linkage="shared",
@@ -279,6 +292,31 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, reference, range(1, table_count + 1), **scan)) as a, \
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, coordinated, range(1, table_count + 1), **scan)) as b:
+            self.assertEqual(list(a), list(b))
+        ordered_fields, _, _ = bitmap_directory._pack_ordered_graph_creations(
+            operations, 2, options["max_value_bytes"], table_count, allocate_overflow=True)
+        coordinator_draft = self.buffer(size)
+        self.assertEqual(self.call(6, 15, seed, 0, coordinator_draft, 0, size), (0, 0))
+        ordered_source = self.buffer(len(ordered_fields))
+        self.write(ordered_source, bytes(ordered_fields))
+        coordinator_args = phased_args.copy()
+        coordinator_args[0] = coordinator_draft
+        coordinator_args += [self.buffer(0), ordered_source, 2, 3, len(node_fields) + len(edge_fields)]
+        bad_ordered = bytearray(ordered_fields)
+        bad_ordered[16] ^= 1
+        bad_source = self.buffer(len(bad_ordered))
+        self.write(bad_source, bytes(bad_ordered))
+        for index, replacement in ((26, bad_source), (29, -1), (29, len(node_fields) + len(edge_fields) - 1)):
+            invalid = coordinator_args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(79, 1, *invalid)[0], 0)
+            self.assertEqual(self.contents(coordinator_draft, size), before)
+            self.assertEqual(self.contents(bad_source, len(bad_ordered)), bytes(bad_ordered))
+        self.assertEqual(self.call(79, 1, *coordinator_args), (0, 2))
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, reference, range(1, table_count + 1), **scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, coordinator_draft, range(1, table_count + 1), **scan)) as b:
             self.assertEqual(list(a), list(b))
         if table_count == 9:
             for flags in product((0, 1), repeat=5):
@@ -676,6 +714,14 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads(self.transaction_manifests["shared"].read_text())["exports"], expected_exports)
         intentions = read_library(self.loaded[68]._name)
         self.assertEqual([item["external_id"] for item in intentions["exports"]], expected_exports)
+        coordinator = generate_graph_phase_coordinator()
+        self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
+                         coordinator)
+        self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]], [1])
+        signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
+                                     coordinator["public_functions"][0]["node_id"])["functions"][0]["signature"]
+        self.assertTrue(all(argument["intention"] for argument in signature["parameters"]))
+        self.assertTrue(signature["returns"][0]["intention"])
 
     def test_gubid_stages_inline_value_in_private_tree(self):
         _, before, file_id, cache, trees = self.fixture()
@@ -13201,16 +13247,17 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             for dependency in doc.get("dependencies", []):
                 collect(path.parent / dependency)
 
-        collect(self.transaction_manifests["static"])
+        collect(self.coordinator_manifests["static"])
         source, executable = self.root / "transaction-link.c", self.root / "transaction-link"
         source.write_text(
             "#include <stdint.h>\n"
             "extern int64_t gubid_lib_68_fn_1("
             "int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, "
             "int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t *);\n"
+            "extern int64_t gubid_lib_79_fn_1(" + ", ".join(["int64_t"] * 30 + ["int64_t *"]) + ");\n"
             "int main(void) { int64_t result = -1; "
             "return gubid_lib_68_fn_1(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "
-            "&result) == 0; }\n")
+            "&result) == 0 || gubid_lib_79_fn_1(" + ", ".join(["0"] * 30 + ["&result"]) + ") == 0; }\n")
         subprocess.run([base.CC, str(source), "-Wl,--start-group", *archives,
                         "-Wl,--end-group", "-o", str(executable)], check=True)
         subprocess.run([str(executable)], check=True)
@@ -13238,6 +13285,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 ("transaction", ("tree-inventory", "ownership", "vector", "write-set", "cache", "multi",
                                  "graph-records", "constant-records", "metadata-records", "binding-records",
                                  "bitmap-root-directory")),
+                ("graph-phase-inputs", ("page",)),
+                ("graph-phase-coordinator", ("transaction", "graph-phase-inputs")),
             ):
                 _, _, artifact, manifests[name] = build_library(
                     self.root / f"{name}.sqlite", f"transaction-{name}-windows-{linkage}",

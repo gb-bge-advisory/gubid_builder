@@ -5013,6 +5013,8 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
         packed_nodes, packed_edges, node_count, edge_count, _ = _pack_graph_creations(
             creations, max_operations, max_value_bytes, table_count, allocate_overflow=True,
             max_total_bytes=max_total_bytes)
+        if len(packed_nodes) > (2**63 - 1) - len(packed_edges):
+            raise ValueError("Graph creation stream exceeds limit")
         if auto_compact_creations:
             packed_creations, _, _ = _pack_ordered_graph_creations(
                 creations, max_operations, max_value_bytes, table_count, allocate_overflow=True)
@@ -5059,13 +5061,14 @@ def stage_rooted_bitmap_create_edit_remove_gubid_draft(
                 runtime, private, head, max_pages=max_directory_pages, max_ranges=max_ranges)
             sequence = buffer(len(descriptors))
             runtime.write_buffer(sequence, descriptors)
-            count = _invoke(runtime, 68, 253, private, directory, table_count, nodes, edges, source, removal_source,
+            count = _invoke(runtime, 79, 1, private, directory, table_count, nodes, edges, source, removal_source,
                             max_operations, max_value_bytes, max_staged_pages, max_records, max_total_bytes,
                             ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), totals, summary, max_intention_bytes,
                             max_constant_bytes, sequence, max_owned_pages, int(auto_compact_updates),
                             int(allocate_overflow), int(reclaim_overflow), int(reclaim_replaced_inline),
                             int(reclaim_removed_overflow), max_update_compactions, selected, targets,
-                            2 if auto_compact_creations else int(bool(compactions)), max_compactions)
+                            2 if auto_compact_creations else int(bool(compactions)), max_compactions,
+                            len(packed_nodes) + len(packed_edges))
             data = runtime.read_buffer(summary, 16)
             removed_nodes, removed_edges = int.from_bytes(data[:8], "little"), int.from_bytes(data[8:], "little")
             outcome = {"created_nodes": node_count, "created_edges": edge_count, "updates": len(updates),
