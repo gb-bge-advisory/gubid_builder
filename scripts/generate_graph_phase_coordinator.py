@@ -1503,7 +1503,7 @@ def build():
         s.require(eq(v(removed), v(removal_count)), state)
         return g.binary("add", v(updated), v(removed)), s.position
 
-    g.function(
+    split_node_constant_removals_function, split_node_constant_removals_arguments = g.function(
         18, ("int64",) * 20, "int64", "Stage split node and constant updates and removals.",
         split_node_constant_updates_and_removals,
         parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -1525,6 +1525,75 @@ def build():
                           "ownership and mapping and discards private set and outputs on failure. "
                           "No overflow allocation or reclamation, indexed updates or publication."),
         return_argument_intention="The number of completed graph updates and removals.")
+
+    def split_creation_node_constant_phases(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check limits and distinct phase buffers.")
+        s.require(eq(g.binary("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
+        for index in (8, 9, 10, 11, 12, 13, 16, 17, 19, 20, 21, 22):
+            s.require(le(c(0), a(args, index)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 3, 4, 5, 6, 7, 14, 15, 18, 23)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 1)), c(4096)), state)
+        for index in (14, 15, 23):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(16)), state)
+        s.require(eq(g.binary("remainder", g.native_call(6, 11, a(args, 18)), c(32)), c(0)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 10)), state)
+        created = s.declare(c(0), "Count completed logical creations.")
+        changed = s.declare(c(0), "Count completed updates and removals.")
+        empty_updates = s.declare(g.native_call(6, 10, c(0)), "Allocate the empty update stream.")
+        body, release_updates = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        empty_removals = body.declare(g.native_call(6, 10, c(0)), "Allocate the empty removal stream.")
+        phases, release_removals = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        phases.edge(g.assign(created, g.call(split_graph_phases_function, split_graph_phases_arguments,
+            (a(args, 0), a(args, 1), a(args, 2), a(args, 3), v(empty_updates), v(empty_removals),
+             *(a(args, index) for index in range(8, 19)), a(args, 19),
+             c(0), c(0), c(0), c(0), c(0), c(0), a(args, 20), a(args, 23)))))
+        phases.require(le(v(created), a(args, 8)), state)
+        phases.edge(g.assign(changed, g.call(split_node_constant_removals_function,
+            split_node_constant_removals_arguments,
+            (a(args, 0), a(args, 1), a(args, 2), a(args, 4), a(args, 5), a(args, 6), a(args, 7),
+             g.binary("subtract", a(args, 8), v(created)), *(a(args, index) for index in range(9, 19)),
+             a(args, 21), a(args, 22)))))
+        release_removals.edge(g.native_call(6, 17, v(empty_removals)))
+        body.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (phases.block, release_removals.block)))
+        release_updates.edge(g.native_call(6, 17, v(empty_updates)))
+        s.edge(g.call(BUILTINS["scoped_cleanup"],
+                      (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                      (body.block, release_updates.block)))
+        return g.binary("add", v(created), v(changed)), s.position
+
+    g.function(
+        19, ("int64",) * 24, "int64", "Stage split creations, node and constant updates and removals.",
+        split_creation_node_constant_phases,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated catalog directory page.", "Catalog table count, nine or ten.",
+                              "Distinct stable physical creation stream as in operation 8.",
+                              "Distinct logical node updates as in operation 11.",
+                              "Distinct logical constant updates as in operation 16.",
+                              "Distinct graph-update stream as in operation 17.",
+                              "Distinct logical removal stream as in operation 18.",
+                              "Nonnegative shared operation limit.", "Nonnegative maximum record bytes.",
+                              "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                              "Nonnegative maximum catalog bytes.", "Nonnegative per-tree footprint limit.",
+                              "Distinct 16-byte output receiving final record bytes and count.",
+                              "Distinct 16-byte output receiving removed node and edge counts.",
+                              "Nonnegative maximum cumulative node intention bytes.",
+                              "Nonnegative maximum cumulative encoded constant bytes.",
+                              "Distinct caller-validated bitmap descriptor sequence.",
+                              "Nonnegative maximum creation overflow pages per record.",
+                              "Nonnegative maximum creation leaf splits.",
+                              "Nonnegative maximum node leaf splits.", "Nonnegative maximum constant leaf splits.",
+                              "Distinct 16-byte output receiving created node and edge counts."),
+        result_intention=("Total logical creations, updates and removals. Each phase validates the graph. "
+                          "Caller proves ownership and mapping and discards private set and outputs on failure. "
+                          "No update overflow allocation/reclamation, indexed updates or publication."),
+        return_argument_intention="The number of completed logical graph operations.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

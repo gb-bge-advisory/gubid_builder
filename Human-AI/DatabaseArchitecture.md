@@ -4135,6 +4135,11 @@ indexes and publication remain unsupported.
 The update/removal wrapper offers operation 18 when both node and constant
 splitting are enabled, with independent split budgets and private-copy
 ownership checks.
+Library 79 operation 19 combines split-capable inline/overflow creations,
+split node and constant updates and validated removals with independent split
+budgets and one shared logical operation budget. Callers validate ownership
+and discard failed private drafts and outputs. Update overflow modes, indexes
+and publication remain unsupported.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
