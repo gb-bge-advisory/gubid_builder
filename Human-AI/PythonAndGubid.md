@@ -162,8 +162,8 @@ the unindexed graph-update draft uses 79:42–44 for joint node/constant splits
 with those modes. Operations 79:45–46 add removals and creations for unindexed
 multi-phase drafts; indexed drafts use 80:10 around 79:46.
 Low-level 79:47 inserts physical export and import records with bounded
-splits; callers validate binding semantics and ownership. It has no wrapper
-integration or publication.
+splits; the unindexed binding-insert draft wrapper adds private-copy and draft
+validation. It does not validate executable/library semantics or publish.
 The library registry is in
 [`gubid/stdlib.py`](../gubid/stdlib.py); detailed contracts and limitations
 are in [DatabaseArchitecture.md](DatabaseArchitecture.md). These are

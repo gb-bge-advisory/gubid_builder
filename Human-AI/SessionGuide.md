@@ -79,7 +79,8 @@ them. The unindexed graph-update draft uses 79:42–44 for joint node/constant
 splits with those modes; 79:45–46 add removals and creations for unindexed
 multi-phase drafts. Indexed three-phase drafts use 80:10 around 79:46.
 Low-level 79:47 adds split-capable physical export/import insertion; callers
-validate binding semantics and ownership. Wrapper integration remains separate.
+validate binding semantics and ownership. The unindexed binding-insert draft
+wrapper adds private-copy and draft validation without publication.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain
@@ -124,8 +125,8 @@ node and edge fields and node overflow pages on private write sets. Rooted
 catalog edit preflight validates canonical records in GUBID; final catalog validation and graph batch
 coordination remain Python/SQLite, not a direct GUBID graph-batch interface.
 The newest pinned Windows launcher
-`Windows-Validation/20261226-gubid-indexed-joint-overflow-splits/validate.ps1`
-includes indexed joint node/constant overflow splits and earlier work; it
+`Windows-Validation/20261226-gubid-binding-split-inserts/validate.ps1`
+includes split-capable binding inserts and earlier work; it
 validates the commit that introduces the launcher.
 Native Windows snapshot `3957eb5` failed one
 knowledge-graph source-file check because the minimal snapshot omitted referenced

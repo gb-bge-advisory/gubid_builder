@@ -4312,7 +4312,9 @@ drafts; 80:10 collects edge-pair snapshots around 79:46 for indexed drafts.
 Low-level 79:47 inserts physical export and import records with bounded
 splits. It rejects existing keys; callers validate references, binding
 semantics, ownership and reservations and discard failed private drafts.
-Wrapper integration and publication remain separate.
+The unindexed binding-insert draft wrapper calls 79:47 on a private copy and
+validates the draft before and after insertion. It does not publish or validate
+executable/library semantics.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.

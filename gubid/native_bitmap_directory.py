@@ -4705,6 +4705,80 @@ def stage_rooted_bitmap_inline_catalog_edits_gubid_draft(
         return outcome
 
 
+def stage_rooted_bitmap_binding_inserts_gubid_draft(
+        runtime, write_set, bindings, *, table_count, max_directory_pages, max_ranges, max_file_pages,
+        max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records, max_total_bytes,
+        max_edits, max_edit_bytes, max_splits):
+    """Insert physical export and import records on an unindexed private draft.
+
+    Bindings are (table, key, encoded record) tuples. All keys must be absent.
+    Draft validation does not establish executable/library semantics or authorize
+    publication. The caller keeps the exclusive view stable and discards the
+    original after an unexpected final-copy failure.
+    """
+    from .migration import MAX_INLINE, PAGE_SIZE, _number
+
+    if type(table_count) is not int or table_count not in (9, 10):
+        raise ValueError("Invalid catalog table count")
+    for number, name in ((max_staged_pages, "staged-page limit"), (max_value_bytes, "value byte limit"),
+                         (max_edits, "edit limit"), (max_edit_bytes, "edit byte limit"),
+                         (max_splits, "split limit")):
+        if type(number) is not int or not 0 <= number < 2**63:
+            raise ValueError(f"Invalid bitmap directory {name}")
+    if type(max_write_set_bytes) is not int or not 1 <= max_write_set_bytes < 2**63:
+        raise ValueError("Invalid bitmap directory write-set byte limit")
+    if not isinstance(bindings, (list, tuple)) or len(bindings) > max_edits:
+        raise ValueError("Bitmap directory binding count exceeds limit")
+    packed, total = bytearray(), 0
+    for binding in bindings:
+        if not isinstance(binding, (tuple, list)) or len(binding) != 3:
+            raise ValueError("Invalid bitmap directory binding")
+        table, key, value = binding
+        if type(table) is not int or table not in (6, 7):
+            raise ValueError("Invalid bitmap directory binding table")
+        encoded_key = _number(key, positive=True)
+        if not isinstance(value, bytes) or len(value) > min(MAX_INLINE, max_value_bytes):
+            raise ValueError("Bitmap directory inline value exceeds limit")
+        total += len(value)
+        if total > max_edit_bytes or len(packed) > (2**63 - 1) - 24 - len(value):
+            raise ValueError("Bitmap directory binding bytes exceed limit")
+        packed.extend(_number(table) + encoded_key + _number(len(value)) + value)
+    size = _invoke(runtime, 6, 11, write_set)
+    if size > max_write_set_bytes:
+        raise ValueError("Bitmap directory write-set byte limit exceeded")
+    validation = dict(table_count=table_count, other_pages=(), max_directory_pages=max_directory_pages,
+                      max_ranges=max_ranges, max_file_pages=max_file_pages, max_owned_pages=max_owned_pages,
+                      max_value_bytes=max_value_bytes, max_records=max_records, max_total_bytes=max_total_bytes)
+    with ExitStack() as resources:
+        def buffer(length):
+            handle = _invoke(runtime, 6, 10, length)
+            resources.callback(_invoke, runtime, 6, 17, handle)
+            return handle
+
+        private, directory, source = buffer(size), buffer(PAGE_SIZE), buffer(len(packed))
+        _invoke(runtime, 6, 15, write_set, 0, private, 0, size)
+        validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **validation)
+        _invoke(runtime, 18, 4, private, 1, directory)
+        descriptors, _ = read_bitmap_directory(
+            runtime, private, _invoke(runtime, 70, 8, directory),
+            max_pages=max_directory_pages, max_ranges=max_ranges)
+        sequence, descriptor, verify = buffer(len(descriptors)), buffer(32), buffer(PAGE_SIZE)
+        root, leaf, left, right, bitmap, target = (buffer(PAGE_SIZE) for _ in range(6))
+        indexes, images, planned, work = buffer(16), buffer(2 * PAGE_SIZE), buffer(8), buffer(PAGE_SIZE)
+        ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
+        resources.callback(_invoke, runtime, 7, 10, ids)
+        runtime.write_buffer(sequence, descriptors)
+        runtime.write_buffer(source, bytes(packed))
+        count = _invoke(runtime, 79, 47, private, directory, table_count, source, sequence, descriptor, ids, verify,
+                        root, leaf, left, right, bitmap, target, indexes, images, planned, max_staged_pages, work,
+                        max_edits, max_edit_bytes, max_splits)
+        if count != len(bindings):
+            raise ValueError("Bitmap directory binding count changed during staging")
+        validate_rooted_bitmap_catalog_gubid_draft(runtime, private, **validation)
+        _invoke(runtime, 6, 15, private, 0, write_set, 0, size)
+        return count
+
+
 def stage_rooted_bitmap_catalog_replacements_gubid_draft(
         runtime, write_set, replacements, *, table_count, max_directory_pages, max_ranges, max_file_pages,
         max_owned_pages, max_write_set_bytes, max_staged_pages, max_value_bytes, max_records, max_total_bytes,
