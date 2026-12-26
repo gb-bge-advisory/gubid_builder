@@ -1733,6 +1733,24 @@ class MultiBitmapTransactionTests(unittest.TestCase):
                 runtime, phase_binding_reference, range(1, table_count + 1), **scan_bindings)) as b:
             self.assertEqual(list(a), list(b))
         validate_rooted_bitmap_directory(runtime, phase_binding_draft, **limits)
+        paired_binding = self.buffer(size)
+        self.assertEqual(self.call(6, 15, binding_seed, 0, paired_binding, 0, size), (0, 0))
+        pair_before, pair_after = self.buffer(0), self.buffer(0)
+        paired_args = [paired_binding, *phase_args[1:], 0, pair_before, pair_after]
+        for index, value in ((29, -1), (30, phase_binding_source), (31, pair_before),
+                             (30, self.buffer(56)), (31, self.buffer(56))):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, binding_seed, 0, failed, 0, size), (0, 0))
+            invalid = paired_args.copy()
+            invalid[0], invalid[index] = failed, value
+            self.assertNotEqual(self.call(80, 11, *invalid)[0], 0)
+            self.assertEqual(self.contents(binding_seed, size), binding_saved)
+        self.assertEqual(self.call(80, 11, *paired_args), (0, 62))
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, paired_binding, range(1, table_count + 1), **scan_bindings)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, phase_binding_reference, range(1, table_count + 1), **scan_bindings)) as b:
+            self.assertEqual(list(a), list(b))
         integrated_binding, integrated_reference = self.buffer(size), self.buffer(size)
         for target_set in (integrated_binding, integrated_reference):
             self.assertEqual(self.call(6, 15, binding_seed, 0, target_set, 0, size), (0, 0))
@@ -3766,7 +3784,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/indexed-graph-coordinator.json").read_text()),
                          indexed_coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[80]._name)["exports"]],
-                         list(range(1, 11)))
+                         list(range(1, 12)))
         for exported in indexed_coordinator["public_functions"]:
             signature = inspect_function(self.root / "indexed-graph-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]

@@ -1186,6 +1186,8 @@ Low-level 79:48 stages validated graph phases before bounded binding inserts
 under one shared operation limit. The unindexed three-phase draft wrapper
 supports physical binding inserts with all three split modes enabled. Callers
 discard failed private drafts; indexed integration and publication remain separate.
+Low-level 80:11 captures pre/post edge-pair snapshots around 79:48; it does
+not maintain indexes or publish.
 Library 80:6 collects exact-sized pre/post edge-pair snapshots around 79:21;
 it does not maintain indexes or publish.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for

@@ -84,6 +84,8 @@ wrapper adds private-copy and draft validation without publication.
 Low-level 79:48 coordinates graph phases followed by binding inserts; the
 unindexed three-phase draft wrapper supports it with all split modes enabled.
 Indexed integration and publication remain separate.
+Low-level 80:11 collects pre/post edge pairs around 79:48 without index edits
+or publication.
 The experimental explicit-root and discovered indexed three-phase wrappers
 coordinate graph phases and index maintenance on private copies, checking
 initial and final parity. Update overflow allocation and replacement-chain
