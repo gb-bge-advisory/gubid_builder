@@ -2506,10 +2506,13 @@ It is experimental, does not validate executable/library semantics, and
 does not authorize publication or a database switch.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:1 to
 coordinate the split-capable 79:19 graph phases and 77:19 post-phase edge-pair
-collection, passing its exact-sized output to 77:23 and 77:33 index maintenance.
+collection, passing its exact-sized output to 80:2 index maintenance.
 Python packs operations, sizes the output, validates ownership and reserves index pages; experimental
 GUBID draft validation and index parity checks run without SQLite. Each graph
 phase must be valid; update overflow modes and publication remain unsupported.
+Library 80:2 combines 77:23 key differences and 77:33 dual-index staging with
+scoped native workspaces. It is a low-level private-draft operation;
+the caller supplies both ordered pair streams and validates ownership and parity.
 `stage_discoverable_rooted_bitmap_create_edit_remove_gubid_draft` extends this
 to version 3 discovered indexes through a private version 2 projection,
 reserving the manifest and restoring the version 3 directory before final

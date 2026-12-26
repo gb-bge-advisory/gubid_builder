@@ -6365,8 +6365,32 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
 
         graph = stage_primary(private, reservations, pair_output if gubid_draft else None)
         after = collected[0] if gubid_draft else keys(private, resources)
-        streams, counts = changes(before, after, resources)
-        if batch_existing_index_leaves:
+        if gubid_draft:
+            with ExitStack() as batch:
+                def buffer(length):
+                    handle = _invoke(runtime, 6, 10, length)
+                    batch.callback(_invoke, runtime, 6, 17, handle)
+                    return handle
+
+                directory, summary = buffer(4096), buffer(32)
+                _invoke(runtime, 18, 4, private, 1, directory)
+                descriptors, _ = read_bitmap_directory(
+                    runtime, private, _invoke(runtime, 70, 8, directory),
+                    max_pages=max_directory_pages, max_ranges=max_ranges)
+                sequence = buffer(len(descriptors))
+                runtime.write_buffer(sequence, descriptors)
+                ids = _invoke(runtime, 7, 1, len(descriptors) // 32)
+                batch.callback(_invoke, runtime, 7, 10, ids)
+                count = _invoke(runtime, 80, 2, private, outgoing_root_page, incoming_root_page,
+                                before, after, max_scanned_edges, max_children, max_staged_pages,
+                                sequence, ids, summary)
+                data = runtime.read_buffer(summary, 32)
+                counts = [int.from_bytes(data[offset:offset + 8], "little") for offset in range(0, 32, 8)]
+                if count != sum(counts):
+                    raise ValueError("Adjacency batch edit count changed during staging")
+        else:
+            streams, counts = changes(before, after, resources)
+        if batch_existing_index_leaves and not gubid_draft:
             count = sum(counts)
             if count >= 2**63:
                 raise ValueError("Adjacency batch edit count exceeds limit")
@@ -6394,7 +6418,7 @@ def _stage_rooted_bitmap_indexed_graph_batch(runtime, write_set, outgoing_root_p
                                *streams, count, max_children, max_staged_pages, *scratch,
                                sequence, descriptor, ids, *retirement, empty, new_leaf) != count:
                         raise ValueError("Adjacency batch edit count changed during staging")
-        else:
+        elif not gubid_draft:
             for root_page, other_root, deleted_keys, inserted_keys in (
                     (outgoing_root_page, incoming_root_page, streams[0], streams[1]),
                     (incoming_root_page, outgoing_root_page, streams[2], streams[3])):

@@ -129,6 +129,80 @@ def build():
                           "Caller validates ownership, complete reservations and graph/index parity and discards "
                           "the private write set and outputs after failure; no index edits or publication."),
         return_argument_intention="Number of successfully staged graph operations.")
+
+    for library, operation, count in ((9, 14, 2), (77, 23, 13), (77, 33, 36)):
+        function = g.node(K.EXTERNAL_FUNCTION, f"Call storage library {library}:{operation}.")
+        prototype, definitions = g.prototype(("int64",) * count, "int64")
+        g.edge(function, prototype, 1, 0)
+        g.imports.append({"local_node_id": function, "library_id": library, "external_id": operation,
+                          "source": 0, "bundle_version": None})
+        imports[library, operation] = function, definitions
+
+    def stage_index_differences(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the stable view, limits and distinct caller buffers.")
+        for index in (5, 6, 7):
+            s.require(op("equal", op("less", a(args, index), c(0)), c(0)), state)
+        s.require(op("equal", op("equal", a(args, 1), a(args, 2)), c(0)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in (3, 4, 8, 10)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(op("equal", op("equal", first, second), c(0)), state)
+        total = s.declare(c(0), "Count all outgoing and incoming changes.")
+
+        def count_changes(steps, empty):
+            steps.edge(call(77, 23, a(args, 3), a(args, 4), a(args, 5), c(0), a(args, 10), *empty))
+            counts = [steps.declare(call(9, 14, a(args, 10), c(index * 8)), "Read a bounded key count.")
+                      for index in range(4)]
+            for count in counts:
+                steps.require(op("equal", op("less", c((2**63 - 1) // 32), v(count)), c(0)), state)
+                steps.edge(g.assign(total, op("add", v(total), v(count))))
+            lengths = (24, 24, 32, 32)
+            sizes = tuple(op("multiply", v(count), c(length))
+                          for count, length in zip(counts, lengths))
+
+            def collect(body, buffers):
+                outputs, workspaces = buffers[:4], buffers[4:]
+                body.edge(call(77, 23, a(args, 3), a(args, 4), a(args, 5), c(1),
+                               a(args, 10), *outputs, *workspaces))
+                for index, count in enumerate(counts):
+                    body.require(op("equal", call(9, 14, a(args, 10), c(index * 8)), v(count)), state)
+                nonempty, empty_branch = Steps(g.node(K.BLOCK)), g.node(K.BLOCK)
+
+                def stage(inner, work):
+                    actual = inner.declare(call(77, 33, a(args, 0), a(args, 1), a(args, 2), *outputs,
+                                                v(total), a(args, 6), a(args, 7), *work[:14],
+                                                a(args, 8), work[14], a(args, 9), *work[15:]),
+                                           "Stage both split-capable adjacency batches.")
+                    inner.require(op("equal", v(actual), v(total)), state)
+
+                scoped_buffers(nonempty, tuple(c(size) for size in
+                    (4096, 4096, 24, 24, 24, 24, 32, 32, 32, 32, 16, 8192, 8, 4096,
+                     32, 4096, 24, 32, 4096, 4096, 8, 4096, 0, 4096)), stage)
+                body.edge(g.branch(op("less", c(0), v(total)), nonempty.block, empty_branch))
+
+            scoped_buffers(steps, (*sizes, *sizes), collect)
+
+        scoped_buffers(s, tuple(c(0) for _ in range(8)), count_changes)
+        return v(total), s.position
+
+    g.function(
+        2, ("int64",) * 11, "int64", "Stage sorted primary-edge differences in both adjacency indexes.",
+        stage_index_differences,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Already-owned outgoing index root.", "Distinct already-owned incoming index root.",
+                              "Distinct ordered primary-edge pair stream before graph phases.",
+                              "Distinct ordered primary-edge pair stream after graph phases.",
+                              "Nonnegative maximum pair count for each stream.",
+                              "Nonnegative maximum index children.", "Nonnegative maximum staged pages.",
+                              "Distinct validated bitmap descriptor sequence.",
+                              "Descriptor-ID numeric vector with one slot per descriptor.",
+                              "Distinct 32-byte output receiving four sorted key-change counts."),
+        result_intention=("Number of staged index edits. Caller validates ownership, complete reservations, "
+                          "graph semantics and initial/final index parity and discards the private set and "
+                          "outputs on failure; no publication or resize."),
+        return_argument_intention="Number of successfully staged adjacency key edits.")
     document = g.document()
     document["metadata"][0]["library_id"] = 80
     return document
