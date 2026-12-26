@@ -4297,7 +4297,10 @@ around 79:32 for indexed three-phase drafts. New node overflow allocation with
 splitting is available at low level in 79:33 (reject old overflow) and 79:34
 (reclaim old overflow). They require caller-validated ownership and disposal of
 failed private drafts. The standalone node-update draft uses them when
-allocation and splitting are enabled; multi-phase graph drafts do not yet use them.
+allocation and splitting are enabled. Operations 35 and 36 combine node and
+constant overflow allocation with splits, without or with old-chain
+reclamation respectively, in the unindexed graph-update draft. Multi-phase
+graph drafts do not yet use these operations.
 Library 80 operation 6 collects pre- and post-phase edge pairs around 79:21.
 The caller supplies exact-sized buffers, validates ownership and parity, and
 discards failed drafts; indexed wrappers pass its pairs to 80:2 for staging.
