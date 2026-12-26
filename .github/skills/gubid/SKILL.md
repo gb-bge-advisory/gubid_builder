@@ -1118,6 +1118,9 @@ removal-chain overflow reclamation under one operation budget. It is a
 low-level private-draft operation: callers validate ownership and discard
 failed drafts and outputs. Update overflow, indexes and publication remain
 unsupported; no wrapper currently invokes it.
+Operation 21 adds split-capable inline/overflow creations before operation 20,
+with independent split and overflow limits. It likewise requires caller
+ownership validation and disposal after failure; no wrapper invokes it yet.
 `stage_rooted_bitmap_indexed_create_edit_remove_gubid_draft` uses 80:4 for
 pre-phase key pairs, graph phases and post-phase key pairs, passing both
 buffers to 80:2 for index maintenance on private copies. Python packs inputs,

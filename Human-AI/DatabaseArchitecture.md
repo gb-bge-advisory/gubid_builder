@@ -4237,6 +4237,10 @@ Library 79 operation 20 combines split-capable inline node and constant
 updates with bounded reclamation of removed overflow chains. Callers validate
 ownership and discard failed private drafts and outputs. Update overflow,
 indexes and publication remain unsupported; no wrapper currently invokes it.
+Library 79 operation 21 adds split-capable inline/overflow creations before
+operation 20, under a shared operation budget and independent split and
+overflow limits. It is also a low-level private-draft operation, not yet
+integrated into wrappers or indexes.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

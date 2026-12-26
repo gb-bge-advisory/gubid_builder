@@ -1530,12 +1530,14 @@ def build():
                           "No overflow allocation or reclamation, indexed updates or publication."),
         return_argument_intention="The number of completed graph updates and removals.")
 
-    def split_creation_node_constant_phases(block, args):
+    def split_creation_node_constant_phases(block, args, *, reclaim_removed=False):
         s = Steps(block)
         state = s.declare(c(0), "Check limits and distinct phase buffers.")
         s.require(eq(g.binary("add", eq(a(args, 2), c(9)), eq(a(args, 2), c(10))), c(1)), state)
         for index in (8, 9, 10, 11, 12, 13, 16, 17, 19, 20, 21, 22):
             s.require(le(c(0), a(args, index)), state)
+        if reclaim_removed:
+            s.require(le(c(0), a(args, 24)), state)
         cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
         handles = (a(args, 0), v(cache), *(a(args, index) for index in (1, 3, 4, 5, 6, 7, 14, 15, 18, 23)))
         for index, first in enumerate(handles):
@@ -1557,11 +1559,14 @@ def build():
              *(a(args, index) for index in range(8, 19)), a(args, 19),
              c(0), c(0), c(0), c(0), c(0), c(0), a(args, 20), a(args, 23)))))
         phases.require(le(v(created), a(args, 8)), state)
-        phases.edge(g.assign(changed, g.call(split_node_constant_removals_function,
-            split_node_constant_removals_arguments,
+        removal_function, removal_arguments = ((split_reclaim_removals_function, split_reclaim_removals_arguments)
+                                               if reclaim_removed else
+                                               (split_node_constant_removals_function,
+                                                split_node_constant_removals_arguments))
+        phases.edge(g.assign(changed, g.call(removal_function, removal_arguments,
             (a(args, 0), a(args, 1), a(args, 2), a(args, 4), a(args, 5), a(args, 6), a(args, 7),
              g.binary("subtract", a(args, 8), v(created)), *(a(args, index) for index in range(9, 19)),
-             a(args, 21), a(args, 22)))))
+             a(args, 21), a(args, 22), *((a(args, 24),) if reclaim_removed else ())))))
         release_removals.edge(g.native_call(6, 17, v(empty_removals)))
         body.edge(g.call(BUILTINS["scoped_cleanup"],
                          (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
@@ -1606,7 +1611,7 @@ def build():
                       "source": 0, "bundle_version": None})
     split_imports[68, 209] = function, arguments
 
-    g.function(
+    split_reclaim_removals_function, split_reclaim_removals_arguments = g.function(
         20, ("int64",) * 21, "int64",
         "Stage split graph updates and reclaim removed overflow chains.",
         lambda block, args: split_node_constant_updates_and_removals(block, args, reclaim_removed=True),
@@ -1631,6 +1636,35 @@ def build():
                           "ownership and mapping and discards private set and outputs on failure. "
                           "No update overflow allocation or reclamation, indexed updates or publication."),
         return_argument_intention="The number of completed graph updates and removals.")
+    g.function(
+        21, ("int64",) * 25, "int64",
+        "Stage split creations and updates while reclaiming removed overflow chains.",
+        lambda block, args: split_creation_node_constant_phases(block, args, reclaim_removed=True),
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Distinct caller-validated catalog directory page.", "Catalog table count, nine or ten.",
+                              "Distinct stable physical creation stream as in operation 8.",
+                              "Distinct logical node updates as in operation 11.",
+                              "Distinct logical constant updates as in operation 16.",
+                              "Distinct graph-update stream as in operation 17.",
+                              "Distinct logical removal stream as in 68:209.",
+                              "Nonnegative shared operation limit.", "Nonnegative maximum record bytes.",
+                              "Nonnegative maximum staged pages.", "Nonnegative maximum catalog records.",
+                              "Nonnegative maximum catalog bytes.", "Nonnegative per-tree footprint limit.",
+                              "Distinct 16-byte output receiving final record bytes and count.",
+                              "Distinct 16-byte output receiving removed node and edge counts.",
+                              "Nonnegative cumulative node intention byte limit.",
+                              "Nonnegative cumulative encoded constant byte limit.",
+                              "Distinct caller-validated bitmap descriptor sequence.",
+                              "Nonnegative maximum creation overflow pages per record.",
+                              "Nonnegative creation leaf split limit.", "Nonnegative node update leaf split limit.",
+                              "Nonnegative constant update leaf split limit.",
+                              "Distinct 16-byte output receiving created node and edge counts.",
+                              "Nonnegative maximum retired overflow pages per record."),
+        result_intention=("Total logical creations, updates and removals. Updates require inline old and new "
+                          "records; removed overflow chains are retired. Each phase validates the graph. Caller "
+                          "proves ownership and mapping and discards private set and outputs on failure. "
+                          "No update overflow allocation or reclamation, indexed updates or publication."),
+        return_argument_intention="The number of completed logical graph operations.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

@@ -1833,6 +1833,32 @@ class MultiBitmapTransactionTests(unittest.TestCase):
              closing(bitmap_directory._iter_validated_rooted_catalog_records(
                 runtime, split_reference, range(1, 11), **overflow_scan)) as b:
             self.assertEqual(list(a), list(b))
+        triple_creations = [{"op": "node", "id": 1000001, "kind": int(NodeKind.BLOCK), "intention": "new"}]
+        triple_data, _, _, _ = bitmap_directory._pack_graph_physical_split_creations(
+            triple_creations, table_count=table_count, max_value_bytes=4061, max_records=10,
+            max_total_bytes=16000, max_operations=1, allocate_overflow=False)
+        triple_source, triple_created, triple_reclaim = self.buffer(len(triple_data)), self.buffer(16), self.buffer(size)
+        self.write(triple_source, bytes(triple_data))
+        self.assertEqual(self.call(6, 15, split_base, 0, triple_reclaim, 0, size), (0, 0))
+        triple_args = [triple_reclaim, directory, table_count, triple_source, split_nodes_source,
+                       split_empty_constants, split_empty_other, split_removal_source, 4, 4061, pages - 2,
+                       10, 16000, ROUTING_CAPACITY * (PAGE_SIZE - LEAF_HEADER), self.buffer(16), self.buffer(16),
+                       3000, 0, sequence, 2, 2, 2, 0, triple_created, 2]
+        for index, value in ((24, -1), (24, 0), (8, 3), (21, 0)):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, split_base, 0, failed, 0, size), (0, 0))
+            invalid = triple_args.copy()
+            invalid[0], invalid[index] = failed, value
+            self.assertNotEqual(self.call(79, 21, *invalid)[0], 0)
+        self.assertEqual(self.call(79, 21, *triple_args), (0, 4))
+        bitmap_directory.stage_rooted_bitmap_create_batch_gubid_draft(
+            runtime, split_reference, triple_creations, **overflow_options, max_operations=1,
+            auto_split_creations=True, max_splits=2)
+        with closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, triple_reclaim, range(1, 11), **overflow_scan)) as a, \
+             closing(bitmap_directory._iter_validated_rooted_catalog_records(
+                runtime, split_reference, range(1, 11), **overflow_scan)) as b:
+            self.assertEqual(list(a), list(b))
         overflow_logical = [
             {"op": "edge", "id": -1, "source": 0, "target": 25, "kind": 1, "position": 0},
             {"op": "constant", "id": 25, "value": b"\x00\xff" * 2022 + b"x", "intention": "n" * 3977},
@@ -2390,7 +2416,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         list(range(1, 21)))
+                         list(range(1, 22)))
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
