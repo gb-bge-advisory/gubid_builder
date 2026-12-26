@@ -935,6 +935,9 @@ ownership and reservations and discard the private set and scratch on failure.
 boundary around this primitive; it still does not insert, update indexes or publish.
 The inline and overflow auto-split helpers can opt in to this split planner
 through `gubid_split_planning`; their default remains the existing planner.
+Library 79 operation 3 inserts one inline record with compact-and-split retry
+on a disposable private set. It rejects replacements and does not validate
+whole-graph semantics, stage overflow values, update indexes or publish.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

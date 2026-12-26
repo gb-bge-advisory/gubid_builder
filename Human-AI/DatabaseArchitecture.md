@@ -4014,6 +4014,10 @@ still maintains the locked stable view and validates graph semantics.
 The inline and overflow auto-split helpers can opt in to this planner with
 `gubid_split_planning`; their original planners remain the default. Python
 still coordinates the failed insertion, split and retry on a private copy.
+Library 79 operation 3 composes inline insertion, compaction, split planning
+and retry in GUBID for one new physical record. Callers establish ownership
+and discard the private set on failure; this does not stage overflow values or
+validate a complete graph batch.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,

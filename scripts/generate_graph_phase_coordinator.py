@@ -68,7 +68,8 @@ def build():
         return_argument_intention="Number of staged graph operations.")
 
     split_imports = {}
-    for library, operation, count in ((9, 14, 2), (18, 3, 1), (18, 9, 1), (64, 9, 4), (68, 38, 6), (68, 41, 16)):
+    for library, operation, count in ((9, 14, 2), (18, 3, 1), (18, 9, 1), (64, 9, 4), (68, 38, 6),
+                                      (68, 41, 16), (68, 86, 10)):
         function = g.node(K.EXTERNAL_FUNCTION, f"Call storage library {library}:{operation}.")
         prototype, arguments = g.prototype(("int64",) * count, "int64")
         g.edge(function, prototype, 1, 0)
@@ -97,6 +98,11 @@ def build():
             yes, no = g.node(K.BLOCK), g.node(K.BLOCK)
             g.edge(no, g.assign(state, g.fail("binary_format_exception")), 1, 0)
             self.edge(g.branch(condition, yes, no))
+
+        def branch(self, condition):
+            yes, no = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+            self.edge(g.branch(condition, yes.block, no.block))
+            return yes, no
 
     def v(variable):
         return g.local_value(variable)
@@ -138,7 +144,7 @@ def build():
         s.require(le(call(18, 3, a(args, 0)), a(args, 17)), state)
         return v(page), s.position
 
-    g.function(
+    split_function, split_arguments = g.function(
         2, ("int64",) * 18, "int64", "Plan and stage a bounded rooted leaf split.", split,
         parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
                               "Caller-validated tree root page ID.", "Positive insertion or replacement key.",
@@ -155,6 +161,57 @@ def build():
                           "insert it. Caller proves ownership, mapping and reservations, validates the final view "
                           "and discards private set and scratch on failure. No indexes or publication."),
         return_argument_intention="The newly staged leaf page ID.")
+
+    def insert_inline(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the insertion limits and distinct byte handles.")
+        s.require(g.binary("less", c(0), a(args, 1)), state)
+        s.require(g.binary("less", c(0), a(args, 2)), state)
+        s.require(le(c(0), a(args, 17)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.edge(g.native_call(6, 11, a(args, 4)))
+        for index, size in ((5, 32), (7, 4096), (8, 4096), (9, 4096), (10, 4096), (11, 4096),
+                            (12, 4096), (13, 4096), (14, 16), (15, 8192), (16, 8), (18, 4096)):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 3)), "Measure the inline record.")
+        s.require(le(v(length), c(4008)), state)
+        s.require(eq(g.native_call(6, 11, a(args, 19)), g.binary("add", v(length), c(32))), state)
+        result = s.declare(call(68, 86, *(a(args, index) for index in (0, 1, 2, 3, 8, 9, 18, 19, 20, 17))),
+                           "Try insertion with leaf compaction.")
+        page = s.declare(c(0), "Return zero when no split is needed.")
+        retry, _ = s.branch(eq(v(result), c(-1)))
+        retry.edge(g.assign(page, g.call(split_function, split_arguments,
+                   (a(args, 0), a(args, 1), a(args, 2), g.binary("add", v(length), c(32)),
+                    *(a(args, index) for index in range(4, 18))))))
+        retry.edge(g.assign(result, call(68, 86, *(a(args, index) for index in
+                                                   (0, 1, 2, 3, 8, 9, 18, 19, 20, 17)))))
+        s.require(eq(v(result), c(1)), state)
+        return v(page), s.position
+
+    g.function(
+        3, ("int64",) * 21, "int64", "Insert an inline record with bounded automatic splitting.", insert_inline,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Caller-validated tree root page ID.", "Positive insertion key.",
+                              "Distinct inline record byte buffer, at most 4008 bytes.",
+                              "Distinct complete caller-validated bitmap descriptor sequence.",
+                              "Distinct 32-byte descriptor scratch.", "Numeric vector for bitmap IDs.",
+                              "Distinct 4096-byte verification scratch.", "Distinct 4096-byte root scratch.",
+                              "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte left leaf scratch.",
+                              "Distinct 4096-byte right leaf scratch.", "Distinct 4096-byte bitmap scratch.",
+                              "Distinct 4096-byte target scratch.", "Distinct 16-byte index batch scratch.",
+                              "Distinct 8192-byte image batch scratch.", "Distinct 8-byte planned-page scratch.",
+                              "Nonnegative maximum staged pages.", "Distinct 4096-byte leaf workspace.",
+                              "Distinct envelope buffer exactly 32 bytes longer than the record.",
+                              "Catalog table ID for record checks, or zero for an untyped value."),
+        result_intention=("Zero if no split was needed, otherwise the new leaf page ID. Only insertion succeeds. "
+                          "Caller proves ownership, mapping and reservations, validates graph semantics and "
+                          "discards the private set and scratch on any failure. No indexes or publication."),
+        return_argument_intention="New leaf page ID, or zero when no split was needed.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document
