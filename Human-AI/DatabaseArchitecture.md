@@ -2452,10 +2452,10 @@ split, allocate or remove a leaf's last key. The caller validates ownership
 and graph/index parity and discards the private write set on failure; this
 primitive does not publish.
 Explicit-root and discovered indexed graph wrappers and their apply variants
-offer it as an opt-in restricted mode. Default staging remains unchanged and
+offer a later coordinator as an opt-in restricted mode. Default staging remains unchanged and
 supports allocation, splits and leaf retirement; platform publication rules
 are unchanged. Batch mode hands the sorted native key buffers directly to
-operation 27 without copying keys through Python.
+operation 30 without copying keys through Python.
 Library 77 operation 23 combines ordered-pair differencing and lexicographic
 key sorting in a two-pass interface. Callers validate input keys and discard
 outputs and workspaces on failure; it does not edit indexes or publish.
@@ -2476,8 +2476,7 @@ split; callers validate ownership and graph/index parity and discard failed
 private drafts.
 Library 77 operation 27 coordinates retirement-aware batches for both indexes
 under one operation limit, with the same insertion restrictions and caller
-validation and failure-disposal duties. The opt-in indexed graph wrappers
-invoke it on a validated private draft.
+validation and failure-disposal duties.
 Library 77 operation 28 plans and claims the lowest free page, creates its
 leaf and stages the first key in an empty adjacency tree. Callers validate
 ownership, complete reservations and graph/index parity, maintain the stable
@@ -2489,7 +2488,8 @@ ownership, reservations and graph/index parity and discard failed private
 drafts; wrapper integration and publication are not provided.
 Library 77 operation 30 coordinates these batches across both indexes under
 one operation budget, with the same full-leaf split, caller validation and
-failure-disposal restrictions. Wrapper integration remains pending.
+failure-disposal restrictions. The opt-in indexed wrappers invoke it on a
+validated private draft.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit

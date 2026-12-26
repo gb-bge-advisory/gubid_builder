@@ -174,8 +174,8 @@ autopilot inbox and question/answer file protocol.
   leaves, but Python still selects and claims the new page and stages the
   resulting images. Discard its private buffers after an error.
   Operations 7 and 8 construct the first leaf or remove a leaf's last key on
-  private page buffers; rooted helpers use these before Python claims or
-  releases pages and stages the tree.
+  private page buffers; later operations coordinate the associated allocation
+  and staging.
   Operation 19 counts staged primary edges or collects their encoded
   outgoing/incoming key pairs in signed edge-ID order without index parity
   validation. The caller validates ownership and graph semantics and discards
@@ -213,8 +213,6 @@ autopilot inbox and question/answer file protocol.
   private drafts.
   Operation 27 coordinates retirement-aware batches for both indexes under
   one operation limit, with the same insertion restrictions and caller duties.
-  The opt-in indexed graph wrappers pass sorted native key buffers directly
-  to this coordinator.
   Operation 28 plans and claims the lowest free page and stages the first key
   in an empty adjacency tree. It requires validated ownership and complete
   reservations, a stable exclusive view, and disposal of the private write set
@@ -226,7 +224,8 @@ autopilot inbox and question/answer file protocol.
   integration and publication are not provided.
   Operation 30 coordinates these allocation-aware batches across both indexes
   under one operation budget; the same split, validation and disposal
-  restrictions apply. Wrapper integration remains pending.
+  restrictions apply. The opt-in indexed graph wrappers pass sorted native
+  key buffers directly to this coordinator.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,

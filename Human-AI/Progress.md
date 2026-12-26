@@ -8,6 +8,7 @@ switch away from SQLite without the roadmap's gates and explicit approval.
 
 | Step | Status | Comment |
 | --- | --- | --- |
+| 1–2. Allocation-aware index batch integration | Verified locally | The opt-in explicit/discovered indexed graph wrappers invoke 77:30 and now allocate first leaves as well as retire last leaves. Three focused Linux tests passed for first-edge and replace-after-retirement parity, native dispatch and buffer reuse, failure isolation and seeded SQLite differential behavior. Full-leaf splits remain unsupported in this mode. Native Windows validation is pending at `Windows-Validation/20261226-gubid-batched-first-leaf/validate.ps1`. |
 | 0. Finish current work and fix Windows validation | Done | Native Windows snapshot `0176b5c` passed 943 tests with 130 skipped, including the SQLite cleanup fix. Skipped Windows journal publication/recovery remains unqualified; later snapshots need separate validation. |
 | 1. Language foundations for database work | In progress | Diagnostics, aggregate values, checked file/buffer handles, scope helpers and an explicit handle ABI are implemented and used for typed page transfers. Static ownership, broader database adoption and validation remain. |
 | 2. Complete and qualify the database | In progress | Bounded rooted-tree inline and overflow automatic split retries are implemented; catalog integration, graph transactions/indexes, allocation/resizing, platform recovery, migration and qualification remain. SQLite is authoritative. |
