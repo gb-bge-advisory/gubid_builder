@@ -48,8 +48,8 @@ empty tree on a validated private copy.
 Library 77:29 combines first-leaf allocation and last-leaf retirement in a
 one-index batch; 77:30 coordinates both indexes. Full-leaf splits remain pending.
 Rooted insertion uses 77:31 to stage full-leaf splits and claim their new
-pages. Library 77:32 supports splits in one-index batches; dual-index and
-wrapper integration remain pending.
+pages. Library 77:32 supports splits in one-index batches and 77:33 coordinates
+both indexes; wrapper integration remains pending.
 Neither helper enables ordinary catalog operations on `GUBIDD03`.
 Free-page planning, directory-page batch claims and directory/tree retirement
 use GUBID library 64 on a private write set; Python still validates ownership

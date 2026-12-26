@@ -234,6 +234,9 @@ autopilot inbox and question/answer file protocol.
   allocation and last-leaf retirement. Callers validate ownership,
   reservations and graph/index parity and discard failed private drafts.
   Dual-index and wrapper integration remain pending; it does not publish.
+  Operation 33 coordinates split-capable batches for both indexes under one
+  operation limit. Caller validation and failure-disposal requirements are
+  unchanged; wrapper integration remains pending.
   `validate_discovered_rooted_bitmap_catalog` separately validates records
   and, if a manifest exists, primary/index parity using a private version 2
   projection of the version 3 staged view. It needs capacity to stage page 1,

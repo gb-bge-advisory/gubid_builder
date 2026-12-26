@@ -2498,6 +2498,9 @@ copy; it does not publish or resize the file.
 Library 77 operation 32 extends one-index batches with full-leaf splits,
 first-leaf allocation and last-leaf retirement. Caller validation and failure
 disposal remain mandatory; dual-index and wrapper integration are pending.
+Library 77 operation 33 coordinates these split-capable batches across both
+indexes under one operation budget; caller validation and disposal remain
+mandatory. Wrapper integration remains pending.
 Caller-supplied logical rows are still packed in Python. Library 77 operation
 11 sorts those rows and operation 10 encodes their key pairs using library 71.
 Operation 10 accepts fixed 40-byte rows in supplied order: two 63-bit
