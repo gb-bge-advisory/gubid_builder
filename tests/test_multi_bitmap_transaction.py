@@ -1220,7 +1220,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(json.loads((base.ROOT / "gubid/data/stdlib/graph-phase-coordinator.json").read_text()),
                          coordinator)
         self.assertEqual([item["external_id"] for item in read_library(self.loaded[79]._name)["exports"]],
-                         [1, 2, 3, 4, 5, 6, 7, 8, 9])
+                         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
         for exported in coordinator["public_functions"]:
             signature = inspect_function(self.root / "graph-phase-coordinator.sqlite",
                                          exported["node_id"])["functions"][0]["signature"]
@@ -12789,6 +12789,59 @@ class MultiBitmapTransactionTests(unittest.TestCase):
         self.assertEqual(self.read_locked(file_id), before)
         self.assertEqual(self.contents(ws, size), saved)
 
+    def test_gubid_stages_inline_replacement_batch(self):
+        _, before, file_id, _, ws, runtime, _, _, limits, expected = self.rooted_overflow_fixture()
+        limits["max_owned_pages"] = 6
+        size = self.call(6, 11, ws)[1]
+        options = limits | {"max_write_set_bytes": size, "max_staged_pages": 10, "max_value_bytes": 2000}
+        for key in (10, 20, 30):
+            self.assertEqual(stage_rooted_bitmap_inline_auto(runtime, ws, 1, key, b"a" * 1000, **options), (1, 0))
+        saved = self.contents(ws, size)
+        sequence, descriptor, ids = self.work([(2, 5, 7), (7, 6, 3)])
+        verify, root, leaf, left, right, bitmap, target, work = (self.buffer() for _ in range(8))
+        indexes, images, planned = self.buffer(16), self.buffer(8192), self.buffer(8)
+        records = ((10, b"b" * 2000), (10, b"last"))
+        packed = b"".join(key.to_bytes(8, "little") + len(data).to_bytes(8, "little") + data
+                          for key, data in records)
+        source = self.buffer(len(packed))
+        self.write(source, packed)
+        private, reference = self.buffer(size), self.buffer(size)
+        for target_set in (private, reference):
+            self.assertEqual(self.call(6, 15, ws, 0, target_set, 0, size), (0, 0))
+        args = [private, 2, source, sequence, descriptor, ids, verify, root, leaf, left, right,
+                bitmap, target, indexes, images, planned, 10, work, 0, 2, 2004, 1]
+        for index, replacement in ((1, 0), (2, root), (4, source), (16, -1), (19, -1), (20, -1), (21, -1)):
+            invalid = args.copy()
+            invalid[index] = replacement
+            self.assertNotEqual(self.call(79, 10, *invalid)[0], 0)
+            self.assertEqual(self.contents(private, size), saved)
+        for index, value in ((19, 1), (20, 2003), (21, 0)):
+            failed = self.buffer(size)
+            self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
+            limited = args.copy()
+            limited[0], limited[index] = failed, value
+            self.assertNotEqual(self.call(79, 10, *limited)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+        for data in (packed[:-1], packed[:2016] + (25).to_bytes(8, "little") + (0).to_bytes(8, "little")):
+            failed, malformed = self.buffer(size), self.buffer(len(data))
+            self.write(malformed, data)
+            self.assertEqual(self.call(6, 15, ws, 0, failed, 0, size), (0, 0))
+            invalid = args.copy()
+            invalid[0], invalid[2] = failed, malformed
+            self.assertNotEqual(self.call(79, 10, *invalid)[0], 0)
+            self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.call(79, 10, *args), (0, 2))
+        for key, data in records:
+            bitmap_directory.replace_rooted_bitmap_inline_gubid_auto(runtime, reference, 1, key, data, **options)
+        self.assertEqual(self.contents(private, size), self.contents(reference, size))
+        self.assertEqual(validate_rooted_bitmap_directory(runtime, private, **limits),
+                         expected | {"ordinary_pages": 6})
+        empty = args.copy()
+        empty[0], empty[2], empty[19], empty[20], empty[21] = ws, self.buffer(0), 0, 0, 0
+        self.assertEqual(self.call(79, 10, *empty), (0, 0))
+        self.assertEqual(self.contents(ws, size), saved)
+        self.assertEqual(self.read_locked(file_id), before)
+
     def test_gubid_inline_replacement_wrapper(self):
         _, before, file_id, _, ws, runtime, _, _, limits, _ = self.rooted_overflow_fixture()
         limits["max_owned_pages"] = 6
@@ -14159,6 +14212,7 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "extern int64_t gubid_lib_79_fn_7(" + ", ".join(["int64_t"] * 23 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_8(" + ", ".join(["int64_t"] * 26 + ["int64_t *"]) + ");\n"
             "extern int64_t gubid_lib_79_fn_9(" + ", ".join(["int64_t"] * 21 + ["int64_t *"]) + ");\n"
+            "extern int64_t gubid_lib_79_fn_10(" + ", ".join(["int64_t"] * 22 + ["int64_t *"]) + ");\n"
             "int main(void) { int64_t result = -1; "
             "return gubid_lib_68_fn_1(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "
             "&result) == 0 || gubid_lib_79_fn_1(" + ", ".join(["0"] * 30 + ["&result"]) + ") == 0 || "
@@ -14169,7 +14223,8 @@ class MultiBitmapTransactionTests(unittest.TestCase):
             "gubid_lib_79_fn_6(" + ", ".join(["0"] * 23 + ["&result"]) + ") == 0 || "
             "gubid_lib_79_fn_7(" + ", ".join(["0"] * 23 + ["&result"]) + ") == 0 || "
             "gubid_lib_79_fn_8(" + ", ".join(["0"] * 26 + ["&result"]) + ") == 0 || "
-            "gubid_lib_79_fn_9(" + ", ".join(["0"] * 21 + ["&result"]) + ") == 0; }\n")
+            "gubid_lib_79_fn_9(" + ", ".join(["0"] * 21 + ["&result"]) + ") == 0 || "
+            "gubid_lib_79_fn_10(" + ", ".join(["0"] * 22 + ["&result"]) + ") == 0; }\n")
         subprocess.run([base.CC, str(source), "-Wl,--start-group", *archives,
                         "-Wl,--end-group", "-o", str(executable)], check=True)
         subprocess.run([str(executable)], check=True)

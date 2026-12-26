@@ -696,7 +696,7 @@ def build():
         s.require(eq(v(result), c(0)), state)
         return v(page), s.position
 
-    g.function(
+    replace_function, replace_arguments = g.function(
         9, ("int64",) * 21, "int64", "Replace an inline record with bounded automatic splitting.",
         replace_inline,
         parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
@@ -717,6 +717,89 @@ def build():
                           "reservations, coordinates old overflow reclamation, validates graph semantics and "
                           "discards the private set and scratch on failure. No indexes or publication."),
         return_argument_intention="New leaf page ID, or zero when no split was needed.")
+
+    def replace_inline_batch(block, args):
+        s = Steps(block)
+        state = s.declare(c(0), "Check the batch limits and distinct live buffers.")
+        s.require(g.binary("less", c(0), a(args, 1)), state)
+        for index in (16, 18, 19, 20, 21):
+            s.require(le(c(0), a(args, index)), state)
+        s.require(le(a(args, 18), c(10)), state)
+        cache = s.declare(call(18, 9, a(args, 0)), "Borrow the active write set's cache.")
+        handles = (a(args, 0), v(cache), *(a(args, index) for index in
+                   (2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17)))
+        for index, first in enumerate(handles):
+            for second in handles[index + 1:]:
+                s.require(eq(eq(first, second), c(0)), state)
+        s.edge(g.native_call(6, 11, a(args, 3)))
+        for index, size in ((4, 32), (6, 4096), (7, 4096), (8, 4096), (9, 4096), (10, 4096),
+                            (11, 4096), (12, 4096), (13, 16), (14, 8192), (15, 8), (17, 4096)):
+            s.require(eq(g.native_call(6, 11, a(args, index)), c(size)), state)
+        s.require(le(call(18, 3, a(args, 0)), a(args, 16)), state)
+        length = s.declare(g.native_call(6, 11, a(args, 2)), "Measure the physical replacement stream.")
+        offset = s.declare(c(0), "Track the next framed record.")
+        count = s.declare(c(0), "Count completed replacements.")
+        total = s.declare(c(0), "Count replacement bytes.")
+        splits = s.declare(c(0), "Count newly split leaves.")
+        entries = s.loop(g.binary("less", v(offset), v(length)))
+        entries.require(g.binary("less", v(count), a(args, 19)), state)
+        entries.require(le(c(16), g.binary("subtract", v(length), v(offset))), state)
+        key = entries.declare(call(9, 14, a(args, 2), v(offset)), "Read the existing key.")
+        size = entries.declare(call(9, 14, a(args, 2), g.binary("add", v(offset), c(8))),
+                               "Read the replacement size.")
+        entries.edge(g.assign(offset, g.binary("add", v(offset), c(16))))
+        entries.require(g.binary("less", c(0), v(key)), state)
+        entries.require(le(v(size), c(4008)), state)
+        entries.require(le(v(size), g.binary("subtract", v(length), v(offset))), state)
+        entries.require(le(v(size), g.binary("subtract", a(args, 20), v(total))), state)
+        record = entries.declare(g.native_call(6, 10, v(size)), "Allocate the exact replacement buffer.")
+        body, cleanup = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        body.edge(g.native_call(6, 15, a(args, 2), v(offset), v(record), c(0), v(size)))
+        envelope = body.declare(g.native_call(6, 10, g.binary("add", v(size), c(32))),
+                                "Allocate the replacement envelope.")
+        stage, release = Steps(g.node(K.BLOCK)), Steps(g.node(K.BLOCK))
+        page = stage.declare(g.call(replace_function, replace_arguments,
+                             (a(args, 0), a(args, 1), v(key), v(record),
+                              *(a(args, index) for index in range(3, 18)), v(envelope), a(args, 18))),
+                             "Stage the next replacement.")
+        split, _ = stage.branch(g.binary("less", c(0), v(page)))
+        split.require(g.binary("less", v(splits), a(args, 21)), state)
+        split.edge(g.assign(splits, g.binary("add", v(splits), c(1))))
+        release.edge(g.native_call(6, 17, v(envelope)))
+        body.edge(g.call(BUILTINS["scoped_cleanup"],
+                         (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                         (stage.block, release.block)))
+        cleanup.edge(g.native_call(6, 17, v(record)))
+        entries.edge(g.call(BUILTINS["scoped_cleanup"],
+                            (BUILTINS["scoped_body_argument"], BUILTINS["scoped_finally_argument"]),
+                            (body.block, cleanup.block)))
+        entries.edge(g.assign(offset, g.binary("add", v(offset), v(size))))
+        entries.edge(g.assign(total, g.binary("add", v(total), v(size))))
+        entries.edge(g.assign(count, g.binary("add", v(count), c(1))))
+        return v(count), s.position
+
+    g.function(
+        10, ("int64",) * 22, "int64", "Stage bounded inline replacements in one rooted tree.",
+        replace_inline_batch,
+        parameter_intentions=("Disposable private active write set bound to a stable exclusively locked cache.",
+                              "Caller-validated tree root page ID.",
+                              "Distinct stable stream of u63 key and length followed by replacement bytes.",
+                              "Distinct complete caller-validated bitmap descriptor sequence.",
+                              "Distinct 32-byte descriptor scratch.", "Numeric vector for bitmap IDs.",
+                              "Distinct 4096-byte verification scratch.", "Distinct 4096-byte root scratch.",
+                              "Distinct 4096-byte leaf scratch.", "Distinct 4096-byte left leaf scratch.",
+                              "Distinct 4096-byte right leaf scratch.", "Distinct 4096-byte bitmap scratch.",
+                              "Distinct 4096-byte target scratch.", "Distinct 16-byte index batch scratch.",
+                              "Distinct 8192-byte image batch scratch.", "Distinct 8-byte planned-page scratch.",
+                              "Nonnegative maximum staged pages.", "Distinct 4096-byte leaf workspace.",
+                              "Catalog table ID for record checks, or zero for an untyped value.",
+                              "Nonnegative maximum replacement count.", "Nonnegative maximum replacement bytes.",
+                              "Nonnegative maximum leaf splits."),
+        result_intention=("The number of replacements, in input order. Each key must exist at its turn. "
+                          "Caller proves ownership, mapping and reservations, coordinates old overflow "
+                          "reclamation, validates graph semantics and discards private set and scratch on "
+                          "any failure. No indexes or publication."),
+        return_argument_intention="The number of completed physical replacements.")
     document = g.document()
     document["metadata"][0]["library_id"] = 79
     return document

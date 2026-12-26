@@ -972,6 +972,9 @@ It does not update indexes or publish.
 `replace_rooted_bitmap_inline_gubid_auto` exposes this primitive with a
 private-copy boundary and pre/post ownership checks; it rejects missing keys
 and overflow-backed old values. Graph and index validation remain separate.
+Operation 10 stages an ordered bounded stream of inline replacements for one
+tree with a shared split budget. Each key must exist when visited; the caller
+handles old overflow chains and discards the private draft on any failure.
 Operations 246–248 separately stage new logical nodes and constants directly,
 and operation 249 composes them with edges. Callers validate ownership and
 semantics and discard failed private sets.

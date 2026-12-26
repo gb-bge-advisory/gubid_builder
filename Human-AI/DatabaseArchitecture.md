@@ -4058,6 +4058,10 @@ The experimental `replace_rooted_bitmap_inline_gubid_auto` wrapper adds
 private-copy isolation and pre/post ownership validation; it rejects missing
 keys and overflow-backed existing values. The existing automatic insertion
 and replacement wrapper is unchanged.
+Library 79 operation 10 stages an ordered physical replacement stream in one
+tree with bounded record count, bytes and leaf splits. It does not validate
+whole-graph semantics or handle old overflow chains; a failed batch must be
+discarded and indexes and publication remain separate.
 Operation 48 accepts packed 72-byte physical edge records, caller-validated
 roots and a staged-page budget. It rejects replacements, malformed records,
 aliases and overflowing limits. It does not establish ownership, endpoints,
